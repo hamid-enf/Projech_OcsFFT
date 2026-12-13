@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
+            AcAssemblyOptimizationTests.Run();
             SingleFrequencyUsesTheRequestedFrequency();
             TheResonantFrequencyAndQ();
             TheCapacitorVoltageAtResonanceEqualsQ();

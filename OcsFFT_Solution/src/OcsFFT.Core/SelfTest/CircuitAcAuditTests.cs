@@ -10,7 +10,53 @@ namespace Enf.OcsFFT.Core
         private static ParameterSpec P(string name,string unit,double value)=>NonlinearStorageModelTests.P(name,unit,value);
         public static void Run()
         {
+            SixOwnerCornerOrdering();
             JohnsonRcAndTemperature(); SeriesSourceNoise(); JointCornersActuallyChangePrimitives(); AllOwnersAndCancellation(); CornerBudgetIsExplicit();
+        }
+        private static void SixOwnerCornerOrdering()
+        {
+            var graph = new CircuitGraph();
+            var ground = new NetId("g");
+            graph.AddNet(ground, true);
+            var nets = new NetId[6];
+            for (int i = 0; i < nets.Length; i++)
+            {
+                nets[i] = new NetId("series" + i);
+                graph.AddNet(nets[i], false);
+            }
+            var parts = new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("v"), ElementKind.VoltageSource,
+                    nets[0], ground, null, P("V", "V", 0))
+            };
+            var values = new ValueMap();
+            for (int i = 0; i < 6; i++)
+            {
+                var owner = new ComponentInstanceId("r" + i);
+                var parameter = Interval("R", 100 + 10 * i, 200 + 10 * i, 300 + 10 * i);
+                parts.Add(new LabElement(owner, ElementKind.Resistor, nets[i], i == 5 ? ground : nets[i + 1], parameter));
+                values.Set(owner, new PartValue(parameter));
+            }
+            var audit = CircuitAcAudit.Analyze(graph, parts, values, 1000, 25, nets[5], ground);
+            bool matches = audit.Corners.Count == 64;
+            for (int mask = 0; mask < audit.Corners.Count; mask++)
+            {
+                double sum = 0, load = 0;
+                for (int i = 0; i < 6; i++)
+                {
+                    double value = ((mask & (1 << i)) == 0 ? 100 : 300) + 10 * i;
+                    sum += value;
+                    if (i == 5) load = value;
+                }
+                var point = audit.Corners[mask].Response;
+                matches &= point.HasValue && audit.Corners[mask].Failure == null;
+                if (point.HasValue)
+                    matches &= Math.Abs(point.Value.Real - load / sum) < 1e-12 && point.Value.Imaginary == 0;
+            }
+            for (int i = 0; i < 6; i++)
+                matches &= parts[i + 1].Primary.Typ == 200 + 10 * i;
+            SelfTestHost.Check(matches,
+                "indexed AC corners: all 64 ordered six-owner assignments match analytic series divider without mutating original primaries");
         }
         private static void JohnsonRcAndTemperature()
         {

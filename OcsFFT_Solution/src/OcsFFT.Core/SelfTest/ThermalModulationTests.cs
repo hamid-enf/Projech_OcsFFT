@@ -23,6 +23,49 @@ namespace Enf.OcsFFT.Core
             return new PassiveModel(ElementKind.Resistor, "analytic thermal pole", false, coefficients,
                 new ResistorThermalModel(P("theta", "K/W", 100), P("Cth", "J/K", .01), P("max", "degC", 125)));
         }
+        private static void PreparedBalanceParity(ThermalModulationReport report)
+        {
+            var plan = new ThermalModulationBalance.Plan(report.Linearization, report.Request);
+            var drive = (Complex[])plan.Drive.Clone();
+            bool same = true;
+            // Reverse order and repeat: no frequency-dependent state may leak
+            // into the reusable equilibrium-only plan or retained points.
+            for (int repeat = 0; repeat < 2; repeat++)
+                for (int f = report.Points.Count - 1; f >= 0; f--)
+                {
+                    var expected = report.Points[f];
+                    var actual = ThermalModulationBalance.Point(plan, report.Derivatives,
+                        report.StiffnessWattsPerKelvin, expected.FrequencyHz, default(CancellationToken));
+                    var fresh = ThermalModulationBalance.Point(report.Linearization, report.Derivatives, report.Request,
+                        report.StiffnessWattsPerKelvin, expected.FrequencyHz, default(CancellationToken));
+                    same &= actual.OutputVoltagePeak == expected.OutputVoltagePeak && actual.OutputVoltagePeak == fresh.OutputVoltagePeak &&
+                        actual.MaximumRelativeHeatBalanceResidual == expected.MaximumRelativeHeatBalanceResidual &&
+                        actual.MaximumRelativeLinearResidual == expected.MaximumRelativeLinearResidual &&
+                        actual.ExcursionChecksMet == expected.ExcursionChecksMet;
+                    for (int row = 0; row < drive.Length; row++)
+                    {
+                        same &= plan.Drive[row] == drive[row] &&
+                            actual.StateTemperaturePeakKelvin[row] == expected.StateTemperaturePeakKelvin[row];
+                        for (int col = 0; col < drive.Length; col++)
+                            same &= actual.ImpedanceKelvinPerWatt[row, col] == expected.ImpedanceKelvinPerWatt[row, col] &&
+                                actual.ImpedanceKelvinPerWatt[row, col] == fresh.ImpedanceKelvinPerWatt[row, col];
+                    }
+                    for (int row = 0; row < actual.Nodes.Count; row++)
+                    {
+                        var a = actual.Nodes[row]; var b = expected.Nodes[row];
+                        same &= a.Owner == b.Owner && a.FixedTemperature == b.FixedTemperature &&
+                            a.TemperaturePeakKelvin == b.TemperaturePeakKelvin && a.ExternalHeatPeakWatts == b.ExternalHeatPeakWatts &&
+                            a.ElectricalPowerPeakWatts == b.ElectricalPowerPeakWatts && a.StoredHeatRatePeakWatts == b.StoredHeatRatePeakWatts &&
+                            a.AmbientHeatPeakWatts == b.AmbientHeatPeakWatts && a.SurfaceHeatPeakWatts == b.SurfaceHeatPeakWatts &&
+                            a.ConductedOutPeakWatts == b.ConductedOutPeakWatts && a.IsothermalSinkHeatPeakWatts == b.IsothermalSinkHeatPeakWatts &&
+                            a.BalanceResidualPeakWatts == b.BalanceResidualPeakWatts && a.TerminalVoltagePeak == b.TerminalVoltagePeak &&
+                            a.TerminalCurrentPeak == b.TerminalCurrentPeak && a.PredictedMinimumKelvin == b.PredictedMinimumKelvin &&
+                            a.PredictedMaximumKelvin == b.PredictedMaximumKelvin;
+                    }
+                }
+            SelfTestHost.Check(same,
+                "prepared harmonic balance: repeated/reversed frequencies retain exact per-node heat ledger, impedances and original drive vector");
+        }
         private static void Refuses(Action action, string label)
         {
             bool refused = false;
@@ -66,6 +109,7 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(analytic && report.AllExcursionChecksMet && report.SufficientComputedDecayMet,
                 "thermal modulation: analytic 1/(1/theta+G+hA+jwC), fixed-sink heat and constant-voltage readback");
+            PreparedBalanceParity(report);
             var ports = report.HeatPorts();
             SelfTestHost.Check(ports.ThermalPorts[0].PrincipalPhaseDegrees < 0 && ports.ThermalPorts[1].SecantDelaySeconds > 0 &&
                 ports.MaximumSuperpositionRelativeResidual < 1e-8 && report.FrequencyConditions()[0].ComputedConditionInfinity >= .999999,

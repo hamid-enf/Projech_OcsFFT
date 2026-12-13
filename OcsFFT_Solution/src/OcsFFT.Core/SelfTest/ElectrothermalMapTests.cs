@@ -61,6 +61,18 @@ namespace Enf.OcsFFT.Core
             values.Set(v, new PartValue(null, elements[0].Source));
             var diode = new DiodeElement(d, input, ground, new DiodeModel(P("Is", "A", 1e-6), P("n", "", 1), null, 300, 300));
             var specs = new[] { new DiodeThermalSpecification(d, 100, 290, 350, "Explicit diode thermal fixture") };
+            var snapshot = ElectrothermalMapSnapshot.Create(graph, elements, values, new[] { diode }, specs, null, null);
+            SelfTestHost.Check(snapshot.Diodes.Count == 1 && snapshot.Specifications.Count == 1 &&
+                snapshot.Specifications[0].Component == d && !ReferenceEquals(snapshot.Diodes[0], diode) &&
+                !ReferenceEquals(snapshot.Diodes[0].Model, diode.Model),
+                "indexed operating-map snapshot: exact diode specification coverage and independent temperature model retained");
+            Refuses(() => ElectrothermalMapSnapshot.Create(graph, elements, values, new[] { diode },
+                new[] { specs[0], specs[0] }, null, null), "indexed snapshot duplicate thermal specification refused");
+            Refuses(() => ElectrothermalMapSnapshot.Create(graph, elements, values, new[] { diode },
+                new[] { new DiodeThermalSpecification(r, 100, 290, 350, "Absent diode fixture") }, null, null),
+                "indexed snapshot resistor identity cannot stand in for absent diode specification");
+            Refuses(() => ElectrothermalMapSnapshot.Create(graph, elements, values, new[] { diode },
+                new DiodeThermalSpecification[0], null, null), "indexed snapshot missing diode specification refused");
             var settings = new DiodeThermalSettings(64, 1, 5, 1e-10);
             var limit = new ElectrothermalMapLimit("temperature", ElectrothermalMapMetric.TemperatureKelvin, r, null, 300, "Test threshold, not manufacturer rating");
             var request = Request(new[] { limit });

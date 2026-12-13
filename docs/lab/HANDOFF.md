@@ -1,3 +1,32 @@
+## 2026-12-06 — indexed AC assembly and prepared harmonic balance
+
+Current queue: 31/100 source-touched, 69 pending, zero measured acceptances.
+Five additional queue entries: 005, 010, 029, 035, 041. AC assembly indexes
+source membership and first-reference branch rows; endpoint corners map owners
+to every original primitive position. Operating-map snapshot uses diode owner
+membership for specification validation. Harmonic sweeps reuse only fixed
+local equilibrium data within a call; Validate constructs a fresh plan and still
+recomputes/checks all retained responses.
+
+Outside queue: SolveComplex now fills owned LU storage directly, removing the
+intermediate (2n)^2-double real block matrix. Scalar/SIMD sign-copy preserves
+signed zeros via sign-bit XOR; fallback and tails retained. No horizontal
+reduction/pivot/physics tolerance change. Claimed allocation removal is from
+source structure only, not measured peak memory or runtime improvement.
+
+Regressions written/registered but NOT run: complete indexed assembly parity,
+all 64 ordered six-owner analytic divider corners, signed-zero block matrix and
+solve parity, repeated/reversed harmonic-plan reuse, snapshot spec refusals.
+Member-model, definite-assignment, syntax parsing and whitespace are source
+checks only. No build, CI, executable tests, static_checks.py or profiling.
+Owner's >=10000 useful net production-code lines per continuation requirement
+remains unmet by this batch; full work order remains incomplete.
+
+Workspace metadata at turn start pointed to base 9f79e86 despite files matching
+remote 40e802e. Fetched current branch, compared remote file hashes, restored
+HEAD/index to fetched commit with mixed reset without overwriting working files;
+status was clean before new changes. No branch switch or history rewrite push.
+
 ## 2026-12-06 — acquisition and repeated analysis allocation batch
 
 Queue now 26/100 source-touched, 74 pending; zero measured performance

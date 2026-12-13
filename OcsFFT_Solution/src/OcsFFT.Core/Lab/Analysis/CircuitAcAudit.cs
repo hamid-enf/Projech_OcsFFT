@@ -146,7 +146,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             { result.NoiseFailure=ex.Message; result.OutputNoiseVoltsPerRootHz=double.NaN; }
             noise.Sort((a,b)=>b.OutputPowerDensity.CompareTo(a.OutputPowerDensity)); result.Noise=noise.AsReadOnly();
-            var corners=new List<CircuitCornerRow>();
+            var corners=new List<CircuitCornerRow>(cornerCount);
+            // Each endpoint combination rewrites the same original positions.
+            // Preserve every duplicate-owner position, in primitive order,
+            // rather than assuming the electrical list has unique owners.
+            var cornerIndices = new Dictionary<ComponentInstanceId, List<int>>(uncertain.Count);
+            if (uncertain.Count > 0 && uncertain.Count <= 6)
+            {
+                foreach (var element in uncertain)
+                    cornerIndices.Add(element.Owner, new List<int>());
+                for (int k = 0; k < primitives.Count; k++)
+                {
+                    List<int> positions;
+                    if (cornerIndices.TryGetValue(primitives[k].Owner, out positions))
+                        positions.Add(k);
+                }
+            }
             if(uncertain.Count>6) result.CornerLimitation="REFUSED full primary endpoint enumeration: more than six uncertain R/C/L primaries (64 corner limit). No silent subset sampling.";
             else if(uncertain.Count==0) result.CornerLimitation="No nonzero primary R/C/L interval declared. This does not mean all physical uncertainty is zero.";
             else for(int mask=0;mask<cornerCount;mask++)
@@ -157,7 +172,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var e=uncertain[j]; var p=e.Primary; bool upper=(mask&(1<<j))!=0; double x=upper?p.Max:p.Min;
                     var corner=ParameterSpec.Exact(p.Name,p.Unit,x,p.Provenance); corner.Validity=p.Validity; if(p.FrequencyValidity!=null) corner.ValidWithinFrequency(p.FrequencyValidity.Min??0,p.FrequencyValidity.Max??double.MaxValue);
                     PartValue old; if(changed.TryGet(e.Owner,out old)) changed.Set(e.Owner,new PartValue(corner,old.Source,old.SeriesResistance,old.Passive));
-                    for(int k=0;k<parts.Count;k++) if(parts[k].Owner==e.Owner) parts[k]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,corner,e.Source,e.SeriesResistance);
+                    foreach (int k in cornerIndices[e.Owner])
+                        parts[k]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,corner,e.Source,e.SeriesResistance);
                     if(j>0) label.Append("; "); label.Append(e.Owner).Append(upper?"=max:":"=min:").Append(x.ToString("G8",CultureInfo.InvariantCulture)).Append(' ').Append(p.Unit);
                 }
                 var row=new CircuitCornerRow {Assignment=label.ToString()};

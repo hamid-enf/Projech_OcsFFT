@@ -76,13 +76,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new InvalidOperationException("Thermal observable baseline trial identity changed.");
             Equal(Derivatives.BaselineOutputVoltage, Derivatives.Trials[0].OutputVoltage, "baseline measured voltage");
             var frequencies = Request.Frequencies();
+            var balancePlan = new ThermalModulationBalance.Plan(Linearization, Request);
             bool excursions = true;
             for (int f = 0; f < Points.Count; f++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var actual = Points[f];
                 Equal(actual.FrequencyHz, frequencies[f], "frequency");
-                var expected = ThermalModulationBalance.Point(Linearization, Derivatives, Request, StiffnessWattsPerKelvin, frequencies[f], cancellation);
+                var expected = ThermalModulationBalance.Point(balancePlan, Derivatives, StiffnessWattsPerKelvin, frequencies[f], cancellation);
                 if (actual.Nodes.Count != m || actual.StateTemperaturePeakKelvin.Count != n ||
                     actual.ImpedanceKelvinPerWatt.GetLength(0) != n || actual.ImpedanceKelvinPerWatt.GetLength(1) != n ||
                     actual.ExcursionChecksMet != expected.ExcursionChecksMet)

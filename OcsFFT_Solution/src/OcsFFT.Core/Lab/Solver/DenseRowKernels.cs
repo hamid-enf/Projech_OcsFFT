@@ -28,6 +28,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (; offset < target.Length; offset++)
                 target[offset] -= factor * source[offset];
         }
+        internal static void CopyNegated(ReadOnlySpan<double> source, Span<double> target, bool allowSimd = true)
+        {
+            if (source.Length != target.Length)
+                throw new ArgumentException("Dense row lengths must match.");
+            int offset = 0, width = Vector<double>.Count;
+            if (allowSimd && Vector.IsHardwareAccelerated && source.Length >= 2 * width)
+            {
+                // Toggle the sign bit, not 0 - x: subtraction would fail to
+                // negate positive zero to negative zero on some runtimes.
+                var sign = new Vector<double>(BitConverter.Int64BitsToDouble(long.MinValue));
+                for (; offset <= source.Length - width; offset += width)
+                    (new Vector<double>(source.Slice(offset, width)) ^ sign).CopyTo(target.Slice(offset, width));
+            }
+            for (; offset < source.Length; offset++)
+                target[offset] = -source[offset];
+        }
         internal static void Swap(Span<double> first, Span<double> second, bool allowSimd = true)
         {
             if (first.Length != second.Length)

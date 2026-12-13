@@ -16,8 +16,8 @@ No speedup factor is claimed. At the end of the first batch, the other entries w
 
 21 additional queue methods have source changes. Six of these are explicitly
 capacity-reservation-only changes, not broad algorithmic rewrites. Alongside the
-two first-batch callers this is 26/100 source-touched candidates, NOT 26 measured
-bottlenecks resolved or 100 completed optimizations. 74 queue methods remain
+two first-batch callers the second batch reached 23/100 source-touched candidates, NOT 23 measured
+bottlenecks resolved or 100 completed optimizations. At that checkpoint 77 queue methods remained
 pending. Shared primitive benefits to their callers are not double-counted.
 
 - Route: evaluate visibility before preparing 28,341-cell A* scratch grids; clear
@@ -40,6 +40,34 @@ pending. Shared primitive benefits to their callers are not double-counted.
   routing modes; repeated inverse unit-drive isolation. Existing thermal/clearance
   regressions remain registered. These checks are expectations, not observed results.
 
+## Acquisition/analysis follow-up batches
+
+The acquisition/noise/heat-port batch reached 26/100 source-touched candidates.
+The current batch changes five additional queued methods: 005, 010, 029, 035,
+041. Current total: **31/100 source-touched; 69 pending; zero measured
+performance acceptances**. Six earlier methods remain capacity-only changes.
+
+- AC assembly indexes source membership and branch instance rows, preserving
+  first-reference behavior for repeated objects and independent rows for
+  distinct objects with the same owner. Corner replacement indexes all original
+  primitive positions per selected owner, retaining mask/owner/position order.
+- AC solve (outside this queue) builds the equivalent real block directly into
+  LU-owned storage instead of allocating/copying a temporary double[,] of
+  (2n)^2 doubles. This removes one 32*n*n-byte matrix payload by source analysis,
+  not a measured process-memory or speedup claim. Negated imaginary rows use
+  hardware-dispatched sign-bit XOR with scalar fallback/tails, preserving +/-0.
+  LU pivots, arithmetic reduction order and residual policy are not relaxed.
+- Harmonic balance prepares fixed equilibrium surface derivatives, conduction
+  Laplacian, drive vector and identity maps once per sweep. Validate builds a
+  separate fresh plan and still recomputes every frequency and compares retained
+  values. No report-wide/global memoization or skipped validation.
+- Written/registered, NOT executed: indexed matrix/RHS/label parity including
+  duplicate branch objects/owners; 64 analytic corner combinations; direct
+  complex-block scalar/SIMD/old-copy parity including signed zeros; repeated
+  reverse-order harmonic balance; absent/duplicate diode specification refusals.
+- Source inspections only; no build, CI, executable tests or profiling. This
+  batch does not meet the outstanding 10000 useful net production-line minimum.
+
 ## Queue
 
 | ID | Area | Method and current source location | Loop nodes | Status / investigation |
@@ -48,12 +76,12 @@ pending. Shared primitive benefits to their callers are not double-counted.
 | 002 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapReport.cs:89` — `ToCsv` | 19 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 003 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:940` — `ReadBody` | 19 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 004 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:196` — `ToJson` | 16 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 005 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationValidation.cs:19` — `Validate` | 15 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 005 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationValidation.cs:19` — `Validate` | 15 | Source changed: fresh per-validation equilibrium plan reused across expected frequency responses; all comparisons retained; unmeasured |
 | 006 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BreadboardPhysicalNetwork.cs:478` — `Build` | 15 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 007 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationReport.cs:94` — `ToCsv` | 13 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 008 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:162` — `FromTransient` | 12 | Source changed: single timestep validation maximum, binary crop, portable SIMD relative times; unmeasured |
 | 009 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:127` — `ToCsv` | 11 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 010 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/CircuitAcAudit.cs:93` — `Analyze` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 010 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/CircuitAcAudit.cs:93` — `Analyze` | 10 | Source changed: owner-to-all-original-positions map for endpoint corner replacement, preserving order; unmeasured |
 | 011 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiffusionNoiseSpectrum.cs:36` — `Integrate` | 10 | Source changed: reuse transfer element template, indexed bias readbacks, hoisted grid logs; unmeasured |
 | 012 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalDcAnalysis.cs:36` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 013 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationPorts.cs:34` — `HeatPorts` | 10 | Source changed: preindexed per-state heat drives, output capacities; unmeasured |
@@ -72,19 +100,19 @@ pending. Shared primitive benefits to their callers are not double-counted.
 | 026 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:109` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 027 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTraceDiagnostics.cs:36` — `Analyze` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 028 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeThermalEquilibrium.cs:119` — `Solve` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 029 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapSnapshot.cs:15` — `Create` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 029 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapSnapshot.cs:15` — `Create` | 8 | Source changed: diode membership set replaces repeated specification scans; unmeasured |
 | 030 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseReport.cs:96` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 031 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseValidation.cs:40` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 032 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedElectrothermalDc.cs:155` — `Solve` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 033 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapValidation.cs:59` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 034 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs:125` — `Advance` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 035 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcAnalysis.cs:81` — `Assemble` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 035 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcAnalysis.cs:81` — `Assemble` | 7 | Source changed: indexed independent sources and first-reference branch rows; unmeasured |
 | 036 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/BiasedAcAnalysis.cs:41` — `Create` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 037 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapDiagnostics.cs:61` — `Extrema` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 038 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:29` — `ToText` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 039 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionAudit.cs:23` — `AuditConduction` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 040 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionReport.cs:55` — `ConductionToCsv` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 041 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationBalance.cs:22` — `Point` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 041 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationBalance.cs:22` — `Point` | 7 | Source changed: per-sweep equilibrium plan reuses surface derivatives, conduction matrix and mappings; unmeasured |
 | 042 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/CableClearanceAudit.cs:48` — `Add` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 043 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:107` — `Run` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 044 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:28` — `ToText` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |

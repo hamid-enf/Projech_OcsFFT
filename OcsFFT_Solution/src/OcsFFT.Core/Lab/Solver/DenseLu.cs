@@ -160,6 +160,42 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _singularRow = -1;
         }
 
+        // Assemble [ Re -Im ; Im Re ] directly into owned LU storage. The AC
+        // path previously allocated this entire real matrix, then SetMatrix
+        // copied it entry-by-entry into another equally large buffer.
+        // Inputs are borrowed only for this call; Factor never modifies them.
+        internal void SetComplexBlockMatrix(ReadOnlySpan<double> real, ReadOnlySpan<double> imaginary,
+            bool allowSimd = true)
+        {
+            if ((_n & 1) != 0)
+                throw new ArgumentException("A complex block matrix requires an even real-system order.");
+            int n = _n / 2;
+            int count = checked(n * n);
+            if (real.Length != count || imaginary.Length != count)
+                throw new ArgumentException("Complex packed matrices must match half the real-system order.");
+            _factored = false;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "the matrix has not been factored yet";
+            _singularRow = -1;
+            for (int row = 0; row < n; row++)
+            {
+                var re = real.Slice(row * n, n);
+                var im = imaginary.Slice(row * n, n);
+                // Validation follows the original real block's row-major
+                // order, including the first invalid entry's coordinates.
+                for (int col = 0; col < n; col++)
+                    if (!double.IsFinite(re[col]))
+                        throw new ArgumentException("matrix entry [" + row + "," + col + "] is not a finite number", "a");
+                for (int col = 0; col < n; col++)
+                    if (!double.IsFinite(im[col]))
+                        throw new ArgumentException("matrix entry [" + row + "," + (col + n) + "] is not a finite number", "a");
+                re.CopyTo(_lu.AsSpan(row * _n, n));
+                DenseRowKernels.CopyNegated(im, _lu.AsSpan(row * _n + n, n), allowSimd);
+                im.CopyTo(_lu.AsSpan((row + n) * _n, n));
+                re.CopyTo(_lu.AsSpan((row + n) * _n + n, n));
+            }
+        }
+
         /// <summary>Read an entry back as the caller assembled it. Needed by
         /// the MNA assembler to accumulate stamps, and by tests to prove the
         /// matrix was not silently changed.</summary>

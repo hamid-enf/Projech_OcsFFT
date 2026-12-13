@@ -129,12 +129,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 for (int col = 0; col < n; col++)
                     stiffness[row, col] = ElectrothermalMapCircuit.Finite(-local.States[row].CapacityJoulesPerKelvin *
                         local.DynamicMatrixPerSecond[row, col], "thermal modulation stiffness");
-            var points = new List<ThermalModulationPoint>();
+            var points = new List<ThermalModulationPoint>(request.Points);
+            var balancePlan = new ThermalModulationBalance.Plan(local, request);
             bool excursions = true;
             foreach (double frequency in request.Frequencies())
             {
                 cancellation.ThrowIfCancellationRequested();
-                var point = ThermalModulationBalance.Point(local, derivatives, request, stiffness, frequency, cancellation);
+                var point = ThermalModulationBalance.Point(balancePlan, derivatives, stiffness, frequency, cancellation);
                 excursions &= point.ExcursionChecksMet;
                 points.Add(point);
             }

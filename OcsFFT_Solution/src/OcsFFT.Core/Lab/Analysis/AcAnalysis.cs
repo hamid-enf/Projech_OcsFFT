@@ -93,12 +93,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return null;
             }
 
-            if(excitations!=null) foreach(var pair in excitations)
+            if(excitations!=null && excitations.Count>0)
             {
-                bool found=false;
-                foreach(var e in elements) if(e!=null&&e.Owner==pair.Key&&(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.CurrentSource)) found=true;
-                if(!found) throw new ArgumentException("AC excitation names no independent source: "+pair.Key);
-                pair.Value.Validate();
+                var independentSources = new HashSet<ComponentInstanceId>();
+                foreach (var e in elements)
+                    if (e != null && (e.Kind == ElementKind.VoltageSource || e.Kind == ElementKind.CurrentSource))
+                        independentSources.Add(e.Owner);
+                // Enumerate drives in their original order: an unknown owner
+                // must still be refused before validating that owner's value.
+                foreach(var pair in excitations)
+                {
+                    if(!independentSources.Contains(pair.Key))
+                        throw new ArgumentException("AC excitation names no independent source: "+pair.Key);
+                    pair.Value.Validate();
+                }
             }
             // Ground and node numbering, identical to the DC path.
             int groundCount = 0; Net groundNet = null;
@@ -122,12 +130,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             index[groundNet.Id] = -1;
 
             var branches = new List<LabElement>();
+            // LabElement has reference identity. Keep the first row for a
+            // repeated instance, exactly as List.IndexOf did; owner identity
+            // is not sufficient because different branch instances can share it.
+            var branchIndices = new Dictionary<LabElement, int>();
             for (int i = 0; i < elements.Count; i++)
             {
                 LabElement e = elements[i];
                 if (e == null) continue;
                 if (e.Kind == ElementKind.VoltageSource || e.Kind == ElementKind.Inductor)
+                {
+                    if (!branchIndices.ContainsKey(e))
+                        branchIndices.Add(e, branches.Count);
                     branches.Add(e);
+                }
                 Touch(e.NetA, index, nodeNets, graph);
                 Touch(e.NetB, index, nodeNets, graph);
             }
@@ -185,7 +201,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
                     case ElementKind.Inductor:
                     {
-                        int br = nodeNets.Count + branches.IndexOf(e);
+                        int br = nodeNets.Count + branchIndices[e];
                         e.CheckRange(frequencyHz);
                         // Branch equation: vA − vB − jωL·i = 0
                         AcBranch(sys, index, e.NetA, e.NetB, br, 0.0, w * e.Primary.Typ);
@@ -194,7 +210,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
                     case ElementKind.VoltageSource:
                     {
-                        int br = nodeNets.Count + branches.IndexOf(e);
+                        int br = nodeNets.Count + branchIndices[e];
                         // Null excitation retains historical unit-voltage drives.
                         // An explicit map is independent of the configured DC value.
                         double rs=e.SeriesResistance?.Typ??0;
@@ -339,24 +355,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             int n = sys.Order;
             int m = 2 * n;
-            var a = new double[m, m];
             var b = new double[m];
-            for (int r = 0; r < n; r++)
-            {
-                for (int c = 0; c < n; c++)
-                {
-                    double re = sys.Real[r * n + c];
-                    double im = sys.Imaginary[r * n + c];
-                    a[r, c] = re;
-                    a[r, c + n] = -im;
-                    a[r + n, c] = im;
-                    a[r + n, c + n] = re;
-                }
-                b[r] = sys.BReal[r];
-                b[r + n] = sys.BImaginary[r];
-            }
+            Array.Copy(sys.BReal, 0, b, 0, n);
+            Array.Copy(sys.BImaginary, 0, b, n, n);
             var lu = new DenseLu(m);
-            lu.SetMatrix(a);
+            lu.SetComplexBlockMatrix(sys.Real, sys.Imaginary);
             lu.Factor();
             double[] x = lu.Solve(b);
             foreach(double value in x) if(!double.IsFinite(value)) throw new InvalidOperationException("Nonfinite AC response refused.");

@@ -19,33 +19,69 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 result = ThermalComplexSystem.Finite(result + derivative[row, col] * temperatures[col]);
             return result;
         }
+        // Frequency-independent data belongs to one sweep/validation call,
+        // never to a global cache or to the mutable retained report. Validate
+        // creates its own plan so edited retained thermal data is rechecked.
+        internal sealed class Plan
+        {
+            internal readonly Dictionary<Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId, int> StateIndex;
+            internal readonly int[] StateNodeRows;
+            internal readonly Complex[] Drive;
+            internal readonly double[] SurfaceDerivatives;
+            internal readonly double[,] Laplacian;
+            internal readonly MixedThermalLinearizationReport Local;
+            internal readonly ThermalModulationRequest Request;
+            internal Plan(MixedThermalLinearizationReport local, ThermalModulationRequest request)
+            {
+                Local = local;
+                Request = request;
+                int n = local.States.Count, m = local.Equilibrium.Nodes.Count;
+                StateIndex = new Dictionary<Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId, int>(n);
+                for (int i = 0; i < n; i++)
+                    StateIndex.Add(local.States[i].Component, i);
+                var nodeIndex = new Dictionary<Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId, int>(m);
+                var baseTemperatures = new List<double>(m);
+                for (int i = 0; i < m; i++)
+                {
+                    nodeIndex.Add(local.Equilibrium.Nodes[i].Component, i);
+                    baseTemperatures.Add(local.Equilibrium.FinalRows[i].SolvedKelvin);
+                }
+                Drive = new Complex[n];
+                foreach (var heat in request.Drives)
+                    Drive[StateIndex[heat.Owner]] = heat.PeakWatts;
+                StateNodeRows = new int[n];
+                for (int i = 0; i < n; i++)
+                    StateNodeRows[i] = nodeIndex[local.States[i].Component];
+                var surface = new ThermalSurfacePlan(local.Equilibrium.Nodes,
+                    local.Equilibrium.SurfaceBoundaries).AtTemperatures(baseTemperatures);
+                SurfaceDerivatives = new double[m];
+                for (int i = 0; i < m; i++)
+                    SurfaceDerivatives[i] = surface[i].DerivativeWattsPerKelvin;
+                Laplacian = new ThermalConductanceNetwork(local.Equilibrium.Nodes,
+                    local.Equilibrium.ThermalLinks).ConductanceLaplacian();
+            }
+        }
         internal static ThermalModulationPoint Point(MixedThermalLinearizationReport local, ThermalObservableDerivatives derivatives,
             ThermalModulationRequest request, double[,] stiffness, double frequency, System.Threading.CancellationToken token)
         {
+            return Point(new Plan(local, request), derivatives, stiffness, frequency, token);
+        }
+        internal static ThermalModulationPoint Point(Plan plan, ThermalObservableDerivatives derivatives,
+            double[,] stiffness, double frequency, System.Threading.CancellationToken token)
+        {
+            var local = plan.Local;
+            var request = plan.Request;
             int n = local.States.Count;
             int m = local.Equilibrium.Nodes.Count;
-            var stateIndex = new Dictionary<Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId, int>();
-            for (int i = 0; i < n; i++)
-                stateIndex.Add(local.States[i].Component, i);
-            var nodeIndex = new Dictionary<Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId, int>();
-            var baseTemperatures = new List<double>();
-            for (int i = 0; i < m; i++)
-            {
-                nodeIndex.Add(local.Equilibrium.Nodes[i].Component, i);
-                baseTemperatures.Add(local.Equilibrium.FinalRows[i].SolvedKelvin);
-            }
-            var drive = new Complex[n];
-            foreach (var heat in request.Drives)
-                drive[stateIndex[heat.Owner]] = heat.PeakWatts;
+            var drive = plan.Drive;
             var solver = new ThermalComplexSystem(stiffness, local.States, frequency);
             var impedance = solver.Inverse(token);
             var temperatures = solver.Solve(drive);
             var allTemperatures = new Complex[m];
             for (int i = 0; i < n; i++)
-                allTemperatures[nodeIndex[local.States[i].Component]] = temperatures[i];
-            var surface = new ThermalSurfacePlan(local.Equilibrium.Nodes, local.Equilibrium.SurfaceBoundaries).AtTemperatures(baseTemperatures);
-            var laplacian = new ThermalConductanceNetwork(local.Equilibrium.Nodes, local.Equilibrium.ThermalLinks).ConductanceLaplacian();
-            var nodes = new List<ThermalModulationNode>();
+                allTemperatures[plan.StateNodeRows[i]] = temperatures[i];
+            var laplacian = plan.Laplacian;
+            var nodes = new List<ThermalModulationNode>(m);
             double maximumResidual = 0;
             bool excursions = true;
             Complex output = Complex.Zero;
@@ -56,13 +92,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 token.ThrowIfCancellationRequested();
                 var node = local.Equilibrium.Nodes[row];
                 int state;
-                bool dynamic = stateIndex.TryGetValue(node.Component, out state);
+                bool dynamic = plan.StateIndex.TryGetValue(node.Component, out state);
                 Complex temperature = allTemperatures[row];
                 Complex external = dynamic ? drive[state] : Complex.Zero;
                 Complex power = Sum(derivatives.PowerWattsPerKelvin, row, temperatures);
                 Complex stored = dynamic ? Complex.ImaginaryOne * (2 * Math.PI * frequency * local.States[state].CapacityJoulesPerKelvin) * temperature : Complex.Zero;
                 Complex ambient = dynamic ? temperature / node.ThetaKelvinPerWatt : Complex.Zero;
-                Complex surfaceHeat = surface[row].DerivativeWattsPerKelvin * temperature;
+                Complex surfaceHeat = plan.SurfaceDerivatives[row] * temperature;
                 Complex conducted = Complex.Zero;
                 for (int col = 0; col < m; col++)
                     conducted = ThermalComplexSystem.Finite(conducted + laplacian[row, col] * allTemperatures[col]);

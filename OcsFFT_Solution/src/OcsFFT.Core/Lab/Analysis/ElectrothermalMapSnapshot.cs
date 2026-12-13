@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var graphCopy = new CircuitGraph();
             foreach (var net in graph.Nets)
                 graphCopy.AddNet(net.Id, net.IsGround);
-            var elements = new List<LabElement>();
+            var elements = new List<LabElement>(primitives.Count);
             var owners = new HashSet<ComponentInstanceId>();
             foreach (var element in primitives)
             {
@@ -30,7 +30,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 elements.Add(new LabElement(element.Owner, element.Kind, element.NetA, element.NetB,
                     element.Primary, element.Source, element.SeriesResistance));
             }
-            var diodeCopy = new List<DiodeElement>();
+            var diodeCopy = new List<DiodeElement>(diodes.Count);
+            var diodeOwners = new HashSet<ComponentInstanceId>();
             foreach (var diode in diodes)
             {
                 if (diode == null || !owners.Add(diode.Owner))
@@ -39,6 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Operating-map diode refers to undeclared terminal net.");
                 // Parameters are shared read-only by this analysis; no ValidWithin calls
                 // may be made on originals. Temperature lives in a fresh diode model.
+                diodeOwners.Add(diode.Owner);
                 var model = diode.Model;
                 diodeCopy.Add(new DiodeElement(diode.Owner, diode.Anode, diode.Cathode,
                     new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
@@ -52,17 +54,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Operating-map values changed during snapshot.");
                 valueCopy.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
             }
-            var specCopy = new List<DiodeThermalSpecification>();
+            var specCopy = new List<DiodeThermalSpecification>(specifications.Count);
             var specified = new HashSet<ComponentInstanceId>();
             foreach (var spec in specifications)
             {
                 if (spec == null || !specified.Add(spec.Component))
                     throw new ArgumentException("Operating-map snapshot has null/duplicate diode thermal specification.");
-                bool present = false;
-                foreach (var diode in diodeCopy)
-                    if (diode.Owner == spec.Component)
-                        present = true;
-                if (!present)
+                if (!diodeOwners.Contains(spec.Component))
                     throw new ArgumentException("Operating-map thermal specification names an absent diode.");
                 specCopy.Add(new DiodeThermalSpecification(spec.Component, spec.KelvinPerWatt,
                     spec.MinimumKelvin, spec.MaximumKelvin, spec.Basis));
