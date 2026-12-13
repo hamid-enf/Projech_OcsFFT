@@ -6,6 +6,27 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private ScrollViewer _wireEditorHost;
+        private void ShowInstrumentLeadSelection(string identity)
+        {
+            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            _selectedJumperId=null;
+            InlineWireEditor.Visibility=Visibility.Collapsed;
+            CompactWireSelection.Visibility=Visibility.Collapsed;
+            SelectionLine.Text="Selected lead "+identity+" · choose a free breadboard hole; Esc or empty space cancels without unplugging.";
+        }
+        private void DismissWorkbenchPanels()
+        {
+            CancelScopeAttachment(); CancelGeneratorAttachment(); CancelSupplyAttachment();
+            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            HideStudioPanel();
+            InlineWireEditor.Visibility=Visibility.Collapsed;
+            CompactWireSelection.Visibility=Visibility.Collapsed;
+            _selectedJumperId=null; _selectedBenchInstrument=null;
+            _lastPicked=default(Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId);
+            _lastPin=default(Enf.OcsFFT.Core.Lab.Domain.PinId);
+            SelectionLine.Text="No selection · panels minimized. Select an instrument body to reopen its controls.";
+            LabViewport.Focus();
+        }
         private void OnEditSelectedWire(object sender,RoutedEventArgs e)
         {
             LabLogOperation();

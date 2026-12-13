@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation(); ArmSupplyTip(SupplyChannelNumber,(sender as Button)?.Tag as string=="p"); }
         private void ArmSupplyTip(int channel,bool positive)
         {
+            OnHideWorkspaceDock(this,new RoutedEventArgs());
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs());
             CancelWireToolPath(); _wireBendEditMode=false;
             if(WireBendEditButton!=null)
@@ -128,8 +129,11 @@ namespace Enf.OcsFFT.App.Views
         private void SelectSupplyHit(string identity)
         {
             _selectedBenchInstrument="$supply";
-            OnOpenSupplyEditor(this,new RoutedEventArgs());
+
             var parts=identity.Split(':');
+            if(parts.Length==1||parts.Length==3&&parts[1]=="edit") OnOpenSupplyEditor(this,new RoutedEventArgs());
+            else ShowInstrumentLeadSelection(identity);
+
             if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
             { CancelSupplyAttachment(); SupplyChannelCombo.SelectedIndex=selected-1; ShowSupplyChannel(); return; }
             if(parts.Length==1) CancelSupplyAttachment();

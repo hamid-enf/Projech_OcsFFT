@@ -19,9 +19,9 @@ namespace Enf.OcsFFT.Core
             var a=new NetId("a"); var b=new NetId("b"); var c=new NetId("c"); var d=new NetId("d");
             graph.AddNet(a,true); graph.AddNet(b,false); graph.AddNet(c,false); graph.AddNet(d,false);
             var elements=new List<LabElement> {
-                new LabElement(new ComponentInstanceId("v1"),ElementKind.VoltageSource,b,a,P("V","V",5)),
+                new LabElement(new ComponentInstanceId("v1"),ElementKind.VoltageSource,b,a,null,source:P("V","V",5)),
                 new LabElement(new ComponentInstanceId("r1"),ElementKind.Resistor,b,a,P("R","ohm",100)),
-                new LabElement(new ComponentInstanceId("v2"),ElementKind.VoltageSource,d,c,P("V","V",3)),
+                new LabElement(new ComponentInstanceId("v2"),ElementKind.VoltageSource,d,c,null,source:P("V","V",3)),
                 new LabElement(new ComponentInstanceId("r2"),ElementKind.Resistor,d,c,P("R","ohm",200))};
             string description; var prepared=BenchReference.Prepare(graph,null,null,out description);
             var op=DcAnalysis.OperatingPoint(prepared,elements,null);

@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 bool active=false; foreach(var c in generator.Channels) active|=c.Connected&&c.Settings.Enabled;
                 if(!active) return new TransientResult {FailureDetail="Enable a generator channel and connect both its tips."};
-                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,generator,supply,null,stepSeconds,durationSeconds,20001,thermal,storage:storage);
+                var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,null,stepSeconds,durationSeconds,20001,thermal,storage:storage);
                 DcPowerSupply finalSupply; return plan.Run(out finalSupply);
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)

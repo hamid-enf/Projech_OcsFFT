@@ -1680,3 +1680,38 @@ closing an unrelated scope, generator or report dock. Selection changes collapse
 the inline editor and refresh ID, role, resistance and endpoints. Delete/dismiss
 retain the compact selection actions. Source-only XML/tree-sitter/layout checks
 and diff whitespace checks passed; no build or executable UI test was run.
+
+## Owner report: 5710 passed / 7 failed; instrument lead dock follow-up
+
+The earlier selection change covered breadboard jumpers, not instrument lead
+identities ($scope:N:p/g, $generator:N:p/n, $supply:N:p/n). Those selectors
+unconditionally opened the instrument editor before arming a lead. Arming then
+hid the editor content, leaving the wide dock shell blank.
+
+Changes:
+- Instrument body/channel-edit hits still explicitly open controls; lead hits
+  dismiss the dock and arm the existing attachment gesture without opening it.
+- Arming a lead from a front-panel button also dismisses the entire dock shell.
+- Ordinary jumper selection dismisses previously open instrument docks too.
+- An unmodified left click on empty viewport space is handled before armed
+  probe handlers: cancel pending instrument attachment without unplugging,
+  dismiss dock/studio/inline selection UI, clear selection, restore viewport
+  focus. Active wire-path/bend authoring retains its empty-space editing gesture;
+  Ctrl-zoom and orbit/pan retain navigation behavior.
+
+Reported failures addressed in source:
+- GeneratorNetwork.Run is again strict fixed-step Create, not CreateLive:
+  undersampling is refused. Interactive Runtime still uses CreateLive and
+  refines the requested maximum instead of retuning source frequency.
+- Two new independent-domain test voltage sources now provide the source
+  constructor argument, rather than mistakenly supplying a passive primary.
+- Five borrowed-buffer parity checks now retain byte-for-byte waveform and
+  measurement CSV parity and compare EVERY legacy metadata property unchanged.
+  They separately check the additive topology/timeline/step/time-anchor fields;
+  additional provenance is not mistaken for a buffer optimization regression.
+
+No executable evidence was generated. Changed C# syntax parsed; member and
+out/definite-assignment source scans completed across 1323 files; whitespace
+check passed. Owner results above are the latest runtime evidence, not a pass
+claim for these changes. The overall 10,000-useful-line floor and broader exit
+conditions remain unmet.

@@ -113,6 +113,7 @@ namespace Enf.OcsFFT.App.Views
         { _generatorTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }
         private void ArmGeneratorTip(int number,bool positive)
         {
+            OnHideWorkspaceDock(this,new RoutedEventArgs());
             CancelSupplyAttachment();
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs()); CancelWireToolPath(); _wireBendEditMode=false;
             GeneratorEditorPanel.Visibility=Visibility.Collapsed;
@@ -127,7 +128,10 @@ namespace Enf.OcsFFT.App.Views
         private void SelectGeneratorHit(string identity)
         {
             _selectedBenchInstrument="$generator";
-            OnOpenGeneratorEditor(this,new RoutedEventArgs()); var parts=identity.Split(':');
+            var parts=identity.Split(':');
+            if(parts.Length==1||parts.Length==3&&parts[1]=="edit") OnOpenGeneratorEditor(this,new RoutedEventArgs());
+            else ShowInstrumentLeadSelection(identity);
+
             if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
             { CancelGeneratorAttachment(); GeneratorChannelCombo.SelectedIndex=selected-1; ShowGeneratorChannel(); return; }
             if(parts.Length==3&&int.TryParse(parts[1],out int channel)&&channel>=1&&channel<=4)

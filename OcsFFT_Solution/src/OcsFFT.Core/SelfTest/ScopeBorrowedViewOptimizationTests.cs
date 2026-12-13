@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using Enf.OcsFFT.Core.Lab.Solver;
 namespace Enf.OcsFFT.Core
 {
@@ -22,8 +23,8 @@ namespace Enf.OcsFFT.Core
                         Compare(ScopeMeasurements.Measure(frame,1,a,b),LegacyScopeMeasurements.Measure(frame,1,a,b));
                 var actual=ScopeCaptureExport.Create(frame,end*.143,end*.817);
                 var expected=LegacyScopeCaptureExport.Create(frame,end*.143,end*.817);
-                SelfTestHost.Check(actual.WaveformCsv==expected.WaveformCsv&&actual.MeasurementsCsv==expected.MeasurementsCsv&&actual.MetadataJson==expected.MetadataJson,
-                    "scope borrowed buffers: original CSV and metadata retained byte-for-byte");
+                SelfTestHost.Check(actual.WaveformCsv==expected.WaveformCsv&&actual.MeasurementsCsv==expected.MeasurementsCsv&&PreservesLegacyMetadata(actual.MetadataJson,expected.MetadataJson),
+                    "scope borrowed buffers: original CSV retained byte-for-byte and legacy metadata fields preserved");
                 var mutableTime=frame.Time; var mutableSamples=trace.Samples;
                 double retainedTime=frame.TimeSpan[0],retainedSample=trace.SampleSpan[0];
                 mutableTime[0]=99; mutableSamples[0]=99; time[0]=100; samples[0]=100;
@@ -36,6 +37,22 @@ namespace Enf.OcsFFT.Core
                 var t=new[]{0.0,.1,.3,1.0};
                 var frame=new ScopeFrame("scale parity",t,new[]{new ScopeTrace(1,t,new[]{level,level,level,level})});
                 Compare(ScopeMeasurements.Measure(frame,1,.05,.4),LegacyScopeMeasurements.Measure(frame,1,.05,.4));
+            }
+        }
+        private static bool PreservesLegacyMetadata(string actual,string expected)
+        {
+            using(var current=JsonDocument.Parse(actual))
+            using(var legacy=JsonDocument.Parse(expected))
+            {
+                foreach(var field in legacy.RootElement.EnumerateObject())
+                {
+                    JsonElement value;
+                    if(!current.RootElement.TryGetProperty(field.Name,out value)||value.GetRawText()!=field.Value.GetRawText()) return false;
+                }
+                return current.RootElement.GetProperty("inputTopology").GetInt32()==0
+                    &&current.RootElement.GetProperty("sourceTimeline").ValueKind==JsonValueKind.Null
+                    &&current.RootElement.GetProperty("internalStepSeconds").ValueKind==JsonValueKind.Null
+                    &&current.RootElement.GetProperty("timeAnchor").GetString()=="trigger or untriggered display anchor";
             }
         }
         private static void Compare(ScopeWindowMeasurement a,ScopeWindowMeasurement b)

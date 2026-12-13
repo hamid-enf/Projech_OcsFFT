@@ -95,6 +95,13 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 return;
             }
+            // Handle empty space before armed lead handlers can consume it.
+            // A background click dismisses UI, never disconnects an instrument.
+            if(!_wireToolMode&&!_wireBendEditMode&&!_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight)).Hit)
+            {
+                DismissWorkbenchPanels(); _workbenchGesture=WorkbenchGesture.None;
+                e.Handled=true; return;
+            }
             if(_scopeTipChannel!=0)
             { HandleScopeTipClick(point); e.Handled=true; return; }
             if(_generatorTipChannel!=0)
