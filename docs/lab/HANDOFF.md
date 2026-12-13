@@ -2592,3 +2592,12 @@ and parsed). Conservative useful-production-added-C# proxy is 1,000 after
 excluding tests/docs/XAML/comments/blanks/imports/brace-only lines. This is not
 compilation, runtime/numerical/graphics/performance evidence or original-scope
 readiness. Owner-run combined validation remains absent.
+
+Post-fc016ac source review: preserved exact declared constant-power equilibrium
+explicitly, avoiding drift or a fake analytic storage increment from independently
+rounded heating/cooling terms. Added unexecuted fixtures for that equilibrium and
+for a finite temperature/storage update with unrepresentable total input/ambient
+heat; nullable sums and counters must not become zero. Final explicit member scan
+again covered 1,433 non-bin/obj sources with 16 global findings and zero on all
+20 changed C# paths from 55be2f8. Parser and definite-assignment source scans also
+passed for the follow-up. No executable validation or readiness claim.

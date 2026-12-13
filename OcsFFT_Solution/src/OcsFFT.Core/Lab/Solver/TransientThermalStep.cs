@@ -75,6 +75,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             double ambient=releasedInitial+ThermalRelaxationMath.ProductQuotient(power,h,meanRise,1);
             double storage=retainedInput-releasedInitial;
+            double equilibriumRise=power*ThermalResistanceKelvinPerWatt;
+            if(double.IsFinite(equilibriumRise)&&equilibriumRise==before-AmbientCelsius)
+            { storage=0; ambient=input; }
             double rounded=ThermalRelaxationMath.ProductQuotient(after-before,ThermalCapacityJoulesPerKelvin,1,1);
             HeldInputEnergyJoules=Finite(input);
             AnalyticHeldInputStorageChangeJoules=Finite(storage);

@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core
         internal static void Run()
         {
             ConstantInputAccounting(); SplitTemperatureLaw(); PauseCancellationAndFault();
-            RecentHistoryAndQuery(); PinnedArchives(); StableThermalKernels(); RoundingDisclosure(); SignedAmbientTransfer();
+            RecentHistoryAndQuery(); PinnedArchives(); StableThermalKernels(); RoundingDisclosure(); SignedAmbientTransfer(); UnrepresentableHeatAndEquilibrium();
         }
         private static void ConstantInputAccounting()
         {
@@ -128,6 +128,26 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(ordinary.Advance(25,25,1,0)==25&&Near(ordinary.Advance(125,25,0,1),25+100/Math.E),
                 "thermal kernel: zero physical duration changes no temperature and unpowered mass cools toward its ambient datum");
         }
+        private static void UnrepresentableHeatAndEquilibrium()
+        {
+            var model=new ResistorThermalModel(P("theta","K/W",1e-300),P("capacity","J/K",1e300),P("ceiling","degC",200));
+            var binding=new ResistorThermalBinding(R,R,P("R","ohm",100),P("tcr","1/K",0),model,25);
+            double end=1e100,after=model.Advance(25,25,1e300,end);
+            var interval=new TransientThermalInterval(binding,0,end,25,after,1e300,100,null);
+            var step=new TransientThermalStep(0,end,new[]{interval});
+            var ledger=new TransientThermalLedger(null,step);
+            SelfTestHost.Check(!interval.HeldInputEnergyJoules.HasValue&&interval.AnalyticHeldInputStorageChangeJoules.HasValue
+                &&!step.HeldInputEnergyJoules.HasValue&&!ledger.KnownHeldInputEnergyJoules.HasValue
+                &&ledger.IncompleteMassIntervalCount==1&&ledger.Masses[0].UnavailableInputTermCount==1,
+                "thermal evidence: unrepresentable input heat remains unavailable with counters, never a zero-energy term or fabricated finite total");
+            var ordinary=Binding();
+            double steady=ordinary.Model.Advance(125,25,1,.1);
+            var equilibrium=new TransientThermalInterval(ordinary,0,.1,125,steady,1,100,.1);
+            SelfTestHost.Check(steady==125&&equilibrium.AnalyticHeldInputStorageChangeJoules==0
+                &&Near(equilibrium.AnalyticAmbientHeatJoules.Value,.1)&&!equilibrium.AnalyticIncrementSurvivesButTemperatureUnchanged,
+                "thermal kernel: exact declared constant-power equilibrium neither drifts from separately rounded increments nor invents stored heating");
+        }
+
         private static void SignedAmbientTransfer()
         {
             var binding=Binding();

@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Combine the small cooling/heating increments before adding the
             // large absolute temperature; neither term should round away first.
             double next=x<=1?temperature+(cooling+heating):ambient+(temperature-ambient)*Math.Exp(-x)+heating;
+            double equilibriumRise=watts*Resistance.Typ;
+            if(double.IsFinite(equilibriumRise)&&equilibriumRise==temperature-ambient) next=temperature;
             if(!double.IsFinite(next)||next>MaximumCelsius.Typ||next<=-273.15)
                 throw new InvalidOperationException("Resistor thermal model temperature range exceeded; no damage/failure law is implemented.");
             return next;
