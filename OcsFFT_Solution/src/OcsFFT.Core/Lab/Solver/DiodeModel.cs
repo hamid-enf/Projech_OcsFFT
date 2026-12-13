@@ -72,6 +72,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                           ParameterSpec seriesResistance, double temperatureKelvin,
                           double referenceTemperatureKelvin = 300.0,JunctionExtension extension=null)
         {
+            if(extension?.Rgb!=null)
+                throw new ArgumentException("Four-terminal RGB cannot be evaluated as one diode; compile independent color/common branches first.");
             if (saturationCurrent == null)
                 throw new ArgumentNullException(nameof(saturationCurrent));
             if (!(saturationCurrent.Typ > 0.0))

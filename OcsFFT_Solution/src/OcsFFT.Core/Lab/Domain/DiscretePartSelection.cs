@@ -53,7 +53,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             text.Append("Body L×W×H: ").Append(Mm(f.BodyLengthM)).Append(" × ").Append(Mm(f.BodyWidthM)).Append(" × ").Append(Mm(f.BodyHeightM)).AppendLine(" mm");
             text.Append("Placement pin pitch: ").Append(Mm(f.PinPitchM)).Append(" mm; illustrative lead diameter: ").Append(Mm(f.LeadDiameterM)).AppendLine(" mm");
             text.AppendLine("These are declared generic geometry dimensions, not a manufacturer's toleranced mechanical envelope or guaranteed footprint. The same footprint drives body, leads and insertion checks.");
-            if(template.IsDiode)
+            if(RgbLedModel.IsDefinition(template.Definition.Value))
+            {
+                text.AppendLine(template.NewValue().Junction.Rgb.Describe());
+                text.AppendLine("Independent branch models are compiled from all connected color/common nets, not the first pair of pins.");
+            }
+            else if(template.IsDiode)
             {
                 text.Append("Forward Is: ").Append(N(template.Default.Typ)).AppendLine(" A");
                 text.Append("Emission n: ").AppendLine(N(template.DiodeEmission.Typ));
@@ -78,7 +83,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 text.AppendLine("Polarity/damage, power/voltage/current limits, nonlinear bias/saturation and thermal behavior are not inferred solely from a body style. Existing explicit model controls remain separate.");
             }
             text.AppendLine();
-            text.AppendLine("Selecting a model returns the existing supported two-terminal template to the normal placement transaction. It does not create a project component until placement succeeds. Cancel does not alter the graph, value map, physical seats, accepted history or source settings.");
+            text.AppendLine("Selecting a model returns the existing explicitly supported terminal topology to the normal placement transaction. It does not create a project component until placement succeeds. Cancel does not alter the graph, value map, physical seats, accepted history or source settings.");
             return text.ToString();
         }
         private static string Mm(double metres)

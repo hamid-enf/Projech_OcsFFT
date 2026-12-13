@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.App.Views
                 if(depletion!=null) depletion=new JunctionDepletionModel(Parameter(depletion.ZeroBiasCapacitance),Parameter(depletion.JunctionPotential),
                     Parameter(depletion.Grading),Parameter(depletion.MinimumVoltage),Parameter(depletion.MaximumFrequency));
                 var result=new JunctionExtension(Parameter(_original.BreakdownVoltage),Parameter(_original.BreakdownCurrent),Parameter(_original.BreakdownSlope),
-                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion);
+                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb);
                 if(_optical.IsChecked==true)
                 {
                     double watts=Number("watts"),responsivity=Number("responsivity");

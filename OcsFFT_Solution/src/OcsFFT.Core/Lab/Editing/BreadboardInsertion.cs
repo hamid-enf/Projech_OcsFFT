@@ -11,11 +11,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public Placement Placement;
         public BreadboardContactLocation First, Second;
         public bool ShuntsComponent;
+        public BreadboardContactLocation[] LeadContacts;
+        public IReadOnlyList<BreadboardContactLocation> Contacts => LeadContacts??new[]{First,Second};
     }
 
     /// <summary>Footprint-aware, board-aware two-terminal insertion. Planning
     /// does not mutate any document state. Commit seats both leads or neither.</summary>
-    public static class BreadboardInsertion
+    public static partial class BreadboardInsertion
     {
         public static EditResult Plan(CircuitGraph graph,
             IDictionary<ComponentInstanceId,Placement> placements, BreadboardWorkspace workspace,
@@ -25,6 +27,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             plan = null;
             ComponentInstance component = graph.Component(owner);
             PartTemplate template = component == null ? null : PartLibrary.Resolve(component,values);
+            if(template!=null&&component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))
+                return PlanInline(graph,placements,workspace,seats,owner,proposed,out plan,supply,generator,scope,values);
             if (template == null || template.Footprint == null || component.Pins.Count != 2)
                 return EditResult.Refused("This component has no supported two-lead footprint.","");
             foreach (PinDefinition pin in component.Pins)
@@ -156,7 +160,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     double x,y,z; board.LocalToWorld(hole.X+half*Math.Cos(angle),hole.Y+half*Math.Sin(angle),0,out x,out y,out z);
                     var pose=new Placement(x,y,z,angle+board.Placement.RotationRadians);
                     if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner,values)
-                        ||!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope)) continue;
+                        ||(component.Pins.Count==2&&!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope))) continue;
                     BreadboardInsertionPlan candidate;
                     var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope,values);
                     if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent) { plan=candidate; return true; }
@@ -192,10 +196,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 return EditResult.Refused("Both leads would share continuous copper and shunt the component.",
                     "Explicitly confirm this short-circuit experiment or choose different strips.");
             ComponentInstance component=graph.Component(owner);
-            var pins=new[]{PinId.Of(owner,component.Pins[0].Name),PinId.Of(owner,component.Pins[1].Name)};
-            var oldNets=new[]{graph.NetOf(pins[0]),graph.NetOf(pins[1])};
-            var oldSeats=new BreadboardContactLocation?[2];
-            for(int i=0;i<2;i++)
+            var pins=new PinId[component.Pins.Count];
+            var oldNets=new NetId[pins.Length];
+            for(int i=0;i<pins.Length;i++) { pins[i]=PinId.Of(owner,component.Pins[i].Name); oldNets[i]=graph.NetOf(pins[i]); }
+            if(plan.Contacts.Count!=pins.Length) return EditResult.Refused("Insertion plan has the wrong lead count.","Replan the complete package.");
+            var oldSeats=new BreadboardContactLocation?[pins.Length];
+            for(int i=0;i<pins.Length;i++)
             { BreadboardContactLocation location; if(seats.TryGet(pins[i],out location)) oldSeats[i]=location; }
             var created=new List<NetId>();
             Placement oldPlacement;
@@ -203,7 +209,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             BoardId oldMount; bool hadMount=workspace.TryGetMount(owner,out oldMount);
             try
             {
-                for(int i=0;i<2;i++)
+                for(int i=0;i<pins.Length;i++)
                     if(oldNets[i].IsEmpty)
                     {
                         int suffix=1; NetId node;
@@ -211,12 +217,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                         while(graph.Net(node)!=null);
                         graph.AddNet(node,false); created.Add(node); graph.Connect(pins[i],node);
                     }
-                seats.Seat(pins[0],plan.First); seats.Seat(pins[1],plan.Second);
+                for(int i=0;i<pins.Length;i++) seats.Seat(pins[i],plan.Contacts[i]);
                 placements[owner]=plan.Placement; workspace.Mount(owner,plan.Board);
             }
             catch
             {
-                for(int i=0;i<2;i++)
+                for(int i=0;i<pins.Length;i++)
                 {
                     graph.Disconnect(pins[i]); if(!oldNets[i].IsEmpty) graph.Connect(pins[i],oldNets[i]);
                     seats.Unseat(pins[i]); if(oldSeats[i].HasValue) seats.Seat(pins[i],oldSeats[i].Value);
@@ -226,7 +232,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if(hadMount) workspace.Mount(owner,oldMount); else workspace.Unmount(owner);
                 throw;
             }
-            return EditResult.Done("Seated both leads in "+plan.Board+". Contacts are part of the electrical model.");
+            return EditResult.Done("Seated all "+pins.Length+" leads in "+plan.Board+". Contacts are part of the electrical model.");
         }
     }
 }

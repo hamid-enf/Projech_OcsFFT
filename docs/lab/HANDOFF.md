@@ -3134,3 +3134,25 @@ diff whitespace clean. No build, executable tests, CI or static_checks.py.
 Commercial qualification, independent bare SMD mounting, coupled/common-mode/
 multiwinding magnetics, RGB, PIN carrier dynamics and reverse recovery remain
 unfinished. This checkpoint is not full-scope completion or runtime readiness.
+
+## RGB continuation checkpoint (2026-12-06; not full-scope completion)
+
+Implemented four-pin common-anode/common-cathode RGB topology through library,
+compiler, insertion/rollback, saved-seat validation, schema-30 attributed values,
+3D geometry, independent accepted-current display and right-panel configuration.
+Added explicit three-color law/load previews, four-terminal incremental stamps,
+accepted endpoint CSV and read-only retained-knot reconstruction/export.
+
+Authored/registered RgbLedTests cover branch orientation and open pins, solved
+three-resistor DC fixture, scalar fixture residuals, matrix KCL/gauge invariance,
+accepted/stale endpoint evidence, strict nested persistence and all-four-pin
+occupancy/atomic physical insertion/seat-map roundtrip. They are NOT executed.
+Source checks only: changed C# parse trees and XAML XML inspected, no changed
+member-model findings (17 elsewhere), definite-assignment scan clean. No build,
+CI, executable tests or tools/static_checks.py was run. These checks do not
+establish compilation, WPF appearance or runtime correctness.
+
+Still incomplete: coupled/multiwinding/common-mode magnetics, PIN carrier-lifetime
+and reverse-recovery physics, manufacturer-qualified coefficients/examples and
+full integrated owner acceptance. RGB optical/thermal calibration is not present.
+Do not interpret this checkpoint or the production line count as readiness.

@@ -1218,7 +1218,14 @@ namespace Enf.OcsFFT.App.Views
                 sourceDefinition=picker.SelectedSourceDefinition;
             }
             PartValue configured=sourceDefinition==null?template.NewValue():sourceDefinition.CreateValue();
-            if(template.IsDiode&&sourceDefinition==null)
+            if(RgbLedModel.IsDefinition(template.Definition.Value)&&sourceDefinition==null)
+            {
+                var rgbEditor=new RgbLedEditorWindow(template) {Owner=this};
+                rgbEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(rgbEditor.ShowDialog()!=true||rgbEditor.ConfiguredValue==null) return;
+                configured=rgbEditor.ConfiguredValue;
+            }
+            else if(template.IsDiode&&sourceDefinition==null)
             {
                 var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};
                 diodeEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
@@ -1338,7 +1345,7 @@ namespace Enf.OcsFFT.App.Views
                 + (spec == null ? "no parameter" : spec.Name);
             if (spec == null) { ValueBox.IsEnabled = false; return; }
 
-            ValueSymbol.Text = spec.Name;
+            ValueSymbol.Text = value.Junction?.Rgb!=null?"Red "+spec.Name:spec.Name;
             ValueUnit.Text = spec.Unit;
             ValueBox.IsEnabled = true;
             // Typ, not the midpoint of min/max: the typ is the number the
@@ -1490,7 +1497,7 @@ namespace Enf.OcsFFT.App.Views
 
             RebuildElements();
             ShowValue(_lastPicked);
-            DiodeModelNote.Text = "Applied n=" + FormatValue(emission)
+            DiodeModelNote.Text = (value.Junction?.Rgb!=null?"Red channel only; green/blue are in RGB channel parameters. ":"")+"Applied n=" + FormatValue(emission)
                 + ", Rs=" + FormatValue(seriesResistance) + " Ω. Re-run the analysis.";
             StatusLine.Text = "Updated the Shockley junction model for " + part.Reference + ".";
         }

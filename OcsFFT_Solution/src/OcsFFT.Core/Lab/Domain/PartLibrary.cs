@@ -50,7 +50,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         SmdMoldedCarrier = 21,
         SmdShieldedCarrier = 22,
         SupercapModule = 23,
-        RadialFilmCylinder = 24
+        RadialFilmCylinder = 24,
+        RgbLedRadial = 25
     }
 
     /// <summary>
@@ -151,8 +152,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
             if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
             if (defaultValue == null) throw new ArgumentNullException(nameof(defaultValue));
-            if (pins == null || pins.Count != 2)
-                throw new ArgumentException("the current circuit solver supports exactly two terminals", nameof(pins));
+            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))))
+                throw new ArgumentException("Only two-terminal parts or the explicit four-pin RGB topology are supported", nameof(pins));
             if (isDiode && diodeEmission == null)
                 throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));
 

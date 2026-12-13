@@ -205,11 +205,14 @@ namespace Enf.OcsFFT.App.Views
                 PreviewLine(cx-pitch/2,cy,cx+pitch/2,cy,Brushes.Silver,Math.Max(1,f.LeadDiameterM*scale));
             else
             {
-                PreviewLine(cx-pitch/2,cy,cx-pitch/2,155,Brushes.Silver,Math.Max(1,f.LeadDiameterM*scale));
-                PreviewLine(cx+pitch/2,cy,cx+pitch/2,155,Brushes.Silver,Math.Max(1,f.LeadDiameterM*scale));
+                for(int i=0;i<template.Pins.Count;i++)
+                {
+                    double x=cx+((double)i/(template.Pins.Count-1)-.5)*pitch;
+                    PreviewLine(x,cy,x,155,Brushes.Silver,Math.Max(1,f.LeadDiameterM*scale));
+                }
             }
             var profile=DiscreteLibraryProfiles.Find(template.Definition.Value);
-            bool rounded=f.Style==FootprintStyle.RadialDisc||f.Style==FootprintStyle.RadialBead||f.Style==FootprintStyle.Toroid||f.Style==FootprintStyle.LedRadial;
+            bool rounded=f.Style==FootprintStyle.RadialDisc||f.Style==FootprintStyle.RadialBead||f.Style==FootprintStyle.Toroid||f.Style==FootprintStyle.LedRadial||f.Style==FootprintStyle.RgbLedRadial;
             Shape body=rounded?(Shape)new Ellipse():new Rectangle {RadiusX=f.Style==FootprintStyle.Axial?6:2,RadiusY=f.Style==FootprintStyle.Axial?6:2};
             body.Width=w;
             body.Height=h;
@@ -230,8 +233,15 @@ namespace Enf.OcsFFT.App.Views
                 PreviewLine(cx+w*.28,cy-h*.45,cx+w*.28,cy+h*.45,Brushes.LightGray,Math.Max(2,w*.06));
             if(profile?.Polarized==true&&!template.IsDiode)
                 PreviewLabel(cx-w*.35,cy-h*.35,"+",Brushes.Black);
+            if(template.Pins.Count==4)
+            {
+                for(int i=0;i<4;i++) PreviewLabel(cx+((double)i/3-.5)*pitch-12,164,new[]{"R","COM","G","B"}[i],Brushes.Gainsboro);
+            }
+            else
+            {
             PreviewLabel(cx-pitch/2-14,164,template.IsDiode&&!symmetric?"1 A":profile?.Polarized==true?"1 +":"1",Brushes.Gainsboro);
             PreviewLabel(cx+pitch/2-12,164,template.IsDiode&&!symmetric?"2 K":profile?.Polarized==true?"2 −":"2",Brushes.Gainsboro);
+            }
             PreviewLabel(10,190,"Generic illustration · declared body "+Mm(f.BodyLengthM)+" × "+Mm(f.BodyWidthM)+" × "+Mm(f.BodyHeightM)+" mm; pitch "+Mm(f.PinPitchM)+" mm",Brushes.LightSteelBlue);
         }
         private static Brush PreviewColour(PartTemplate template,DiscreteLibraryProfile profile)

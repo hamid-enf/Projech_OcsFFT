@@ -287,14 +287,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
 
                 PartTemplate template = PartLibrary.Resolve(component,values);
-                if (template == null || template.Footprint == null || component.Pins.Count != 2)
+                if (template == null || template.Footprint == null || (component.Pins.Count != 2&&!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))))
                 {
                     problems.Add(new GraphProblem
                     {
                         Severity = "error",
                         Object = seat.Pin.ToString(),
-                        Detail = "has a physical breadboard seat but no supported two-terminal package footprint.",
-                        Remedy = "Use a modeled two-terminal through-hole package before seating this pin."
+                        Detail = "has a physical breadboard seat but no supported complete physical-terminal package footprint.",
+                        Remedy = "Use an explicitly modeled two-terminal or four-pin RGB package before seating this pin."
                     });
                     continue;
                 }

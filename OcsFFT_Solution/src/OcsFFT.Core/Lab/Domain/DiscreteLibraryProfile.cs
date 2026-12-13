@@ -92,7 +92,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool symmetric=DefinitionId=="diode.tvs.bidirectional.educational";
             string first=IsDiode&&!symmetric?"anode":Polarized?"positive":"1";
             string second=IsDiode&&!symmetric?"cathode":Polarized?"negative":"2";
-            var pins=new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
+            var pins=RgbLedModel.IsDefinition(DefinitionId)?new[] {
+                new PinDefinition("red",PinElectricalType.Passive,1),new PinDefinition("common",PinElectricalType.Passive,2),
+                new PinDefinition("green",PinElectricalType.Passive,3),new PinDefinition("blue",PinElectricalType.Passive,4)}:
+                new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
             var primary=IsDiode?ParameterSpec.Exact("Is",unit,Nominal,provenance):ParameterSpec.Symmetric(symbol,unit,Nominal,TolerancePct,provenance);
             return new PartTemplate(new ComponentDefinitionId(DefinitionId),Technology+" · GENERIC",symbol,unit,primary,false,Kind,symbol,pins,
                 IsDiode?PartCategory.Semiconductors:PartCategory.Passives,Footprint,IsDiode,
@@ -104,7 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             return Technology+"\n"+Description+"\n"+EvidenceLabel+"\n"+Limitations
                 +"\nPackage is an explicitly generic dimensional illustration, not an IEC/JEDEC qualification, manufacturer mechanical drawing or certified lead-form recommendation."
-                +"\nPolarity: "+(Polarized||IsDiode?"pin 1 positive/anode, pin 2 negative/cathode":"non-polarized")
+                +"\nPolarity: "+(RgbLedModel.IsDefinition(DefinitionId)?"red / common / green / blue; polarity fixed by common-anode or common-cathode definition":Polarized||IsDiode?"pin 1 positive/anode, pin 2 negative/cathode":"non-polarized")
                 +". A generic label must never be exported as an exact manufacturer ordering code.";
         }
         public override string ToString() { return Technology+" [generic]"; }

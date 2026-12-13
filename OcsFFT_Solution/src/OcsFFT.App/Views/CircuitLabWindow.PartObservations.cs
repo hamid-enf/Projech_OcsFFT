@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.App.Views
                 foreach(double value in voltage) minimum=Math.Min(minimum,value);
                 if(minimum<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · change orientation or use ceramic for bipolar AC; breakdown/damage NOT modelled. ");
             }
+            AppendRgbObservations(messages,run);
             PartOperatingText.Text=messages.Length==0?"":messages.ToString();
         }
         private void UpdatePartObservations(OperatingPointResult op,IList<LabElement> originalElements)
@@ -49,7 +50,38 @@ namespace Enf.OcsFFT.App.Views
                 double voltage=op.VoltageBetween(_graph.NetOf(PinId.Of(component.Id,component.Pins[0].Name)),_graph.NetOf(PinId.Of(component.Id,component.Pins[1].Name)));
                 if(voltage<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · polarity must be corrected; no damage simulation. ");
             }
+            AppendRgbObservations(messages,op);
             PartOperatingText.Text=messages.ToString();
+        }
+        private void AppendRgbObservations(StringBuilder messages,TransientResult run)
+        {
+            foreach(var component in _graph.Components) if(RgbLedModel.IsDefinition(component.Definition.Value))
+            {
+                try
+                {
+                    var value=_values.TryGet(component.Id,out var configured)?configured:PartLibrary.Resolve(component,_values).NewValue();
+                    Enf.OcsFFT.Core.Lab.Analysis.RgbTerminalBinding.Create(_graph,component,value).ValidateAcceptedEndpoint(run);
+                    var observation=RgbLedObservation.FromTransient(component.Id,value,run);
+                    _scene.SetRgbObservation(component.Id,observation); messages.AppendLine(observation.Describe());
+                }
+                catch(ArgumentException ex) { _scene.SetRgbObservation(component.Id,null); messages.Append(component.Reference).Append(": RGB observation unavailable: ").AppendLine(ex.Message); }
+                catch(InvalidOperationException ex) { _scene.SetRgbObservation(component.Id,null); messages.Append(component.Reference).Append(": RGB model refused: ").AppendLine(ex.Message); }
+            }
+        }
+        private void AppendRgbObservations(StringBuilder messages,OperatingPointResult point)
+        {
+            foreach(var component in _graph.Components) if(RgbLedModel.IsDefinition(component.Definition.Value))
+            {
+                try
+                {
+                    var value=_values.TryGet(component.Id,out var configured)?configured:PartLibrary.Resolve(component,_values).NewValue();
+                    Enf.OcsFFT.Core.Lab.Analysis.RgbTerminalBinding.Create(_graph,component,value).ValidateCompiled(_diodes);
+                    var observation=RgbLedObservation.AtOperatingPoint(component.Id,value,point,_diodes);
+                    _scene.SetRgbObservation(component.Id,observation); messages.AppendLine(observation.Describe());
+                }
+                catch(ArgumentException ex) { _scene.SetRgbObservation(component.Id,null); messages.Append(component.Reference).Append(": RGB observation unavailable: ").AppendLine(ex.Message); }
+                catch(InvalidOperationException ex) { _scene.SetRgbObservation(component.Id,null); messages.Append(component.Reference).Append(": RGB model refused: ").AppendLine(ex.Message); }
+            }
         }
         private static bool IsPolarizedCapacitor(string definition)
         {

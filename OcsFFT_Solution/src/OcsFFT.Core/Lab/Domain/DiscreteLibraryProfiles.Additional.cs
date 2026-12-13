@@ -93,6 +93,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Educational radial class-2 disc with finite absorption and explicitly decreasing differential capacitance under bias. X7R-like identity is not temperature-grade or manufacturer qualification.",bounds,
                 Package("DISC-X7R-BIAS-8X3",FootprintStyle.RadialDisc,8,3,8,5.08,.5),100e-9,20,new[]{.12,5e-9,0,1e10,1e6,1e-9,0},"ceramic-class2");
             foreach(var carrier in SurfaceMountCarriers()) yield return carrier;
+            foreach(bool anode in new[]{false,true})
+                yield return new DiscreteLibraryProfile(anode?"led.rgb.common-anode.educational":"led.rgb.common-cathode.educational",DiscreteFamily.Led,
+                    anode?"RGB LED, common anode":"RGB LED, common cathode",
+                    "Four independently seated physical pins and three solved electrical junctions. Red/green/blue have separate Is/n/Rs. No calibrated color or luminous output.",bounds,
+                    Package("RGB-4PIN-8MM",FootprintStyle.RgbLedRadial,8,8,10,7.62,.5),1e-20,0,new double[7],"rgb",true,2,10);
             foreach(var led in AdditionalLeds()) yield return led;
         }
         private static IEnumerable<DiscreteLibraryProfile> SurfaceMountCarriers()

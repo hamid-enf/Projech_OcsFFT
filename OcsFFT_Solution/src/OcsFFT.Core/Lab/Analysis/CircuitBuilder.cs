@@ -98,6 +98,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Definition.Value=="reference.voltage"&&part.Pins.Count==1
                     &&!graph.NetOf(PinId.Of(part.Id,"ref")).IsEmpty) continue;
 
+                if(RgbLedModel.IsDefinition(part.Definition.Value))
+                {
+                    RgbCircuitCompiler.Add(graph,values,part,report,temperatureKelvin);
+                    continue;
+                }
                 // Two terminals are all the solver models. A part with fewer
                 // is a part the model does not describe.
                 if (part.Pins.Count < 2)

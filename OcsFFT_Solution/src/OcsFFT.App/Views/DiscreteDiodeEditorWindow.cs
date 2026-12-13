@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.App.Views
         public PartValue ConfiguredValue { get; private set; }
         public DiscreteDiodeEditorWindow(PartTemplate template)
         {
-            if(template==null||!template.IsDiode) throw new ArgumentException("Choose a supported diode/LED template.");
+            if(template==null||!template.IsDiode||RgbLedModel.IsDefinition(template.Definition.Value)) throw new ArgumentException("Choose a supported diode/LED template.");
             _template=template;
             _initial=template.NewValue();
             Title="Configure forward junction · "+template.TechnologyName;
@@ -112,7 +112,7 @@ namespace Enf.OcsFFT.App.Views
                 if(extension!=null)
                     extension=new JunctionExtension(Parameter(extension.BreakdownVoltage,Number("bv")),Parameter(extension.BreakdownCurrent,Number("ibv")),
                         Parameter(extension.BreakdownSlope,Number("slope")),Parameter(extension.BreakdownTemperatureCoefficient,Number("bvtemp")),
-                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown,extension.Depletion);
+                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown,extension.Depletion,extension.Rgb);
                 var value=new PartValue(Parameter(_initial.Primary,saturation),Parameter(_initial.Source,emission),Parameter(_initial.SeriesResistance,resistance),junction:extension);
                 var model=new DiodeModel(value.Primary,value.Source,value.SeriesResistance,300,extension:value.Junction);
                 var text=new StringBuilder();

@@ -6,6 +6,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             switch(definition)
             {
+                case "led.rgb.common-cathode.educational":
+                case "led.rgb.common-anode.educational":
+                    var forward=JunctionExtension.Educational(0,0,0,0,-5,5,"Educational RGB branches; voltage interval is numerical model support, not a reverse rating");
+                    return new JunctionExtension(forward.BreakdownVoltage,forward.BreakdownCurrent,forward.BreakdownSlope,forward.BreakdownTemperatureCoefficient,
+                        forward.Photocurrent,forward.MinimumVoltage,forward.MaximumVoltage,forward.Basis,rgb:RgbLedModel.Educational(definition.Contains("common-anode")));
                 case "diode.zener.educational":
                     return JunctionExtension.Educational(5.1,.005,.09,0,-15,2,"Editable 5.1 V soft-knee Zener conduction; no commercial ordering code or power rating");
                 case "diode.tvs.unidirectional.educational":

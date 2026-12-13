@@ -55,6 +55,15 @@ namespace Enf.OcsFFT.App.Lab
             _scene.Children.Add(_insertionFeedback);
         }
 
+        public void ShowInsertionTargets(System.Collections.Generic.IReadOnlyList<BreadboardContactLocation> contacts,bool acceptable,bool warning)
+        {
+            ClearInsertionFeedback();
+            Color colour=!acceptable?Color.FromRgb(236,91,92):warning?Color.FromRgb(238,177,67):Color.FromRgb(38,211,162);
+            var material=new DiffuseMaterial(new SolidColorBrush(colour));
+            foreach(var contact in contacts) AddContactRing(contact,material);
+            _scene.Children.Add(_insertionFeedback);
+        }
+
         public void ShowInstrumentTarget(BreadboardContactLocation? hole,bool acceptable)
         {
             ClearInsertionFeedback();

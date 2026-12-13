@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.App.Lab
             if(profile==null) return fallback;
             switch(profile.BodyFinish)
             {
+                case "rgb": return Color.FromRgb(167,178,186);
                 case "blue": return Color.FromRgb(45,87,211);
                 case "yellow": return Color.FromRgb(216,196,39);
                 case "white": return Color.FromRgb(210,224,226);
@@ -123,6 +124,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
+            if(template.Footprint.Style==FootprintStyle.RgbLedRadial) { AddRgbPackageFinish(component,template,pose); return true; }
             if(template.Footprint.IsSmdCarrier) { AddSmdCarrierFinish(component,template,pose); return true; }
             if(PartValues!=null&&PartValues.TryGet(component.Id,out var value)&&value.Junction?.SymmetricBreakdown==true)
             {

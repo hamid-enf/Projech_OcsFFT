@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
                 }
                 else
                 {
-                    SelfTestHost.Check(value.Source.Typ>0&&value.SeriesResistance.Typ>=0&&(value.Junction?.SymmetricBreakdown==true?template.Pins[1].Name=="2":template.Pins[1].Name=="cathode"),"each diode/LED subtype retains forward model and pin-2 cathode identity");
+                    SelfTestHost.Check(value.Source.Typ>0&&value.SeriesResistance.Typ>=0&&(value.Junction?.SymmetricBreakdown==true?template.Pins[1].Name=="2":(value.Junction?.Rgb!=null?template.Pins[1].Name=="common":template.Pins[1].Name=="cathode")),"each diode/LED subtype retains forward model and pin-2 cathode identity");
                 }
             }
             SelfTestHost.Check(DiscretePartSelection.Models(DiscreteFamily.Capacitor).Count>=5,"capacitor family includes ceramic, film, bead and can choices");

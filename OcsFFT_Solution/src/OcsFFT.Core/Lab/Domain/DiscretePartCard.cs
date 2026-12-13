@@ -55,13 +55,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             EvidenceTitle=SourceBound?(Modified?"اطلاعات منبع با مدل الکتریکی ویرایش‌شده":"اطلاعات منبع، اظهارشده توسط کاربر"):"مدل آموزشی عمومی؛ بدون شمارهٔ سازنده";
             Summary=profile?.Description??"مدل پارامتریک دوپایه با مقادیر قابل تنظیم؛ محدودهٔ اعتبار باید جداگانه بررسی شود.";
             bool polarized=profile?.Polarized==true||template.Definition.Value=="capacitor.electrolytic.generic";
-            Polarity=value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
+            Polarity=value.Junction?.Rgb!=null?(value.Junction.Rgb.CommonAnode?"چهار پایه: قرمز، آند مشترک، سبز، آبی":"چهار پایه: قرمز، کاتد مشترک، سبز، آبی"):value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
             ModelContract=value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
             Identity(template,value);
             Geometry(template);
             Terminals(template);
             Primary(template,value);
-            if(template.IsDiode) Junction(value,family);
+            if(value.Junction?.Rgb!=null) Rgb(value);
+            else if(template.IsDiode) Junction(value,family);
             if(value.Junction?.Depletion!=null)
             {
                 var rows=new List<DiscretePropertyRow>();
@@ -74,6 +75,25 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Ratings(template,value,family);
             if(SourceBound) Sources(value);
             Sections=new ReadOnlyCollection<DiscretePropertySection>(_sections);
+        }
+        private void Rgb(PartValue value)
+        {
+            var model=value.Junction.Rgb;
+            var rows=new List<DiscretePropertyRow>();
+            rows.Add(Row("توپولوژی",model.CommonAnode?"آند مشترک":"کاتد مشترک","","سه پیوند مستقل، یک پایهٔ مشترک؛ بدون اتصال فرضی به زمین"));
+            rows.Add(Row("ترتیب پایه‌ها","قرمز / مشترک / سبز / آبی","","ترتیب در گراف، ذخیره‌سازی و جای‌گذاری چهارسوراخه یکسان است.",DiscretePropertyState.Declared));
+            rows.Add(Row("فاصلهٔ پایه‌های مجاور","2.54","mm","فاصلهٔ دو پایهٔ بیرونی ۷٫۶۲ میلی‌متر است.",DiscretePropertyState.Declared));
+            rows.Add(Row("قرمز: جریان اشباع",N(value.Primary.Typ),"A","پارامتر اصلی این قطعه فقط مربوط به شاخهٔ قرمز است."));
+            rows.Add(Row("قرمز: ضریب گسیل",N(value.Source.Typ),"","ضریب پیوند مستقیم"));
+            rows.Add(Row("قرمز: مقاومت داخلی",N(value.SeriesResistance.Typ),"ohm","جایگزین مقاومت محدودکنندهٔ خارجی نیست."));
+            foreach(var parameter in model.Parameters)
+                rows.Add(Row(parameter.Name,N(parameter.Typ),parameter.Unit,"ضریب مستقل شاخهٔ سبز یا آبی؛ بدون کالیبراسیون سازنده"));
+            rows.Add(Row("مسیر جریان","رنگ به مشترک یا برعکس، مطابق توپولوژی","","جریان هر شاخه از حل الکتریکی خودش خوانده می‌شود؛ ولتاژ به‌تنهایی چراغ را روشن نمی‌کند."));
+            rows.Add(Missing("شار نوری و طیف","ضرایب الکتریکی، شار نوری، طول موج، نقطهٔ سفید یا پاسخ چشم را تعیین نمی‌کنند."));
+            rows.Add(Missing("کوپل حرارتی","سه پیوند این مدل دمای ثابت دارند؛ گرم‌شدن مشترک بدنه مدل نشده است."));
+            rows.Add(Missing("بازیابی و ذخیرهٔ بار","قانون مستقیمِ بدون حافظه به معنای مدل سوئیچینگ یا ظرفیت پیوند نیست."));
+            rows.Add(Row("نمایش نور","نگاشت جریان هر رنگ","","مرجع نمایش ۲۰ میلی‌آمپر، حد ایمن یا مشخصهٔ سازنده نیست.",DiscretePropertyState.Warning));
+            Section("مدل سه‌شاخهٔ چهاربایه",rows);
         }
         public static DiscretePartCard Create(PartTemplate template,PartValue value=null)
         {
@@ -114,7 +134,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 rows.Add(Row("پایهٔ "+pin.Number.ToString(CultureInfo.InvariantCulture),pin.Name,"",pin.Type.ToString(),DiscretePropertyState.Declared));
             }
             rows.Add(Row("تعداد ترمینال",template.Pins.Count.ToString(CultureInfo.InvariantCulture),"","توپولوژی چندسیم‌پیچه با ظاهر یک قطعهٔ دوپایه جایگزین نمی‌شود.",DiscretePropertyState.Declared));
-            rows.Add(Row("نوع اتصال فیزیکی",template.Footprint.IsSmdCarrier?"قطعهٔ سطحی روی مبدل پایه‌دارِ صریح":"پایه‌دار؛ نیازمند جفت سوراخ سازگار","","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
+            rows.Add(Row("نوع اتصال فیزیکی",template.Footprint.IsSmdCarrier?"قطعهٔ سطحی روی مبدل پایه‌دارِ صریح":(template.Pins.Count==4?"چهار پایه؛ نیازمند چهار سوراخ و نوار مسی مستقل":"پایه‌دار؛ نیازمند جفت سوراخ سازگار"),"","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
             Section("ترمینال‌های واقعی مدل",rows);
         }
         private void Geometry(PartTemplate template)

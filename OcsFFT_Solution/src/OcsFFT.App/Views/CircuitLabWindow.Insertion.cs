@@ -50,9 +50,9 @@ namespace Enf.OcsFFT.App.Views
             // A temporary render snapshot only: neither physical contacts nor
             // the graph/solver elements are modified while the pointer moves.
             _scene.Rebuild(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
-            if (target!=null) _scene.ShowInsertionTargets(target.First,target.Second,preview.Ok,target.ShuntsComponent);
+            if (target!=null) _scene.ShowInsertionTargets(target.Contacts,preview.Ok,target.ShuntsComponent);
             SelectionLine.Text=preview.Ok
-                ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · both holes available")
+                ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · all lead holes available")
                 : "Cannot insert here: "+preview.Detail+" · Esc restores the original";
         }
 

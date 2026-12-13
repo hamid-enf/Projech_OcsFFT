@@ -378,6 +378,7 @@ namespace Enf.OcsFFT.App.Lab
                         colour = Color.FromRgb(53, 62, 72);
                         break;
 
+                    case FootprintStyle.RgbLedRadial:
                     case FootprintStyle.LedRadial:
                         mesh = ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
                             new double[,] {{-.5,.90},{-.44,.90},{-.43,.91},{.14,.91},{.29,.82},{.40,.64},{.47,.37},{.5,0}});

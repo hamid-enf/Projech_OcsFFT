@@ -6,6 +6,24 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
+        private void OnShowRgbTrace(object sender,RoutedEventArgs e)
+        {
+            var component=_graph.Component(_lastPicked);
+            if(component==null||!RgbLedModel.IsDefinition(component.Definition.Value)||!_values.TryGet(component.Id,out var value))
+            { StatusLine.Text="Select a configured four-pin RGB LED first."; return; }
+            if(_runtimeBusy||_runtimeLastPublished==null)
+            { StatusLine.Text="Pause after an accepted transient publication before inspecting RGB trace data."; return; }
+            try
+            {
+                var binding=Enf.OcsFFT.Core.Lab.Analysis.RgbTerminalBinding.Create(_graph,component,value);
+                var trace=Enf.OcsFFT.Core.Lab.Analysis.RgbLedTrace.Create(binding,_runtimeLastPublished,_diodes);
+                var endpoint=Enf.OcsFFT.Core.Lab.Solver.RgbLedObservation.FromTransient(component.Id,value,_runtimeLastPublished);
+                var window=new RgbLedTraceWindow(trace,endpoint) {Owner=this};
+                window.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle"); window.ShowDialog();
+            }
+            catch(ArgumentException ex) { StatusLine.Text="RGB retained data unavailable: "+ex.Message; }
+            catch(InvalidOperationException ex) { StatusLine.Text="RGB retained data refused: "+ex.Message; }
+        }
         private void OnConfigureJunctionExtension(object sender,RoutedEventArgs e)
         {
             LabLogOperation();
@@ -14,6 +32,15 @@ namespace Enf.OcsFFT.App.Views
             if(template?.IsDiode!=true||!_values.TryGet(_lastPicked,out var value))
             {
                 StatusLine.Text="Select a supported diode/LED junction first.";
+                return;
+            }
+            if(value.Junction?.Rgb!=null)
+            {
+                var rgbWindow=new RgbLedEditorWindow(template,value) {Owner=this};
+                rgbWindow.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(rgbWindow.ShowDialog()!=true||rgbWindow.ConfiguredValue==null) return;
+                _values.Set(component.Id,rgbWindow.ConfiguredValue); RebuildElements(); ShowValue(component.Id);
+                StatusLine.Text="All three RGB junction parameter sets updated; previous trajectory invalidated.";
                 return;
             }
             var window=new JunctionExtensionWindow(value) {Owner=this};

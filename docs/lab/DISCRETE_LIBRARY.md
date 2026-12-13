@@ -150,3 +150,34 @@ Still not complete: source-qualified requested commercial PNs, independent bare
 SMD mounting, coupled/common-mode/multiwinding magnetics, RGB multijunction LED,
 PIN carrier dynamics and reverse recovery. Educational varactor support does not
 establish any of these missing capabilities. No agent build or executable tests.
+
+## Four-terminal educational RGB (schema 30)
+
+`led.rgb.common-cathode.educational` and `led.rgb.common-anode.educational`
+now declare four ordered physical pins: red/common/green/blue. Adjacent spacing
+is 2.54 mm, with a 7.62 mm outer span. The 8 mm lens, four lead roots, visible
+color/index details and four insertion-target rings share this placement axis.
+All four destination holes, occupancy and package envelope are checked. Commit
+and rollback cover all four seats/nets; saved-seat validation accepts this exact
+implemented topology rather than arbitrary multi-pin packages.
+
+The compiler atomically creates independent `$rgb.{owner}.{color}` nonlinear
+junctions. An unused color remains open; missing common is refused. Red retains
+the main Is/n/Rs fields, while green and blue have separately attributed fields.
+A direct single-diode evaluation refuses the four-terminal value. The RGB editor
+reviews all three laws plus independent resistor-load fixture roots. A four-node
+incremental conductance matrix and externally loaded tangent demonstrate shared
+terminal KCL without creating an earth bond or claiming a solved bias network.
+
+DC/transient lens display uses actual branch current per color. Endpoint CSV
+retains accepted currents separately from retained-voltage-knot reconstruction;
+the latter explicitly labels fixed-temperature law inference and trapezoidal
+retained-knot summaries, not an adaptive-step work ledger. The relevant right
+panel opens a read-only endpoint/trace view without advancing the bench clock.
+Missing evidence clears the RGB emission instead of retaining old brightness.
+
+These are educational electrical models, NOT manufacturer-qualified RGB parts.
+The display's 20 mA reference is not a safe current rating. Spectrum, colorimetry,
+white balance, luminous flux, optical power, shared junction heating, diffusion
+charge and recovery are unavailable. PIN/recovery and coupled/common-mode/
+multiwinding magnetics still require separate actual implementations.
