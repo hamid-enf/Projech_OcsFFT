@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ScopePassiveRelaxationReference PassiveReference { get; }
         public ScopeExponentialResidualStructure ResidualStructure { get; }
         public ScopeExponentialWindowCoverage WindowCoverage { get; }
+        public ScopeExponentialReceiverEvidence ReceiverEvidence { get; }
         public string CapturedStatus { get; }
         public double CapturedAbsoluteAnchorSeconds { get; }
         public double? ActualFitStartAbsoluteSeconds { get; }
@@ -83,6 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(frame.ChannelSettings.TryGetValue(request.Channel,out var settings)) CapturedReceiverSettings=settings;
             Fit=new ScopeExponentialFit(frame.TimeSpan,_trace.SampleSpan,request);
             WindowCoverage=new ScopeExponentialWindowCoverage(frame.TimeSpan,Fit);
+            ReceiverEvidence=new ScopeExponentialReceiverEvidence(Fit,CapturedReceiverSettings);
             Sensitivity=new ScopeExponentialSensitivity(frame.TimeSpan,_trace.SampleSpan,Fit,explicitTargetPerturbationVolts);
             Intervals=new ScopeExponentialIntervalDiagnostics(Fit);
             ResidualStructure=new ScopeExponentialResidualStructure(Fit);

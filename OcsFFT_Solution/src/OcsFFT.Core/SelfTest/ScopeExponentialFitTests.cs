@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
         {
             AnalyticIrregularDecay(); RisingTowardExplicitTarget(); TargetAndFloorRefusals();
             SparseAndFlat(); WindowUsesOriginalSamples(); ScaledGeometry();
-            ResidualAndSensitivityEvidence(); PassiveReferences(); CaptureAndArchive(); InvalidRequests(); AcceptedRcRlTrajectories();
+            ResidualAndSensitivityEvidence(); PassiveReferences(); CaptureAndArchive(); InvalidRequests(); AcceptedRcRlTrajectories(); CapturedReceiverWitnesses();
         }
 
         private static double[] Time(int count,double duration,bool irregular=false)
@@ -186,6 +186,23 @@ namespace Enf.OcsFFT.Core
                     &&fit.TimeConstantSeconds.Value>tau&&run.ScheduledEventReceipts.Length==1,
                     "accepted RC/RL decay: explicit-target receiver fit distinguishes the backward-Euler discrete decay constant from the ideal continuous pole",run.FailureDetail);
             }
+        }
+
+        private static void CapturedReceiverWitnesses()
+        {
+            var time=new[]{0.0,.001,.002,.003,.004};
+            var voltage=new[]{1.0,1.0,.7,.4,.1};
+            var settings=new ScopeChannelSettings(true,ScopeCoupling.AC,1,1,0,adcBits:8,adcFullScaleVolts:1,receiverBandwidthHz:1000);
+            var frame=new ScopeFrame("declared receiver witness fixture",time,new[]{new ScopeTrace(1,time,voltage)},
+                settings:new Dictionary<int,ScopeChannelSettings>{{1,settings}},triggerAbsoluteSeconds:0);
+            var capture=new ScopeExponentialCapture(frame,Request());
+            var evidence=capture.ReceiverEvidence;
+            SelfTestHost.Check(evidence.CapturedSettingsAvailable&&evidence.CapturedCoupling==ScopeCoupling.AC
+                &&evidence.AdcQuantizationEnabled&&evidence.AtOrAboveDeclaredPositiveRailSampleCount==2
+                &&evidence.AtOrBelowDeclaredNegativeRailSampleCount==0&&evidence.ExactlyRepeatedAdjacentReceiverPairs==1
+                &&evidence.LongestExactlyRepeatedReceiverSampleRun==2&&Near(evidence.DeclaredAdcCodeSpacingVolts.Value,2.0/255)
+                &&Near(evidence.DeclaredReceiverPoleSeconds.Value,1/(2*Math.PI*1000)),
+                "conditional receiver evidence: declared AC/ADC/bandwidth assumptions, repeated raw values and rail witnesses remain visible without claiming analog clipping or undoing filtering");
         }
 
         private static void InvalidRequests()

@@ -2487,3 +2487,19 @@ XAML XML/unique names/handler-presence and whitespace scans passed. Conservative
 production added-C# proxy exceeded 1,000 excluding tests/docs/XAML/comments/blanks/
 imports/brace-only lines. None of this proves compilation, numerical/UI behavior,
 performance, balanced project readiness or full original scope completion.
+
+Continued after a83e6bd: added captured-receiver evidence for declared AC/GND
+coupling, ADC code spacing/rails, original rail witnesses and identical-value
+runs, floor/code/noise-setting ratios and the declared receiver bandwidth pole.
+These are provenance/descriptive witnesses only: equal-to-rail does not prove
+analog clipping, declared noise is not an estimated noise floor, and the fit is
+not de-embedded or automatically rejected by an invented pole-ratio threshold.
+Metadata/readout/ZIP and an unexecuted source fixture include this evidence.
+
+Source-scan reporting precision: running cs_member_model.py directly only loads
+its definitions (it has no CLI entrypoint). After inspecting that implementation,
+explicitly called member_access_problems over 1,418 non-bin/obj C# source files:
+16 repository-wide findings, ZERO on this continuation's changed paths (at that
+scan, baseline 1838350). This narrow result supersedes any reading of the earlier
+"member scan passed" wording as a global semantic/type-correctness proof. Final
+changed-path parser/XAML/source scans are not compilation or executable tests.

@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             text.AppendLine("Stored law boundaries/acknowledgements within actual selected span="+capture.BoundariesInsideActualFitSpan+" / "+capture.LaterAcknowledgementsInsideActualFitSpan);
             text.AppendLine(fit.Interpretation);
             text.AppendLine(capture.CaptureLimitation);
+            text.AppendLine(capture.ReceiverEvidence.Describe());
             text.AppendLine(capture.LawContextLimitation);
             AppendSensitivity(text,capture.Sensitivity);
             AppendIntervals(text,capture.Intervals);
@@ -109,6 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 capture.PassiveReference,
                 capture.ResidualStructure,
                 capture.WindowCoverage,
+                capture.ReceiverEvidence,
                 intervalSummary=new
                 {
                     capture.Intervals.DecreasingIntervalCount,
@@ -144,6 +146,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 {"conditional-decay.json",JsonSerializer.Serialize(metadata,new JsonSerializerOptions {WriteIndented=true})},
                 {"conditional-decay.txt",Describe(capture)},
+                {"captured-receiver-limitations.txt",capture.ReceiverEvidence.Describe()},
                 {"original-receiver-fit-residuals.csv",SamplesCsv(fit)},
                 {"conditional-decay-sensitivity.csv",SensitivityCsv(capture.Sensitivity)},
                 {"adjacent-original-error-intervals.csv",IntervalsCsv(capture.Intervals)},
