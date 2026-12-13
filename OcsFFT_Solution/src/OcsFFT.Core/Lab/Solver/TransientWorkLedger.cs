@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? KnownEnergyAccountingResidualJoules { get { return _energyResidual.Sum; } }
         public double? RelativeEnergyAccountingResidual { get { return AllQuadratureWorkAvailable?_energyResidual.RelativeResidual:null; } }
         public double? KnownStorageQuadratureDefectJoules { get { return _storageDefect.Sum; } }
-        public string Interpretation { get; }="Accepted-step endpoint-quadrature ledger, not exact physical energy. Source values are signed terminal absorbed work. Diode and resistor terms are terminal work, while storage work is not resistive heat. Model energy change is measured from accepted stored states. Energy residual is nonstorage quadrature plus stored-energy change. It includes discretization and endpoint quadrature error and is not automatically physical heating. Initial-state preparation work is not included. Law-boundary intervals mix one-sided states in trapezoidal quadrature. No manufacturer calibration or global accuracy guarantee is implied.";
+        public string Interpretation { get; }="Accepted-step endpoint-quadrature ledger, not exact physical energy. Source values are signed terminal absorbed work. Ordinary diode/resistor terms are terminal work. Mixed PIN branches instead separate explicit electrical dissipation into the diode bucket and reversible carrier work into storage; numerical carrier capacitors are excluded. Storage work is not resistive heat. Model energy change is measured from accepted stored states. Energy residual is nonstorage quadrature plus stored-energy change. It includes discretization and endpoint quadrature error and is not automatically physical heating. Initial-state preparation work is not included. Law-boundary intervals mix one-sided states in trapezoidal quadrature. No manufacturer calibration or global accuracy guarantee is implied.";
 
         internal TransientWorkLedger(TransientWorkLedger previous,TransientStepWork step)
         {
@@ -77,7 +77,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 _terminal.Add(work);
                 if(branch.IsStorage)
                 {
-                    _storage.Add(work);
+                    double dissipative=branch.StorageDissipationWorkJoules??0;
+                    _storage.Add(work-dissipative);
+                    if(branch.StorageDissipationWorkJoules.HasValue)
+                    { _diode.Add(dissipative); _energyResidual.Add(dissipative); }
                     if(branch.StorageQuadratureDefectJoules.HasValue) _storageDefect.Add(branch.StorageQuadratureDefectJoules.Value);
                 }
                 else

@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if(a!=b)
                     {
                         parent[b]=a;
-                        result.Add(new LabElement(element.Owner,ElementKind.VoltageSource,element.NetA,element.NetB,null,ParameterSpec.Exact("Vinitial","V",0,provenance)));
+                        result.Add(new LabElement(element.Owner,ElementKind.VoltageSource,element.NetA,element.NetB,null,ParameterSpec.Exact("Vinitial","V",0,provenance),pinCarrier:element.PinCarrier));
                     }
                     else result.Add(new LabElement(element.Owner,ElementKind.CurrentSource,element.NetA,element.NetB,null,ParameterSpec.Exact("Iredundant","A",0,provenance)));
                 }

@@ -11,6 +11,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     var forward=JunctionExtension.Educational(0,0,0,0,-5,5,"Educational RGB branches; voltage interval is numerical model support, not a reverse rating");
                     return new JunctionExtension(forward.BreakdownVoltage,forward.BreakdownCurrent,forward.BreakdownSlope,forward.BreakdownTemperatureCoefficient,
                         forward.Photocurrent,forward.MinimumVoltage,forward.MaximumVoltage,forward.Basis,rgb:RgbLedModel.Educational(definition.Contains("common-anode")));
+                case "diode.pin.carrier.educational":
+                    var pin=JunctionExtension.Educational(0,0,0,0,-20,5,"Independent lumped PIN intrinsic-region charge control; low-field educational equivalent");
+                    return new JunctionExtension(pin.BreakdownVoltage,pin.BreakdownCurrent,pin.BreakdownSlope,pin.BreakdownTemperatureCoefficient,
+                        pin.Photocurrent,pin.MinimumVoltage,pin.MaximumVoltage,pin.Basis,pin:PinCarrierModel.Educational());
                 case "diode.switching.diffusion.educational":
                 case "diode.rectifier.diffusion.educational":
                     var injection=JunctionExtension.Educational(0,0,0,0,-20,1.2,"Quasi-static PN injection storage; terminal current includes dynamic charge extraction");

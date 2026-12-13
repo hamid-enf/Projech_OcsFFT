@@ -63,7 +63,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Primary(template,value);
             if(value.Junction?.Rgb!=null) Rgb(value);
             else if(template.IsDiode) Junction(value,family);
-            if(value.Junction?.Diffusion!=null)
+            if(value.Junction?.Pin!=null)
+            {
+                var rows=new List<DiscretePropertyRow>();
+                foreach(var p in value.Junction.Pin.Parameters)
+                    rows.Add(new DiscretePropertyRow(p.Name,N(p.Typ),p.Unit,"Independent lumped PIN carrier coefficient; not manufacturer calibrated",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("حالت مستقل","بار حامل‌ها در لایهٔ ذاتی","C","در حل گذرا با تزریق، استخراج و بازترکیب تغییر می‌کند؛ از ولتاژ لحظه‌ای به‌تنهایی تعیین نمی‌شود.",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("رسانایی لایهٔ ذاتی","تابع بار حامل‌ها","S","پهنای مؤثر و مجموع تحرک‌ها در رسانایی واقعی مدل حضور دارند؛ مقاومت تماس جداست.",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("حد تقریب","جمعیت یکنواخت، میدان کم","",value.Junction.Pin.Describe(),DiscretePropertyState.Warning));
+                rows.Add(new DiscretePropertyRow("دادهٔ سازنده","تأیید نشده","","زمان بازیابی، شکست، اشباع سرعت و مشخصهٔ فضایی از این مدل نتیجه گرفته نمی‌شود.",DiscretePropertyState.Warning));
+                _sections.Add(new DiscretePropertySection("مدل حامل‌های دیود ‏PIN",rows));
+            }
+            else if(value.Junction?.Diffusion!=null)
             {
                 var rows=new List<DiscretePropertyRow>();
                 foreach(var p in value.Junction.Diffusion.Parameters)

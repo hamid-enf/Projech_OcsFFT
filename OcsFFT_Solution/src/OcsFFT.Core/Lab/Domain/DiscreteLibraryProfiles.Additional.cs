@@ -92,6 +92,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             yield return new DiscreteLibraryProfile("capacitor.ceramic.x7r.educational",DiscreteFamily.Capacitor,"Class 2 X7R-like disc with explicit bias curve",
                 "Educational radial class-2 disc with finite absorption and explicitly decreasing differential capacitance under bias. X7R-like identity is not temperature-grade or manufacturer qualification.",bounds,
                 Package("DISC-X7R-BIAS-8X3",FootprintStyle.RadialDisc,8,3,8,5.08,.5),100e-9,20,new[]{.12,5e-9,0,1e10,1e6,1e-9,0},"ceramic-class2");
+            yield return new DiscreteLibraryProfile("diode.pin.carrier.educational",DiscreteFamily.Diode,"PIN diode with independent intrinsic-region carrier population",
+                "Axial ceramic-body PIN illustration with metal end seals and cathode band. Actual carrier lifetime, charge extraction and charge-dependent intrinsic resistance; not a Q(V)-only PN capacitor.",bounds,
+                Package("PIN-CERAMIC-5X2.5",FootprintStyle.Axial,5,2.5,2.5,10.16,.5),1e-12,0,new double[7],"pin-ceramic",true,2,0);
             foreach(bool switching in new[]{true,false})
                 yield return new DiscreteLibraryProfile(switching?"diode.switching.diffusion.educational":"diode.rectifier.diffusion.educational",DiscreteFamily.Diode,
                     switching?"PN switching diode with explicit injection charge":"PN rectifier with explicit injection charge",

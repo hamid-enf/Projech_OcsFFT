@@ -112,7 +112,7 @@ namespace Enf.OcsFFT.App.Views
                 if(extension!=null)
                     extension=new JunctionExtension(Parameter(extension.BreakdownVoltage,Number("bv")),Parameter(extension.BreakdownCurrent,Number("ibv")),
                         Parameter(extension.BreakdownSlope,Number("slope")),Parameter(extension.BreakdownTemperatureCoefficient,Number("bvtemp")),
-                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown,extension.Depletion,extension.Rgb,extension.Diffusion);
+                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown,extension.Depletion,extension.Rgb,extension.Diffusion,extension.Pin);
                 var value=new PartValue(Parameter(_initial.Primary,saturation),Parameter(_initial.Source,emission),Parameter(_initial.SeriesResistance,resistance),junction:extension);
                 var model=new DiodeModel(value.Primary,value.Source,value.SeriesResistance,300,extension:value.Junction);
                 var text=new StringBuilder();

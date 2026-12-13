@@ -172,6 +172,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // Exactly one ground. Zero grounds means no reference; more than
             // one means the user has marked two nets as ground and not joined
             // them, which is a wiring error, not a solver problem.
+            PinCarrierBinding.ValidateInventory(elements,diodes);
+            if(transient&&method!=IntegrationMethod.BackwardEuler) foreach(var element in elements)
+                if(element?.PinCarrier!=null) throw new ArgumentException("PIN carrier integration supports BE only; TR state histories are not synthesized.");
             int groundCount = 0;
             Net groundNet = null;
             for (int i = 0; i < graph.Nets.Count; i++)

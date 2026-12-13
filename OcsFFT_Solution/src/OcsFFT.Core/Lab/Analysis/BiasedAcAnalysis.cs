@@ -68,6 +68,21 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(diodes!=null) foreach(var diode in diodes)
             {
                 double voltage=diode.VoltageAcross(bias.X,bias.System),g;
+                if(diode.Pin!=null)
+                {
+                    double charge=diode.Pin.Charge(bias.System,bias.X);
+                    var pin=diode.Pin.AtAcBias(voltage,charge); var evaluation=pin.AcBias;
+                    if(evaluation.TerminalVoltageDerivative<=0) throw new ArgumentException("PIN AC at a zero frozen-carrier conductance needs an explicit open-port topology, not an invented shunt.");
+                    bool replaced=false;
+                    for(int i=0;i<linear.Count;i++) if(linear[i].Owner==pin.Primitive)
+                    { linear[i]=pin.StateElement(); replaced=true; break; }
+                    if(!replaced) throw new ArgumentException("PIN AC numerical carrier state was lost during linearization.");
+                    var pinResistance=ParameterSpec.Exact("PIN_fixed_Q_R","ohm",1/evaluation.TerminalVoltageDerivative,pin.Law.Model.ContactResistance.Provenance);
+                    pinResistance.ValidWithinFrequency(0,pin.Law.Model.MaximumFrequency.Typ);
+                    linear.Add(new LabElement(diode.Owner,ElementKind.Resistor,diode.Anode,diode.Cathode,pinResistance));
+                    readbacks.Add(new DiodeBiasReadback(diode,voltage,evaluation.TerminalAmps,evaluation.TerminalVoltageDerivative));
+                    continue;
+                }
                 double current=diode.Model.Current(voltage,out g);
                 if(!double.IsFinite(voltage)||!double.IsFinite(current)||!double.IsFinite(g)||g<0)
                     throw new ArgumentException("Nonfinite/nonpassive diode tangent: "+diode.Owner);

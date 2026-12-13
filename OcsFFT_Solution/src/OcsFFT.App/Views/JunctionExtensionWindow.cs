@@ -51,6 +51,12 @@ namespace Enf.OcsFFT.App.Views
             Add(form,"responsivity","Explicit responsivity [A/W]; no wavelength calibration inferred",0);
             Add(form,"Vmin","Minimum supported terminal voltage [V]",_original.MinimumVoltage.Typ);
             Add(form,"Vmax","Maximum supported terminal voltage [V]",_original.MaximumVoltage.Typ);
+            if(_original.Pin!=null)
+            {
+                form.Children.Add(new TextBlock {Text="Independent PIN intrinsic-region population; no hidden Rs",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)});
+                foreach(var parameter in _original.Pin.Parameters) Add(form,parameter.Name,parameter.Name+" ["+parameter.Unit+"]",parameter.Typ);
+                form.Children.Add(new TextBlock {Text=_original.Pin.Describe(),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)});
+            }
             if(_original.Diffusion!=null)
             {
                 form.Children.Add(new TextBlock {Text="Explicit PN injection charge; zero internal Rs required",Margin=new Thickness(5)});
@@ -97,8 +103,15 @@ namespace Enf.OcsFFT.App.Views
                 JunctionDiffusionModel diffusion=_original.Diffusion;
                 if(diffusion!=null) diffusion=new JunctionDiffusionModel(Parameter(diffusion.TransitTime),Parameter(diffusion.BaseCapacitance),
                     Parameter(diffusion.MinimumVoltage),Parameter(diffusion.MaximumVoltage),Parameter(diffusion.MaximumFrequency));
+                PinCarrierModel pin=_original.Pin;
+                if(pin!=null)
+                {
+                    var parameters=new List<ParameterSpec>();
+                    foreach(var p in pin.Parameters) parameters.Add(Parameter(p));
+                    pin=PinCarrierModel.FromParameters(parameters);
+                }
                 var result=new JunctionExtension(Parameter(_original.BreakdownVoltage),Parameter(_original.BreakdownCurrent),Parameter(_original.BreakdownSlope),
-                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb,diffusion);
+                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb,diffusion,pin);
                 if(_optical.IsChecked==true)
                 {
                     double watts=Number("watts"),responsivity=Number("responsivity");
@@ -107,7 +120,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 // Check a finite representative point before accepting values.
                 var model=new DiodeModel(_value.Primary,_value.Source,_value.SeriesResistance,300,extension:result);
-                double current=model.Current(0,out double derivative);
+                double derivative=0;
+                double current=pin==null?model.Current(0,out derivative):new PinCarrierLaw(pin,model).Accepted(0,0).TerminalAmps;
                 if(!double.IsFinite(current)||!double.IsFinite(derivative)) throw new ArgumentException("Nonfinite zero-terminal law.");
                 ConfiguredExtension=result; DialogResult=true;
             }

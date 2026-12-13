@@ -90,7 +90,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 double voltage=op.VoltageBetween(diode.Anode,diode.Cathode),conductance;
                 double? v=Finite(voltage);
-                double? current=v.HasValue?Finite(diode.Model.Current(voltage,out conductance)):null;
+                double? current=v.HasValue?Finite(diode.Pin!=null?diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(op.System,op.X)).TerminalAmps:diode.Model.Current(voltage,out conductance)):null;
                 if(!currents.TryAdd(diode.Owner,current)) throw new ArgumentException("Duplicated DC graphics diode identity.");
                 rules.Add(diode.Owner,"Original diode terminal-law current evaluated at accepted anode-minus-cathode voltage; no new bias solve or thermal equilibrium.");
                 voltages.Add(diode.Owner,v);

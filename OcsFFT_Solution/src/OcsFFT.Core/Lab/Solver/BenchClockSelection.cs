@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 +" s"+(constraints.Count==0?"":" · "+string.Join(" · ",constraints));
         }
         public static BenchClockSelection Resolve(double requested,SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,
-            IReadOnlyList<ResistorThermalBinding> thermal=null)
+            IReadOnlyList<ResistorThermalBinding> thermal=null,PinCarrierSamplingPolicy carrier=null)
         {
             if(!double.IsFinite(requested)||requested<=0) throw new ArgumentException("A finite positive maximum integration step is required.");
             double step=requested; var constraints=new List<string>();
@@ -47,6 +47,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             if(thermal!=null) foreach(var binding in thermal) if(binding!=null)
                 Limit(binding.Model.TimeConstant/20,"thermal "+binding.Owner);
+            if(carrier!=null&&carrier.CarrierStateCount>0)
+                Limit(carrier.MaximumStepSeconds,"PIN "+carrier.LimitingOwner+" lifetime/20");
             return new BenchClockSelection(requested,step,constraints);
         }
     }

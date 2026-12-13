@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public RgbLedModel Rgb { get; }
         public JunctionDepletionModel Depletion { get; }
         public JunctionDiffusionModel Diffusion { get; }
+        public PinCarrierModel Pin { get; }
         public bool SymmetricBreakdown { get; }
         public bool HasBreakdown { get { return BreakdownVoltage.Typ>0; } }
         public bool HasOpticalDrive { get { return Photocurrent.Typ>0; } }
@@ -35,11 +36,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 foreach(var p in ConductionParameters) yield return p;
                 if(Depletion!=null) foreach(var p in Depletion.Parameters) yield return p;
                 if(Diffusion!=null) foreach(var p in Diffusion.Parameters) yield return p;
+                if(Pin!=null) foreach(var p in Pin.Parameters) yield return p;
                 if(Rgb!=null) foreach(var p in Rgb.Parameters) yield return p;
             }
         }
         public JunctionExtension(ParameterSpec breakdownVoltage,ParameterSpec breakdownCurrent,ParameterSpec breakdownSlope,
-            ParameterSpec breakdownTemperatureCoefficient,ParameterSpec photocurrent,ParameterSpec minimumVoltage,ParameterSpec maximumVoltage,string basis,bool symmetricBreakdown=false,JunctionDepletionModel depletion=null,RgbLedModel rgb=null,JunctionDiffusionModel diffusion=null)
+            ParameterSpec breakdownTemperatureCoefficient,ParameterSpec photocurrent,ParameterSpec minimumVoltage,ParameterSpec maximumVoltage,string basis,bool symmetricBreakdown=false,JunctionDepletionModel depletion=null,RgbLedModel rgb=null,JunctionDiffusionModel diffusion=null,PinCarrierModel pin=null)
         {
             if(breakdownVoltage?.Name!="BV"||breakdownCurrent?.Name!="IBV"||breakdownSlope?.Name!="VbrSlope"
                 ||breakdownTemperatureCoefficient?.Name!="BVtemp"||photocurrent?.Name!="Iphoto"||minimumVoltage?.Name!="Vmin"||maximumVoltage?.Name!="Vmax")
@@ -91,6 +93,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(diffusion!=null&&(depletion!=null||rgb!=null||enabled||symmetricBreakdown||photocurrent.Max!=0
                 ||minimumVoltage.Typ<diffusion.MinimumVoltage.Typ||maximumVoltage.Typ>diffusion.MaximumVoltage.Typ))
                 throw new ArgumentException("Diffusion charge requires a standalone forward/reverse PN law within its declared voltage interval, without optical/breakdown/RGB/depletion extensions.");
+            if(pin!=null&&(diffusion!=null||depletion!=null||rgb!=null||enabled||symmetricBreakdown||photocurrent.Max!=0
+                ||minimumVoltage.Typ<pin.MinimumVoltage.Typ||maximumVoltage.Typ>pin.MaximumVoltage.Typ))
+                throw new ArgumentException("PIN independent carrier control excludes simultaneous breakdown, optical, RGB and quasi-static charge laws, and requires contained voltage limits.");
+            Pin=pin;
             Diffusion=diffusion;
             Rgb=rgb;
             Depletion=depletion;
@@ -109,7 +115,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             if(!double.IsFinite(frequencyHz)||frequencyHz<0)
                 throw new ArgumentException("Junction frequency must be finite and nonnegative.");
-            Depletion?.CheckFrequency(frequencyHz); Diffusion?.CheckFrequency(frequencyHz);
+            Depletion?.CheckFrequency(frequencyHz); Diffusion?.CheckFrequency(frequencyHz); Pin?.CheckFrequency(frequencyHz);
             foreach(var parameter in Parameters)
             {
                 if(parameter.Validity!=null&&!parameter.Validity.Contains(parameter.Typ))
@@ -147,7 +153,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public JunctionExtension WithoutRgb()
         {
             return Rgb==null?this:new JunctionExtension(BreakdownVoltage,BreakdownCurrent,BreakdownSlope,BreakdownTemperatureCoefficient,
-                Photocurrent,MinimumVoltage,MaximumVoltage,Basis,SymmetricBreakdown,Depletion,diffusion:Diffusion);
+                Photocurrent,MinimumVoltage,MaximumVoltage,Basis,SymmetricBreakdown,Depletion,diffusion:Diffusion,pin:Pin);
         }
         public JunctionExtension WithOpticalDrive(double incidentWatts,double responsivityAmpsPerWatt,Provenance provenance)
         {
@@ -157,7 +163,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(!double.IsFinite(current)) throw new ArgumentException("Optical drive arithmetic overflow.");
             return new JunctionExtension(BreakdownVoltage,BreakdownCurrent,BreakdownSlope,BreakdownTemperatureCoefficient,
                 ParameterSpec.Exact("Iphoto","A",current,provenance),MinimumVoltage,MaximumVoltage,
-                Basis+"; optical DC drive from explicit incident W × responsivity A/W",SymmetricBreakdown,Depletion,Rgb,Diffusion);
+                Basis+"; optical DC drive from explicit incident W × responsivity A/W",SymmetricBreakdown,Depletion,Rgb,Diffusion,Pin);
         }
         public static JunctionExtension Educational(double bv,double kneeCurrent,double slope,double photo,double minimum,double maximum,string basis,bool symmetricBreakdown=false)
         {
@@ -169,7 +175,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public string Describe()
         {
-            return (Diffusion==null?"":Diffusion.Describe()+"\n")+(Rgb==null?"":Rgb.Describe()+"\n")+(Depletion==null?"":Depletion.Describe()+"\n")+(SymmetricBreakdown?"Symmetric two-terminal clamp; PN Is/n are inactive; no anode/cathode polarity. ":"")+"Explicit conduction extension: "+Basis+"\nBreakdown "+(HasBreakdown?N(BreakdownVoltage.Typ)+" V at "+N(BreakdownCurrent.Typ)+" A; slope scale "+N(BreakdownSlope.Typ)+" V":"disabled")
+            return (Pin==null?"":Pin.Describe()+"\n")+(Diffusion==null?"":Diffusion.Describe()+"\n")+(Rgb==null?"":Rgb.Describe()+"\n")+(Depletion==null?"":Depletion.Describe()+"\n")+(SymmetricBreakdown?"Symmetric two-terminal clamp; PN Is/n are inactive; no anode/cathode polarity. ":"")+"Explicit conduction extension: "+Basis+"\nBreakdown "+(HasBreakdown?N(BreakdownVoltage.Typ)+" V at "+N(BreakdownCurrent.Typ)+" A; slope scale "+N(BreakdownSlope.Typ)+" V":"disabled")
                 +"; photocurrent "+N(Photocurrent.Typ)+" A cathode→anode; terminal interval ["+N(MinimumVoltage.Typ)+", "+N(MaximumVoltage.Typ)+"] V."
                 +"\nNo calibrated recovery time, dynamic TVS energy rating, self-heating or optical spectral response. Diffusion/depletion storage exists only when its explicit law is attached; unsupported PIN transport is not inferred.";
         }

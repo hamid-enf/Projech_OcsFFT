@@ -34,6 +34,15 @@ namespace Enf.OcsFFT.App.Views
                 StatusLine.Text="Select a supported diode/LED junction first.";
                 return;
             }
+            if(value.Junction?.Pin!=null)
+            {
+                var pinEditor=new PinCarrierEditorWindow(value) {Owner=this};
+                pinEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
+                _values.Set(component.Id,pinEditor.ConfiguredValue); RebuildElements(); ShowValue(component.Id);
+                StatusLine.Text="Independent PIN carrier/contact/transport coefficients updated; previous trajectory invalidated.";
+                return;
+            }
             if(value.Junction?.Rgb!=null)
             {
                 var rgbWindow=new RgbLedEditorWindow(template,value) {Owner=this};

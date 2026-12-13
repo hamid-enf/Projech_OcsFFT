@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public bool RetainsEveryAcceptedStep;
         public long FirstRetainedStepIndex=-1;
         public long LastRetainedStepIndex=-1;
+        public Dictionary<ComponentInstanceId,PinCarrierReadback> PinCarrierByComponent=new Dictionary<ComponentInstanceId,PinCarrierReadback>();
         public IntegrationMethod Method;
         public double StepSeconds;
         /// <summary>Energy the source delivered, joules.</summary>

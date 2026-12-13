@@ -247,6 +247,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             }
             MagneticWinding.StampAc(elements,sys,frequencyHz);
+            PinCarrierBinding.StampAc(elements,sys,frequencyHz);
             return sys;
         }
 

@@ -37,6 +37,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var e in elements)
             {
                 if(e==null) continue;
+                if(e.PinCarrier!=null)
+                {
+                    if(network.Graph.Net(e.PinCarrier.StateNet)!=null) throw new ArgumentException("Private PIN carrier net collision.");
+                    network.Graph.AddNet(e.PinCarrier.StateNet,false);
+                    network.Elements.Add(e); continue;
+                }
                 if(e.Magnetic!=null)
                 {
                     var marker=e.Magnetic;

@@ -287,3 +287,75 @@ snappy recovery, avalanche, temperature-dependent lifetime, and primary-datashee
 manufacturer qualification. A quasi-static PN model does **not** complete those
 requirements. `DiffusionStorageTests` is registered but has not been executed;
 this section describes source implementation, not compilation/runtime acceptance.
+
+## Independent lumped PIN carrier control (schema 33, source-only)
+
+`diode.pin.carrier.educational` now has a separate, explicitly configured
+intrinsic-region population. It is not the previous quasi-static PN Q(V) law.
+The compiler creates a private normalized carrier state `u=Q/Qscale` and a
+coupled physical terminal law. No private state node is added to the document.
+
+- `dQ/dt = Itransport - Q/tau`, with Q >= 0 and attributed maximum charge.
+- Junction potential: `phi(Q)=nVt*ln(1+Q/Qeq)`.
+- Neutral-region conductance: `Gbulk=Gseed+(mu_n+mu_p)*Q/Wi^2`.
+- In reverse overdrive, multiply bulk conductivity by `Q/(Q+Qcut)` before
+  combining it with explicit contact resistance. This smooth cutoff is an
+  educational boundary/extraction regularization, not a calibrated tail shape.
+- `Itransport=(V-phi)*Geffective/(1+Rc*Geffective)` and terminal current adds
+  explicit ohmic leakage. A depleted state blocks carrier extraction but does
+  not silently remove the declared leakage branch.
+- Positive injection, reverse extraction, recombination and conductivity
+  modulation depend on the retained independent Q, including in Newton's full
+  terminal/state cross-Jacobian and its line-search residual. Scalar Shockley
+  current is explicitly refused for this definition. Is is inactive; n sets
+  the carrier-potential scale. It is not fitted to a manufacturer PN model.
+
+The linear numerical state capacitor is NOT a physical capacitor. Its artificial
+voltage/current/energy are excluded from physical branch KCL/work reports.
+Physical diode carrier storage is instead
+`U=nVt*((Q+Qeq)*ln(1+Q/Qeq)-Q)` with cancellation-safe small-Q evaluation.
+Continuous terminal power separates carrier storage power `phi*dQ/dt`, contact
+loss, bulk loss, recombination and leakage dissipation. Mixed storage/dissipation
+work accounting now subtracts the explicit dissipative term before assigning the
+BE convex storage defect. Numerical defect is not thermal heating.
+
+Only BE state histories are supported. Live planning refines the maximum step
+to minimum attributed tau/20; low-level fixed-step requests above that ceiling
+are refused. This is a recombination sampling guard, not an accuracy certificate.
+Adaptive step-doubling compares actual physical charge, using an absolute charge
+tolerance derived from Qeq/Qcut, independent of numerical Qscale. Rejected trials
+never change accepted carrier history, accepted clock or exported reports.
+
+Circuit biased AC retains the complete carrier pole and terminal/state
+cross-couplings. Dedicated imposed-DC preview independently solves bounded
+carrier equilibrium and evaluates `Y=Iv+Iq*Fv/(j*omega-Fq)`. Raw numerical-state
+capacitors cannot be passed off as AC electrical capacitors. Unstable/nonsteady
+carrier bias and the empty-population zero-bias cusp (different one-sided
+injection/extraction slopes) have no invented two-sided AC response. Circuit AC
+with a zero fixed-Q conductance is explicitly refused rather than adding gmin.
+
+Placement opens a dedicated carrier-coefficient editor; existing right-dock
+junction settings use the same editor. A separate right-dock evidence window
+checks configured values, compiled binding, physical terminals and accepted
+carrier/terminal histories before export. Original-step history separates
+extracted carriers, recombination, reverse terminal charge, electrical
+dissipation, carrier energy and BE work/charge residuals. It cannot certify
+recovery outside the retained window. No top transport area is expanded.
+
+The generic ceramic axial package has metal end seals and a physical cathode
+marker. The outer casing/lead footprint is not scaled from the microscopic Wi
+coefficient. No body glow or synthetic spatial carrier-density picture is used.
+Schema 33 strictly persists all fourteen attributed coefficients, including
+an explicit low-field validity ceiling EmaxPIN. Accepted intrinsic drop/Wi must
+remain below that ceiling; velocity saturation and avalanche are not extrapolated.
+Previous project schemas migrate without silently giving old diodes PIN storage.
+
+**Still not implemented/qualified:** a spatial drift-diffusion/Poisson solution,
+nonuniform intrinsic-layer profiles, field-dependent mobility/velocity saturation,
+trapping, high-field avalanche, lifetime temperature dependence, electrothermal
+PIN feedback, microscopic contact physics, datasheet-calibrated timing, or a
+manufacturer-qualified ordering-code model. This is a passive lumped low-field
+charge-control approximation, not completion of those stronger requirements.
+`PinCarrierTests` covers intended derivatives, passivity, compiler/private-state
+isolation, coupled AC, carrier extraction, persistence and refusal paths, but has
+only been written/registered, not executed.

@@ -1226,6 +1226,13 @@ namespace Enf.OcsFFT.App.Views
                 if(rgbEditor.ShowDialog()!=true||rgbEditor.ConfiguredValue==null) return;
                 configured=rgbEditor.ConfiguredValue;
             }
+            else if(template.Definition.Value=="diode.pin.carrier.educational"&&sourceDefinition==null)
+            {
+                var pinEditor=new PinCarrierEditorWindow(template.NewValue()) {Owner=this};
+                pinEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
+                configured=pinEditor.ConfiguredValue;
+            }
             else if(template.IsDiode&&sourceDefinition==null)
             {
                 var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};

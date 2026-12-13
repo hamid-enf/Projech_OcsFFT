@@ -66,6 +66,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Depletion internal Rs must stay exactly zero across its attributed bounds, not only its typical value.");
             if(junction?.Diffusion!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
                 throw new ArgumentException("Diffusion charge requires explicit exactly-zero internal Rs across all bounds; use external resistance.");
+            if(junction?.Pin!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
+                throw new ArgumentException("PIN charge control owns explicit contact/bulk resistance; hidden diode Rs must be exactly zero.");
             Junction=junction;
             SourceDefinition=sourceDefinition;
             Passive=passive;

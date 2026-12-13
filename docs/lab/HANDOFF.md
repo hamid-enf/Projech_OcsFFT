@@ -3212,3 +3212,59 @@ observations, not compilation/runtime proof or full-scope acceptance.
   intrinsic-layer behavior and primary-datasheet manufacturer-qualified examples.
   This work is quasi-static PN injection storage, NOT an implementation of that
   missing PIN transport model or a claim that every requested family is ready.
+
+## Independent PIN carrier round — source implementation, not runtime acceptance
+
+- Added `PinCarrierModel/Law/Binding`: independent nonnegative Q, recombination
+  lifetime, low-field width/mobility conductivity modulation, explicit seed,
+  extraction cutoff, contact resistance, leakage, field/charge/voltage/frequency
+  limits and exact electrical carrier energy/passivity decomposition.
+- Full coupled Newton residual/Jacobian and line-search stamping; physical PIN
+  terminal current cannot use stateless Shockley fallback. Private numerical
+  state is compiler-only, with marker-loss/orphan/duplicate checks.
+- Physical electrical branch balances exclude numerical state capacitor; mixed
+  dissipative storage work separates carrier energy and physical electrical
+  dissipation from BE numerical storage defect.
+- BE-only transient, lifetime/20 sampling policy, Qscale-independent physical
+  charge error control; accepted evidence verifies current compilation and
+  physical topology. Carrier history checks original-step adjacency.
+- Full state-pole/cross-coupled biased AC and separate imposed-equilibrium
+  characteristic. Zero-bias empty-population cusp and unsupported zero-tangent
+  circuit AC are refused explicitly. No scalar frozen-Q fallback.
+- Dedicated placement/settings editor and right-dock accepted evidence/export;
+  ceramic axial body/end seals/cathode mark with unchanged footprint-led seating.
+- Schema 33 strict fourteen-coefficient persistence; old schemas preserve their
+  old behavior. Registered PinCarrierTests, not executed.
+- No builds, CI, executable tests or tools/static_checks.py invoked.
+- Full requested library readiness remains unclaimed. Spatial PIN transport,
+  high-field/thermal extensions and primary-datasheet manufacturer qualification
+  remain outside this implemented low-field lumped contract.
+
+### Primary model-source reinspection (not datasheet qualification)
+
+Inspected the official Würth Elektronik LTspice repository README and pinned
+commit `1bee3b805fbf84138e07315c862fed2d44d68b33` via GitHub API. README attributes
+maintenance to the manufacturer's EDA team. `sub/WCAP-ATG5.lib` rev22b,
+2022-11-18, explicitly identifies `860020272001_22uF` with Rser 1.44057897855 ohm,
+Lser 3.319934374e-9 H, C 22e-6 F and inner parallel R 3333333.33333333 ohm.
+These are published equivalent-model facts, NOT measured tolerances or a
+primary-datasheet mechanical/electrical qualification. `sub/WE-CAIR.lib` rev22a
+2022-05-24 uses multiple distributed R/L sections for `1322_744910016_1.65n`;
+it cannot honestly be collapsed to one generic L/DCR/C and called equivalent.
+No original library files were redistributed, no redistribution permission was
+invented, and no generic geometry was relabeled a qualified manufacturer body.
+Existing primary-datasheet and license/evidence requirements remain outstanding.
+
+PIN live clock reporting preserves the user's original requested maximum and
+lists lifetime/20 as a separate refining constraint. The fixed-coefficient PIN
+law has the same explicit numerical temperature envelope as its preview,
+173.15 .. 523.15 K; this is not a manufacturer temperature rating. Additional
+source fixtures cover unenergized zero-carrier initialization and clock metadata.
+
+Final source refinements: PIN Newton directions preserve nonnegative population
+from a nonnegative iterate before line-search backtracking; accepted histories
+are never post-clamped. AC checks the matching fixed-Q terminal conductance and
+refuses lost/duplicate carrier markers. Effective reverse-cutoff conductance is
+disclosed separately from neutral-region G(Q). Source-only checks found no new
+member-name findings (17 unchanged findings elsewhere); no runtime inference is
+made from that result.

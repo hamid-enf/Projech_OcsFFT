@@ -76,6 +76,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ComponentInstanceId Owner { get; }
         public NonlinearStorageModel RequiredStorageLaw { get; }
         public MagneticWinding Magnetic { get; }
+        public PinCarrierBinding PinCarrier { get; }
         public ElementKind Kind { get; }
         public NetId NetA { get; }
         public NetId NetB { get; }
@@ -92,7 +93,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public LabElement(ComponentInstanceId owner, ElementKind kind,
                           NetId netA, NetId netB, ParameterSpec primary,
-                          ParameterSpec source = null, ParameterSpec seriesResistance = null,NonlinearStorageModel requiredStorageLaw=null,MagneticWinding magnetic=null)
+                          ParameterSpec source = null, ParameterSpec seriesResistance = null,NonlinearStorageModel requiredStorageLaw=null,MagneticWinding magnetic=null,PinCarrierBinding pinCarrier=null)
         {
             if (owner.IsEmpty)
                 throw new ArgumentException("an element must name its component instance", nameof(owner));
@@ -107,6 +108,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Intrinsic depletion capacitor requires its explicit Cj0, no source and no hidden series resistance.");
             if(magnetic!=null&&(kind!=ElementKind.Inductor||owner!=magnetic.Primitive||requiredStorageLaw!=null||seriesResistance!=null||source!=null))
                 throw new ArgumentException("Shared magnetic winding must remain a complete marked inductor primitive.");
+            if(pinCarrier!=null&&(owner!=pinCarrier.Primitive||netA!=pinCarrier.StateNet||netB!=pinCarrier.Reference
+                ||requiredStorageLaw!=null||magnetic!=null||seriesResistance!=null
+                ||!(kind==ElementKind.Capacitor&&primary?.Typ==pinCarrier.Law.Model.ChargeScale.Typ&&source==null
+                     ||kind==ElementKind.VoltageSource&&primary==null&&source?.Typ==0)))
+                throw new ArgumentException("Invalid PIN numerical state representation; no physical capacitor/energy interpretation permitted.");
+            PinCarrier=pinCarrier;
             Magnetic=magnetic;
             RequiredStorageLaw=requiredStorageLaw;
             Kind = kind;
@@ -180,6 +187,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// the refusal happens at the point of wrongness, not in a report later.</summary>
         public void CheckRange(double frequencyHz)
         {
+            if(PinCarrier!=null) PinCarrierSamplingPolicy.CheckFrequency(PinCarrier,frequencyHz);
             CheckAt(NetA, Primary, frequencyHz);
             CheckAt(NetB, Source, frequencyHz);
         }

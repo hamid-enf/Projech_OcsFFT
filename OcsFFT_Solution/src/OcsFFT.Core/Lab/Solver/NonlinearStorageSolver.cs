@@ -78,6 +78,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyDictionary<ComponentInstanceId,double> oldVolts,IReadOnlyDictionary<ComponentInstanceId,double> oldCurrents,IReadOnlyList<NonlinearStorageBinding> bindings,bool validateAcceptedState=true,CancellationToken cancellation=default(CancellationToken))
         {
             if(!double.IsFinite(h)||h<0) throw new ArgumentException("Storage companion interval must be finite and nonnegative.");
+            PinCarrierSamplingPolicy.ValidateTrialInterval(elements,h);
+            if(method!=IntegrationMethod.BackwardEuler) foreach(var element in elements)
+                if(element?.PinCarrier!=null) throw new ArgumentException("Independent PIN carrier state currently requires BE integration.");
             bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             bool nonlinear=bindings!=null&&bindings.Count>0;
             if(nonlinear&&method!=IntegrationMethod.BackwardEuler) throw new ArgumentException("Nonlinear Q/flux storage currently supports backward Euler only; trapezoidal integration is refused.");

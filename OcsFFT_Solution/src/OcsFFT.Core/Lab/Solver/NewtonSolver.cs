@@ -51,13 +51,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Cathode.</summary>
         public NetId Cathode { get; }
         public DiodeModel Model { get; }
+        public PinCarrierBinding Pin { get; }
 
-        public DiodeElement(ComponentInstanceId owner, NetId anode, NetId cathode, DiodeModel model)
+        public DiodeElement(ComponentInstanceId owner, NetId anode, NetId cathode, DiodeModel model,PinCarrierBinding pin=null)
         {
             if (owner.IsEmpty) throw new ArgumentException("a diode needs an owner", nameof(owner));
             if (anode.IsEmpty || cathode.IsEmpty)
                 throw new ArgumentException("diode '" + owner + "' has a floating terminal", nameof(anode));
             if (model == null) throw new ArgumentNullException(nameof(model));
+            if((model.Extension?.Pin!=null)!=(pin!=null)||pin!=null&&(pin.Owner!=owner||pin.Anode!=anode||pin.Cathode!=cathode||!ReferenceEquals(pin.Law.ElectricalModel,model)))
+                throw new ArgumentException("PIN diode must carry its exact terminal/state constitutive binding.");
+            Pin=pin;
             Owner = owner; Anode = anode; Cathode = cathode; Model = model;
         }
 
@@ -300,6 +304,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     double voltage=diode.VoltageAcross(result.X,system);
                     diode.Model.Extension.CheckVoltage(voltage);
+                    if(diode.Pin!=null) diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(system,result.X));
                     if(diode.Model.Extension.Diffusion!=null) new DiffusionChargeLaw(diode.Model.Extension.Diffusion,diode.Model).ValidateState(voltage);
                 }
                 catch(InvalidOperationException ex)
@@ -445,6 +450,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int d = 0; d < diodes.Count; d++)
             {
                 DiodeElement de = diodes[d];
+                if(de.Pin!=null) { de.Pin.Stamp(sys,x,f,jac); continue; }
                 int a,k; workspace.Rows(sys,de,d,out a,out k);
                 double v = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                 double g;
@@ -481,6 +487,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int d = 0; d < diodes.Count; d++)
             {
                 DiodeElement de = diodes[d];
+                if(de.Pin!=null) { de.Pin.LimitPopulationStep(sys,x,dx); continue; }
                 int a,k; workspace.Rows(sys,de,d,out a,out k);
                 if (a < 0 && k < 0) continue;
                 if(de.Model.Extension?.SymmetricBreakdown==true) continue;
@@ -554,6 +561,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 for (int d = 0; d < diodes.Count; d++)
                 {
                     DiodeElement de = diodes[d];
+                    if(de.Pin!=null) { de.Pin.Stamp(sys,x,row,null); continue; }
                     int a,k; workspace.Rows(sys,de,d,out a,out k);
                     double v = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                     double g;

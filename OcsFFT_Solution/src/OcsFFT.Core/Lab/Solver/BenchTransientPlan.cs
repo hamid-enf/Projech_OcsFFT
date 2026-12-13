@@ -37,7 +37,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard,TransientInitialState initialState=TransientInitialState.DcEquilibrium)
         {
             if(!Enum.IsDefined(typeof(TransientInitialState),initialState)) throw new ArgumentException("Unknown transient initial-state contract.");
-            var clock=BenchClockSelection.Resolve(maximumStep,generator,supply,scope,thermal);
+            var carrierSampling=PinCarrierSamplingPolicy.Create(elements,duration);
+            var clock=BenchClockSelection.Resolve(maximumStep,generator,supply,scope,thermal,carrierSampling);
             var plan=Create(graph,elements,diodes,generator,supply,scope,clock.InternalStepSeconds,duration,capacity,thermal,additionalDrives,storage,
                 allowPartialScopeHistory:scope!=null&&scope.Settings.Mode==ScopeTriggerMode.Roll,fidelity:fidelity);
             plan.Clock=clock; plan._adaptive=true; plan._initialState=initialState; return plan;
@@ -52,6 +53,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Partial scope history is an explicit rolling-only policy, not a triggered-frame sampling bypass.");
             if(!double.IsFinite(step)||!double.IsFinite(duration)||step<=0||duration<=0||capacity<2||capacity>20001)
                 throw new ArgumentException("Finite positive step/duration and 2..20001 history samples are required.");
+            PinCarrierSamplingPolicy.Create(elements,duration).ValidateFixedStep(step);
             var plan=new BenchTransientPlan {Fidelity=fidelity,_graph=new CircuitGraph(),_elements=new List<LabElement>(elements),
                 _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes),
                 _storage=storage==null?new List<NonlinearStorageBinding>():new List<NonlinearStorageBinding>(storage),

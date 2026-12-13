@@ -21,6 +21,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double a=State(full,element),b=State(refined,element);
                 if(!double.IsFinite(a)||!double.IsFinite(b)) return double.PositiveInfinity;
                 double absolute=element.Kind==ElementKind.Capacitor?VoltageTolerance:CurrentTolerance;
+                if(element.PinCarrier!=null)
+                {
+                    var model=element.PinCarrier.Law.Model;
+                    a*=model.ChargeScale.Typ; b*=model.ChargeScale.Typ;
+                    absolute=PinCarrierSamplingPolicy.CarrierAbsoluteChargeTolerance(model);
+                }
                 double scale=absolute+RelativeTolerance*Math.Max(Math.Abs(a),Math.Abs(b));
                 // Conservative full-step estimate: full versus doubled-half
                 // difference estimates half the first-order local error.

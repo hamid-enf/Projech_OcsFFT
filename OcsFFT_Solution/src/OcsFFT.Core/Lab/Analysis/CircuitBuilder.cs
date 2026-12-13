@@ -160,7 +160,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             var law=NonlinearStorageModel.ForDiffusion(new DiffusionChargeLaw(value.Junction.Diffusion,model));
                             diffusion=new LabElement(JunctionStorageNetwork.Primitive(part.Id),ElementKind.Capacitor,a,b,value.Junction.Diffusion.BaseCapacitance,requiredStorageLaw:law);
                         }
-                        report.Diodes.Add(new DiodeElement(part.Id, a, b, model));
+                        PinCarrierBinding pin=null;
+                        if(value.Junction?.Pin!=null)
+                        {
+                            NetId reference=default(NetId);
+                            foreach(var net in graph.Nets) if(net.IsGround) { reference=net.Id; break; }
+                            if(reference.IsEmpty) throw new ArgumentException("PIN carrier state needs a declared numerical reference net.");
+                            pin=new PinCarrierBinding(part.Id,a,b,reference,new PinCarrierLaw(value.Junction.Pin,model));
+                            if(graph.Net(pin.StateNet)!=null) throw new ArgumentException("PIN private carrier net collides with document connectivity.");
+                            elements.Add(pin.StateElement());
+                        }
+                        report.Diodes.Add(new DiodeElement(part.Id, a, b, model,pin));
                         if(diffusion!=null) elements.Add(diffusion);
                         if(value.Junction?.Depletion!=null)
                             elements.Add(new LabElement(JunctionStorageNetwork.Primitive(part.Id),ElementKind.Capacitor,a,b,value.Junction.Depletion.ZeroBiasCapacitance,requiredStorageLaw:NonlinearStorageModel.ForDepletion(value.Junction.Depletion)));

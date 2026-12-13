@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? AbsorbedWorkJoules { get; }
         public double StoredEnergyChangeJoules { get; }
         public double? StorageQuadratureDefectJoules { get; }
+        public double? StorageDissipationWorkJoules { get; }
         public string Availability { get; }
 
         internal TransientBranchWork(TransientBranchState before,TransientBranchState after,IntegrationMethod method,double start,double end)
@@ -60,7 +61,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return;
             }
             AbsorbedWorkJoules=work;
-            double defect=work-StoredEnergyChangeJoules;
+            if(after.StorageDissipationWatts.HasValue)
+            {
+                if(method==IntegrationMethod.Trapezoidal&&!before.StorageDissipationWatts.HasValue)
+                { Availability="Mixed dissipative storage has no matching initial dissipation; defect withheld."; return; }
+                double dissipativePower=method==IntegrationMethod.BackwardEuler?after.StorageDissipationWatts.Value
+                    :.5*(after.StorageDissipationWatts.Value+before.StorageDissipationWatts.Value);
+                double dissipation=dissipativePower*(end-start);
+                if(!double.IsFinite(dissipation)) { Availability="Mixed-storage dissipation quadrature overflow; defect withheld."; return; }
+                StorageDissipationWorkJoules=dissipation;
+            }
+            double defect=work-(StorageDissipationWorkJoules??0)-StoredEnergyChangeJoules;
             if(IsStorage&&double.IsFinite(defect)) StorageQuadratureDefectJoules=defect;
             Availability="Available endpoint quadrature, not a continuously resolved integral or energy-conservation proof.";
         }
@@ -96,7 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? KnownEnergyAccountingResidualJoules { get; }
         public double? RelativeEnergyAccountingResidual { get; }
         public double? KnownEnergyAccountingMagnitudeJoules { get; }
-        public string Interpretation { get; }="Source work is signed terminal absorption, not internal ideal-source work. Storage work is not heat. Energy accounting combines nonstorage terminal quadrature with accepted model stored-energy change. Its residual includes quadrature/discretization/model effects; it is not automatically physical loss, calibrated accuracy, a tolerance guarantee or a global conservation certificate. Known-only sums remain incomplete when any branch work is unavailable. This report describes only the most recent accepted interval, not total session energy.";
+        public string Interpretation { get; }="Source work is signed terminal absorption, not internal ideal-source work. Mixed PIN storage separates explicit electrical dissipation from reversible carrier work; its diode bucket is dissipative work, not the whole terminal work. Storage work is not heat. Energy accounting combines nonstorage terminal quadrature with accepted model stored-energy change. Its residual includes quadrature/discretization/model effects; it is not automatically physical loss, calibrated accuracy, a tolerance guarantee or a global conservation certificate. Known-only sums remain incomplete when any branch work is unavailable. This report describes only the most recent accepted interval, not total session energy.";
 
         public TransientStepWork(IReadOnlyList<TransientBranchState> before,IReadOnlyList<TransientBranchState> after,
             IntegrationMethod method,bool startsAtAcceptedLawBoundary=false)
@@ -153,7 +164,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 terminal.Add(work);
                 if(row.IsStorage)
                 {
-                    storage.Add(work);
+                    double dissipative=row.StorageDissipationWorkJoules??0;
+                    storage.Add(work-dissipative);
+                    if(row.StorageDissipationWorkJoules.HasValue)
+                    { diode.Add(dissipative); energyResidual.Add(dissipative); }
                     if(row.StorageQuadratureDefectJoules.HasValue) storageDefect.Add(row.StorageQuadratureDefectJoules.Value);
                 }
                 else

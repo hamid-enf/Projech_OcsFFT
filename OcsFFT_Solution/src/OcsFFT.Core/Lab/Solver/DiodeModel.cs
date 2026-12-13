@@ -96,6 +96,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Depletion terminal law requires explicit zero internal Rs; use an external resistor.");
             if(extension?.Diffusion!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
                 throw new ArgumentException("Diffusion charge requires explicit zero internal Rs; use an external series resistor.");
+            if(extension?.Pin!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
+                throw new ArgumentException("PIN charge control requires explicit zero hidden diode Rs.");
             Extension=extension;
             Extension?.CheckTemperature(temperatureKelvin,referenceTemperatureKelvin);
             SaturationCurrent = saturationCurrent;
@@ -147,6 +149,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </summary>
         public double Current(double terminalVoltage, out double conductance)
         {
+            if(Extension?.Pin!=null) throw new InvalidOperationException("PIN terminal current requires its independent accepted carrier state; scalar Shockley evaluation is not a fallback.");
             if(Extension!=null) return ExtendedCurrent(terminalVoltage,out conductance);
             double rs = SeriesResistance == null ? 0.0 : SeriesResistance.Typ;
             if (rs == 0.0)

@@ -152,6 +152,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
             int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Tip.HasValue) receivers++;
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count)+receivers)>2000000) throw new ArgumentException("History exceeds two million element samples.");
+            foreach(var element in elements) if(element?.PinCarrier!=null&&method!=IntegrationMethod.BackwardEuler)
+                throw new ArgumentException("Independent PIN carrier state supports BE only; no synthesized trapezoidal carrier history.");
+            PinCarrierSamplingPolicy.Create(elements,duration).ValidateFixedStep(step);
             storage=JunctionStorageNetwork.Bindings(elements,storage);
             _scope=scope?.Clone(); _sourceTimeline=sourceTimeline; Fidelity=fidelity;
             IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
@@ -378,6 +381,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
                         else if(e.Kind==ElementKind.CurrentSource) supplied-=(v+old)*.5*e.Source.Typ*h;
                     }
+                    foreach(var diode in _diodes) if(diode.Pin!=null)
+                    {
+                        double voltage=diode.VoltageAcross(x,sys);
+                        dissipated+=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(sys,x)).DissipationWatts*h;
+                    }
                     var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
                     double thermalErrorRatio=0;
                     foreach(var binding in _thermal)
@@ -519,6 +527,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double energy=0;
             foreach(var e in live) if(e!=null&&(e.Kind==ElementKind.Capacitor||e.Kind==ElementKind.Inductor))
             {
+                if(e.PinCarrier!=null)
+                {
+                    double charge=volts[e.Owner]*e.PinCarrier.Law.Model.ChargeScale.Typ;
+                    energy+=e.PinCarrier.Law.CarrierEnergy(charge);
+                    continue;
+                }
                 double state=e.Kind==ElementKind.Capacitor?volts[e.Owner]:currents[e.Owner];
                 NonlinearStorageBinding storage;
                 _storageByPrimitive.TryGetValue(e.Owner,out storage);
@@ -534,6 +548,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var states=new List<TransientBranchState>(live.Count+_diodes.Count);
             foreach(var element in live) if(element!=null)
             {
+                if(element.PinCarrier!=null) continue;
                 double voltage=volts[element.Owner],current;
                 if(element.Kind==ElementKind.Resistor) current=voltage*element.Conductance;
                 else if(element.Kind==ElementKind.CurrentSource) current=element.Source.Typ;
@@ -553,6 +568,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 double voltage=diode.VoltageAcross(x,system),conductance;
                 diode.Model.Extension?.CheckVoltage(voltage);
+                if(diode.Pin!=null)
+                {
+                    var carrier=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(system,x));
+                    states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,carrier.TerminalAmps,carrier.ElectricalStorageJoules,true,true,storageDissipationWatts:carrier.DissipationWatts));
+                    continue;
+                }
                 double current=diode.Model.Current(voltage,out conductance);
                 states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,current,0,false,true));
             }
@@ -618,6 +639,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var receiver in _receiverStates) result.ReceiverSettingsByChannel.Add(receiver.Key,receiver.Value.Settings);
             foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
+            foreach(var element in _elements) if(element?.PinCarrier!=null&&_volts!=null)
+            {
+                var pin=element.PinCarrier;
+                double terminal=0; bool terminalFound=false;
+                foreach(var state in _branchStates) if(state.Owner==pin.Owner)
+                { terminal=state.VoltageAminusB; terminalFound=true; break; }
+                if(!terminalFound) throw new InvalidOperationException("Accepted PIN carrier state has no physical terminal branch; no zero-voltage fallback.");
+                result.PinCarrierByComponent.Add(pin.Owner,new PinCarrierReadback(pin,Time,terminal,_volts[element.Owner]*pin.Law.Model.ChargeScale.Typ));
+            }
             result.BranchStates=_branchStates;
             result.InstantaneousBalance=_instantaneousBalance;
             result.LastStepWork=_lastStepWork;
