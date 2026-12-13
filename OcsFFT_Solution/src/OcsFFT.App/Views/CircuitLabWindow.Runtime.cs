@@ -52,12 +52,13 @@ namespace Enf.OcsFFT.App.Views
             if(_runtimeBusy) { RuntimeClockText.Text="Waiting for the current accepted-step boundary…"; return; }
             try
             {
+                bool continuous=RuntimeRecordMode.IsChecked!=true;
                 double step=RuntimeSeconds(RuntimeStepBox.Text,RuntimeStepUnit.SelectedIndex);
                 double duration=RuntimeSeconds(RuntimeDurationBox.Text,RuntimeDurationUnit.SelectedIndex);
                 double rate=RuntimeNumber(RuntimeRateBox.Text),ambient=RuntimeNumber(RuntimeAmbientBox.Text);
                 if(step<=0||duration<=0||rate<=0||ambient<=-273.15||ambient>2000) throw new ArgumentException("Positive step, duration, pacing and ambient above absolute zero (up to 2000 °C) are required.");
                 if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds==step
-                    &&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
+                    &&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
                     _runtimeSession.Play(); _runtimePaused=false; _runtimeRate=rate;
@@ -92,7 +93,7 @@ namespace Enf.OcsFFT.App.Views
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
                 try
                 {
-                    var session=await Task.Run(()=>plan.StartSession());
+                    var session=await Task.Run(()=>plan.StartSession(continuous));
                     if(epoch!=_runtimeEpoch) return;
                     _runtimeSession=session;
                     if(session.State==SimulationRunState.Faulted) throw new InvalidOperationException(session.FailureDetail);
@@ -118,9 +119,10 @@ namespace Enf.OcsFFT.App.Views
             if(_runtimeBusy||_runtimePaused||_runtimeSession==null) return;
             var session=_runtimeSession; int epoch=_runtimeEpoch; var token=_runtimeCancellation.Token;
             double wall=_runtimeWall.Elapsed.TotalSeconds;
-            _runtimeRequested=Math.Min(session.EndSeconds,_runtimeRequested+Math.Max(0,wall-_runtimeLastWall)*_runtimeRate); _runtimeLastWall=wall;
+            double requested=_runtimeRequested+Math.Max(0,wall-_runtimeLastWall)*_runtimeRate;
+            _runtimeRequested=session.IsContinuous?requested:Math.Min(session.EndSeconds,requested); _runtimeLastWall=wall;
             int count=(int)Math.Min(_runtimeBatch,Math.Max(0,Math.Floor((_runtimeRequested-session.Time)/session.StepSeconds+1e-9)));
-            if(_runtimeRequested>=session.EndSeconds&&session.Time<session.EndSeconds) count=Math.Max(1,count);
+            if(!session.IsContinuous&&_runtimeRequested>=session.EndSeconds&&session.Time<session.EndSeconds) count=Math.Max(1,count);
             if(count==0) return;
             _runtimeBusy=true;
             try

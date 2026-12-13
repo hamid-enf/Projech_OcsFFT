@@ -320,6 +320,20 @@ namespace Enf.OcsFFT.App.Lab
         /// </summary>
         private void AddComponentBody(ComponentInstance c, Placement place)
         {
+            if(c.Definition.Value=="reference.voltage")
+            {
+                var referenceMaterial=MakeMaterial(Color.FromRgb(77,221,203),Colors.White,24);
+                for(int bar=0;bar<4;bar++)
+                {
+                    double half=bar==0?0:(.0035-(bar-1)*.001);
+                    var a=new Point3D(place.X-half,place.Y-.001-bar*.0013,place.Z);
+                    var b=new Point3D(place.X+half,place.Y-.001-bar*.0013,place.Z);
+                    if(bar==0) { a=new Point3D(place.X,place.Y+.002,place.Z); b=new Point3D(place.X,place.Y-.0023,place.Z); }
+                    var referenceModel=new GeometryModel3D(CreateTubePath(new[]{a,b},.00022,8),referenceMaterial) {BackMaterial=referenceMaterial};
+                    _scene.Children.Add(referenceModel); _pickables.Add(new MeshHit(referenceModel,c.Id,default(PinId)));
+                }
+                return;
+            }
             PartTemplate template = PartLibrary.Find(c.Definition);
             PartFootprint footprint = template == null ? null : template.Footprint;
             MeshGeometry3D mesh;

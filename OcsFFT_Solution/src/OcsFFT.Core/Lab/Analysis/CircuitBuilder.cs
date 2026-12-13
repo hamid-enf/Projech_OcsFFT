@@ -93,6 +93,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 ComponentInstance part = graph.Components[i];
 
+                // A one-pin voltage-datum marker has no constitutive element;
+                // its seated physical contact joins its explicit reference net.
+                if(part.Definition.Value=="reference.voltage"&&part.Pins.Count==1
+                    &&graph.NetOf(PinId.Of(part.Id,"ref"))== (graph.Ground==null?default(NetId):graph.Ground.Id)) continue;
+
                 // Two terminals are all the solver models. A part with fewer
                 // is a part the model does not describe.
                 if (part.Pins.Count < 2)

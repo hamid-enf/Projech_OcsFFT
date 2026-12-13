@@ -63,3 +63,31 @@ aspect assertions. No build, CI, executable tests or profiling was run by the
 agent. Source syntax/XML/member/definite-assignment/whitespace checks only; these
 do not establish compilation, runtime correctness or subjective visual quality.
 Owner Windows interaction/visual checks and instrument-only experiment remain.
+
+## Follow-up: continuous Play and scope display
+
+Play now selects continuous integration unless **Timed record** is checked. The
+finite-session API remains the default for analysis callers. Continuous sessions
+keep the existing bounded history and execute each integration step; they do not
+advance a clock without solving physics. Pause/Stop remain explicit controls.
+New assertions in BenchReferenceTests cover passing the record boundary and
+pause/resume/stop. These assertions have not been executed by the agent.
+
+Live scope publication optionally fits captured voltages using display settings
+only. A 5 V DC line at 1 V/div can otherwise lie outside the +/-4 division viewport
+while its mean/RMS are valid. This is one identified display risk, not proof of
+the owner's entire blank-chart fault. Empty overlays now expose acquisition
+status instead of always suggesting a missing cable. Native rendering still
+needs owner-side runtime confirmation.
+
+The separate **0 V** marker tool seats a one-pin reference component on a free
+breadboard hole. **RET** remains a wire role. The marker is an explicit numerical
+voltage datum, not a protective-earth connection. It uses existing graph/seat/
+placement document persistence. A second explicit reference is refused rather
+than silently shorting isolated circuits. Independent isolated-domain solving
+is NOT implemented by this patch; the existing single-reference solver limit
+remains. Do not interpret rejection as support for floating-domain analysis.
+
+This follow-up is partial: it does not meet the requested 10,000 useful
+production-line delivery floor or complete isolated-ground support. No build,
+CI, executable test or static_checks.py was run by the agent.

@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.App.Views
             if (e.ChangedButton != MouseButton.Left) return;
 
             Point point = e.GetPosition(LabViewport);
+            if(_referencePlacementArmed) { PlaceVoltageReference(point); e.Handled=true; return; }
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
                 _workbenchGesture = WorkbenchGesture.Zoom;
@@ -396,6 +397,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchKeyDown(object sender, KeyEventArgs e)
         {
+            if(e.Key==Key.Escape&&_referencePlacementArmed) { _referencePlacementArmed=false; StatusLine.Text="Reference placement cancelled."; e.Handled=true; return; }
             const double pitch = 2.54e-3;
             switch (e.Key)
             {

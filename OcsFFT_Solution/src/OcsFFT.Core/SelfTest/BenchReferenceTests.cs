@@ -33,6 +33,14 @@ namespace Enf.OcsFFT.Core
             var session=plan.StartSession(); session.Play(); session.Advance(10);
             SelfTestHost.Check(session.State==SimulationRunState.Completed&&session.Snapshot().Ok&&graph.Ground==null,
                 "bench datum: shared Play selects return on its private graph",session.FailureDetail);
+            var continuous=plan.StartSession(true); continuous.Play(); continuous.Advance(24);
+            SelfTestHost.Check(continuous.IsContinuous&&continuous.State==SimulationRunState.Running&&continuous.Time>continuous.EndSeconds,
+                "bench Play: continuous session advances physics beyond finite record duration",continuous.FailureDetail);
+            continuous.Pause(); double paused=continuous.Time; continuous.Advance(4);
+            SelfTestHost.Check(continuous.Time==paused,"bench Play: paused continuous session does not advance");
+            continuous.Play(); continuous.Advance(2); continuous.Stop(); double stopped=continuous.Time; continuous.Advance(4);
+            SelfTestHost.Check(stopped>paused&&continuous.Time==stopped&&continuous.State==SimulationRunState.Stopped,
+                "bench Play: continuous session resumes and explicitly stops without completing at record duration");
             // A second, disconnected circuit output must not be silently tied to
             // the first. Selecting a datum changes flags only, never net count.
             var n2=DcSupplyNetwork.Terminal(2,false); graph.AddNet(n2,false);

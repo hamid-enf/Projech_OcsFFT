@@ -65,7 +65,8 @@
                     <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
                     <TextBlock Text="Step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
-                    <TextBlock Text="  Duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
+                    <CheckBox x:Name="RuntimeRecordMode" Content="Timed record" IsChecked="False" VerticalAlignment="Center" ToolTip="Unchecked: continuous Play with bounded rolling history. Checked: stop after record duration." Margin="8,0,4,0" />
+                    <TextBlock Text=" Record duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeDurationUnit" SelectedIndex="1" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="0.001" Width="75" ToolTip="Requested pacing only; numerical timestep is independent. CPU limits can slow simulation, never skip physics steps." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
@@ -697,6 +698,7 @@
                             <Button x:Name="WireToolButton" Content="⌁" MinWidth="52"
                                     Margin="0,0,5,0" ToolTip="Jumper tool: click two free breadboard holes, or connect component terminals. Esc cancels."
                                     Click="OnToggleWireTool" />
+                            <Button Content="⏚ 0 V" ToolTip="Place an explicit voltage-reference marker, not a wire or earth bond" Click="OnPlaceVoltageReference" MinWidth="68" Margin="0,0,4,0" />
                             <Button Content="⏚ RET" Tag="Ground" Foreground="#FFF1F5F9" Background="#FF172436" BorderBrush="#FF8295AC" BorderThickness="1" FontWeight="SemiBold"
                                     Width="66" Margin="0,0,3,0" ToolTip="Black ground jumper — role only, does not force a ground net" Click="OnChooseJumperRole" />
                             <Button Content="+ DC" Tag="PositiveSupply" Foreground="#FFFFF1F2" Background="#FF9F243C" BorderBrush="#FFFB7185" BorderThickness="1" FontWeight="SemiBold"
@@ -765,6 +767,7 @@
                                       MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <Border Style="{StaticResource LabCard}"><StackPanel>
                                 <DockPanel><Button DockPanel.Dock="Right" Content="✕" Width="30" Click="OnCloseScope" /><TextBlock Text="CIRCUIT SCOPE · FOUR CHANNELS" Style="{StaticResource LabSectionTitle}" /></DockPanel>
+                                <CheckBox x:Name="ScopeFollowDisplayCheck" Content="Auto-fit live display (display only; capture values unchanged)" IsChecked="True" Margin="0,4" />
                                 <TextBlock x:Name="ScopeStatusText" Text="SIMULATED · NO ACQUISITION" Foreground="#79D6B3" TextWrapping="Wrap" Margin="0,4,0,6" />
                                 <Grid Height="205"><controls:NativeScopeChart x:Name="ScopeMiniChart" />
                                     <TextBlock x:Name="ScopeEmptyHint" Text="Connect a tip and a return, then Acquire.&#10;No decorative waveform is shown." IsHitTestVisible="False"

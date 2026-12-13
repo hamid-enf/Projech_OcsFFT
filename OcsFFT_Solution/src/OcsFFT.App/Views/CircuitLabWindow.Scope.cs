@@ -104,7 +104,9 @@ namespace Enf.OcsFFT.App.Views
             ScopeHoldButton.Content=_scope.Hold?"Release hold":"Hold frame";
             ScopeStatusText.Text=(frame==null?"SIMULATED · NO ACQUISITION":frame.Status)+(_scope.Hold?" · HELD":"");
             for(int i=0;i<4;i++) ScopeMiniChart.SetLineVisible(i,false);
-            ScopeMeasurements.Text=""; ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
+            ScopeMeasurements.Text="";
+            ScopeEmptyHint.Text=frame==null?"Connect a tip and a return, then Play or Acquire.":frame.Status;
+            ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
             ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","vertical divisions",AxisTickStyle.Time,AxisTickStyle.Plain);
             ScopeMiniChart.SetAxisAutoRange(false,false);
             double window=10*_scope.Settings.SecondsPerDivision;
@@ -123,7 +125,9 @@ namespace Enf.OcsFFT.App.Views
                     .Append(" V · mean ").Append(G(trace.Mean)).Append(" V · RMS ").Append(G(trace.Rms)).Append(" V · f_est ")
                     .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");
             }
-            ScopeMeasurements.Text=text.ToString(); RefreshScopeCursors();
+            ScopeMeasurements.Text=text.ToString();
+            if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside ±4 divisions: enable Auto-fit live display or use Fit captured voltages";
+            RefreshScopeCursors();
         }
         private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
         private void OnScopeCursorSpan(object sender,RoutedEventArgs e)
@@ -173,7 +177,10 @@ namespace Enf.OcsFFT.App.Views
         private void PublishScopeTransient(TransientResult run,bool latest=false)
         {
             if(!_scope.HasTips||_scope.Hold) return;
-            _scope.Accept(BenchScopeAcquisition.FromTransient(_scope,run,latest)); RenderScopeFrame();
+            var frame=BenchScopeAcquisition.FromTransient(_scope,run,latest);
+            _scope.Accept(frame);
+            if(frame.Ok&&ScopeFollowDisplayCheck.IsChecked==true) { _scope.FitCapturedVoltages(); ShowScopeChannel(); }
+            RenderScopeFrame();
             _scene.RefreshScopeDisplay();
         }
         private void CancelScopeAttachment()

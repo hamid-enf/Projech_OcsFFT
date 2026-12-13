@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double Time { get; private set; }
         public double StepSeconds { get; }
         public double EndSeconds { get; }
+        public bool IsContinuous { get; }
         public IntegrationMethod Method { get; }
         public double EnergySupplied { get; private set; }
         public double EnergyDissipated { get; private set; }
@@ -58,13 +59,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count))>2000000) throw new ArgumentException("History exceeds two million element samples.");
-            StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
+            IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
             foreach(var net in graph.Nets) _graph.AddNet(net.Id,net.IsGround);
             _supply=supply==null?null:supply.Clone(); _generator=generator?.Clone();
             _elements=new List<LabElement>(elements); _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes);
@@ -142,7 +143,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int advanced=0;
             while(advanced<budget&&State==SimulationRunState.Running&&!cancellation.IsCancellationRequested)
             {
-                double next=Math.Min(EndSeconds,(_ticks+1)*StepSeconds),h=next-Time;
+                double scheduled=(_ticks+1)*StepSeconds;
+                double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled),h=next-Time;
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
                 {
@@ -199,7 +201,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
                     Record(sys,x,live); EnergyStored=storedEnergy;
-                    if(Time>=EndSeconds) State=SimulationRunState.Completed;
+                    if(!IsContinuous&&Time>=EndSeconds) State=SimulationRunState.Completed;
                 }
                 catch(ArgumentException e) { Fault(e.Message); }
                 catch(InvalidOperationException e) { Fault(e.Message); }

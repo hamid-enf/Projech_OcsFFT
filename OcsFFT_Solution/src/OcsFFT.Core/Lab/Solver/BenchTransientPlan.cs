@@ -82,8 +82,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Scope display window does not fit the validated history budget; reduce time/div or simplify the network.");
             return plan;
         }
-        public TransientSession StartSession()
-        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage); }
+        public TransientSession StartSession(bool continuous=false)
+        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage,continuous); }
         /// <summary>Bounded full-record acquisition using the SAME session kernel
         /// as paced Play/Pause. Protection/readbacks are returned only on request.</summary>
         public TransientResult Run(out DcPowerSupply finalSupply)
