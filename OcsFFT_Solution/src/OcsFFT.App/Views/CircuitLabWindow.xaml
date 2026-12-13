@@ -59,6 +59,9 @@
                                Margin="0,2,0,0" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Starter circuits…" Margin="0,0,6,0" Click="OnStarterCircuits" />
+                    <Button Content="Connections…" Margin="0,0,6,0" Click="OnInspectBenchConnections" />
+                    <Button Content="Check bundle…" Margin="0,0,6,0" Click="OnExportBenchCheckBundle" />
                     <Button Content="Open project" MinWidth="104" Margin="0,0,6,0" Click="OnOpen" />
                     <Button Content="Save project" MinWidth="104" Click="OnSave" />
                 </StackPanel>

@@ -137,12 +137,29 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation(); if(ApplyScopeSettings()) ScopeStatusText.Text+=" · settings applied; connected probes still load the circuit even when hidden."; }
         private void OnAcquireScope(object sender,RoutedEventArgs e)
         { LabLogOperation();
+            if(_runtimeBusy&&_runtimeSession==null)
+            {
+                ScopeStatusText.Text="Trajectory initialization is still in progress; wait for an accepted-state publication before acquiring.";
+                return;
+            }
             if(!ApplyScopeSettings()) return;
             _scope.SetHold(false);
-            if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Running)
+            if(_runtimeSession!=null)
             {
-                if(_runtimeLastPublished!=null) PublishScopeTransient(_runtimeLastPublished,true);
-                ScopeStatusText.Text="Acquisition follows the current accepted trajectory; no source or storage reset.";
+                // Acquisition is a view of the existing trajectory, including
+                // paused/completed states. It must not resume a pause, replace
+                // record duration, or reset unenergized storage behind the UI.
+                var run=_runtimeLastPublished;
+                if(!_runtimeBusy) run=_runtimeSession.Snapshot();
+                if(run==null)
+                {
+                    ScopeStatusText.Text="Waiting for the first accepted trajectory publication. No new run was started.";
+                    return;
+                }
+                PublishScopeTransient(run,true);
+                string frameStatus=_scope.LastFrame==null?"no frame":_scope.LastFrame.Status;
+                ScopeStatusText.Text="Existing trajectory · "+_runtimeSession.State+" · "+frameStatus
+                    +" · acquisition did not resume, restart or change record duration. Use Play explicitly to resume, or Stop/reset for a new initial state.";
                 return;
             }
             RuntimeEngineStepBox.Text=ScopeStepBox.Text; RuntimeEngineStepUnit.SelectedIndex=0;

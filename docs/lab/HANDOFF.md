@@ -2601,3 +2601,65 @@ heat; nullable sums and counters must not become zero. Final explicit member sca
 again covered 1,433 non-bin/obj sources with 16 global findings and zero on all
 20 changed C# paths from 55be2f8. Parser and definite-assignment source scans also
 passed for the follow-up. No executable validation or readiness claim.
+
+## Explicit physical starters and combined owner-check path (source only)
+
+Owner direction: balance the laboratory for combined simple-circuit checks,
+not expand the analysis-tool catalog. Added an opt-in Starter circuits dialog;
+startup remains empty. Eight baselines use actual supported footprint insertion,
+per-pin logical terminal nets, unique five-hole terminal strips, explicit finite
+jumpers, PSU/generator tips and two physically loaded scope channels: divider,
+RC charge, RL buildup, RLC ring, generic diode limiter, red LED, PSU CC load,
+and slow resistor TCR/thermal memory. Original ideal references are explanatory,
+not exact loaded-network pass bounds or manufacturer calibration. Nothing runs
+on load. Loading requires replacement confirmation and pauses/waits for a worker
+boundary; transport settings are explicit but not a new project-schema field.
+The original guide/manifest is separate from the editable current project and
+is intentionally not inferred after reopen.
+
+Connections action takes a detached document snapshot and reports invalid or
+multiply occupied holes, incomplete source pairs, strip/jumper bypasses,
+possible source near-shorts, missing scope returns, coupling/disabled-input
+pitfalls, shared-common joining and explicit bonds. This is a continuity-only
+inspection, never zero-resistance union for solving. It does not collapse DUT
+components or implicit earth paths. Source setpoints are not readbacks. A
+read-only launch context explains requested/effective clock constraints, minimum
+step counts and raw-window limits without creating a plan, solving or advancing.
+
+Check bundle exports editable current-bench.ocslab, static connection findings,
+UI transport text/limited last-frame metadata, readable CSV parts/pin holes,
+boards, jumpers, instrument settings and attributed parameter inventories, plus
+a blank owner-observation form. Original starter guide/wiring is clearly
+historical, not a statement that later edits match it. No raw traces, accepted
+state checkpoint, receipts, executed pass/fail results or logs are bundled.
+Separate existing evidence exporters remain authoritative for their captures.
+Archive writing is temporary-file/replace with cleanup on refusal.
+
+Integration fixes: physical scope projects without an explicit legacy probe no
+longer gain a hidden extra legacy R/C probe on adoption/recompile/reopen. A
+saved explicit legacy probe remains supported. CircuitBuilder and physical/
+passive compilation share one ArgumentException/InvalidOperationException
+refusal boundary and clear stale electrical/thermal/storage outputs. Scope
+Acquire now observes an existing paused/completed trajectory instead of silently
+resuming/restarting it or replacing record duration; only explicit Play/reset
+controls time transport. Display/front-end edits retain their existing reset
+contracts, so a genuine hardware edit can still invalidate the old run.
+
+Registered LabStarterCircuitTests in SelfTestHost: independent document creation,
+unique occupancy, supported value/physical/passive compilation paths, project
+roundtrip, missing returns, duplicate holes, source near-short findings, bundle
+provenance and immutable historical reports. WRITTEN ONLY, NOT EXECUTED.
+No build, CI, executable tests, static_checks.py or Windows UI interaction.
+This delivery is an owner-check path, not a claim that the whole lab is ready.
+
+Source-only validation for this change set: 10 changed C# files parsed without
+syntax errors; XAML XML/unique-name/handler-presence scan found no duplicate
+names or missing handlers. Definite-assignment scan covered 1,444 C# paths with
+no out-after-short-circuit hazards. Explicit member scan covered 1,440 non-bin/
+obj source files, with 16 global findings. Two appear in the now-touched
+CircuitLabWindow.Scope.cs at its existing ScopeMeasurements.Text lines (the
+scanner confuses the XAML TextBlock name with the Core ScopeMeasurements type);
+both accesses are unchanged from HEAD, confirmed against XAML and git show.
+No findings on newly added files or new accesses. Conservative new-production
+C# line proxy exceeded 1,000 excluding tests/docs/imports/comments/blanks and
+brace-only lines; this is a size accounting aid, never validation of behavior.

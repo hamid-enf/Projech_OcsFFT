@@ -8,10 +8,8 @@
 // comes from the `CircuitGraph` that was loaded. If this file ever computes a
 // voltage, that is a defect.
 //
-// The window deliberately starts on a REAL circuit (the RC divider used by the
-// self-test) rather than an empty grid, so the first thing the user sees is a
-// scene with pickable parts and an analysis that returns a number. An empty
-// window teaches nothing and is indistinguishable from a broken one.
+// Startup is deliberately empty. Physical starter circuits are explicit
+// opt-in documents with owner-check guides, never implicit test results.
 //
 // Handbook: §15 (3D and schematic are complementary), §28.
 // =====================================================================
@@ -200,7 +198,9 @@ namespace Enf.OcsFFT.App.Views
             //
             // The fix is ordering, not a softer model: there is simply no probe
             // to build until the circuit has a net to put it on.
-            if (_measuredNet.IsEmpty)
+            // Physical scope tips already carry their declared R/C inputs. Do
+            // not invent a second legacy probe unless it exists in the document.
+            if (_measuredNet.IsEmpty || (_scope!=null&&_scope.HasTips&&_graph.Component(ProbeOwner)==null))
             {
                 _probe = null;
                 return;
@@ -862,6 +862,7 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
         private void AdoptProject(LabProject project)
         {
+            _starterOrigin=null;
             ResetAuthoredBendHistory();
             ResetJumperGeometryHistory();
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
@@ -922,7 +923,7 @@ namespace Enf.OcsFFT.App.Views
                 // it is registered only when its id is free -- re-adding an
                 // existing component throws, and a document could legitimately
                 // have been saved from this very window with one in it.
-                if (_graph.Component(ProbeOwner) == null)
+                if (_probe!=null&&_graph.Component(ProbeOwner) == null)
                 {
                     _placements[ProbeOwner] = new Placement(0.030, 0.020, 0.003, Math.PI / 2);
                     RegisterProbeComponent();
@@ -1036,16 +1037,17 @@ namespace Enf.OcsFFT.App.Views
             _dcSupply.InvalidateReadbacks();
             if(SupplyReadback!=null) RefreshSupplyReadback();
             _scene.DcSupply = _dcSupply;
-            BuildReport report;
-            _elements = CircuitBuilder.Build(_graph, _values, out report,
-                273.15 + _ambientCelsius);
-            _diodes = report.Diodes;
+            BuildReport report=new BuildReport();
+            _elements=new List<LabElement>();
+            _diodes=new List<DiodeElement>();
 
             _lastOperatingPointReferenceReport=null;
             var physicalReport=new BreadboardPhysicalNetworkReport();
             _passiveCompilationFailure=""; _resistorThermalBindings.Clear(); _storageBindings.Clear();
             try
             {
+                _elements=CircuitBuilder.Build(_graph,_values,out report,273.15+_ambientCelsius);
+                _diodes=report.Diodes;
                 var physicalElements = BreadboardPhysicalNetworkBuilder.Build(
                     _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope,_ambientCelsius);
                 _elements.AddRange(physicalElements);
@@ -1058,10 +1060,11 @@ namespace Enf.OcsFFT.App.Views
                 var passiveNetwork=PassiveNetwork.Compile(referencedGraph,_elements,_values,_ambientCelsius);
                 _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings; _storageBindings=passiveNetwork.StorageBindings;
             }
-            catch(ArgumentException ex)
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
                 LabLogException(ex);
                 _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear(); _unexpandedElements.Clear();
+                _diodes.Clear(); _resistorThermalBindings.Clear(); _storageBindings.Clear();
                 ResultBox.Text="Network model compilation refused: "+ex.Message;
             }
             ResolveMeasurementNets();
