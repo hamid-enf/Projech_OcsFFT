@@ -40,6 +40,20 @@ namespace Enf.OcsFFT.Core
             var pulse = new ThermalPowerPulse(r, .001, 0, .5, "explicit external heat fixture");
             var report = ThermalPulseEvolution.Run(graph, new[] { source, resistor }, values, new[] { diode }, specs, capacities,
                 new ThermalConductanceLink[0], 25, settings, evolution, pulse);
+            var reference = ThermalEvolutionOptimizationTests.LegacyRun(graph, new[] { source, resistor }, values,
+                new[] { diode }, specs, capacities, new ThermalConductanceLink[0], 25, settings, evolution, pulse);
+            ThermalEvolutionOptimizationTests.Compare(report, reference);
+            var irregularEvolution = new ThermalEvolutionSettings(1, .16, 1e-6, 1024);
+            var irregularPulse = new ThermalPowerPulse(r, .001, .23, .67, "Non-grid pulse boundaries scratch regression");
+            var irregular = ThermalPulseEvolution.Run(graph, new[] { source, resistor }, values, new[] { diode },
+                specs, capacities, new ThermalConductanceLink[0], 25, settings, irregularEvolution, irregularPulse);
+            var irregularReference = ThermalEvolutionOptimizationTests.LegacyRun(graph, new[] { source, resistor }, values,
+                new[] { diode }, specs, capacities, new ThermalConductanceLink[0], 25, settings, irregularEvolution, irregularPulse);
+            ThermalEvolutionOptimizationTests.Compare(irregular, irregularReference);
+            var temperatures = new double[report.InitialEquilibrium.Nodes.Count];
+            for (int i = 0; i < temperatures.Length; i++) temperatures[i] = report.InitialEquilibrium.FinalRows[i].SolvedKelvin;
+            ThermalElectricalPlanTests.Compare(PassiveNetwork.Compile(graph, new[] { source, resistor }, values, 25),
+                new[] { diode }, report.InitialEquilibrium.Nodes, temperatures);
             double expected = report.InitialEquilibrium.FinalRows[0].SolvedKelvin;
             double previous = 0;
             foreach (var step in report.Steps)

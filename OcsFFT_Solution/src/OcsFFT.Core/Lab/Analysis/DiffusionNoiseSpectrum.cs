@@ -97,13 +97,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!double.IsFinite(frequency)||i>0&&frequency<=sampled[i-1].FrequencyHz)
                     throw new ArgumentException("Noise frequency grid is not numerically distinct.");
                 var rows=new List<CircuitNoiseRow>(resistorPlan.AtFrequency(frequency,measured,reference,cancellation));
+                AcRepeatedRightHandSides factors = null;
                 for(int j=0;j<diodes.Count;j++)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var diode=diodes[j]; var model=models[j];
                     injected[elements.Count] = injections[j];
                     AssemblyFailure failure; string detail;
-                    var response=AcAnalysis.AtFrequency(injected,physical.Graph,frequency,measured,reference,out failure,out detail,drive);
+                    var response=AcAnalysis.AtFrequencyRepeated(injected,physical.Graph,frequency,measured,reference,out failure,out detail,drive,ref factors);
                     if(!response.HasValue) throw new ArgumentException("Diode noise transfer refused: "+detail);
                     double gain=Nonnegative(response.Value.Magnitude*response.Value.Magnitude);
                     rows.Add(new CircuitNoiseRow {Primitive=diode.Owner,Model="n=1 bidirectional junction diffusion shot noise",OutputPowerDensity=Nonnegative(model.TerminalShotDensity*gain)});

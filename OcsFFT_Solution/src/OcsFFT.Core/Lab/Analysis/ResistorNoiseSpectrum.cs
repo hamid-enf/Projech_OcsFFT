@@ -118,11 +118,23 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         internal static ResistorNoisePlan FromBiased(CircuitGraph graph,IList<LabElement> physical,IList<LabElement> linear,double ambient)
         { return new ResistorNoisePlan(graph,physical,linear,ambient); }
+        private IList<LabElement> TransferElements(Transfer transfer, ref List<LabElement> injected)
+        {
+            if (transfer.Injection == null) return _linear;
+            if (injected == null)
+            {
+                injected = new List<LabElement>(_linear.Count + 1);
+                injected.AddRange(_linear);
+                injected.Add(transfer.Injection);
+            }
+            else injected[_linear.Count] = transfer.Injection;
+            return injected;
+        }
         private static AcPoint Response(IList<LabElement> elements,CircuitGraph graph,double frequency,NetId measured,NetId reference,
-            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> drive)
+            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> drive, ref AcRepeatedRightHandSides factors)
         {
             AssemblyFailure failure; string detail;
-            var point=AcAnalysis.AtFrequency(elements,graph,frequency,measured,reference,out failure,out detail,drive);
+            var point=AcAnalysis.AtFrequencyRepeated(elements,graph,frequency,measured,reference,out failure,out detail,drive,ref factors);
             if(!point.HasValue) throw new ArgumentException("Noise transfer refused: "+detail);
             return point.Value;
         }
@@ -133,13 +145,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if((1.0+_transfers.Count)*_order*_order*_order>2e8) throw new ArgumentException("Noise transfer work budget exceeded.");
             // Even with zero physical resistors, validate the network and measurement:
             // an empty list must not turn an invalid/singular circuit into a noiseless success.
-            Response(_linear,_graph,frequency,measured,reference,new Dictionary<ComponentInstanceId,AcExcitation>());
-            var rows=new List<CircuitNoiseRow>();
+            AcRepeatedRightHandSides factors = null;
+            Response(_linear,_graph,frequency,measured,reference,new Dictionary<ComponentInstanceId,AcExcitation>(),ref factors);
+            var rows=new List<CircuitNoiseRow>(_transfers.Count);
+            List<LabElement> injected = null;
             foreach(var transfer in _transfers)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var elements=transfer.Injection==null?_linear:new List<LabElement>(_linear) {transfer.Injection};
-                var point=Response(elements,_graph,frequency,measured,reference,transfer.Drives);
+                var elements=TransferElements(transfer,ref injected);
+                var point=Response(elements,_graph,frequency,measured,reference,transfer.Drives,ref factors);
                 double psd=transfer.InputDensity*point.Magnitude*point.Magnitude;
                 if(!double.IsFinite(psd)||psd<0) throw new ArgumentException("Nonfinite Johnson-noise density: "+transfer.Owner);
                 rows.Add(new CircuitNoiseRow {Primitive=transfer.Owner,Model=transfer.Model,OutputPowerDensity=psd});

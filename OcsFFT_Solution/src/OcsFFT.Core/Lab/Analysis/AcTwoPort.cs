@@ -221,7 +221,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int suffix=0;
             while(owners.Contains(probe))
                 probe=new ComponentInstanceId("audit.port.current."+(++suffix));
-            var experiments=new List<AcPortExperiment>();
+            var experiments=new List<AcPortExperiment>(2);
+            AcRepeatedRightHandSides factorization = null;
             var ports=new[]{port1,port2};
             for(int p=0;p<2;p++)
             {
@@ -237,7 +238,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(system==null)
                     throw new ArgumentException("Two-port assembly refused: "+detail);
                 double[] real,imaginary;
-                try { AcAnalysis.SolveComplex(system,out real,out imaginary); }
+                try { AcRepeatedRightHandSides.Solve(system,ref factorization,out real,out imaginary); }
                 catch(SingularMatrixException ex) { throw new ArgumentException("Open-circuit Z experiment refused: "+ex.Message); }
                 experiments.Add(new AcPortExperiment
                 {

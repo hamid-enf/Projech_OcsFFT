@@ -68,6 +68,45 @@ performance acceptances**. Six earlier methods remain capacity-only changes.
 - Source inspections only; no build, CI, executable tests or profiling. This
   batch does not meet the outstanding 10000 useful net production-line minimum.
 
+## Repeated-trial and repeated-RHS batch
+
+Six more queued methods have source changes: 012, 014, 018, 023, 036, 045.
+Current total: **37/100 source-touched; 63 pending; zero measured performance
+acceptances**. Earlier entries 011/022 were further integrated, not counted again.
+
+- Local mixed-thermal derivatives and pulse evolution prepare primitive/node/
+  diode positions once per run, while rebuilding temperature-specific models
+  and performing every scheduled electrical solve. No frozen-temperature or
+  approximate power substitution. Topology validation may now reject malformed
+  duplicate/missing identities before trial-value validation; accepted-input
+  parity is the regression target, not a universal exception-order claim.
+- Pulse evolution reuses private trial/update/outgoing/residual buffers and swaps
+  accepted/trial temperatures only after copying retained scalar observations.
+  Rejected attempts restart from the last accepted state. Initial heat balances
+  are computed once rather than once per node. No step skipping or altered
+  convergence, energy arithmetic, clipping, relaxation or work budgets.
+- Independent resistor equilibrium prepares first-owner primitive positions once
+  across Jacobian and line-search trials, retaining first-match replacement.
+- Two-port, Johnson/cross-Johnson and diode diffusion transfers reuse LU only
+  after exact bitwise coefficient comparison. Owned coefficient snapshots prevent
+  mutable assembly aliases from hiding changes. Changed matrices refactor; a
+  singular replacement never installs partial factors. Reuse is call-local (or
+  one frequency inside a call), not a global frequency/circuit cache. Numerical
+  budgets remain conservative and unchanged; no new larger circuits admitted.
+  Johnson/cross-Johnson local injection list storage is reused, never shared
+  between calls. Existing measurement validation, singular refusal and per-path
+  residual policies remain; no new residual guarantee claimed for legacy noise.
+- Charge AC reuses a read-only conduction template across its paired sweeps and
+  indexes solved bias readbacks; original model/bias order retained.
+- Tests added/registered but NOT run: old-vs-prepared thermal power/residual
+  trials, full pre-scratch vs reused-scratch trajectories including non-grid
+  pulse edges, exact repeated-RHS cold-solve parity and cache invalidation on
+  coefficient/sign-bit change or singular replacement. Existing analytic DC,
+  two-port and charge/noise/cross-noise tests remain registered.
+- Source checks only, NOT compilation/runtime/performance evidence. This batch
+  does not satisfy the outstanding 10000 useful net production-line minimum;
+  reference test copies/moved code are not counted as useful production growth.
+
 ## Queue
 
 | ID | Area | Method and current source location | Loop nodes | Status / investigation |
@@ -83,18 +122,18 @@ performance acceptances**. Six earlier methods remain capacity-only changes.
 | 009 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:127` — `ToCsv` | 11 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 010 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/CircuitAcAudit.cs:93` — `Analyze` | 10 | Source changed: owner-to-all-original-positions map for endpoint corner replacement, preserving order; unmeasured |
 | 011 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiffusionNoiseSpectrum.cs:36` — `Integrate` | 10 | Source changed: reuse transfer element template, indexed bias readbacks, hoisted grid logs; unmeasured |
-| 012 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalDcAnalysis.cs:36` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 012 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalDcAnalysis.cs:36` — `Solve` | 10 | Source changed: first-primitive positions reused across thermal Newton/Jacobian/backtracking trials; unmeasured |
 | 013 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationPorts.cs:34` — `HeatPorts` | 10 | Source changed: preindexed per-state heat drives, output capacities; unmeasured |
-| 014 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalPulseEvolution.cs:103` — `Run` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 014 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalPulseEvolution.cs:103` — `Run` | 10 | Source changed: prepared electrical topology, reusable trial/update/residual buffers, one initial heat-ledger calculation; unmeasured |
 | 015 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardAssembly.cs:56` — `Move` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 016 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DcSupplyNetwork.cs:48` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 017 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcPowerAudit.cs:145` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 018 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAc.cs:90` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 018 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAc.cs:90` — `Run` | 9 | Source changed: indexed bias readbacks and per-run conduction element template reused across frequency pairs; unmeasured |
 | 019 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAcReport.cs:102` — `ToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 020 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapCircuit.cs:92` — `AtTemperatures` | 8 | Source changed: owner-to-index lookups replace repeated primitive/diode scans; unmeasured |
 | 021 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseReadbackReport.cs:7` — `ReadbackToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 022 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:64` — `Evaluate` | 8 | Source changed: owner-to-index lookup replaces repeated primitive scans; unmeasured |
-| 023 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:137` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 023 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:137` — `Run` | 9 | Source changed: one prepared electrical topology across baseline and h/h2 derivative trials; unmeasured |
 | 024 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearizationReport.cs:83` — `ToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 025 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchTransientPlan.cs:23` — `Create` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 026 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:109` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -107,7 +146,7 @@ performance acceptances**. Six earlier methods remain capacity-only changes.
 | 033 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapValidation.cs:59` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 034 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs:125` — `Advance` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 035 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcAnalysis.cs:81` — `Assemble` | 7 | Source changed: indexed independent sources and first-reference branch rows; unmeasured |
-| 036 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/BiasedAcAnalysis.cs:41` — `Create` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 036 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/BiasedAcAnalysis.cs:41` — `Create` | 7 | Source changed: diode terminal validation uses existing graph net index instead of full scans; unmeasured |
 | 037 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapDiagnostics.cs:61` — `Extrema` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 038 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:29` — `ToText` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 039 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionAudit.cs:23` — `AuditConduction` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -116,7 +155,7 @@ performance acceptances**. Six earlier methods remain capacity-only changes.
 | 042 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/CableClearanceAudit.cs:48` — `Add` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 043 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:107` — `Run` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 044 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:28` — `ToText` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 045 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPort.cs:181` — `Run` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 045 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPort.cs:181` — `Run` | 6 | Source changed: exact-coefficient guarded LU reuse between port excitation experiments; unmeasured |
 | 046 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAcValidation.cs:18` — `Validate` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 047 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMap.cs:163` — `Run` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 048 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapValidation.cs:20` — `Validate` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |

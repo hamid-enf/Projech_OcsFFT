@@ -65,64 +65,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyList<MixedThermalNode> nodes, double[] temperature, CancellationToken token, out double residual)
         {
             token.ThrowIfCancellationRequested();
-            var elements = new List<LabElement>(physical.Elements);
-            var index = new Dictionary<ComponentInstanceId, int>();
-            for (int i = 0; i < nodes.Count; i++)
-            {
-                if (temperature[i] < nodes[i].MinimumKelvin || temperature[i] > nodes[i].MaximumKelvin)
-                    throw new ArgumentException("Thermal derivative perturbation left explicit validity interval.");
-                index.Add(nodes[i].Component, i);
-            }
-            var primitiveIndex = new Dictionary<ComponentInstanceId, int>(elements.Count);
-            for (int i = 0; i < elements.Count; i++)
-                if (!primitiveIndex.TryAdd(elements[i].Owner, i))
-                    throw new ArgumentException("Duplicate local thermal primitive.");
-            foreach (var binding in physical.ThermalBindings)
-            {
-                int position;
-                if (!primitiveIndex.TryGetValue(binding.Primitive, out position))
-                    throw new ArgumentException("Missing local thermal resistor primitive.");
-                var e = elements[position];
-                elements[position] = new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
-                    binding.AtTemperature(temperature[index[binding.Owner]] - 273.15));
-            }
-            var diodes = new List<DiodeElement>();
-            foreach (var diode in original)
-            {
-                var model = diode.Model;
-                diodes.Add(new DiodeElement(diode.Owner, diode.Anode, diode.Cathode,
-                    new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
-                        temperature[index[diode.Owner]], model.ReferenceTemperatureKelvin)));
-            }
-            var solved = BiasedAcCircuit.Create(physical.Graph, elements, diodes, physical.StorageBindings, true);
-            residual = solved.BiasResidual;
-            var powers = new double[nodes.Count];
-            foreach (var binding in physical.ThermalBindings)
-            {
-                var element = elements[primitiveIndex[binding.Primitive]];
-                double voltage = TransientSolver.ElementVoltage(solved.OperatingPoint.System, solved.OperatingPoint.X, element);
-                powers[index[binding.Owner]] = Finite(voltage * (voltage / element.Primary.Typ));
-            }
-            var models = new Dictionary<ComponentInstanceId, DiodeElement>();
-            foreach (var diode in diodes)
-                models.Add(diode.Owner, diode);
-            foreach (var bias in solved.Diodes)
-            {
-                var diode = models[bias.Component];
-                double junction = Finite(bias.Voltage - bias.Current * (diode.Model.SeriesResistance?.Typ ?? 0));
-                diode.Model.CheckValidity(junction);
-                if (diode.Model.CriticalVoltage <= 0 || junction > diode.Model.CriticalVoltage)
-                    throw new ArgumentException("Thermal derivative refuses diode numerical vcrit continuation.");
-                powers[index[bias.Component]] = Finite(bias.Voltage * bias.Current);
-            }
-            foreach (double power in powers)
-                if (power < 0)
-                    throw new ArgumentException("Thermal derivative does not model negative/photoactive dissipation.");
-            token.ThrowIfCancellationRequested();
-            return new List<double>(powers);
+            return new MixedThermalElectricalPlan(physical, original, nodes).Evaluate(temperature, token, out residual);
         }
-        private static IReadOnlyList<double> Trial(PassiveNetwork physical, IList<DiodeElement> diodes,
-            MixedElectrothermalReport equilibrium, double[] temperatures, int nodeIndex, int column, double offset,
+        private static IReadOnlyList<double> Trial(MixedThermalElectricalPlan plan, double[] temperatures, int nodeIndex, int column, double offset,
             List<ThermalDerivativeTrial> trials, CancellationToken token)
         {
             var shifted = (double[])temperatures.Clone();
@@ -130,7 +75,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if (offset != 0 && shifted[nodeIndex] == temperatures[nodeIndex])
                 throw new ArgumentException("Thermal derivative step is numerically indistinct.");
             double residual;
-            var powers = Evaluate(physical, diodes, equilibrium.Nodes, shifted, token, out residual).AsReadOnly();
+            var powers = plan.Evaluate(shifted, token, out residual).AsReadOnly();
             trials.Add(new ThermalDerivativeTrial { Column = column, OffsetKelvin = offset, ElectricalResidual = residual, PowersWatts = powers });
             return powers;
         }
@@ -196,8 +141,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     CapacityBasis = node.Kind == "diode" ? cap[node.Component].Basis : "Configured resistor thermal capacity; see original attributed model"
                 });
             }
+            var electricalPlan = new MixedThermalElectricalPlan(physical, diodes, equilibrium.Nodes);
             var trials = new List<ThermalDerivativeTrial>();
-            var baseline = Trial(physical, diodes, equilibrium, temperatures, 0, -1, 0, trials, cancellation);
+            var baseline = Trial(electricalPlan, temperatures, 0, -1, 0, trials, cancellation);
             for (int i = 0; i < baseline.Count; i++)
             {
                 double expected = equilibrium.FinalRows[i].PowerWatts;
@@ -221,10 +167,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double h = central ? perturbationKelvin : Math.Min(perturbationKelvin, Math.Max(up, down));
                 if (h < 1e-9)
                     throw new ArgumentException("No valid temperature interval remains for a local derivative.");
-                var fullA = Trial(physical, diodes, equilibrium, temperatures, index, col, sign * h, trials, cancellation);
-                var halfA = Trial(physical, diodes, equilibrium, temperatures, index, col, sign * h / 2, trials, cancellation);
-                var fullB = central ? Trial(physical, diodes, equilibrium, temperatures, index, col, -sign * h, trials, cancellation) : baseline;
-                var halfB = central ? Trial(physical, diodes, equilibrium, temperatures, index, col, -sign * h / 2, trials, cancellation) : baseline;
+                var fullA = Trial(electricalPlan, temperatures, index, col, sign * h, trials, cancellation);
+                var halfA = Trial(electricalPlan, temperatures, index, col, sign * h / 2, trials, cancellation);
+                var fullB = central ? Trial(electricalPlan, temperatures, index, col, -sign * h, trials, cancellation) : baseline;
+                var halfB = central ? Trial(electricalPlan, temperatures, index, col, -sign * h / 2, trials, cancellation) : baseline;
                 states[col].PerturbationKelvin = h;
                 states[col].DifferenceScheme = central ? "central h and h/2" : sign > 0 ? "forward h and h/2" : "backward h and h/2";
                 for (int row = 0; row < n; row++)

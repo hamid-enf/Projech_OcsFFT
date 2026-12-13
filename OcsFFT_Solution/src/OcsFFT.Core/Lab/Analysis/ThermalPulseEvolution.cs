@@ -157,10 +157,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var surfacePlan = new ThermalSurfacePlan(equilibrium.Nodes, equilibrium.SurfaceBoundaries);
             var rows = new List<ThermalEvolutionRow>();
             var steps = new List<ThermalEvolutionStep>();
+            var initialHeatBalances = equilibrium.FinalHeatBalances();
+            var electricalPlan = new MixedThermalElectricalPlan(physical, diodes, equilibrium.Nodes);
             for (int i = 0; i < count; i++)
                 rows.Add(new ThermalEvolutionRow { TimeSeconds = 0, Component = equilibrium.Nodes[i].Component, Kelvin = initial[i],
                     ElectricalPowerWatts = equilibrium.FinalRows[i].PowerWatts, ConductedOutWatts = equilibrium.FinalRows[i].ConductedOutWatts,
-                    SurfaceHeatWatts = equilibrium.FinalRows[i].SurfaceOutWatts, AmbientHeatWatts = equilibrium.FinalHeatBalances()[i].HeatToAmbientWatts });
+                    SurfaceHeatWatts = equilibrium.FinalRows[i].SurfaceOutWatts, AmbientHeatWatts = initialHeatBalances[i].HeatToAmbientWatts });
             double time = 0;
             double proposedStep = evolution.MaximumStepSeconds;
             double electricalEnergy = 0;
@@ -168,6 +170,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double ambientEnergy = 0;
             int solves = 0;
             int rejected = 0;
+            // Scratch arrays are private to this run. On acceptance swap the
+            // temperature buffers; on rejection discard by copying the last
+            // accepted state over trial. Retained rows contain values only.
+            var trial = new double[count];
+            var outgoing = new double[count];
+            var energyResidual = new double[count];
+            var update = new double[count];
             while (time < evolution.DurationSeconds)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -180,12 +189,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Thermal evolution time increment is numerically indistinct.");
                 bool pulseActive = time >= pulse.StartSeconds && time < pulse.StopSeconds;
                 double applied = pulseActive ? pulse.Watts : 0;
-                var trial = (double[])temperature.Clone();
+                Array.Copy(temperature, trial, count);
                 List<double> powers = null;
                 ThermalConductionSample conduction = null;
                 IReadOnlyList<ThermalSurfaceExchange> surfaceExchange = null;
-                var outgoing = new double[count];
-                var energyResidual = new double[count];
                 bool accepted = false;
                 int attemptSolves = 0;
                 double maximumResidual = 0;
@@ -196,14 +203,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if (solves >= evolution.MaximumElectricalSolves)
                         throw new ArgumentException("Evolution electrical-solve budget exhausted; no partial trajectory published.");
                     double residual;
-                    powers = MixedThermalLinearization.Evaluate(physical, diodes, equilibrium.Nodes, trial, cancellation, out residual);
+                    powers = electricalPlan.Evaluate(trial, cancellation, out residual);
                     solves++;
                     attemptSolves++;
                     maximumElectricalResidual = Math.Max(maximumElectricalResidual, residual);
                     conduction = network.AtTemperatures(trial, 0);
                     surfaceExchange = surfacePlan.AtTemperatures(trial);
                     maximumResidual = 0;
-                    var update = new double[count];
                     for (int i = 0; i < count; i++)
                     {
                         var node = equilibrium.Nodes[i];
@@ -273,7 +279,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     CumulativeExternalHeatJoules = externalEnergy, CumulativeAmbientHeatJoules = ambientEnergy,
                     StoredEnergyFromInitialJoules = storedTotal, GlobalEnergyResidualJoules = Finite(storedTotal - electricalEnergy - externalEnergy + ambientEnergy)
                 });
+                var previousTemperature = temperature;
                 temperature = trial;
+                trial = previousTemperature;
                 time = nextTime;
                 proposedStep = Math.Min(evolution.MaximumStepSeconds, h * 2);
             }

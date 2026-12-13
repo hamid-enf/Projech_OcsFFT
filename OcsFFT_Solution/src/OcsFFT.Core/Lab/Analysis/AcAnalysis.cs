@@ -259,6 +259,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
             NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail, IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations=null)
         {
+            AcRepeatedRightHandSides unused = null;
+            return AtFrequencyCore(elements, graph, frequencyHz, measureA, measureB,
+                out failure, out detail, excitations, false, ref unused);
+        }
+        internal static AcPoint? AtFrequencyRepeated(IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
+            NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail,
+            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations, ref AcRepeatedRightHandSides factors)
+        {
+            return AtFrequencyCore(elements, graph, frequencyHz, measureA, measureB,
+                out failure, out detail, excitations, true, ref factors);
+        }
+        private static AcPoint? AtFrequencyCore(IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
+            NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail,
+            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations, bool reuse,
+            ref AcRepeatedRightHandSides factors)
+        {
             if (!(frequencyHz > 0.0) || double.IsInfinity(frequencyHz))
             {
                 failure = AssemblyFailure.None;
@@ -273,7 +289,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             ValidateMeasurementRows(sys,graph,measureA,measureB);
 
             double[] xr, xi;
-            try { SolveComplex(sys, out xr, out xi); }
+            try
+            {
+                if (reuse) AcRepeatedRightHandSides.Solve(sys, ref factors, out xr, out xi);
+                else SolveComplex(sys, out xr, out xi);
+            }
             catch (SingularMatrixException ex)
             {
                 failure = AssemblyFailure.FloatingTerminal;

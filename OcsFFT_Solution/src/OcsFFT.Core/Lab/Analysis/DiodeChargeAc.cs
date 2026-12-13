@@ -135,26 +135,28 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var diodeMap = new Dictionary<ComponentInstanceId, DiodeElement>();
             foreach (var diode in diodeCopy)
                 diodeMap.Add(diode.Owner, diode);
-            var biases = new List<DiodeChargeBias>();
+            var biasByOwner = new Dictionary<ComponentInstanceId, DiodeBiasReadback>(biased.Diodes.Count);
+            foreach (var row in biased.Diodes)
+                biasByOwner[row.Component] = row;
+            var biases = new List<DiodeChargeBias>(request.Specifications.Count);
             foreach (var specification in request.Specifications)
             {
                 DiodeElement diode;
                 if (!diodeMap.TryGetValue(specification.Owner, out diode))
                     throw new ArgumentException("Charge model names an absent diode.");
-                DiodeBiasReadback readback = null;
-                foreach (var row in biased.Diodes)
-                    if (row.Component == diode.Owner)
-                        readback = row;
+                DiodeBiasReadback readback;
+                biasByOwner.TryGetValue(diode.Owner, out readback);
                 biases.Add(DiodeChargeAudit.Bias(diode, readback, specification, request.DerivativeStepVolts));
             }
             var charged = new DiodeChargeNetwork(physical.Graph, biased, diodeCopy, request.Specifications, biases);
             var drive = new Dictionary<ComponentInstanceId, AcExcitation> { { request.DrivenSource, request.Drive } };
-            var points = new List<DiodeChargeAcPoint>();
+            var conductionElements = new List<LabElement>(biased.Elements);
+            var points = new List<DiodeChargeAcPoint>(request.Band.Points);
             bool excursions = true;
             foreach (double frequency in request.Band.Frequencies())
             {
                 cancellation.ThrowIfCancellationRequested();
-                var baseline = new DiodeChargeAcSolution(physical.Graph, new List<LabElement>(biased.Elements), frequency, drive);
+                var baseline = new DiodeChargeAcSolution(physical.Graph, conductionElements, frequency, drive);
                 var solved = new DiodeChargeAcSolution(charged.Graph, charged.Elements, frequency, drive);
                 var coldOutput = baseline.Voltage(measured) - baseline.Voltage(reference);
                 var hotOutput = solved.Voltage(measured) - solved.Voltage(reference);

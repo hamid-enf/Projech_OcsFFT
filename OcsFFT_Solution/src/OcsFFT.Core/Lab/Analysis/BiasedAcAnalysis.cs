@@ -51,9 +51,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(diodes!=null) foreach(var d in diodes)
             {
                 if(d==null||!owners.Add(d.Owner)) throw new ArgumentException("Null/duplicate diode or primitive owner in biased AC.");
-                bool a=false,b=false;
-                foreach(var net in graph.Nets) { a|=net.Id==d.Anode; b|=net.Id==d.Cathode; }
-                if(!a||!b) throw new ArgumentException("Diode AC terminal is not a declared net: "+d.Owner);
+                if(graph.Net(d.Anode)==null||graph.Net(d.Cathode)==null) throw new ArgumentException("Diode AC terminal is not a declared net: "+d.Owner);
                 foreach(var p in new[]{d.Model.SaturationCurrent,d.Model.Emission,d.Model.SeriesResistance}) if(p!=null)
                     if(!double.IsFinite(p.Typ)||(p.Validity!=null&&!p.Validity.Contains(p.Typ)))
                         throw new ArgumentException("Diode coefficient is nonfinite or outside its declared value validity: "+d.Owner);

@@ -1,3 +1,35 @@
+## 2026-12-06 — repeated thermal trials and exact-matrix LU reuse
+
+Queue now 37/100 source-touched, 63 pending; zero measured acceptances. Six
+additional IDs: 012, 014, 018, 023, 036, 045. IDs 011/022 further integrated but
+not double-counted. MixedThermalElectricalPlan prepares topology once per local
+derivative/evolution run; temperature-specific models and all bias solves,
+validity/vcrit/nonnegative-power checks remain. Invalid topology may be rejected
+earlier than an invalid temperature, so no universal exception-order claim.
+ThermalPulseEvolution reuses private scratch with accepted/trial buffer swaps;
+initial FinalHeatBalances is computed once. ElectrothermalDcAnalysis reuses
+first-match primitive positions in every candidate/Jacobian/backtracking trial.
+
+AcRepeatedRightHandSides owns coefficient snapshots and factors. Bitwise exact
+matches (including signed zero) can reuse LU with a new RHS. Changes refactor;
+failed singular changes do not replace accepted factors. Integrated into both
+port experiments, Johnson/cross-Johnson transfers and per-frequency diffusion
+transfers. Johnson injection list scratch is local, not stored on reusable plan.
+No lowered work budget, approximation, skipped measurement validation or global
+cache. Existing residual policies preserved, not upgraded by assertion.
+Charge AC indexes bias readbacks and reuses its conduction element template.
+Biased AC diode terminal checks use existing CircuitGraph.Net dictionary.
+
+Unexecuted registered regressions: original thermal evaluator vs prepared
+perturbations; complete original-vs-scratch trajectories for aligned/non-grid
+pulses; repeated RHS exact cold-solve parity, independent snapshots, changed
+coefficients/signed zero and failed replacement. Frozen legacy implementations
+are test-only oracles, not production additions or line-count padding credit.
+Only syntax/member/definite-assignment/whitespace source checks performed; no
+build, CI, executable tests, tools/static_checks.py or profiling. Owner's
+>=10000 useful net production lines per continuation remains unmet; full task
+remains incomplete. No measured speedup/memory/frame-rate acceptance claimed.
+
 ## 2026-12-06 — indexed AC assembly and prepared harmonic balance
 
 Current queue: 31/100 source-touched, 69 pending, zero measured acceptances.

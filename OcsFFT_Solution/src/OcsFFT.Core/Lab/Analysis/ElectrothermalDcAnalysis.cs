@@ -56,11 +56,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double order=Math.Max(1,network.Graph.Nets.Count+branches);
             if(60.0*(2*count+26)*order*order*order*(diodes!=null&&diodes.Count>0?100:1)>2e8)
                 throw new ArgumentException("Coupled electrothermal DC exceeds dense work estimate; simplify the network.");
-            Trial current=Evaluate(network,diodes,temperatures,cancellation);
+            var firstPrimitiveIndex = new Dictionary<ComponentInstanceId, int>(network.Elements.Count);
+            for (int i = 0; i < network.Elements.Count; i++)
+                firstPrimitiveIndex.TryAdd(network.Elements[i].Owner, i);
+            var positions = new int[count];
+            for (int i = 0; i < count; i++)
+                if (!firstPrimitiveIndex.TryGetValue(bindings[i].Primitive, out positions[i]))
+                    positions[i] = -1;
+            Trial current=Evaluate(network,diodes,positions,temperatures,cancellation);
             for(int iteration=0;iteration<60;iteration++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var jacobian=Jacobian(network,diodes,temperatures,current,cancellation);
+                var jacobian=Jacobian(network,diodes,positions,temperatures,current,cancellation);
                 if(current.Norm<=1e-6)
                 {
                     // Thermal dynamics Jacobian = -diag(1/tau)*dResidual/dT.
@@ -99,7 +106,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     if(!inside) continue;
                     Trial trial;
-                    try { trial=Evaluate(network,diodes,next,cancellation); }
+                    try { trial=Evaluate(network,diodes,positions,next,cancellation); }
                     catch(InvalidOperationException) { continue; }
                     catch(ArgumentException) { continue; }
                     if(trial.Norm<current.Norm)
@@ -109,7 +116,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             throw new InvalidOperationException("Electrothermal DC did not converge within 60 iterations; no temperature or operating state committed.");
         }
-        private static Trial Evaluate(PassiveNetwork network,IList<DiodeElement> diodes,double[] temperature,CancellationToken token)
+        private static Trial Evaluate(PassiveNetwork network,IList<DiodeElement> diodes,int[] positions,double[] temperature,CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); var elements=new List<LabElement>(network.Elements); int count=network.ThermalBindings.Count;
             var result=new Trial {Elements=elements,Residual=new double[count],Power=new double[count],Resistance=new double[count]};
@@ -117,16 +124,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 var b=network.ThermalBindings[i];
                 if(!double.IsFinite(temperature[i])||temperature[i]<b.AmbientCelsius||temperature[i]>b.Model.MaximumCelsius.Typ) throw new ArgumentException("Thermal trial outside model interval.");
-                bool found=false;
-                for(int j=0;j<elements.Count;j++) if(elements[j].Owner==b.Primitive)
-                { var e=elements[j]; var p=b.AtTemperature(temperature[i]); result.Resistance[i]=p.Typ; elements[j]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p); found=true; break; }
-                if(!found) throw new ArgumentException("Missing thermal resistor primitive: "+b.Primitive);
+                int position = positions[i];
+                if(position < 0) throw new ArgumentException("Missing thermal resistor primitive: "+b.Primitive);
+                var e = elements[position];
+                var p = b.AtTemperature(temperature[i]);
+                result.Resistance[i] = p.Typ;
+                elements[position] = new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p);
             }
             var op=NonlinearStorageSolver.OperatingPoint(network.Graph,elements,diodes,null,network.StorageBindings);
             if(!op.Ok) throw new InvalidOperationException("Electrothermal candidate DC failed: "+op.FailureDetail);
             for(int i=0;i<count;i++)
             {
-                var b=network.ThermalBindings[i]; LabElement primitive=null; foreach(var e in elements) if(e.Owner==b.Primitive) { primitive=e; break; }
+                var b=network.ThermalBindings[i];
+                var primitive=elements[positions[i]];
                 double v=TransientSolver.ElementVoltage(op.System,op.X,primitive),power=v*v/result.Resistance[i];
                 double residual=temperature[i]-b.AmbientCelsius-b.Model.Resistance.Typ*power;
                 if(!double.IsFinite(power)||!double.IsFinite(residual)) throw new InvalidOperationException("Nonfinite electrothermal residual.");
@@ -134,7 +144,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             token.ThrowIfCancellationRequested(); return result;
         }
-        private static double[,] Jacobian(PassiveNetwork network,IList<DiodeElement> diodes,double[] temperatures,Trial current,CancellationToken token)
+        private static double[,] Jacobian(PassiveNetwork network,IList<DiodeElement> diodes,int[] positions,double[] temperatures,Trial current,CancellationToken token)
         {
             int count=temperatures.Length; var jacobian=new double[count,count];
             for(int col=0;col<count;col++)
@@ -143,7 +153,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double desired=1e-3; double delta=up>=down?Math.Min(desired,up):-Math.Min(desired,down);
                 if(Math.Abs(delta)<1e-9) throw new InvalidOperationException("No thermal interval remains for local Jacobian/stability assessment.");
                 var shifted=(double[])temperatures.Clone(); shifted[col]+=delta;
-                var trial=Evaluate(network,diodes,shifted,token);
+                var trial=Evaluate(network,diodes,positions,shifted,token);
                 for(int row=0;row<count;row++) jacobian[row,col]=(trial.Residual[row]-current.Residual[row])/delta;
             }
             return jacobian;

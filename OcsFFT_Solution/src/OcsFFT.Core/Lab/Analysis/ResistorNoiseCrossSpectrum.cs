@@ -101,18 +101,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             token.ThrowIfCancellationRequested();
             var zero=new Dictionary<ComponentInstanceId,AcExcitation>();
+            AcRepeatedRightHandSides factors = null;
+            List<LabElement> injected = null;
             // Validate both output pairs even when there are no noise generators.
-            Response(_linear,_graph,frequency,first.Positive,first.Negative,zero);
-            Response(_linear,_graph,frequency,second.Positive,second.Negative,zero);
+            Response(_linear,_graph,frequency,first.Positive,first.Negative,zero,ref factors);
+            Response(_linear,_graph,frequency,second.Positive,second.Negative,zero,ref factors);
             var rows=new List<CrossRow>();
             var receiver1=Receiver(frequency,pole1);
             var receiver2=Receiver(frequency,pole2);
             foreach(var transfer in _transfers)
             {
                 token.ThrowIfCancellationRequested();
-                var elements=transfer.Injection==null?_linear:new List<LabElement>(_linear) {transfer.Injection};
-                var h1=CrossChecked(Phasor(Response(elements,_graph,frequency,first.Positive,first.Negative,transfer.Drives))*receiver1);
-                var h2=CrossChecked(Phasor(Response(elements,_graph,frequency,second.Positive,second.Negative,transfer.Drives))*receiver2);
+                var elements=TransferElements(transfer,ref injected);
+                var h1=CrossChecked(Phasor(Response(elements,_graph,frequency,first.Positive,first.Negative,transfer.Drives,ref factors))*receiver1);
+                var h2=CrossChecked(Phasor(Response(elements,_graph,frequency,second.Positive,second.Negative,transfer.Drives,ref factors))*receiver2);
                 var difference=CrossChecked(h1-h2);
                 rows.Add(new CrossRow
                 {
