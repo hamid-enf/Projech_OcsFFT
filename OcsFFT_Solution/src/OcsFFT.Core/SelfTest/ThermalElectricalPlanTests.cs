@@ -23,6 +23,20 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < nodes.Count; i++)
                     if (nodes[i].ThetaKelvinPerWatt > 0)
                         temperatures[i] += offset;
+                bool withinBounds=true;
+                for(int i=0;i<nodes.Count;i++)
+                    withinBounds&=temperatures[i]>=nodes[i].MinimumKelvin&&temperatures[i]<=nodes[i].MaximumKelvin;
+                if(!withinBounds)
+                {
+                    string legacyRefusal=null,preparedRefusal=null;
+                    try { double residual; LegacyEvaluate(physical,diodes,nodes,temperatures,default(CancellationToken),out residual); }
+                    catch(ArgumentException ex) { legacyRefusal=ex.Message; }
+                    try { double residual; plan.Evaluate(temperatures,default(CancellationToken),out residual); }
+                    catch(ArgumentException ex) { preparedRefusal=ex.Message; }
+                    SelfTestHost.Check(legacyRefusal!=null&&preparedRefusal==legacyRefusal,
+                        "prepared thermal trials: perturbation below ambient/above bounds retains explicit original refusal");
+                    continue;
+                }
                 double expectedResidual, actualResidual;
                 var expected = LegacyEvaluate(physical, diodes, nodes, temperatures,
                     default(CancellationToken), out expectedResidual);

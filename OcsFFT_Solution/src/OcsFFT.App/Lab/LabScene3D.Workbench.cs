@@ -897,7 +897,7 @@ namespace Enf.OcsFFT.App.Lab
             Point3D target = new Point3D((minX + maxX) * 0.5,
                 (minY + maxY) * 0.5, 0.012);
             _fittedDistance = Math.Max(0.72, span * 2.75);
-            ApplyCameraPose(target, _fittedDistance, 55.0, 34.0);
+            ApplyCameraPose(target, _fittedDistance, FrontWorkbenchYawDegrees, 34.0);
         }
 
         private static void IncludeBounds(double left, double right,

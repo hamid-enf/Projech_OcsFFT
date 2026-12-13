@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
                                 new LabElement(new ComponentInstanceId("r"),ElementKind.Resistor,input,output,P("R","ohm",100)),
                                 new LabElement(storage,kind,reverse?ground:output,reverse?output:ground,primary)
                             };
-                            var binding=new NonlinearStorageBinding(storage,storage,primary,NonlinearStorageModelTests.Law(kind,cap?.03:.001,.2,1));
+                            var binding=new NonlinearStorageBinding(storage,storage,primary,NonlinearStorageModelTests.Law(kind,cap?.03:.001,.2,cap?1:.05));
                             var history=new Dictionary<ComponentInstanceId,double>{{storage,reverse?-.0001:.0001}};
                             var diodes=junction?new[]{new DiodeElement(new ComponentInstanceId("d"),output,ground,
                                 new DiodeModel(P("Is","A",1e-8),P("n","",1),null,300))}:null;

@@ -128,7 +128,7 @@ namespace Enf.OcsFFT.App.Lab
             _visual = new ModelVisual3D { Content = _scene };
             _viewport.Children.Clear();
             _viewport.Children.Add(_visual);
-            SetCamera(LabCameraPreset.Isometric, 0.0);
+            SetCamera(LabCameraPreset.Isometric, FrontWorkbenchYawDegrees);
         }
 
         /// <summary>The scene group, exposed for tests and for the window's
@@ -146,6 +146,9 @@ namespace Enf.OcsFFT.App.Lab
         // Camera
         // =================================================================
 
+        // Instrument panels face negative Y. Positive-Y startup views showed
+        // their backs; use the front-side elevated pose for initial framing.
+        public const double FrontWorkbenchYawDegrees=-65.0;
         public enum LabCameraPreset { Isometric, Top, Front }
 
         /// <summary>

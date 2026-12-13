@@ -1,3 +1,33 @@
+# Current checkpoint — owner regression triage, empty startup and front view
+
+Owner supplied scoped Circuit Laboratory run: 5537 passed / 3 failed; 80 of
+369 core cases ran, 289 core + 7 external skipped. Not a master run. The three
+uncaught failures originated in added regression fixtures/oracle drivers:
+- TransientIndexOptimizationTests and NonlinearPreparedSolverTests used magnetic
+  knee .001 A with max 1 A (1000*knee), outside the declared <=100*knee domain.
+  Set only their magnetic maximum to .05 A (50*knee); capacitor cases unchanged.
+- ThermalElectricalPlanTests applied -.01 K at a resistor's ambient minimum.
+  Out-of-domain perturbations now assert matching legacy/prepared refusals;
+  in-domain perturbations retain complete power/residual comparisons. Production
+  material/temperature validity and acceptance criteria remain unchanged.
+
+Lab now initializes LoadEmptyWorkspace instead of the RC example: no graph
+components, values, probe component, placements, seats, routes or jumper wires.
+One default board and disconnected bench instruments remain. Saved projects are
+still loaded explicitly with their contents; no saved component data is erased.
+Shared fit/default/isometric camera yaw is -65 degrees, on negative-Y instrument
+panel side, with the existing elevated 34-degree pitch and fit bounds retained.
+Cable warning wording now states geometric cable-envelope proximity, not shorts
+or an electrical-safety verdict. Zero warnings continue to hide the note.
+
+Added unexecuted empty physical-network compilation and camera-side assertions
+in existing registered suites. Source syntax/member/assignment/whitespace checks
+only; no build, CI, executable tests or static_checks.py. Owner must confirm
+runtime results and visual orientation on Windows. No new optimization work;
+fixed queue remains 51 source-touched / 49 pending / 0 measured acceptances.
+
+## Previous checkpoint
+
 # Current checkpoint — owner build triage and lab diagnostic output
 
 Optimization work paused at owner's request. Repaired reported CS0019 in

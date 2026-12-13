@@ -70,6 +70,8 @@ namespace Enf.OcsFFT.App.Lab
         // public primitive APIs. No LabScene3D instance/window is constructed.
         internal static void CheckPrimitiveOptimizationParity()
         {
+            SelfTestHost.Check(Math.Sin(FrontWorkbenchYawDegrees*Math.PI/180)<0,
+                "default workbench framing: elevated isometric camera stays on negative-Y instrument front side");
             CheckBoardApertureParity();
             CheckSupplyReadoutReuse();
             CheckContactRingParity();

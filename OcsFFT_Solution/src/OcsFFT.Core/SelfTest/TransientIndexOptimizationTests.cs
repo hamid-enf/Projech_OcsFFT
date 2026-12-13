@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.Core
                     var values = new ValueMap();
                     values.Set(resistor,new PartValue(elements[1].Primary,null,null,new PassiveModel(ElementKind.Resistor,"Thermal index regression",false,coefficients,thermal)));
                     var network=PassiveNetwork.Compile(graph,elements,values,25);
-                    var binding=new NonlinearStorageBinding(storage,storage,primary,NonlinearStorageModelTests.Law(kind,kind==ElementKind.Capacitor?.1:.001,.4,1));
+                    var binding=new NonlinearStorageBinding(storage,storage,primary,NonlinearStorageModelTests.Law(kind,kind==ElementKind.Capacitor?.1:.001,.4,kind==ElementKind.Capacitor?1:.05));
                     var live=new List<LabElement>(network.Elements); live.Insert(0,null);
                     var drives=new Dictionary<ComponentInstanceId,Func<double,double>>
                     { { source,t=>bad&&t>=.0002?double.NaN:t==0?0:.2 } };

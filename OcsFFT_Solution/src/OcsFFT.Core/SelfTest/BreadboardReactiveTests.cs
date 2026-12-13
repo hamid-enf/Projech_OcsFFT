@@ -6,6 +6,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            EmptyBoardDoesNotInventCircuit();
             BreadboardCouplingOptimizationTests.Run();
             var provenance=new Provenance(SourceKind.UserDefined,"test","explicit test values",0);
             var profile=new BreadboardElectricalProfile(ParameterSpec.Exact("R","ohm",.05,provenance),
@@ -34,6 +35,19 @@ namespace Enf.OcsFFT.Core
             var restored=LabProject.FromJson(project.ToJson());
             SelfTestHost.Check(restored.Ok&&restored.Project.Breadboards.MainBoardProfile.CopperInductancePerPitch.Typ==1e-8
                 &&restored.Project.Breadboards.MainBoardProfile.AdjacentContactCapacitance.Typ==2e-12,"breadboard reactive: coefficient persistence",restored.Detail);
+        }
+        private static void EmptyBoardDoesNotInventCircuit()
+        {
+            var graph=new CircuitGraph();
+            var workspace=new BreadboardWorkspace();
+            var seats=new BreadboardSeatMap();
+            BreadboardPhysicalNetworkReport report;
+            var elements=BreadboardPhysicalNetworkBuilder.Build(graph,seats,workspace,out report,
+                new DcPowerSupply(),new SignalGenerator(),new BenchOscilloscope());
+            var compiled=Enf.OcsFFT.Core.Lab.Solver.PassiveNetwork.Compile(graph,elements,new ValueMap(),25);
+            SelfTestHost.Check(workspace.Count==1&&workspace.Jumpers.Count==0&&seats.Count==0&&graph.Components.Count==0&&graph.NetCount==0&&
+                elements.Count==0&&compiled.Elements.Count==0&&compiled.Graph.NetCount==0&&report.ContactElements==0&&report.CouplingCapacitors==0,
+                "empty startup board: disconnected instruments and physical compilation do not invent parts, nets, contacts or coupling");
         }
     }
 }

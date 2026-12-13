@@ -140,7 +140,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _cableShapeCancellation?.Cancel(); _cableShapeCsv=null;
                 InvalidateAuthoredBendPreparation();
-                CableRoutingNote.Text=count+" elevated fallback(s) · "+_scene.CableClearanceWarnings+" clearance witness(es)"+(_scene.CableClearanceIncomplete?" · CHECK INCOMPLETE":"")+". See Cable clearance report; envelope warnings are not electrical DRC.";
+                CableRoutingNote.Text=count+" raised-route fallback(s) · "+_scene.CableClearanceWarnings+" cable-envelope proximity witness(es)"+(_scene.CableClearanceIncomplete?" · CHECK INCOMPLETE":"")+". Open Cable clearance report for locations; geometry warnings do not establish an electrical short or electrical safety.";
                 CableRoutingNote.Visibility=count>0||_scene.CableClearanceWarnings>0||_scene.CableClearanceIncomplete?Visibility.Visible:Visibility.Collapsed;
             };
             InitializeWorkbenchAppearance();
@@ -151,11 +151,11 @@ namespace Enf.OcsFFT.App.Views
             ProbeModeCombo.SelectedIndex = (int)ProbeLoadingMode.Realistic;
 
             RefreshPalette();
-            LoadFixture();
+            LoadEmptyWorkspace();
             UpdateBreadboardProfileFields();
 
-            // Everything above is now in place, including the measured nets.
-            // From here the combo's events are about a real circuit.
+            // Workspace initialization is complete, even with no circuit nets.
+            // Probe construction below remains a no-op until a tip net exists.
             _built = true;
             BuildProbe();
             InitializeRuntimeTransport();
@@ -191,7 +191,7 @@ namespace Enf.OcsFFT.App.Views
             // to refuse one -- that refusal is the model's contract.
             //
             // The WINDOW is what used to violate it: the constructor sets
-            // ProbeModeCombo.SelectedIndex BEFORE LoadFixture(), which raises
+            // ProbeModeCombo.SelectedIndex BEFORE LoadEmptyWorkspace(), which raises
             // SelectionChanged synchronously, which calls here while
             // _measuredNet is still empty. The user saw a modal dialog
             // ("a probe needs a tip net") during startup, and the app was
@@ -254,18 +254,20 @@ namespace Enf.OcsFFT.App.Views
         // =================================================================
 
         /// <summary>
-        /// The RC fixture: 10 V source → 1 kΩ → mid → 100 nF → ground.
-        /// Layout is in metres, on a 2.54 mm pitch, so the parts are the size
-        /// they really are and the wires between them are the length they
-        /// really are.
+        /// A clean startup workspace: one empty board, unconnected instruments,
+        /// no implicit fixture, probe, component values, contacts or wire routes.
+        /// Opening a saved project remains a separate explicit operation.
         /// </summary>
-        private void LoadFixture()
+        private void LoadEmptyWorkspace()
         {
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
-            LabFixture fixture = LabFixtures.RcDivider();
-            _graph = fixture.Graph;
-            _elements = fixture.Elements;
-            _diodes = fixture.Diodes;
+            // Start with no circuit, contacts, routes or probe component.
+            // Example fixtures remain test/example data, never implicit parts.
+            _graph = new CircuitGraph();
+            _elements = new List<LabElement>();
+            _diodes = new List<DiodeElement>();
+            _values = new ValueMap();
+            _probe = null; _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
             _breadboardSeats = new BreadboardSeatMap();
@@ -288,47 +290,14 @@ namespace Enf.OcsFFT.App.Views
             RefreshBreadboardChoices(_activeBoardId);
             _editor = new LabEditor(_graph);
 
-            // Geometry only: metres, on a 2.54 mm pitch. The circuit itself is
-            // Core's, so the self-test loads exactly this net list.
-            _placements[new ComponentInstanceId("v1")] =
-                new Placement(-0.045, 0.004, 0.003, 0.0);
-            _placements[new ComponentInstanceId("r1")] =
-                new Placement(-0.015, 0.004, 0.003, 0.0);
-            _placements[new ComponentInstanceId("c1")] =
-                new Placement(0.018, 0.00508, 0.003, 0.0);
-
-            _placements[ProbeOwner] =
-                new Placement(0.030, 0.020, 0.003, Math.PI / 2);
-
-            // Which net to measure is decided BEFORE the probe is attached:
-            // a probe wired to a net chosen afterwards would be attached to
-            // yesterday's circuit.
-            SeedMissingValues();
-            // Seed the actual fixture with exact package/board contacts, rather
-            // than drawing unseated parts at arbitrary off-grid coordinates.
-            foreach (string reference in new[] { "v1", "r1", "c1" })
-            {
-                var owner = new ComponentInstanceId(reference);
-                BreadboardInsertionPlan insertion;
-                EditResult seated = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                    _breadboardSeats,owner,_placements[owner],false,out insertion,_dcSupply,_generator,_scope);
-                if (!seated.Ok) throw new InvalidOperationException("Fixture insertion: "+seated);
-            }
-            RebuildElements();
             ResolveMeasurementNets();
-            BuildProbe();
-
-            // The probe is a component of the circuit, so it is registered
-            // before the scene is built -- otherwise it would exist in the
-            // matrix and not on the table.
-            RegisterProbeComponent();
-            BreadboardAssembly.InferLegacyMounts(_graph,CreatePlacementMapSnapshot(),
-                _breadboards,_breadboardSeats);
+            RebuildElements();
+            ResultBox.Text="";
 
             try
             {
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                StatusLine.Text = fixture.Title + " loaded. " + fixture.Description;
+                StatusLine.Text = "Empty breadboard ready. Add parts from the component library or open a saved project.";
                 SceneNote.Text = "1:1 metres \u00b7 " + _scene.PickableCount
                                + " pickable objects · " + _breadboards.Count + " board(s)";
                 _scene.FitWorkbench(_breadboards, _placements);
@@ -1666,7 +1635,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)
-            { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0); }
+            { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, LabScene3D.FrontWorkbenchYawDegrees); }
 
         private void OnCameraTop(object sender, RoutedEventArgs e)
             { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Top, 0.0); }
