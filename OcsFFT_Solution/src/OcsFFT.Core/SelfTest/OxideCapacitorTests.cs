@@ -23,6 +23,7 @@ namespace Enf.OcsFFT.Core
             Reject(()=>pellet.With("surfaceDensity",1e8,Fixture),"thin effective oxide-volume approximation refuses excessive surface coating");
             Reject(()=>pellet.ValidatePrimary(ParameterSpec.Exact("C","F",pellet.CapacitanceFarads,Fixture)),"matching C cannot discard retained material frequency interval");
             var roll=OxideCapacitorModel.Educational("capacitor.electrolytic.axial.educational");
+            Close(roll.CollectorResistance,roll["metalResistivity"].Typ*(roll.FoilLength+roll.ReturnFoilLength)/(3*roll["activeWidth"].Typ*roll["foilThickness"].Typ),1e-18,"actual separate anode and return foil lengths both contribute collector ESR");
             Reject(()=>roll.With("turns",12.5,Fixture),"foil roll requires complete integer turns");
             var inputs=pellet.Parameters.ToDictionary(p=>p.Name,p=>p,StringComparer.Ordinal);
             inputs["transportResistivity"].ValidWithinFrequency(.1,.5);

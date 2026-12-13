@@ -788,8 +788,9 @@ C=epsilon0*epsilonR*effectiveArea/oxideThickness. Internal oxide leakage uses
 R=rhoOxide*oxideThickness/effectiveArea. The actual compiler puts this resistor
 behind series ESR/inductance across the internal main field. Effective conducting
 phase resistance uses rho*tortuosity*transportLength/(conductingFraction*transport
-crossSection); aluminium adds a one-end uniformly charged anode collector estimate
-Rstrip/3. Contact/return resistance is an explicit total. Polymer and conventional
+crossSection); aluminium adds a one-end uniformly charged two-foil collector estimate
+(RanodeFoil+RreturnFoil)/3 using separate integrated arclengths. Contact resistance
+is an explicit total. Polymer and conventional
 tantalum examples differ through retained conducting-phase inputs, not just color.
 Oxide coating-volume, package fit and uniform transport RC guards refuse invalid
 configurations. Declared/input frequency intervals propagate to C/ESR/leakage;

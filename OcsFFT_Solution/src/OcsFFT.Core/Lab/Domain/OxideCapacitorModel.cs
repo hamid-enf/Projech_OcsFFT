@@ -32,6 +32,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return (Primitive(end,b)-Primitive(r,b))/(2*b);
             }
         }
+        public double ReturnFoilLength
+        {
+            get
+            {
+                if(IsPellet) return 0;
+                double start=this["mandrelRadius"].Typ+Pitch*.5,b=Pitch/(2*Math.PI);
+                return (Primitive(start+Pitch*Turns,b)-Primitive(start,b))/(2*b);
+            }
+        }
         private static double Primitive(double r,double b) => r*Math.Sqrt(r*r+b*b)+b*b*Math.Asinh(r/b);
         public double EnvelopeVolume => IsPellet?this["pelletLength"].Typ*this["pelletWidth"].Typ*this["pelletHeight"].Typ:
             Math.PI*(OutsideRadius*OutsideRadius-this["mandrelRadius"].Typ*this["mandrelRadius"].Typ)*this["activeWidth"].Typ;
@@ -41,7 +50,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double TransportCrossSection => IsPellet?this["pelletLength"].Typ*this["pelletWidth"].Typ:2*FoilLength*this["activeWidth"].Typ;
         public double TransportLength => IsPellet?this["pelletHeight"].Typ*.5:this["separatorThickness"].Typ;
         public double TransportResistance => this["transportResistivity"].Typ*this["tortuosity"].Typ*TransportLength/(this["conductingFraction"].Typ*TransportCrossSection);
-        public double CollectorResistance => IsPellet?0:this["metalResistivity"].Typ*FoilLength/(3*this["activeWidth"].Typ*this["foilThickness"].Typ);
+        public double CollectorResistance => IsPellet?0:this["metalResistivity"].Typ*(FoilLength+ReturnFoilLength)/(3*this["activeWidth"].Typ*this["foilThickness"].Typ);
         public double ResistanceOhms => TransportResistance+CollectorResistance+this["contactResistance"].Typ;
         public double LeakageOhms => this["oxideResistivity"].Typ*this["oxideThickness"].Typ/ActiveArea;
         public double IsolatedOxideTimeConstantSeconds => FilmRollModel.Epsilon0*this["relativePermittivity"].Typ*this["oxideResistivity"].Typ;
@@ -212,7 +221,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             text.Append(Definition).Append("; effective active area ").Append(N(ActiveArea)).Append(" m2; C ").Append(N(CapacitanceFarads)).AppendLine(" F");
             text.Append("Transport / collector / contact R ").Append(N(TransportResistance)).Append(" / ").Append(N(CollectorResistance)).Append(" / ").Append(N(this["contactResistance"].Typ)).AppendLine(" ohm");
             text.Append("Oxide leakage R ").Append(N(LeakageOhms)).Append(" ohm; declared use ceiling ").Append(N(this["maximumFrequency"].Typ)).Append(" Hz; uniform transport RC ceiling ").Append(N(TransportCeilingHz)).AppendLine(" Hz");
-            text.AppendLine(IsPellet?"Effective porous pellet: area=pellet volume*supplied surface density. Rendered pore markers are illustrative and do not manufacture extra surface area. Transport uses half-height path through conducting-fraction footprint with supplied effective resistivity and tortuosity.":"Wound anode: active oxide area=2*integrated foil length*width*supplied enhancement. Cathode/transport return is treated as nonlimiting storage; no second equal series oxide is inferred. Collector resistance is the one-end uniform-charging foil estimate Rstrip/3.");
+            text.AppendLine(IsPellet?"Effective porous pellet: area=pellet volume*supplied surface density. Rendered pore markers are illustrative and do not manufacture extra surface area. Transport uses half-height path through conducting-fraction footprint with supplied effective resistivity and tortuosity.":"Wound anode: active oxide area=2*integrated foil length*width*supplied enhancement. Cathode/transport return is treated as nonlimiting storage; no second equal series oxide is inferred. Collector resistance is the one-end uniform-charging estimate (RanodeFoil+RreturnFoil)/3, using separate integrated arclengths.");
             text.Append("Isolated main C/oxide-R relaxation time ").Append(N(IsolatedOxideTimeConstantSeconds)).AppendLine(" s; this excludes independent absorption, external loading and ESR redistribution.");
             text.AppendLine("C=epsilon0*epsilonR*A/oxide thickness. Leakage=oxide resistivity*thickness/A, across the INTERNAL main field, not external terminals. Transport R=rho*tortuosity*path/(conducting fraction*transport cross section). These are effective homogenized reference inputs, not a spatial pore/electrochemical solve or exact etch reconstruction.");
             text.AppendLine("Uniform transport requires frequency below .01/(2*pi*(transport R+collector R)*C), plus the declared/material input bands. Transient edges are not automatically band-limited. Separate lead inductance and absorption branches remain explicit.");

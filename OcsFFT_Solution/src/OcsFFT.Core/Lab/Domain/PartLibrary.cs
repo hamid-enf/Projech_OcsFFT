@@ -306,8 +306,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 PartCategory.Passives, CeramicDisc),
 
             new PartTemplate(new ComponentDefinitionId("capacitor.electrolytic.generic"),
-                "Capacitor · 10 µF polarized aluminium electrolytic", "C", "F",
-                ParameterSpec.Symmetric("C", "F", 10e-6, 20.0, Estimated20),
+                "Capacitor · configurable oxide aluminium can", "C", "F",
+                OxideCapacitorModel.Educational("capacitor.electrolytic.generic").Primary(),
                 false, Solver.ElementKind.Capacitor, "C", TwoPins("positive", "negative"),
                 PartCategory.Passives, Electrolytic),
 

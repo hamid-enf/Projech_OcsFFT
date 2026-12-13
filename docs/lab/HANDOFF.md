@@ -3478,3 +3478,10 @@ Post-checkpoint source review: the flat MLCC stack is now seated on a small
 explicit insulating standoff above the existing carrier's actual top plane,
 not suspended at an arbitrary positive package height. Added source fixtures for
 that rigid-axis/origin relation. No display or executable geometry test run.
+
+Post-checkpoint source review: collector ESR now includes the separate integrated
+return-foil arclength as well as the anode foil (same retained metal inputs),
+not an anode-only extraction with an unspecified return. Added a source fixture
+for that identity. The legacy radial-can picker label/default no longer claims
+an independent 10 uF nominal after its new-instance oxide construction owns C.
+Existing saved fixed equivalents remain untouched by load/migration.
