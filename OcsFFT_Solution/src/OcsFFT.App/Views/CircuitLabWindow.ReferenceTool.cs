@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.App.Views
             _graph.SetPins(owner,new[]{new PinDefinition("ref",PinElectricalType.Passive,1)});
             _graph.AddNet(net,true); _graph.Connect(PinId.Of(owner,"ref"),net);
             board.LocalToWorld(hx,hy,.004,out x,out y,out z);
-            _placements.Set(owner,new Placement(x,y,z,board.Placement.RotationRadians));
+            _placements[owner]=new Placement(x,y,z,board.Placement.RotationRadians);
             _breadboardSeats.Seat(PinId.Of(owner,"ref"),hole);
             _referencePlacementArmed=false;
             RebuildElements();
