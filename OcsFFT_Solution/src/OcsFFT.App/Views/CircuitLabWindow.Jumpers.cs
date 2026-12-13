@@ -125,6 +125,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void ShowJumperSettings(string id)
         {
+            // A previously opened properties pane must not masquerade as the
+            // wire selection UI. Instrument/report docks are unrelated.
+            if(WorkspaceDockContent.Content==InspectorTools||(_wireEditorHost!=null&&WorkspaceDockContent.Content==_wireEditorHost))
+                OnHideWorkspaceDock(this,new RoutedEventArgs());
+            CompactWireSelection.Visibility=Visibility.Collapsed;
+            InlineWireEditor.Visibility=Visibility.Collapsed;
             foreach (BreadboardJumper wire in _breadboards.Jumpers)
                 if (wire.Id == id)
                 {

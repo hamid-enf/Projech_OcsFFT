@@ -1669,3 +1669,14 @@ Remaining: complete graph-copy/persistence and analysis-path audit; broader
 physical shared-clip/isolated-pair transient regressions; owner runtime evidence;
 board-toolbar motion; full original acceptance scope. The requested 10,000 useful
 production-line floor has NOT been reached by this checkpoint.
+
+## Wire-selection follow-up
+
+Wire selection information now occupies a dedicated auto-height toolbar row,
+not an overlay on the 3D scene. Wire properties expands inline below that row
+(with bounded scroll height); it no longer calls ShowWorkspaceDock. Selecting
+a wire closes a previously open generic properties/wire-settings dock, without
+closing an unrelated scope, generator or report dock. Selection changes collapse
+the inline editor and refresh ID, role, resistance and endpoints. Delete/dismiss
+retain the compact selection actions. Source-only XML/tree-sitter/layout checks
+and diff whitespace checks passed; no build or executable UI test was run.

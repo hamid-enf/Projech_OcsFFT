@@ -41,7 +41,7 @@
         <!-- Product header and document actions -->
         <Border Grid.Row="0" Style="{StaticResource LabCard}" Padding="12" Margin="0,0,0,10">
             <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -719,6 +719,20 @@
                                     ToolTip="Customize the workbench finish and viewport environment"
                                     Click="OnToggleWorkbenchAppearance" />
                         </WrapPanel>
+                        <Border x:Name="CompactWireSelection" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+                                Margin="0,8,0,0" Padding="10,6" CornerRadius="6" Background="#162635" BorderBrush="#3B6579" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel LastChildFill="True">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                                        <Button Content="Wire properties" Click="OnEditSelectedWire" Padding="10,4" Margin="0,0,5,0" />
+                                        <Button Content="Delete" Click="OnCompactDeleteWire" Padding="10,4" Margin="0,0,5,0" />
+                                        <Button Content="✕" Click="OnDismissWireSelection" Padding="8,4" ToolTip="Dismiss selected wire information" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="CompactWireSelectionText" TextWrapping="Wrap" Foreground="#DCE8F1" FontSize="12" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ContentControl x:Name="InlineWireEditor" Visibility="Collapsed" Margin="0,8,0,0" MaxHeight="250" />
+                            </StackPanel>
+                        </Border>
                     </Grid>
 
                     <Grid Grid.Row="1" ClipToBounds="True">
@@ -743,17 +757,7 @@
                                     LostMouseCapture="OnWorkbenchLostMouseCapture"
                                     KeyDown="OnWorkbenchKeyDown" LostKeyboardFocus="OnWorkbenchNavigationFocusLost" />
 
-                        <Border x:Name="CompactWireSelection" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                MaxWidth="350" Margin="12,52,12,0" Padding="12,8" CornerRadius="10" Background="#F0162635" BorderBrush="#3B6579" BorderThickness="1">
-                            <StackPanel>
-                                <TextBlock x:Name="CompactWireSelectionText" TextWrapping="Wrap" Foreground="#DCE8F1" FontSize="12" />
-                                <WrapPanel Margin="0,6,0,0">
-                                    <Button Content="Edit wire…" Click="OnEditSelectedWire" Padding="10,4" Margin="0,0,5,0" />
-                                    <Button Content="Delete" Click="OnCompactDeleteWire" Padding="10,4" Margin="0,0,5,0" />
-                                    <Button Content="✕" Click="OnDismissWireSelection" Padding="8,4" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
+
 
                         <TextBlock x:Name="CableRoutingNote" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Foreground="#FFD38B" Background="#DD19232F" Padding="8,4" Visibility="Collapsed" />
 
