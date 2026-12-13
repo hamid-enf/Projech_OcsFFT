@@ -50,9 +50,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? FittedLogAbsoluteError { get; }
         public double? FittedReceiverVolts { get; }
         public double? LogResidual { get; }
+        public double? LogErrorRelativeToFirstSelectedSample { get; }
+        public double? FittedLogErrorRelativeToFirstSelectedSample { get; }
         public double? ReceiverResidualVolts { get; }
         public double NormalizedTimeSupportWeight { get; }
-        internal ScopeExponentialSample(double time,double voltage,double error,double? logError,double? fittedLog,double? fittedVoltage,double weight)
+        internal ScopeExponentialSample(double time,double voltage,double error,double? logError,double? fittedLog,double? fittedVoltage,double weight,double? relativeLogError,double? fittedRelativeLogError)
         {
             CapturedRelativeSeconds=time;
             ReceiverVolts=voltage;
@@ -61,7 +63,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             FittedLogAbsoluteError=fittedLog;
             FittedReceiverVolts=fittedVoltage;
             NormalizedTimeSupportWeight=weight;
-            if(logError.HasValue&&fittedLog.HasValue) LogResidual=Finite(logError.Value-fittedLog.Value);
+            LogErrorRelativeToFirstSelectedSample=relativeLogError;
+            FittedLogErrorRelativeToFirstSelectedSample=fittedRelativeLogError;
+            if(relativeLogError.HasValue&&fittedRelativeLogError.HasValue)
+                LogResidual=Finite(relativeLogError.Value-fittedRelativeLogError.Value);
             if(fittedVoltage.HasValue) ReceiverResidualVolts=Finite(voltage-fittedVoltage.Value);
         }
         private static double? Finite(double value) { return double.IsFinite(value)?value:(double?)null; }

@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(a==0||b==0||Math.Sign(a)!=Math.Sign(b)) { Status=ScopeExponentialIntervalStatus.TargetCrossingOrTouch; return; }
             if(Math.Abs(a)<=fit.Request.MinimumAbsoluteErrorVolts||Math.Abs(b)<=fit.Request.MinimumAbsoluteErrorVolts)
             { Status=ScopeExponentialIntervalStatus.DeclaredFloorReached; return; }
-            double change=StableLogRatio(Math.Abs(a),Math.Abs(b));
+            double change=ScopeDecayLogMath.LogRatio(Math.Abs(a),Math.Abs(b));
             if(!double.IsFinite(change)) { Status=ScopeExponentialIntervalStatus.UnrepresentableLocalRate; return; }
             LogErrorChange=change;
             if(change==0) { Status=ScopeExponentialIntervalStatus.EqualSameSideError; return; }
@@ -53,26 +53,6 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
         }
 
-        private static double StableLogRatio(double before,double after)
-        {
-            // When adjacent errors are almost equal, subtracting their large
-            // logs would erase a representable local change. The symmetric
-            // atanh series avoids that cancellation without a time epsilon.
-            double scale=Math.Max(before,after);
-            double a=before/scale,b=after/scale;
-            double z=(b-a)/(b+a);
-            if(Math.Abs(z)>.125) return Math.Log(after)-Math.Log(before);
-            double z2=z*z;
-            double term=z,sum=z;
-            for(int denominator=3;denominator<=31;denominator+=2)
-            {
-                term*=z2;
-                double next=sum+term/denominator;
-                if(next==sum) break;
-                sum=next;
-            }
-            return 2*sum;
-        }
     }
 
     /// <summary>Adjacent original-sample log ratios are separate observations,

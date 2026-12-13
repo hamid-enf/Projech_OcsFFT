@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
         {
             AnalyticIrregularDecay(); RisingTowardExplicitTarget(); TargetAndFloorRefusals();
             SparseAndFlat(); WindowUsesOriginalSamples(); ScaledGeometry();
-            ResidualAndSensitivityEvidence(); PassiveReferences(); CaptureAndArchive(); InvalidRequests(); AcceptedRcRlTrajectories(); CapturedReceiverWitnesses();
+            ResidualAndSensitivityEvidence(); PassiveReferences(); CaptureAndArchive(); InvalidRequests(); AcceptedRcRlTrajectories(); CapturedReceiverWitnesses(); ShallowRepresentableLogRatios();
         }
 
         private static double[] Time(int count,double duration,bool irregular=false)
@@ -186,6 +186,21 @@ namespace Enf.OcsFFT.Core
                     &&fit.TimeConstantSeconds.Value>tau&&run.ScheduledEventReceipts.Length==1,
                     "accepted RC/RL decay: explicit-target receiver fit distinguishes the backward-Euler discrete decay constant from the ideal continuous pole",run.FailureDetail);
             }
+        }
+
+        private static void ShallowRepresentableLogRatios()
+        {
+            var time=new[]{0.0,1.0,2.0,3.0,4.0};
+            var voltage=new double[5]; voltage[0]=1e200;
+            for(int i=1;i<voltage.Length;i++) voltage[i]=Math.BitDecrement(voltage[i-1]);
+            double change=ScopeDecayLogMath.LogRatio(voltage[0],voltage[1]);
+            double expected=(voltage[1]-voltage[0])/voltage[0];
+            var fit=new ScopeExponentialFit(time,voltage,Request(0,4,floor:1e180));
+            SelfTestHost.Check(Math.Log(voltage[0])==Math.Log(voltage[1])&&change<0
+                &&Math.Abs(change/expected-1)<1e-12&&fit.Available
+                &&Math.Abs(fit.TimeConstantSeconds.Value*(-expected)-1)<1e-12
+                &&fit.WeightedLogResidualRms<1e-28,
+                "conditional receiver decay: representable shallow error changes survive a large common log baseline instead of vanishing in subtraction of rounded absolute logarithms");
         }
 
         private static void CapturedReceiverWitnesses()

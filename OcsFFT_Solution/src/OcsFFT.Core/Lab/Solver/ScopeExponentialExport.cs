@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(fit.Available)
             {
                 text.AppendLine("CONDITIONAL tau="+TextNumber(fit.TimeConstantSeconds)+" s; NOT automatic RC/RL identification");
+                text.AppendLine("Stable fitted log-error ratio at actual start to first original error="+TextNumber(fit.LogErrorRatioAtActualStartToFirstSample));
                 text.AppendLine("log |error| at actual start="+TextNumber(fit.LogAbsoluteErrorAtActualStart)+"; change over actual span="+TextNumber(fit.LogChangeOverActualSpan));
                 text.AppendLine("log slope="+TextNumber(fit.LogSlopePerSecond)+" /s; selected span/tau="+TextNumber(fit.ActualSpanInFittedTimeConstants));
                 text.AppendLine("Largest original interval/tau="+TextNumber(fit.LargestOriginalStepOverFittedTimeConstant)+"; no universal resolution verdict");
@@ -160,14 +161,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         private static string SamplesCsv(ScopeExponentialFit fit)
         {
-            var csv=new StringBuilder("captured_relative_s,receiver_V,receiver_minus_explicit_target_V,log_absolute_error,fitted_log_absolute_error,fitted_receiver_V,log_residual,receiver_residual_V,normalized_original_time_support\n");
+            var csv=new StringBuilder("captured_relative_s,receiver_V,receiver_minus_explicit_target_V,log_absolute_error,fitted_log_absolute_error,fitted_receiver_V,log_residual,receiver_residual_V,normalized_original_time_support,log_error_relative_to_first_original_sample,fitted_log_error_relative_to_first_original_sample\n");
             foreach(var sample in fit.Samples())
             {
                 csv.Append(N(sample.CapturedRelativeSeconds)).Append(',').Append(N(sample.ReceiverVolts)).Append(',')
                     .Append(N(sample.ErrorFromTargetVolts)).Append(',').Append(N(sample.LogAbsoluteError)).Append(',')
                     .Append(N(sample.FittedLogAbsoluteError)).Append(',').Append(N(sample.FittedReceiverVolts)).Append(',')
                     .Append(N(sample.LogResidual)).Append(',').Append(N(sample.ReceiverResidualVolts)).Append(',')
-                    .AppendLine(N(sample.NormalizedTimeSupportWeight));
+                    .Append(N(sample.NormalizedTimeSupportWeight)).Append(',').Append(N(sample.LogErrorRelativeToFirstSelectedSample)).Append(',')
+                    .AppendLine(N(sample.FittedLogErrorRelativeToFirstSelectedSample));
             }
             return csv.ToString();
         }

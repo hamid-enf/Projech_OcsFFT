@@ -2503,3 +2503,17 @@ explicitly called member_access_problems over 1,418 non-bin/obj C# source files:
 scan, baseline 1838350). This narrow result supersedes any reading of the earlier
 "member scan passed" wording as a global semantic/type-correctness proof. Final
 changed-path parser/XAML/source scans are not compilation or executable tests.
+
+Continued numerical source review: shallow representable changes on a very large
+common error magnitude could disappear when subtracting two rounded absolute
+logarithms. The regression and log residuals now use stable log ratios relative
+to the first original error. The shared close-ratio series subtracts magnitudes
+BEFORE normalization; far ratios use log differences. Prediction uses a relative
+exponential product with a total-log fallback when only its intermediate factor
+under/overflows. Original/fitted relative log columns accompany absolute log
+columns so a small residual is not hidden by their displayed common baseline.
+This preserves numerical information, NOT physical signal resolution. Added an
+unexecuted one-ULP-decrement source fixture; no numerical test was executed.
+Final explicit member-function scan before this shallow-log follow-up covered
+1,419 source files: 16 global findings, zero changed-path findings. Subsequent
+parser/definite-assignment scans covered the follow-up; neither proves compilation.

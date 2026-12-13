@@ -14,6 +14,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly double[] _error;
         private readonly double[] _logError;
         private readonly double[] _weights;
+        private readonly double[] _relativeLogError;
+        private double _relativeLogIntercept;
         public ScopeExponentialRequest Request { get; }
         public ScopeExponentialFitStatus Status { get; private set; }
         public bool Available { get { return Status==ScopeExponentialFitStatus.AvailableConditionalDecay; } }
@@ -36,6 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? MaximumAbsoluteErrorVolts { get; private set; }
         public double? ObservedLogErrorSpan { get; private set; }
         public double? LogAbsoluteErrorAtActualStart { get; private set; }
+        public double? LogErrorRatioAtActualStartToFirstSample { get; private set; }
         public double? LogChangeOverActualSpan { get; private set; }
         public double? LogSlopePerSecond { get; private set; }
         public double? TimeConstantSeconds { get; private set; }
@@ -51,7 +54,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public int IncreasingAbsoluteErrorIntervalCount { get; private set; }
         public int DecreasingAbsoluteErrorIntervalCount { get; private set; }
         public int EqualAbsoluteErrorIntervalCount { get; private set; }
-        public string Interpretation { get; }="Conditional fit: V(t) = explicit target + signed exp(a + b*x), x=(t-actual first selected time)/actual selected duration, with b<0. Least squares minimizes time-support-weighted LOG-error residuals, not voltage residuals. Weights are half-neighbor interval support on the selected original sample span, normalized by its duration. This is not a continuous-time fit between samples, noise model, confidence interval, calibration, proof of settling, circuit identification or automatic RC/RL time constant. No source-to-receiver connectivity is inferred. R-squared and residuals are descriptive, not an acceptance gate. There is no extrapolation beyond selected sample times and no automatic final-level estimate.";
+        public string Interpretation { get; }="Conditional fit: V(t) = explicit target + signed exp(a + b*x), x=(t-actual first selected time)/actual selected duration, with b<0. Least squares minimizes time-support-weighted LOG-error residuals, not voltage residuals. Weights are half-neighbor interval support on the selected original sample span, normalized by its duration. This is not a continuous-time fit between samples, noise model, confidence interval, calibration, proof of settling, circuit identification or automatic RC/RL time constant. No source-to-receiver connectivity is inferred. R-squared and residuals are descriptive, not an acceptance gate. There is no extrapolation beyond selected sample times and no automatic final-level estimate. Regression and log residuals use stable log ratios to the first original error magnitude; displayed absolute logarithms can round to the same double while a small relative log change remains representable. This preserves floating-point information, not physical signal resolution or accuracy.";
 
         public ScopeExponentialFit(ReadOnlySpan<double> time,ReadOnlySpan<double> voltage,ScopeExponentialRequest request)
         {
@@ -68,6 +71,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _error=new double[count];
             _logError=new double[count];
             _weights=new double[count];
+            _relativeLogError=new double[count];
             Status=ScopeExponentialFitStatus.TooFewOriginalSamples;
             Reason="At least three original samples inside the explicit window are required; request edges are not interpolated.";
             if(count>0) { ActualStartSeconds=_time[0]; ActualEndSeconds=_time[count-1]; }
@@ -121,7 +125,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             { Refuse(ScopeExponentialFitStatus.TargetCrossed,"Selected original samples lie on both sides of the explicit target. A single signed exponential cannot describe that window; no samples were discarded."); return; }
             if(AtOrBelowFloorSampleCount>0)
             { Refuse(ScopeExponentialFitStatus.ErrorAtOrBelowDeclaredFloor,"At least one selected sample reaches the declared error floor or target. Move the window or explicitly revise the floor; no tail samples were silently removed."); return; }
-            ObservedLogErrorSpan=Math.Log(maximumError)-Math.Log(minimumError);
+            ObservedLogErrorSpan=-ScopeDecayLogMath.LogRatio(maximumError,minimumError);
+            for(int i=0;i<count;i++) _relativeLogError[i]=ScopeDecayLogMath.LogRatio(Math.Abs(_error[0]),Math.Abs(_error[i]));
             Fit(duration);
         }
 
@@ -143,7 +148,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for(int i=0;i<_time.Length;i++)
             {
                 double x=(_time[i]-_time[0])/duration;
-                double y=_logError[i]-baseLog;
+                double y=_relativeLogError[i];
                 total.Add(_weights[i]);
                 meanX.Add(_weights[i]*x);
                 meanY.Add(_weights[i]*y);
@@ -158,7 +163,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for(int i=0;i<_time.Length;i++)
             {
                 double dx=(_time[i]-_time[0])/duration-mx;
-                double dy=_logError[i]-baseLog-my;
+                double dy=_relativeLogError[i]-my;
                 xx.Add(_weights[i]*dx*dx);
                 xy.Add(_weights[i]*dx*dy);
                 yy.Add(_weights[i]*dy*dy);
@@ -166,9 +171,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!double.IsFinite(xx.Value)||xx.Value<=0)
             { Refuse(ScopeExponentialFitStatus.DegenerateTimeGeometry,"Weighted original time geometry cannot determine a log slope."); return; }
             double change=xy.Value/xx.Value;
-            double intercept=baseLog+my-change*mx;
+            double relativeIntercept=my-change*mx;
+            double intercept=baseLog+relativeIntercept;
             if(!double.IsFinite(change)||!double.IsFinite(intercept))
             { Refuse(ScopeExponentialFitStatus.UnrepresentableModel,"Conditional regression coefficients are unrepresentable."); return; }
+            _relativeLogIntercept=relativeIntercept;
+            LogErrorRatioAtActualStartToFirstSample=relativeIntercept;
             LogChangeOverActualSpan=change;
             LogAbsoluteErrorAtActualStart=intercept;
             double slope=change/duration;
@@ -180,10 +188,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             { Refuse(ScopeExponentialFitStatus.UnrepresentableModel,"A positive finite conditional decay time constant cannot be represented."); return; }
             for(int i=0;i<_time.Length;i++)
             {
-                double fittedMagnitude=Math.Exp(intercept+change*((_time[i]-_time[0])/duration));
+                double fittedMagnitude=ScopeDecayLogMath.MagnitudeFromRelativeLog(Math.Abs(_error[0]),relativeIntercept+change*((_time[i]-_time[0])/duration));
                 if(!double.IsFinite(fittedMagnitude)||fittedMagnitude<=0)
                 { Refuse(ScopeExponentialFitStatus.UnrepresentableModel,"Fitted exponential magnitude underflows or overflows at an original sample time."); return; }
-                double prediction=PredictAtIndex(i,intercept,change);
+                double prediction=PredictAtIndex(i,change);
                 if(prediction==Request.TargetVolts)
                 { Refuse(ScopeExponentialFitStatus.UnrepresentableModel,"Fitted nonzero error is lost when added to the explicit target at original sample precision."); return; }
                 if(!double.IsFinite(prediction)||!double.IsFinite(_voltage[i]-prediction))
@@ -195,8 +203,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(double.IsFinite(stepRatio)) LargestOriginalStepOverFittedTimeConstant=stepRatio;
             Status=ScopeExponentialFitStatus.AvailableConditionalDecay;
             Reason="Available conditional decreasing log-error fit. No residual threshold, accuracy verdict or RC/RL component identification has been applied.";
-            FittedReceiverAtActualStartVolts=PredictAtIndex(0,intercept,change);
-            FittedReceiverAtActualEndVolts=PredictAtIndex(_time.Length-1,intercept,change);
+            FittedReceiverAtActualStartVolts=PredictAtIndex(0,change);
+            FittedReceiverAtActualEndVolts=PredictAtIndex(_time.Length-1,change);
             MeasureResiduals(weight,yy.Value);
         }
 
@@ -206,11 +214,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double maximumLog=0,voltageScale=0;
             for(int i=0;i<_time.Length;i++)
             {
-                double fittedLog=FittedLogAt(i);
-                double residual=_logError[i]-fittedLog;
+                double residual=_relativeLogError[i]-FittedRelativeLogAt(i);
                 squaredLog.Add(_weights[i]*residual*residual);
                 maximumLog=Math.Max(maximumLog,Math.Abs(residual));
-                voltageScale=Math.Max(voltageScale,Math.Abs(_voltage[i]-PredictAtIndex(i,LogAbsoluteErrorAtActualStart.Value,LogChangeOverActualSpan.Value)));
+                voltageScale=Math.Max(voltageScale,Math.Abs(_voltage[i]-PredictAtIndex(i,LogChangeOverActualSpan.Value)));
             }
             double logRms=Math.Sqrt(Math.Max(0,squaredLog.Value/weight));
             if(double.IsFinite(logRms)) WeightedLogResidualRms=logRms;
@@ -225,7 +232,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var squaredVoltage=new StableSum();
             for(int i=0;i<_time.Length;i++)
             {
-                double prediction=PredictAtIndex(i,LogAbsoluteErrorAtActualStart.Value,LogChangeOverActualSpan.Value);
+                double prediction=PredictAtIndex(i,LogChangeOverActualSpan.Value);
                 double normalized=(_voltage[i]-prediction)/voltageScale;
                 squaredVoltage.Add(_weights[i]*normalized*normalized);
             }
@@ -233,15 +240,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(double.IsFinite(rms)) WeightedReceiverResidualRmsVolts=rms;
         }
 
-        private double PredictAtIndex(int index,double intercept,double change)
+        private double PredictAtIndex(int index,double change)
         {
             double x=(_time[index]-_time[0])/ActualDurationSeconds;
-            double magnitude=Math.Exp(intercept+change*x);
+            double magnitude=ScopeDecayLogMath.MagnitudeFromRelativeLog(Math.Abs(_error[0]),_relativeLogIntercept+change*x);
             return Request.TargetVolts+(_error[0]>0?magnitude:-magnitude);
+        }
+        private double FittedRelativeLogAt(int index)
+        {
+            return _relativeLogIntercept+LogChangeOverActualSpan.Value*((_time[index]-_time[0])/ActualDurationSeconds);
         }
         private double FittedLogAt(int index)
         {
-            return LogAbsoluteErrorAtActualStart.Value+LogChangeOverActualSpan.Value*((_time[index]-_time[0])/ActualDurationSeconds);
+            return _logError[0]+FittedRelativeLogAt(index);
         }
         private void Refuse(ScopeExponentialFitStatus status,string reason) { Status=status; Reason=reason; }
 
@@ -254,7 +265,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double? log=double.IsFinite(error)&&error!=0?Math.Log(Math.Abs(error)):(double?)null;
                 samples.Add(new ScopeExponentialSample(_time[i],_voltage[i],error,log,
                     Available?FittedLogAt(i):(double?)null,
-                    Available?PredictAtIndex(i,LogAbsoluteErrorAtActualStart.Value,LogChangeOverActualSpan.Value):(double?)null,_weights[i]));
+                    Available?PredictAtIndex(i,LogChangeOverActualSpan.Value):(double?)null,_weights[i],
+                    Available?_relativeLogError[i]:(double?)null,Available?FittedRelativeLogAt(i):(double?)null));
             }
             return samples.AsReadOnly();
         }
