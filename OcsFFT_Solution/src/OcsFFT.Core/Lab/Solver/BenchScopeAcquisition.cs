@@ -9,6 +9,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public int Channel { get; }
         private readonly double[] _samples;
         public double[] Samples { get { return (double[])_samples.Clone(); } }
+        /// <summary>Read-only borrowed samples. The trace owns its private snapshot;
+        /// callers needing a mutable buffer must use Samples instead.</summary>
+        public ReadOnlySpan<double> SampleSpan { get { return _samples; } }
+        public int SampleCount { get { return _samples.Length; } }
         public double Minimum { get; }
         public double Maximum { get; }
         public double Mean { get; }
@@ -40,8 +44,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         private readonly double[] _time;
         private readonly List<ScopeTrace> _traces;
+        private readonly System.Collections.ObjectModel.ReadOnlyCollection<ScopeTrace> _traceView;
         public double[] Time { get { return (double[])_time.Clone(); } }
-        public IReadOnlyList<ScopeTrace> Traces { get { return _traces.AsReadOnly(); } }
+        public ReadOnlySpan<double> TimeSpan { get { return _time; } }
+        public IReadOnlyList<ScopeTrace> Traces { get { return _traceView; } }
         public string Status { get; }
         public bool Triggered { get; }
         public bool IsStatic { get; }
@@ -58,13 +64,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
             Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
             Status=status; _time=time==null?new double[0]:(double[])time.Clone();
-            _traces=traces==null?new List<ScopeTrace>():new List<ScopeTrace>(traces); Triggered=triggered; IsStatic=isStatic;
+            _traces=traces==null?new List<ScopeTrace>():new List<ScopeTrace>(traces); _traceView=_traces.AsReadOnly(); Triggered=triggered; IsStatic=isStatic;
             for(int i=0;i<_time.Length;i++) if(!double.IsFinite(_time[i])||(i>0&&(_time[i]<=_time[i-1]||!double.IsFinite(_time[i]-_time[i-1]))))
                 throw new ArgumentException("Scope frame time must be finite and strictly increasing.");
             if(_time.Length>1&&!double.IsFinite(_time[_time.Length-1]-_time[0])) throw new ArgumentException("Scope frame time span exceeds finite range.");
             foreach(var pair in _channelSettings) if(pair.Key<1||pair.Key>4||pair.Value==null) throw new ArgumentException("Invalid captured channel settings.");
             var seen=new HashSet<int>();
-            foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.Samples.Length!=_time.Length)
+            foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.SampleCount!=_time.Length)
                 throw new ArgumentException("Scope frame channels must be unique and match its time axis.");
         }
     }
@@ -108,13 +114,25 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply,IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
             if(!scope.HasTips||!scope.HasReturn) return new ScopeFrame("NO RETURN: connect a ground clip, or explicitly bond scope common. All four clips share one common.");
+            // One source pass for all attached tips. Only retain owners here:
+            // terminal/kind checks below still inspect every matching entry.
+            var frontEnds=new Dictionary<ComponentInstanceId,List<LabElement>>();
+            var readOwners=new HashSet<ComponentInstanceId>();
+            foreach(var channel in scope.Channels) if(channel.Tip.HasValue) readOwners.Add(BenchScopeNetwork.ReadOwner(channel.Number));
+            foreach(var e in elements) if(e!=null&&e.Kind==ElementKind.Resistor&&readOwners.Contains(e.Owner))
+            {
+                List<LabElement> rows;
+                if(!frontEnds.TryGetValue(e.Owner,out rows)) frontEnds.Add(e.Owner,rows=new List<LabElement>());
+                rows.Add(e);
+            }
             bool active=false;
             foreach(var c in scope.Channels) if(c.Tip.HasValue)
             {
                 active|=c.Settings.Enabled;
                 bool compiled=false;
-                foreach(var e in elements) if(e!=null&&e.Owner==BenchScopeNetwork.ReadOwner(c.Number)&&e.Kind==ElementKind.Resistor
-                    &&e.NetA==BenchScopeNetwork.Input(c)&&e.NetB==BenchScopeNetwork.Common) compiled=true;
+                List<LabElement> candidates;
+                if(frontEnds.TryGetValue(BenchScopeNetwork.ReadOwner(c.Number),out candidates))
+                    foreach(var e in candidates) if(e.NetA==BenchScopeNetwork.Input(c)&&e.NetB==BenchScopeNetwork.Common) compiled=true;
                 if(!compiled||graph.Net(BenchScopeNetwork.Common)==null||graph.Net(BenchScopeNetwork.Terminal(c.Number,true))==null)
                     return new ScopeFrame("STALE NETWORK: compile the connected scope front end before acquiring.");
             }

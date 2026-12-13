@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            ScopeBorrowedViewOptimizationTests.Run();
             var time=new[]{0.0,1.0,3.0}; var samples=new[]{1.0,3.0,3.0};
             var settings=new Dictionary<int,ScopeChannelSettings>{{1,new ScopeChannelSettings(true,ScopeCoupling.DC,10,1,0,receiverBandwidthHz:1000)}};
             var frame=new ScopeFrame("SIMULATED",time,new[]{new ScopeTrace(3,time,samples),new ScopeTrace(1,time,samples)},true,settings:settings,triggerAbsoluteSeconds:10);

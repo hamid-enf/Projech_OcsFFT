@@ -130,7 +130,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var frame=_scope.LastFrame;
             if(frame==null||!frame.Ok) { ScopeCursorReadout.Text="Acquire a valid frame first."; return; }
-            var time=frame.Time; ScopeCursorABox.Text=time[0].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
+            var time=frame.TimeSpan; ScopeCursorABox.Text=time[0].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
             ScopeCursorBBox.Text=time[time.Length-1].ToString("R",System.Globalization.CultureInfo.InvariantCulture); RefreshScopeCursors();
         }
         private void RefreshScopeCursors()

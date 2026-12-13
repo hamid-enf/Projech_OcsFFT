@@ -145,13 +145,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int i = 0; i < temperatures.Length; i++)
                 temperatures[i] = ambient;
             var history = new List<DiodeThermalIteration>();
-            var finalRows = new List<DiodeThermalIteration>();
+            var finalRows = new List<DiodeThermalIteration>(original.Count);
+            var current = new List<DiodeElement>(original.Count);
+            var readbacks = new Dictionary<ComponentInstanceId, DiodeBiasReadback>(original.Count);
             bool met = false;
             int solves = 0;
             for (int iteration = 0; iteration < settings.MaximumIterations; iteration++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var current = new List<DiodeElement>();
+                current.Clear();
                 for (int i = 0; i < original.Count; i++)
                 {
                     TemperatureAllowed(temperatures[i], ordered[i]);
@@ -159,10 +161,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
                 var linear = BiasedAcCircuit.Create(physical.Graph, physical.Elements, current, physical.StorageBindings, true);
                 solves++;
-                var readbacks = new Dictionary<ComponentInstanceId, DiodeBiasReadback>();
+                readbacks.Clear();
                 foreach (var row in linear.Diodes)
                     readbacks.Add(row.Component, row);
-                finalRows = new List<DiodeThermalIteration>();
+                finalRows.Clear();
                 met = true;
                 double totalDiodePower = 0;
                 for (int i = 0; i < current.Count; i++)

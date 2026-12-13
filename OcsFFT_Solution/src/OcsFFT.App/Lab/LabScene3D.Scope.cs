@@ -86,11 +86,11 @@ namespace Enf.OcsFFT.App.Lab
                     CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),14,Brushes.LightSteelBlue,1),new Point(430,9));
                 if(frame!=null&&frame.Ok)
                 {
-                    double[] time=frame.Time; double left=-Scope.Settings.PretriggerFraction*10*Scope.Settings.SecondsPerDivision,span=10*Scope.Settings.SecondsPerDivision;
+                    var time=frame.TimeSpan; double left=-Scope.Settings.PretriggerFraction*10*Scope.Settings.SecondsPerDivision,span=10*Scope.Settings.SecondsPerDivision;
                     dc.PushClip(new RectangleGeometry(new Rect(28,36,580,272)));
                     foreach(var trace in frame.Traces)
                     {
-                        var c=Scope.Channel(trace.Channel); double[] values=trace.Samples;
+                        var c=Scope.Channel(trace.Channel); var values=trace.SampleSpan;
                         var pen=new Pen(new SolidColorBrush(SupplyColours[trace.Channel-1]),2);
                         // Min/max envelope per texture column preserves narrow
                         // peaks without allocating tens of thousands of drawing objects.

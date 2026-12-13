@@ -24,6 +24,9 @@ namespace Enf.OcsFFT.Core
             var settings = new DiodeThermalSettings(32, .5, 5, 1e-7);
             var report = DiodeThermalEquilibrium.Solve(graph, new[] { voltage }, new ValueMap(), new[] { diode },
                 new[] { spec }, 25, settings);
+            var reference = LegacyDiodeThermalEquilibrium.Solve(graph,new[]{voltage},new ValueMap(),new[]{diode},new[]{spec},25,settings);
+            SelfTestHost.Check(report.ToCsv()==reference.ToCsv()&&report.ToText()==reference.ToText()&&report.History.Count==reference.History.Count,
+                "diode thermal scratch: original complete report/iteration history retained");
             var row = report.FinalRows[0];
             SelfTestHost.Check(report.EquilibriumResidualMet && row.SolvedKelvin > 298.15 &&
                 Math.Abs(row.TargetKelvin - row.SolvedKelvin) <= settings.ResidualToleranceKelvin &&

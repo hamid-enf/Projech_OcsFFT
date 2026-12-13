@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             ScopeSampleKernelTests.Run();
+            StaleFrontEndIndexRefuses();
             LoadingAndCouplingAreElectrical(); CommonReturnsReallyJoinNodes(); TriggerAndStatistics(); PhysicalNetworkIncludesEveryInterface(); PersistenceAndMigration();
             bool refused=false;
             try { new ScopeChannelSettings(true,ScopeCoupling.DC,2,1,0); } catch(ArgumentException) { refused=true; }
@@ -63,6 +64,25 @@ namespace Enf.OcsFFT.Core
             scope.Configure(Settings(mode:ScopeTriggerMode.Normal,bond:true));
             frame=BenchScopeAcquisition.Run(graph,elements,null,scope,new SignalGenerator(),new DcPowerSupply());
             SelfTestHost.Check(!frame.Ok&&frame.Status.Contains("WAITING"),"bench scope: a DC snapshot cannot manufacture an edge in Normal mode");
+        }
+        private static void StaleFrontEndIndexRefuses()
+        {
+            foreach(var coupling in new[]{ScopeCoupling.DC,ScopeCoupling.AC,ScopeCoupling.GND})
+            {
+                var scope=DirectScope(coupling,10);
+                CircuitGraph graph; List<LabElement> elements;
+                DirectLoad(scope,out graph,out elements);
+                int position=elements.FindIndex(e=>e.Owner==BenchScopeNetwork.ReadOwner(1));
+                var original=elements[position];
+                foreach(bool wrongKind in new[]{false,true})
+                {
+                    elements[position]=new LabElement(original.Owner,wrongKind?ElementKind.Capacitor:ElementKind.Resistor,
+                        original.NetA,wrongKind?original.NetB:new NetId("wrong.return"),P(wrongKind?"C":"R",wrongKind?"F":"ohm",1));
+                    var frame=BenchScopeAcquisition.Run(graph,elements,null,scope,null,null);
+                    SelfTestHost.Check(!frame.Ok&&frame.Status.StartsWith("STALE NETWORK:"),
+                        "scope indexed front end: correct owner with wrong kind or terminal cannot pass compile guard");
+                }
+            }
         }
         private static void CommonReturnsReallyJoinNodes()
         {

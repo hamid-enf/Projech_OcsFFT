@@ -29,23 +29,25 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeWindowMeasurement Measure(ScopeFrame frame,int channel,double cursorA,double cursorB)
         {
             if(frame==null||!frame.Ok) throw new ArgumentException("Acquire a valid frame before measuring.");
-            var time=frame.Time;
+            var time=frame.TimeSpan;
             if(!double.IsFinite(cursorA)||!double.IsFinite(cursorB)||Math.Min(cursorA,cursorB)<time[0]||Math.Max(cursorA,cursorB)>time[time.Length-1])
                 throw new ArgumentException("Cursor times must lie within the captured sample span (seconds relative to trigger).");
             ScopeTrace trace=null; foreach(var t in frame.Traces) if(t.Channel==channel) trace=t;
             if(trace==null) throw new ArgumentException("Selected channel has no captured trace.");
-            var samples=trace.Samples;
+            var samples=trace.SampleSpan;
             var result=new ScopeWindowMeasurement {Channel=channel,CursorASeconds=cursorA,CursorBSeconds=cursorB,
                 CursorAVolts=At(time,samples,cursorA),CursorBVolts=At(time,samples,cursorB)};
             double left=Math.Min(cursorA,cursorB),right=Math.Max(cursorA,cursorB);
             double lo=Math.Min(result.CursorAVolts,result.CursorBVolts),hi=Math.Max(result.CursorAVolts,result.CursorBVolts);
-            for(int i=0;i<time.Length;i++) if(time[i]>left&&time[i]<right) { lo=Math.Min(lo,samples[i]); hi=Math.Max(hi,samples[i]); }
+            int firstInside=ScopeSampleKernels.UpperBound(time,left);
+            int afterInside=ScopeSampleKernels.LowerBound(time,right);
+            for(int i=firstInside;i<afterInside;i++) { lo=Math.Min(lo,samples[i]); hi=Math.Max(hi,samples[i]); }
             result.MinimumVolts=lo; result.MaximumVolts=hi;
             if(left==right) { result.MeanVolts=result.CursorAVolts; result.RmsVolts=Math.Abs(result.CursorAVolts); return result; }
             double scale=Math.Max(Math.Abs(lo),Math.Abs(hi));
             if(scale==0) return result;
             double mean=0,square=0,span=right-left;
-            for(int i=1;i<time.Length;i++)
+            for(int i=Math.Max(1,firstInside);i<=Math.Min(time.Length-1,afterInside);i++)
             {
                 double a=Math.Max(left,time[i-1]),b=Math.Min(right,time[i]); if(b<=a) continue;
                 double va=Interpolate(time[i-1],time[i],samples[i-1],samples[i],a)/scale;
@@ -58,7 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // Integrate squared deviations directly rather than subtracting
             // nearly equal DC-dominated second moments.
             double variance=0;
-            for(int i=1;i<time.Length;i++)
+            for(int i=Math.Max(1,firstInside);i<=Math.Min(time.Length-1,afterInside);i++)
             {
                 double a=Math.Max(left,time[i-1]),b=Math.Min(right,time[i]); if(b<=a) continue;
                 double va=Interpolate(time[i-1],time[i],samples[i-1],samples[i],a)/scale-mean;
@@ -70,10 +72,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         private static double Interpolate(double t0,double t1,double a,double b,double t)
         { double f=(t-t0)/(t1-t0); return a*(1-f)+b*f; }
-        private static double At(double[] time,double[] values,double t)
+        private static double At(ReadOnlySpan<double> time,ReadOnlySpan<double> values,double t)
         {
-            int index=Array.BinarySearch(time,t); if(index>=0) return values[index];
-            index=~index;
+            int index=ScopeSampleKernels.LowerBound(time,t);
+            if(index<time.Length&&time[index]==t) return values[index];
             return Interpolate(time[index-1],time[index],values[index-1],values[index],t);
         }
     }

@@ -1,3 +1,22 @@
+# Current continuation checkpoint — borrowed scope readers
+
+Queue: 50/100 source-touched, 50 pending, zero measured acceptances. New source
+callers 028/043; already-touched scope texture renderer uses borrowed buffers.
+Read-only span access keeps captured arrays private and old clone getters intact.
+Measurement integration bounds scans to cursor interval; export and texture avoid
+full-frame read copies. The transforming mini chart still owns mutable copies.
+Front-end validation indexes attached read owners once, retaining kind/terminal
+checks. Diode-only thermal equilibrium reuses iteration scratch, not history rows.
+
+Registered unexecuted frozen-oracle tests cover measurement/export, snapshot
+isolation and diode thermal history/report parity; stale front-end cases added.
+Syntax/member/definite-assignment/whitespace source scans only; no build, CI,
+executable tests, static_checks.py or profiling. No compilation or speed claim.
+The 10,000 useful net production-line delivery floor is NOT met. Full task remains
+incomplete. Details in performance/OPTIMIZATION_QUEUE_100.md.
+
+## Previous checkpoint
+
 # Current continuation checkpoint — session/equilibrium/board indexes
 
 Queue: 48/100 source-touched, 52 pending, zero measured acceptances. Added

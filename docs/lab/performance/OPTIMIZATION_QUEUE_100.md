@@ -1,6 +1,6 @@
 # Performance investigation queue — 100 source candidates
 
-Latest checkpoint: **48 source-touched / 52 pending / 0 measured acceptances**.
+Latest checkpoint: **50 source-touched / 50 pending / 0 measured acceptances**.
 
 Owner result before this phase: Circuit Laboratory 3076 passed / 0 failed; 80 of 369 core cases ran, 289 core + 7 external skipped. Not a master run.
 
@@ -177,7 +177,7 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 | 025 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchTransientPlan.cs:23` — `Create` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 026 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:109` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 027 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTraceDiagnostics.cs:36` — `Analyze` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 028 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeThermalEquilibrium.cs:119` — `Solve` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 028 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeThermalEquilibrium.cs:119` — `Solve` | 8 | Source-touched: reuse per-solve diode/readback/final-row scratch; frozen report oracle written, unexecuted; unmeasured |
 | 029 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapSnapshot.cs:15` — `Create` | 8 | Source changed: diode membership set replaces repeated specification scans; unmeasured |
 | 030 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseReport.cs:96` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 031 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseValidation.cs:40` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -192,7 +192,7 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 | 040 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionReport.cs:55` — `ConductionToCsv` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 041 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationBalance.cs:22` — `Point` | 7 | Source changed: per-sweep equilibrium plan reuses surface derivatives, conduction matrix and mappings; unmeasured |
 | 042 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/CableClearanceAudit.cs:48` — `Add` | 7 | Source changed: retain complete per-cable spatial index, replay original logical work charge and cutoffs; unmeasured |
-| 043 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:107` — `Run` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 043 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:107` — `Run` | 7 | Source-touched: index attached read owners in one element pass; immutable span readers remove downstream frame copies; unmeasured |
 | 044 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:28` — `ToText` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 045 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPort.cs:181` — `Run` | 6 | Source changed: exact-coefficient guarded LU reuse between port excitation experiments; unmeasured |
 | 046 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAcValidation.cs:18` — `Validate` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -278,3 +278,34 @@ No build, CI, executable tests, static_checks.py or profiling was run. Source
 checks cannot establish compilation or numerical/runtime equivalence. The
 10,000 useful net production-line delivery requirement is NOT met; full task
 remains incomplete. No speedup or measured completion is claimed.
+
+## Borrowed scope readers and diode equilibrium scratch (unmeasured)
+
+Latest totals: 50 source-touched, 50 pending, zero measured acceptances.
+New queue callers: 028 and 043. Existing scope renderer 055 also uses borrowed
+read-only buffers; do not count it twice. No claim of SIMD benefit for these
+branching/copy-elimination changes.
+
+- ScopeTrace.SampleSpan and ScopeFrame.TimeSpan expose read-only spans over
+  privately copied arrays. Existing mutable-array getters still return defensive
+  copies. Cached read-only trace wrapper avoids a wrapper allocation per access.
+  Frame length validation uses SampleCount rather than cloning every trace.
+- Cursor integration binary-searches the clipped interval and only visits its
+  samples/segments, preserving chronological arithmetic and interpolation. It
+  reads borrowed spans, as do capture export and the 3D texture renderer. The
+  mini chart retains mutable copies because it transforms data in place.
+- Acquisition pre-indexes attached front-end resistor owners in one element
+  pass; exact kind/endpoints and original per-channel stale-network refusal
+  order remain checked. Only attached owners' candidate lists are retained.
+- Diode equilibrium reuses current diode list, bias dictionary and final-row
+  list across iterations. The history still retains distinct immutable rows;
+  thermal/electrical equations, residual tolerances and solve counts unchanged.
+
+Frozen measurement/export and diode-equilibrium oracles plus registered tests
+were written, not executed. Coverage includes irregular timestamps, clipped,
+reversed and coincident cursors, zero/tiny/large/DC levels, snapshot isolation,
+byte-for-byte export and thermal reports, and stale front-end kind/endpoints.
+Only source syntax/member/definite-assignment/whitespace checks were performed;
+no build, CI, executable tests, static_checks.py or profiling. These checks do
+not establish compilation, equivalence or speed. The 10,000 useful net
+production-line requirement for this delivery remains unmet; full task incomplete.

@@ -21,12 +21,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if(frame==null||!frame.Ok) throw new ArgumentException("A valid captured scope frame is required for export.");
             var traces=new List<ScopeTrace>(frame.Traces); traces.Sort((a,b)=>a.Channel.CompareTo(b.Channel));
-            var time=frame.Time; var data=new List<double[]>();
+            var time=frame.TimeSpan;
             var csv=new StringBuilder("time_relative_to_trigger_s,time_absolute_simulation_s");
             var measurements=new StringBuilder("channel,cursor_A_s,cursor_B_s,cursor_A_V,cursor_B_V,delta_s,delta_V,reciprocal_interval_Hz,secant_V_per_s,window_min_V,window_max_V,window_Vpp,window_mean_V,window_RMS_V,window_AC_RMS_V,window_integral_V_s\n");
             foreach(var trace in traces)
             {
-                csv.Append(",CH").Append(trace.Channel).Append("_V"); data.Add(trace.Samples);
+                csv.Append(",CH").Append(trace.Channel).Append("_V");
                 var m=ScopeMeasurements.Measure(frame,trace.Channel,cursorA,cursorB);
                 measurements.Append(trace.Channel.ToString(CultureInfo.InvariantCulture));
                 foreach(double v in new[]{m.CursorASeconds,m.CursorBSeconds,m.CursorAVolts,m.CursorBVolts,m.DeltaSeconds,m.DeltaVolts,m.ReciprocalIntervalHz,m.SecantVoltsPerSecond,
@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 csv.Append(N(time[i])).Append(',');
                 if(frame.TriggerAbsoluteSeconds.HasValue&&!frame.IsStatic) csv.Append(N(frame.TriggerAbsoluteSeconds.Value+time[i]));
-                foreach(var values in data) csv.Append(',').Append(N(values[i]));
+                foreach(var trace in traces) csv.Append(',').Append(N(trace.SampleSpan[i]));
                 csv.Append('\n');
             }
             string metadata=JsonSerializer.Serialize(new {format="Circuit Laboratory scope capture",formatVersion=1,simulated=true,
