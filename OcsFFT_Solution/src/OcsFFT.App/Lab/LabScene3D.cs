@@ -230,6 +230,7 @@ namespace Enf.OcsFFT.App.Lab
 
             ClearInsertionFeedback();
             _scene.Children.Clear();
+            _ledBodies.Clear();
             _pickables.Clear();
             _activeGraph = graph;
             _activeBreadboardSeats = breadboardSeats;
@@ -352,7 +353,7 @@ namespace Enf.OcsFFT.App.Lab
                         mesh = c.Definition.Value.StartsWith("resistor",StringComparison.Ordinal)
                             ? ProfileBody(place,footprint.BodyLengthM,footprint.BodyWidthM*.5,true,
                                 new double[,] {{-.5,.60},{-.43,.88},{-.34,1},{.34,1},{.43,.88},{.5,.60}})
-                            : Cylinder(footprint.BodyWidthM*.5,footprint.BodyLengthM,32,CentreOf(place),place.RotationRadians);
+                            : Cylinder(footprint.BodyWidthM*(c.Definition.Value.StartsWith("inductor",StringComparison.Ordinal)?.34:.5),footprint.BodyLengthM,48,CentreOf(place),place.RotationRadians);
                         colour = c.Definition.Value.StartsWith("resistor", StringComparison.Ordinal)
                             ? Color.FromRgb(196, 170, 120)
                             : c.Definition.Value.StartsWith("diode", StringComparison.Ordinal)
@@ -363,20 +364,21 @@ namespace Enf.OcsFFT.App.Lab
                         break;
 
                     case FootprintStyle.RadialDisc:
-                        mesh = CylinderZ(footprint.BodyWidthM * 0.5,
-                            footprint.BodyHeightM, 28, CentreOf(place));
-                        colour = Color.FromRgb(71, 105, 169);
+                        mesh = ProfileBody(new Placement(place.X,place.Y,place.Z,place.RotationRadians+Math.PI/2),
+                            footprint.BodyWidthM,footprint.BodyLengthM*.5,true,
+                            new double[,] {{-.5,.82},{-.44,.94},{-.22,1},{.22,1},{.44,.94},{.5,.82}});
+                        colour = Color.FromRgb(173,98,36);
                         break;
 
                     case FootprintStyle.RadialCan:
-                        mesh = CylinderZ(footprint.BodyWidthM * 0.5,
-                            footprint.BodyHeightM, 32, CentreOf(place));
+                        mesh = ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
+                            new double[,] {{-.5,.92},{-.47,1},{-.40,1},{-.37,.96},{.40,.96},{.46,1},{.5,.90}});
                         colour = Color.FromRgb(53, 62, 72);
                         break;
 
                     case FootprintStyle.LedRadial:
                         mesh = ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
-                            new double[,] {{-.5,1},{-.44,1},{-.43,.91},{.14,.91},{.29,.82},{.40,.64},{.47,.37},{.5,0}});
+                            new double[,] {{-.5,.90},{-.44,.90},{-.43,.91},{.14,.91},{.29,.82},{.40,.64},{.47,.37},{.5,0}});
                         colour = Color.FromRgb(185, 53, 47);
                         break;
 
@@ -399,6 +401,7 @@ namespace Enf.OcsFFT.App.Lab
             FreezeGeometryAndMaterial(model);
             _scene.Children.Add(model);
             _pickables.Add(new MeshHit(model, c.Id, default(PinId)));
+            if(c.Definition.Value=="led.red.generic") { _ledBodies[c.Id]=model; SetLedDisplayLevel(c.Id,0); }
         }
 
         /// <summary>

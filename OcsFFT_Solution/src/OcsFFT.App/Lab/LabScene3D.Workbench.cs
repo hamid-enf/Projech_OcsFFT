@@ -248,9 +248,9 @@ namespace Enf.OcsFFT.App.Lab
             {
                 var winding=new List<Point3D>();
                 double radius=footprint.BodyWidthM*.5-footprint.LeadDiameterM*.30,c=Math.Cos(placement.RotationRadians),sn=Math.Sin(placement.RotationRadians);
-                for(int k=0;k<=192;k++)
+                for(int k=0;k<=480;k++)
                 {
-                    double t=k/192.0,angle=t*2*Math.PI*8,along=(t-.5)*footprint.BodyLengthM*.8,lateral=Math.Cos(angle)*radius;
+                    double t=k/480.0,angle=t*2*Math.PI*12,along=(t-.5)*footprint.BodyLengthM*.8,lateral=Math.Cos(angle)*radius;
                     winding.Add(new Point3D(placement.X+along*c-lateral*sn,placement.Y+along*sn+lateral*c,placement.Z+Math.Sin(angle)*radius));
                 }
                 AddDynamicMesh(CreateTubePath(winding,footprint.LeadDiameterM*.30,8),copper);
@@ -259,15 +259,13 @@ namespace Enf.OcsFFT.App.Lab
             {
                 // Lens is the complete dimensioned dome in AddComponentBody,
                 // not a second floating sphere shorter than the lead-exit height.
-                AddDynamicMesh(CylinderZ(footprint.BodyWidthM*.48,.00045,32,
-                    new Point3D(placement.X,placement.Y,placement.Z-footprint.BodyHeightM*.46)),
+                AddDynamicMesh(LedCathodeFlange(placement,footprint),
                     MakeMaterial(Color.FromRgb(107,31,29),null,28));
             }
             else if (template.Footprint.Style == FootprintStyle.RadialCan)
             {
+                AddCanPolarityMarks(placement,footprint);
                 double radius=footprint.BodyWidthM*.5;
-                var stripe=AlongComponentAxis(placement,radius*.98,0);
-                AddDynamicMesh(CylinderZ(.00023,footprint.BodyHeightM*.80,16,stripe),MakeMaterial(Color.FromRgb(208,210,206),null,10));
                 double top=placement.Z+footprint.BodyHeightM*.5;
                 AddDynamicMesh(CylinderZ(radius*.88,.00012,32,new Point3D(placement.X,placement.Y,top-.00006)),metal);
                 AddDynamicMesh(CylinderZ(radius*.93,.0003,32,new Point3D(placement.X,placement.Y,placement.Z-footprint.BodyHeightM*.5+.00015)),

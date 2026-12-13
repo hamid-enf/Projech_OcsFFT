@@ -77,6 +77,7 @@
                     <ComboBox x:Name="RuntimeEngineStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Explicit playback speed in physical seconds per wall second. Time display units do not change this rate. Slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
+                    <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · initial state: DC equilibrium" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
             </Grid>

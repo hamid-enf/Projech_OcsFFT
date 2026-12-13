@@ -1887,3 +1887,53 @@ multi-resolution raw/envelope acquisition, high-Q/phase accuracy evidence,
 rendered animation, original broad acceptance and the requested 10,000 useful
 production lines per Continue. The current continuation does NOT meet that line
 floor and is not claimed to complete the full GHz architecture.
+
+## Library balance pass: ceramic/electrolytic, wound inductor, red LED
+
+The owner requested consolidation of existing basics rather than deeper noise/RF
+features. This pass stays on that path. It is NOT a 100%-realism or runtime-ready
+certification; no application render/build/test was executed by the agent.
+
+Implemented source changes:
+- Existing two capacitor template identities remain compatible. Labels no longer
+  misleadingly say ideal C when defaults use estimated nonideal models. Technology
+  selection remains part of configure-before-placement. Editing an already seated
+  package still cannot silently replace pin identities; this constraint is now
+  stated directly. The configure Apply action rebuilds the scene after value edits.
+- Ceramic disc now has an upright 5 mm diameter / 2.5 mm thickness / 5 mm height
+  envelope, rounded epoxy cross-section and disc-colour body. This changes the old
+  flat-disc envelope; saved dense placements must pass ordinary clearance checks
+  again. No manufacturer outline or dielectric-bias calibration is claimed.
+- Generic 5x11 mm polarized can has crimped profile, top vent, insulating base,
+  negative-side sleeve patch and repeated minus marks aligned with pin 2 (+local-X).
+  Dimensions, selection preview, polarity explanation and electrical pin names
+  use the same existing template. Both capacitor types have separate side-view
+  package previews with radial leads and explicit polarized/non-polarized labels.
+- Generic axial wound inductor retains its existing authoritative footprint and
+  estimated DCR/parasitics. Core radius is smaller than the winding so copper is
+  actually visible, with a higher-resolution 12-turn helix. This is a generic
+  package illustration, not a fabricated manufacturer winding count specification.
+- Red LED has a cathode-flat flange and current-driven lens material. DC operating
+  point and live transient both update it. Transient brightness uses time-weighted
+  positive current evaluated from solved diode-voltage samples, not only the final
+  sample or absolute reverse current. Renderer reset clears stale light indication.
+  This is a visual mapping, NOT calibrated luminous output, persistence of vision,
+  junction heating, rated current, reverse breakdown or burnout simulation.
+- PartOperatingText gives nonmodal observations: LED mean forward current, reverse
+  bias, peak above the explicit 20 mA DISPLAY reference (not a device rating), and
+  reversed electrolytic polarity. These do not invent a damage state or silently
+  turn a polarized capacitor into a bipolar part. Bipolar AC LED behavior uses the
+  existing nonlinear transient model; phasor analysis is not an optical animation.
+
+Registered BenchPartBalanceTests checks package topology/dimensions/pin names,
+finite winding DCR, LED DC/off/reverse/AC time weighting and invalid timestamps.
+Existing external BenchInstrumentUiTests now checks package preview dimensions
+and positive/negative labels. Tests are WRITTEN, NOT EXECUTED. Changed source
+syntax/XAML XML parsed; member and definite-assignment scans completed across
+1337 C# files; diff whitespace clean. No build, CI, executable tests or
+static_checks.py run. Latest owner evidence remains 5727/0 before recent patches.
+
+Remaining for honest acceptance: owner build/runtime/visual evidence; no claim of
+100% detailed physical rendering, LED failure/reverse-capacitor chemistry, full
+library balancing or completion of all previous architecture. The per-delivery
+10,000 useful production-line floor has not been met; no padding was added.

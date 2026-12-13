@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
         public string LibraryName { get { return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
-        public string TechnologyName { get { return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic X7R (linear equivalent; no bias curve)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Wirewound (small-signal linear)":Label; } }
+        public string TechnologyName { get { return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
         public bool IsSource { get; private set; }
         public bool IsDiode { get; private set; }
         public Solver.ElementKind Kind { get; private set; }
@@ -200,8 +200,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             new PartFootprint("DIN0207-0.25W", FootprintStyle.Axial,
                 0.0063, 0.0023, 0.0023, 0.00762, 0.0005);
         private static readonly PartFootprint CeramicDisc =
-            new PartFootprint("RADIAL-CERAMIC-5MM", FootprintStyle.RadialDisc,
-                0.0050, 0.0050, 0.0025, 0.00508, 0.0005);
+            new PartFootprint("RADIAL-CERAMIC-DISC-5MM", FootprintStyle.RadialDisc,
+                0.0050, 0.0025, 0.0050, 0.00508, 0.0005);
         private static readonly PartFootprint Electrolytic =
             new PartFootprint("RADIAL-ELECTROLYTIC-5X11", FootprintStyle.RadialCan,
                 0.0050, 0.0050, 0.0110, 0.00254, 0.0005);
@@ -248,13 +248,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 PartCategory.Passives, AxialResistor),
 
             new PartTemplate(new ComponentDefinitionId("capacitor.ceramic.x7r"),
-                "Capacitor · 100 nF X7R (ideal C)", "C", "F",
+                "Capacitor · 100 nF ceramic disc", "C", "F",
                 ParameterSpec.Symmetric("C", "F", 100e-9, 10.0, Estimated10),
                 false, Solver.ElementKind.Capacitor, "C", TwoPins("1", "2"),
                 PartCategory.Passives, CeramicDisc),
 
             new PartTemplate(new ComponentDefinitionId("capacitor.electrolytic.generic"),
-                "Capacitor · 10 µF electrolytic (ideal C)", "C", "F",
+                "Capacitor · 10 µF polarized aluminium electrolytic", "C", "F",
                 ParameterSpec.Symmetric("C", "F", 10e-6, 20.0, Estimated20),
                 false, Solver.ElementKind.Capacitor, "C", TwoPins("positive", "negative"),
                 PartCategory.Passives, Electrolytic),

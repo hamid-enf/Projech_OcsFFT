@@ -17,8 +17,29 @@ namespace Enf.OcsFFT.App
             thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
             if(failure!=null) throw new InvalidOperationException("Instrument UI source/slider regression failed.",failure);
         }
+        private static void CheckPackagePreviews()
+        {
+            foreach(string id in new[]{"capacitor.ceramic.x7r","capacitor.electrolytic.generic","inductor.wirewound"})
+            {
+                var canvas=new Canvas();
+                var part=Enf.OcsFFT.Core.Lab.Domain.PartLibrary.Find(new Enf.OcsFFT.Core.Lab.Domain.ComponentDefinitionId(id));
+                Enf.OcsFFT.App.Views.CircuitLabWindow.DrawPassivePackagePreview(canvas,part);
+                bool body=false,polarity=false;
+                foreach(UIElement child in canvas.Children)
+                {
+                    var shape=child as System.Windows.Shapes.Shape;
+                    if(shape!=null&&Math.Abs(shape.Width-part.Footprint.BodyLengthM*8000)<1e-8
+                        &&Math.Abs(shape.Height-part.Footprint.BodyHeightM*8000)<1e-8) body=true;
+                    var label=child as TextBlock;
+                    if(label!=null&&label.Text.Contains("pin 1 (+)")&&label.Text.Contains("pin 2 (−)")) polarity=true;
+                }
+                SelfTestHost.Check(body&&(id!="capacitor.electrolytic.generic"||polarity),
+                    "package preview: authoritative side-view dimensions and electrolytic polarity: "+id);
+            }
+        }
         private static void CheckEditors()
         {
+            CheckPackagePreviews();
             var editor=new InstrumentValueEditor {Minimum=.001,Maximum=1000,IsLogarithmic=true,Text="1"};
             var slider=(Slider)editor.Children[0]; var entry=(TextBox)editor.Children[1];
             int edited=0; editor.ValueEdited+=(s,e)=>edited++;

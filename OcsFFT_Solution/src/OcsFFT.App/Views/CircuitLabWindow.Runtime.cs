@@ -37,6 +37,8 @@ namespace Enf.OcsFFT.App.Views
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;
             _runtimeWall.Stop(); _runtimePaused=false;
+            if(PartOperatingText!=null) PartOperatingText.Text="";
+            _scene?.ResetLedObservations();
             if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
             if(ThermalReadbackText!=null) ThermalReadbackText.Text="Thermal state reset; Play starts components at ambient.";
             if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new DC-initialized trajectory";
@@ -183,6 +185,7 @@ namespace Enf.OcsFFT.App.Views
                     if(!run.NonlinearStorageByComponent.ContainsKey(_lastPicked)||pair.Key==_lastPicked)
                     { MaterialReadbackText.Text=DescribeMaterialReadback(pair.Key,pair.Value); if(pair.Key==_lastPicked) break; }
                 }
+                UpdatePartObservations(run);
                 PublishScopeTransient(run,true);
                 if(WorkspaceDockContent.Content==AnalysisResultsHost&&_workspaceDockVisible&&(_floatingWorkspaceDock!=null||RightDockHost.IsVisible))
                 {

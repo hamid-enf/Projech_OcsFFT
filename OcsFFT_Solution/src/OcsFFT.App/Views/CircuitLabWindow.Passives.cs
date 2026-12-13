@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App.Views
             { StatusLine.Text="Select a resistor, capacitor or inductor first."; return; }
             var configured=ConfigurePassive(ref template,value,true); if(configured==null) return;
             _values.Set(_lastPicked,configured); RebuildElements(); ShowValue(_lastPicked);
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             StatusLine.Text="Passive equivalent updated; the next Play initializes the changed network.";
         }
         private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false)
@@ -32,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
             var buttons=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
             DockPanel.SetDock(buttons,Dock.Bottom); root.Children.Add(buttons);
             var cancel=new Button {Content="Cancel",MinWidth=85,Margin=new Thickness(5)};
-            var ok=new Button {Content="OK · place",MinWidth=110,Margin=new Thickness(5),IsDefault=true};
+            var ok=new Button {Content=editing?"Apply model":"OK · place",MinWidth=110,Margin=new Thickness(5),IsDefault=true};
             buttons.Children.Add(cancel); buttons.Children.Add(ok); cancel.Click+=(s,e)=>dialog.DialogResult=false;
             var scroll=new ScrollViewer {VerticalScrollBarVisibility=ScrollBarVisibility.Auto}; root.Children.Add(scroll);
             var stack=new StackPanel(); scroll.Content=stack;
@@ -42,7 +43,8 @@ namespace Enf.OcsFFT.App.Views
             foreach(var candidate in PartLibrary.All)
                 if(!candidate.IsSource&&!candidate.IsDiode&&candidate.Kind==template.Kind&&candidate.Definition.Value!="resistor.jumper.ideal") technologies.Items.Add(candidate);
             technologies.SelectedItem=template; technologies.IsEnabled=!editing;
-            var preview=new Canvas {Height=88,Background=new SolidColorBrush(Color.FromRgb(15,23,31)),Margin=new Thickness(0,12,0,0)}; stack.Children.Add(preview);
+            label(editing?"Package changes require replacing the part so that pin identity, polarity and seating are not silently remapped.":"Select the physical model before placement. Ceramic disc: non-polarized. Aluminium electrolytic: pin 1 positive, pin 2 negative. Axial inductor: non-polarized finite winding resistance / estimated loss model.");
+            var preview=new Canvas {Height=145,Background=new SolidColorBrush(Color.FromRgb(15,23,31)),Margin=new Thickness(0,12,0,0)}; stack.Children.Add(preview);
             var geometry=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,5)}; stack.Children.Add(geometry);
             var ideal=new CheckBox {Content="Explicit ideal R / C / L (all parasitics disabled)",Margin=new Thickness(0,10,0,5)}; stack.Children.Add(ideal);
             ideal.IsChecked=initial.Passive!=null&&initial.Passive.Ideal;
@@ -113,13 +115,8 @@ namespace Enf.OcsFFT.App.Views
                 displayedModel=model;
                 nominal.Text=(firstLoad?initial.Primary.Typ:selected.Default.Typ).ToString("G9",CultureInfo.InvariantCulture); editors.Clear(); fields.Children.Clear(); preview.Children.Clear();
                 var footprint=selected.Footprint;
-                // Orthographic outline at a single physical scale (8 px/mm).
-                double length=footprint.BodyLengthM*8000,width=footprint.BodyWidthM*8000,pitch=footprint.PinPitchM*8000;
-                var lead=new Line {X1=170-pitch/2,X2=170+pitch/2,Y1=43,Y2=43,Stroke=Brushes.Silver,StrokeThickness=Math.Max(1,footprint.LeadDiameterM*8000)}; preview.Children.Add(lead);
-                Shape body=selected.Kind==ElementKind.Capacitor?(Shape)new Ellipse():new Rectangle {RadiusX=5,RadiusY=5};
-                body.Width=length; body.Height=width; body.Fill=selected.Kind==ElementKind.Resistor?Brushes.Tan:selected.Kind==ElementKind.Capacitor?Brushes.SteelBlue:Brushes.DarkSeaGreen;
-                body.Stroke=Brushes.Gainsboro; body.StrokeThickness=1; Canvas.SetLeft(body,170-length/2); Canvas.SetTop(body,43-width/2); preview.Children.Add(body);
-                geometry.Text=footprint.PackageId+" · body "+(footprint.BodyLengthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyWidthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyHeightM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm · pitch "+(footprint.PinPitchM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm. Generic package outline, not a manufacturer drawing.";
+                DrawPassivePackagePreview(preview,selected);
+                geometry.Text=(selected.Definition.Value.Contains("electrolytic")?"POLARIZED: pin 1 (+), pin 2 (− stripe). Do not apply reverse DC or unbiased bipolar AC. Breakdown, venting and damage are not simulated.\n":selected.Kind==ElementKind.Capacitor?"NON-POLARIZED DISC: either lead orientation; generic estimated equivalent.\n":selected.Kind==ElementKind.Inductor?"AXIAL WOUND INDUCTOR: either orientation; finite copper resistance and estimated parasitics. No automatic saturation/core-temperature calibration.\n":"")+footprint.PackageId+" · body "+(footprint.BodyLengthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyWidthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyHeightM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm · pitch "+(footprint.PinPitchM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm. Generic package outline, not a manufacturer drawing.";
                 foreach(string key in PassiveModel.Keys)
                 {
                     if(key.StartsWith("absorption",StringComparison.Ordinal)&&selected.Kind!=ElementKind.Capacitor) continue;

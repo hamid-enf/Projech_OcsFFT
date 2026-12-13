@@ -340,6 +340,7 @@ namespace Enf.OcsFFT.App.Views
             if(!op.Ok) _dcSupply.InvalidateReadbacks();
             RefreshSupplyReadback();
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+            UpdatePartObservations(op);
             if (!op.Ok)
             {
                 ResultBox.Text = "DC operating point failed.\n\n" + op.FailureDetail;
