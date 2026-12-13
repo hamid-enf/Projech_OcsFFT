@@ -381,7 +381,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     foreach(var binding in _thermal)
                     {
                         double voltage=volts[binding.Primitive];
-                        double power=voltage*currents[binding.Primitive];
+                        // Resistors have no MNA branch unknown. BranchCurrent returns
+                        // zero for them; heat must use the solved primitive resistance.
+                        double power=voltage*voltage/live[_primitivePositions[binding.Primitive]].Primary.Typ;
                         nextTemperatures[binding.Owner]=binding.Model.Advance(_temperatures[binding.Owner],binding.AmbientCelsius,power,h);
                         double oldResistance=binding.AtTemperature(_temperatures[binding.Owner]).Typ;
                         double nextResistance=binding.AtTemperature(nextTemperatures[binding.Owner]).Typ;

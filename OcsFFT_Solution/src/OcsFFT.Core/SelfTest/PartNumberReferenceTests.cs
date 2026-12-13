@@ -22,7 +22,10 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(microchip.Pads.Count==5&&microchip.ConnectionAt("1").Signal=="OUT"&&microchip.ConnectionAt("2").Signal=="P$V-","source MCP6021 pad map retains output and negative supply");
             SelfTestHost.Check(ti.Pads.Count==14&&ti.ConnectionAt("3").Signal=="P$V+"&&ti.ConnectionAt("12").Signal=="P$V-","source LM339 pad map retains actual supply pins");
             SelfTestHost.Check(!microchip.CanPlaceInSolver&&!microchip.ManufacturerElectricalDataVerified&&!microchip.BodyHeightMm.HasValue,"precise CAD drawing does not grant simulation or a fabricated physical height");
-            SelfTestHost.Check(PartLibrary.Find(new ComponentDefinitionId(microchip.PartNumber))==null,"reference identity does not silently register a generic solver part");
+            bool registered=false;
+            foreach(var template in PartLibrary.All)
+                registered|=string.Equals(template.Definition.Value,microchip.PartNumber,StringComparison.Ordinal);
+            SelfTestHost.Check(!registered,"reference identity does not silently register a generic solver part");
             SelfTestHost.Check(microchip.Source.Sha256=="5abb860dde8c2ba38951bf24ac06285062da79a27a23a43a7fbee139205d64b6","source receipt pins the actually retrieved CAD bytes");
             Roundtrip(microchip);
             Refusals(microchip);

@@ -28,8 +28,13 @@ namespace Enf.OcsFFT.App
                 foreach(UIElement child in canvas.Children)
                 {
                     var shape=child as System.Windows.Shapes.Shape;
-                    if(shape!=null&&Math.Abs(shape.Width-part.Footprint.BodyLengthM*8000)<1e-8
-                        &&Math.Abs(shape.Height-part.Footprint.BodyHeightM*8000)<1e-8) body=true;
+                    // Preview is fit-to-panel, not a fixed 8000 px/metre.
+                    // Require a positive finite silhouette at one uniform scale.
+                    if(shape!=null&&double.IsFinite(shape.Width)&&double.IsFinite(shape.Height)
+                        &&shape.Width>0&&shape.Height>0
+                        &&Math.Abs(shape.Width/shape.Height-part.Footprint.BodyLengthM/part.Footprint.BodyHeightM)<1e-8
+                        &&Canvas.GetLeft(shape)>=0&&Canvas.GetTop(shape)>=0
+                        &&Canvas.GetLeft(shape)+shape.Width<=500&&Canvas.GetTop(shape)+shape.Height<=145) body=true;
                     var label=child as TextBlock;
                     if(label!=null&&label.Text.Contains("pin 1 (+)")&&label.Text.Contains("pin 2 (−)")) polarity=true;
                 }

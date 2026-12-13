@@ -104,7 +104,29 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(stepRequest!=null)
             {
                 var response=ScopeStepResponseAnalysis.FromFrame(frame,stepChannel,stepRequest);
-                files.Add("step-response.json",Serialize(new {channel=stepChannel,analysis=response}));
+                files.Add("step-response.json",Serialize(new {channel=stepChannel,analysis=new
+                {
+                    response.Request,
+                    response.Status,
+                    response.RecordEndSeconds,
+                    response.VoltageAtReference,
+                    response.FinalObservedVolts,
+                    response.FirstTenPercentSeconds,
+                    response.FirstNinetyPercentSeconds,
+                    response.TenToNinetySeconds,
+                    response.FirstSixtyThreePercentSeconds,
+                    response.SixtyThreePercentDelaySeconds,
+                    response.LastBandEntrySeconds,
+                    response.ObservedSettlingDelaySeconds,
+                    response.ObservedInBandTailSeconds,
+                    response.MaximumVoltageAfterReference,
+                    response.MinimumVoltageAfterReference,
+                    response.PeakSeconds,
+                    response.OvershootFraction,
+                    response.MaximumAcceptedStepSeconds,
+                    response.RiseTimeIsResolved,
+                    response.Limitation
+                }}));
             }
             return new ReadOnlyDictionary<string,string>(files);
         }

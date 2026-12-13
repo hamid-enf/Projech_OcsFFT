@@ -208,8 +208,11 @@ namespace Enf.OcsFFT.Core
 
         private static void TheExpandedLibraryHasPhysicalFootprintsAndSolverModels()
         {
-            SelfTestHost.CheckEqual(10, PartLibrary.All.Length,
-                "parts: ten explicitly modelled source, passive and semiconductor entries are available");
+            foreach(string id in new[]{"source.dc.ideal","source.current.ideal","resistor.metal-film","resistor.carbon-film",
+                "resistor.jumper.ideal","capacitor.ceramic.x7r","capacitor.electrolytic.generic","inductor.wirewound",
+                "diode.switching.generic","led.red.generic"})
+                SelfTestHost.Check(PartLibrary.Find(new ComponentDefinitionId(id))!=null,
+                    "parts: original explicitly modelled entry remains available: "+id);
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < PartLibrary.All.Length; i++)

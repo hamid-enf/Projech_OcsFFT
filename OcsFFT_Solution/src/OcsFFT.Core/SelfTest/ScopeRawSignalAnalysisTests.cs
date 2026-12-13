@@ -173,6 +173,16 @@ namespace Enf.OcsFFT.Core
                 &&package.AnalysisFiles.ContainsKey("raw-transitions.csv")&&package.AnalysisFiles.ContainsKey("raw-cycles.csv")
                 &&package.AnalysisFiles.ContainsKey("step-response.json")&&package.WaveformFileName=="waveform.csv",
                 "raw scope analysis export: additive sidecars preserve original raw waveform and cursor CSV schema");
+            using(var step=JsonDocument.Parse(package.AnalysisFiles["step-response.json"]))
+            {
+                var analysis=step.RootElement.GetProperty("analysis");
+                SelfTestHost.Check(analysis.GetProperty("Request").GetProperty("TargetVolts").GetDouble()==1
+                    &&analysis.GetProperty("RecordEndSeconds").GetDouble()==3
+                    &&analysis.GetProperty("FinalObservedVolts").GetDouble()==1
+                    &&analysis.GetProperty("Status").ValueKind==JsonValueKind.String
+                    &&analysis.GetProperty("Limitation").GetString().Length>0,
+                    "raw scope step export: serializable value projection retains explicit references, observations, status and limits");
+            }
             using(var document=JsonDocument.Parse(package.AnalysisFiles["raw-analysis.json"]))
                 SelfTestHost.Check(document.RootElement.GetProperty("simulated").GetBoolean(),
                     "raw scope analysis export: analysis provenance remains explicitly simulated");

@@ -43,6 +43,8 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(initial.ThermalStates.Count==1&&initial.LastThermalStep==null&&initial.ThermalLedger==null
                 &&initial.ThermalHistory.Records.Count==1&&initial.ThermalStates[0].ThermalEnergyRelativeToAmbientJoules==0,
                 "thermal evidence: ambient initial mass has state/provenance but no invented preparation energy or accepted interval");
+            SelfTestHost.Check(initial.ThermalStates[0].ElectricalEndpointPowerWatts==1,
+                "thermal evidence: resistor initial held heat comes from solved V squared over R, not a nonexistent MNA branch unknown");
             session.Play(); session.Advance(100); var run=session.Snapshot();
             var mass=run.ThermalLedger.Masses[0];
             double storage=1-Math.Exp(-1);

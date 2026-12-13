@@ -3051,3 +3051,35 @@ Owner clarified this phase is resistor, capacitor, inductor, diode/LED families 
 - Missing commercial qualification, specialized charge/recovery and multiport
   families are explicitly recorded in DISCRETE_LIBRARY.md. This is not a
   completion/readiness claim.
+
+### Owner-reported 46-failure regression repair (2026-12-06)
+
+Owner run: 9310 passed / 46 failed, Circuit Laboratory subset (91/380 cases;
+remaining cases were not executed in that run). No agent executable rerun.
+
+Source-traced repairs:
+- Thermal advance and both thermal evidence endpoints used the generic
+  BranchCurrent-derived dictionary. Resistors have no MNA branch unknown and
+  that helper returns zero. Restore solved V²/R using the live primitive's
+  resistance (previous accepted temperature), consistently for advance, state
+  and interval evidence. Keep the legacy transient reference unchanged so its
+  exact snapshot comparison can still detect regressions. Add an explicit
+  initial 10 V / 100 ohm = 1 W endpoint assertion.
+- Step-response JSON reflected over an analysis type whose public constructor
+  accepts ReadOnlySpan<double>. Use an explicit value projection retaining all
+  public analysis properties; no span-bearing analysis constructor enters JSON
+  metadata. Add parsed JSON reference/status/endpoint assertions.
+- Commercial ordering code MCP6021T-E/OT was incorrectly constructed as a
+  ComponentDefinitionId in a reference-catalog fixture. Compare raw reference
+  identity against registered definition strings; do not weaken ID grammar.
+- Replace an obsolete exact ten-entry palette expectation with assertions that
+  each original stable entry remains present. Existing per-entry uniqueness,
+  physical footprint and two-terminal model checks remain.
+- Package-preview fixture assumed fixed 8000 pixels/metre after fit-to-panel
+  rendering replaced that scale. Check finite positive dimensions, preserved
+  physical aspect ratio, canvas containment and existing polarity labels.
+
+Validation is source-only: 8 changed C# syntax trees clean; definite-assignment
+scan of 1555 files clean; zero changed-file member findings (17 repository-wide);
+diff whitespace check clean. The reported runtime failures are NOT declared
+resolved/passing until owner execution. No builds, executable tests or CI run.
