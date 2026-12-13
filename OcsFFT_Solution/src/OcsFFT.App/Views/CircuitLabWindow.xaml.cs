@@ -1233,6 +1233,13 @@ namespace Enf.OcsFFT.App.Views
                 if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
                 configured=pinEditor.ConfiguredValue;
             }
+            else if(template.Definition.Value==PhotodiodeIlluminationModel.Definition&&sourceDefinition==null)
+            {
+                var photoEditor=new PhotodiodeEditorWindow(template,template.NewValue()) {Owner=this};
+                photoEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(photoEditor.ShowDialog()!=true||photoEditor.ConfiguredValue==null) return;
+                configured=photoEditor.ConfiguredValue;
+            }
             else if(template.IsDiode&&sourceDefinition==null)
             {
                 var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};

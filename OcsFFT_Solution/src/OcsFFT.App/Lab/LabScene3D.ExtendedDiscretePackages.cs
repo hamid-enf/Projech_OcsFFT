@@ -162,6 +162,7 @@ namespace Enf.OcsFFT.App.Lab
                     AddDynamicMesh(LocalPackageBox(pose,f.BodyLengthM*.35,0,f.BodyHeightM*.515,f.BodyLengthM*.055,f.BodyWidthM*.45,f.BodyHeightM*.015),dark);
                     return true;
                 case FootprintStyle.PhotodiodeWindow:
+                    if(AddPhotodiodeAperture(component,template,pose)) return true;
                     AddDynamicMesh(LocalPackageBox(pose,0,0,f.BodyHeightM*.51,f.BodyLengthM*.7,f.BodyWidthM*.7,f.BodyHeightM*.05),
                         MakeMaterial(Color.FromRgb(83,38,48),Color.FromRgb(232,200,195),90));
                     AddDynamicMesh(LocalPackageBox(pose,f.BodyLengthM*.38,0,f.BodyHeightM*.54,f.BodyLengthM*.08,f.BodyWidthM*.75,f.BodyHeightM*.025),metal);

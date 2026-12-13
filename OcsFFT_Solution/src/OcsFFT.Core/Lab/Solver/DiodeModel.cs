@@ -282,7 +282,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// junction voltage against its validity window if one is set.</summary>
         public void CheckValidity(double forwardVoltage)
         {
-            if(Extension!=null) { Extension.CheckVoltage(forwardVoltage); return; }
+            if(Extension!=null)
+            {
+                Extension.CheckVoltage(forwardVoltage);
+                Extension.Illumination?.CheckConductionPower(forwardVoltage,Current(forwardVoltage,out _));
+                return;
+            }
             if (forwardVoltage <= -5.0 * Nvt)
                 throw new InvalidOperationException(
                     "the Shockley model is not valid in reverse breakdown (v = "

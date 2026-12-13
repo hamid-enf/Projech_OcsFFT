@@ -34,6 +34,22 @@ namespace Enf.OcsFFT.App.Views
                 StatusLine.Text="Select a supported diode/LED junction first.";
                 return;
             }
+            if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+            {
+                StatusLine.Text="Pause the electrical run before changing junction physics.";
+                return;
+            }
+            if(template.Definition.Value==PhotodiodeIlluminationModel.Definition)
+            {
+                var photoEditor=new PhotodiodeEditorWindow(template,value) {Owner=this};
+                photoEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(photoEditor.ShowDialog()!=true||photoEditor.ConfiguredValue==null) return;
+                _values.Set(component.Id,photoEditor.ConfiguredValue);
+                RebuildElements();
+                ShowValue(component.Id);
+                StatusLine.Text="Spectral collection and physical aperture updated; prior electrical trajectory invalidated.";
+                return;
+            }
             if(value.Junction?.Pin!=null)
             {
                 var pinEditor=new PinCarrierEditorWindow(value) {Owner=this};

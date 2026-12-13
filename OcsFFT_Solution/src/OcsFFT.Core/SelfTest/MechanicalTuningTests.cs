@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core
             var coefficients=cap.Passive.Parameters.ToDictionary(p=>p.Name,p=>p,StringComparer.Ordinal);
             var fixedLegacy=new PartValue(ParameterSpec.Exact("C","F",100e-12,Fixture),passive:new PassiveModel(ElementKind.Capacitor,"Synthetic legacy fixed nominal",false,coefficients));
             var legacy=Project(air,fixedLegacy);
-            var migrated=LabProject.FromJson(legacy.ToJson().Replace("\"schemaVersion\": 35","\"schemaVersion\": 34")); PartValue old=null;
+            var migrated=LabProject.FromJson(legacy.ToJson().Replace("\"schemaVersion\": "+LabProject.CurrentSchemaVersion,"\"schemaVersion\": 34")); PartValue old=null;
             SelfTestHost.Check(migrated.Project!=null&&migrated.Project.Values.TryGet(new ComponentInstanceId("x1"),out old)&&old.Passive.Tuning==null&&old.Primary.Typ==100e-12,"legacy fixed nominal does not silently acquire an invented rotor calibration");
         }
         private static void InspectDefinition(string id)

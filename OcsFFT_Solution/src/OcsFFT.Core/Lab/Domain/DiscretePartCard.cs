@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Geometry(template);
             Terminals(template);
             Primary(template,value);
+            OpticalCollection(template,value);
             if(value.Junction?.Rgb!=null) Rgb(value);
             else if(template.IsDiode) Junction(value,family);
             if(value.Junction?.Pin!=null)

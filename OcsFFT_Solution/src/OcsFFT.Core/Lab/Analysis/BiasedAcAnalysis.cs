@@ -97,6 +97,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // Zero derivative is a true open circuit, never an invented gmin.
                 if(g==0)
                 {
+                    if(diode.Model.Extension?.Illumination!=null)
+                        throw new InvalidOperationException("Illuminated diode tangent underflows to zero; its optical-owner frequency ceiling cannot be silently discarded as an unrestricted open branch: "+diode.Owner);
                     foreach(var coefficient in coefficients)
                         if(coefficient?.FrequencyValidity!=null) throw new ArgumentException("Zero diode tangent with a declared frequency band cannot be represented by an open primitive: "+diode.Owner);
                     continue;
@@ -108,6 +110,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var coefficient in coefficients)
                     if(coefficient?.FrequencyValidity!=null)
                     { band=true; lower=Math.Max(lower,coefficient.FrequencyValidity.Min??0); upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue); }
+                if(diode.Model.Extension?.Illumination!=null)
+                {
+                    band=true;
+                    lower=Math.Max(lower,double.Epsilon);
+                    upper=Math.Min(upper,diode.Model.Extension.Illumination.MaximumFrequency.Typ);
+                }
                 if(lower>upper) throw new ArgumentException("Diode coefficient frequency bands do not overlap: "+diode.Owner);
                 if(band) p.ValidWithinFrequency(lower,upper);
                 linear.Add(new LabElement(diode.Owner,ElementKind.Resistor,diode.Anode,diode.Cathode,p));

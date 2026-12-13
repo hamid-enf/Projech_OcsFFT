@@ -575,6 +575,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     continue;
                 }
                 double current=diode.Model.Current(voltage,out conductance);
+                diode.Model.Extension?.Illumination?.CheckConductionPower(voltage,current);
                 states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,current,0,false,true));
             }
             return states.AsReadOnly();

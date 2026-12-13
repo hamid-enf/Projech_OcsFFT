@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 35;
+        public const int CurrentSchemaVersion = 36;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -201,6 +201,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(!Values.TryGet(component.Id,out var value)) continue;
                 if(value.Junction!=null&&PartLibrary.Find(component.Definition)?.IsDiode!=true)
                     throw new ArgumentException("Junction extension belongs to a supported diode definition only: "+component.Id);
+                value.Junction?.Illumination?.ValidatePackage(component.Definition.Value,PartLibrary.Find(component.Definition)?.Footprint);
                 bool magneticDefinition=MagneticAssemblyModel.IsDefinition(component.Definition.Value);
                 if(magneticDefinition!=(value.Magnetic!=null)) throw new ArgumentException("Magnetic physical definition and model must agree: "+component.Id);
                 if(magneticDefinition)
@@ -488,6 +489,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         sb.Append("\"basis\":").Append(Quote(v.Junction.Basis));
                         sb.Append(",\"symmetricBreakdown\":").Append(v.Junction.SymmetricBreakdown?"true":"false");
                         foreach(var parameter in v.Junction.ConductionParameters) AppendParameter(sb,parameter.Name,parameter,false);
+                        if(v.Junction.Illumination!=null) AppendPhotodiodeIllumination(sb,v.Junction.Illumination);
                         if(v.Junction.Rgb!=null)
                         {
                             sb.Append(",\"rgb\":{\"commonAnode\":").Append(v.Junction.Rgb.CommonAnode?"true":"false");
@@ -1013,7 +1015,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1060,12 +1062,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static JunctionExtension ReadJunction(JsonElement value,string owner)
         {
             if(!value.TryGetProperty("junctionExtension",out var row)) return null;
-            var allowed=new HashSet<string>(new[]{"pinCarrier","diffusion","rgb","depletion","basis","symmetricBreakdown","BV","IBV","VbrSlope","BVtemp","Iphoto","Vmin","Vmax"},StringComparer.Ordinal);
+            var allowed=new HashSet<string>(new[]{"illumination","pinCarrier","diffusion","rgb","depletion","basis","symmetricBreakdown","BV","IBV","VbrSlope","BVtemp","Iphoto","Vmin","Vmax"},StringComparer.Ordinal);
             var seen=new HashSet<string>(StringComparer.Ordinal);
             if(row.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Junction extension must be an object: "+owner);
             foreach(var field in row.EnumerateObject())
                 if(!allowed.Contains(field.Name)||!seen.Add(field.Name)) throw new ArgumentException("Unknown/duplicate junction field: "+field.Name);
-            int expected=allowed.Count-(seen.Contains("pinCarrier")?0:1)-(seen.Contains("diffusion")?0:1)-(seen.Contains("depletion")?0:1)-(seen.Contains("rgb")?0:1);
+            int expected=allowed.Count-(seen.Contains("illumination")?0:1)-(seen.Contains("pinCarrier")?0:1)-(seen.Contains("diffusion")?0:1)-(seen.Contains("depletion")?0:1)-(seen.Contains("rgb")?0:1);
             if(seen.Count!=expected) throw new ArgumentException("Incomplete explicit junction extension: "+owner);
             JunctionDepletionModel depletion=null;
             if(row.TryGetProperty("depletion",out var charge))
@@ -1112,7 +1114,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ReadParameter(rgbRecord,"RsG",owner),ReadParameter(rgbRecord,"IsB",owner),ReadParameter(rgbRecord,"nB",owner),ReadParameter(rgbRecord,"RsB",owner));
             }
             return new JunctionExtension(ReadParameter(row,"BV",owner),ReadParameter(row,"IBV",owner),ReadParameter(row,"VbrSlope",owner),
-                ReadParameter(row,"BVtemp",owner),ReadParameter(row,"Iphoto",owner),ReadParameter(row,"Vmin",owner),ReadParameter(row,"Vmax",owner),ReadString(row,"basis"),row.GetProperty("symmetricBreakdown").GetBoolean(),depletion,rgb,diffusion,pin);
+                ReadParameter(row,"BVtemp",owner),ReadParameter(row,"Iphoto",owner),ReadParameter(row,"Vmin",owner),ReadParameter(row,"Vmax",owner),ReadString(row,"basis"),row.GetProperty("symmetricBreakdown").GetBoolean(),depletion,rgb,diffusion,pin,ReadPhotodiodeIllumination(row,owner));
         }
 
         private static LabProject ReadBody(JsonElement root, ProjectLoadResult result)

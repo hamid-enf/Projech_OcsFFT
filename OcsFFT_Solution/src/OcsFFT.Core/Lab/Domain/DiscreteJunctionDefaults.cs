@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     return new JunctionExtension(dark.BreakdownVoltage,dark.BreakdownCurrent,dark.BreakdownSlope,dark.BreakdownTemperatureCoefficient,
                         dark.Photocurrent,dark.MinimumVoltage,dark.MaximumVoltage,dark.Basis,false,storage);
                 case "diode.photodiode.educational":
-                    return JunctionExtension.Educational(0,0,0,0,-30,2,"Editable dark photodiode conduction; optical DC drive is explicitly set, not inferred from window color");
+                    return JunctionExtension.Educational(0,0,0,0,-30,2,"Editable dark photodiode conduction; optical DC drive is explicitly set, not inferred from window color").WithIllumination(PhotodiodeIlluminationModel.Educational());
                 default: return null;
             }
         }

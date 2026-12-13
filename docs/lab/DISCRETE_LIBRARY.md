@@ -534,3 +534,43 @@ adjacent turns. Additional conductor length must cover those physical paths;
 any excess is labelled termination reserve, not rendered as invented microscopic
 loops. External formed breadboard lead resistance is not extracted by this
 static winding model.
+
+## Stationary spectral photodiode collection (schema 36)
+
+New educational windowed photodiodes retain an explicit dark spectral setting.
+The dedicated placement/right-dock editor accepts at most 32 discrete spectral
+lines, each with wavelength, pre-window normal-plane irradiance, quantum
+efficiency and transmission. The declared active circular aperture, incidence
+and package-relative azimuth are separate from exterior body dimensions. The
+scene silicon disk uses the same area used by current collection. Direction
+marks in the editor are explanatory; the scene does not animate invented
+photons or infer illumination from the window's color.
+
+For each supplied line the static law is
+`Iphoto = E * area * max_front(cos(theta),0) * transmission * QE * q*lambda/(h*c)`.
+At exactly grazing incidence projection is exactly zero. QE <= 1 excludes
+avalanche/photoconductive gain. The input is a supplied line spectrum, not
+interpolated spectral sensitivity or lux. Collected current is derived and
+cannot be overridden independently. The collection-current ceiling is a hard
+validity boundary, not an invented saturation model. Net photovoltaic
+conduction power is checked against transmitted optical input at accepted
+Newton solutions, transient readback and operating-map inspection. This is an
+inequality, not a complete thermal/optical energy ledger.
+
+The stationary DC map includes internal-Rs conduction, short circuit, bracketed
+open circuit and conditional maximum photovoltaic power. Optional reverse-only
+depletion Q(V) instead requires zero internal Rs, Vmax=0 and its explicit reverse
+interval; this mode does not pretend to optimize forward photovoltaic power.
+A separate stationary intensity sweep evaluates real illuminated conduction
+at imposed V and reports internal-Rs feedback and analytic local sensitivity;
+it is not a time waveform or modulation response. Spectral photon/electron
+budgets, SI input derivatives and CSV exports remain separate from accepted
+electrical endpoint evidence. The right-dock accepted-endpoint action requires
+a paused run, matching compiled inputs, oriented accepted branch and timestamp;
+optional displacement current is never confused with generated photocurrent.
+
+Schema 36 strictly persists geometry and each attributed spectral line. Older
+imposed-current files keep that behavior until explicitly converted by review.
+No optical transit dynamics, shot-noise spectrum, spatial transport, light-source
+circuit, calibrated spectrum, manufacturer mechanical drawing, thermal model,
+avalanche, damage rating or qualification is supplied by this increment.

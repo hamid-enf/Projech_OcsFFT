@@ -3329,3 +3329,25 @@ definite-assignment source scan covers 1638 C# files without reported
 short-circuit-out hazards; git diff --check clean. Production additions count
 1064 excluding tests/docs/comments/blank and brace-only lines. These scans are
 not compilation, executable-test, Windows visual or runtime proof.
+
+### Stationary optical collection continuation
+
+Photodiode illumination now owns an explicit area-derived circular aperture and
+stationary supplied line spectrum; its derived photocurrent participates in the
+existing nonlinear conduction solve, including internal-Rs feedback. A dedicated
+placement/right-dock editor stages review, aperture preview, imposed DC map,
+stationary intensity response and exports. Optional reverse depletion charge is
+mutually constrained against unsupported forward photovoltaic optimization.
+Schema 36 keeps strict nested records and preserves legacy imposed-current
+semantics. Accepted electrical endpoint reports are separately labeled from
+prescribed optical input. Newton acceptance/transient evidence reject fits
+that generate more net conduction electrical power than transmitted optical
+input; this is not a heat balance or history proof. Electrical AC uses the
+illuminated DC tangent with held-fixed light and its explicit ceiling, not an
+optical modulation transfer function.
+
+PhotodiodeIlluminationTests is registered as source fixtures only. No build,
+executable tests, CI or tools/static_checks.py were run in this continuation.
+Manufacturer datasheet/mechanical qualification and runtime graphical validation
+remain outstanding; neither this increment nor the earlier geometry increments
+make the complete physical library ready or manufacturer calibrated.

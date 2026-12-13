@@ -111,7 +111,7 @@ namespace Enf.OcsFFT.App.Views
                     pin=PinCarrierModel.FromParameters(parameters);
                 }
                 var result=new JunctionExtension(Parameter(_original.BreakdownVoltage),Parameter(_original.BreakdownCurrent),Parameter(_original.BreakdownSlope),
-                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb,diffusion,pin);
+                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb,diffusion,pin,_original.Illumination);
                 if(_optical.IsChecked==true)
                 {
                     double watts=Number("watts"),responsivity=Number("responsivity");

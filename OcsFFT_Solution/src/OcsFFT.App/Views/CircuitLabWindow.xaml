@@ -201,6 +201,7 @@
                             <Button Content="PN charge / accepted reverse extraction…" Click="OnShowDiffusionCharge" Margin="0,6,0,0" />
                             <Button Content="Magnetic assembly accepted endpoint…" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
                             <Button Content="Native passive accepted branch endpoint…" Click="OnShowNativePassiveEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Photodiode / accepted electrical endpoint…" Click="OnShowPhotodiodeEndpoint" Margin="0,6,0,0" />
                             <Button Content="Static tuning / accepted electrical endpoint…" Click="OnShowMechanicalTuningEndpoint" Margin="0,6,0,0" />
                             <Button Content="Configure selected passive model…" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />
                             <Button Content="Delete selected component  ·  Del"

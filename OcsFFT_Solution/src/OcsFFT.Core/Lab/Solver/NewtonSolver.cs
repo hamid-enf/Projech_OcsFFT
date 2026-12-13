@@ -304,6 +304,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     double voltage=diode.VoltageAcross(result.X,system);
                     diode.Model.Extension.CheckVoltage(voltage);
+                    diode.Model.Extension.Illumination?.CheckConductionPower(voltage,diode.Model.Current(voltage,out _));
                     if(diode.Pin!=null) diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(system,result.X));
                     if(diode.Model.Extension.Diffusion!=null) new DiffusionChargeLaw(diode.Model.Extension.Diffusion,diode.Model).ValidateState(voltage);
                 }

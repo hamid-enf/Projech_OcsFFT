@@ -142,6 +142,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     report.Defaulted.Add(part.Id);
                 }
 
+                value.Junction?.Illumination?.ValidatePackage(part.Definition.Value,known?.Footprint);
                 if(value.Passive?.Tuning!=null)
                 {
                     if(known==null) throw new ArgumentException("Mechanical tuning needs a registered physical definition.");

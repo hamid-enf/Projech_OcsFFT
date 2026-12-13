@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Larger axial surge-suppressor body with explicit reverse soft-knee clamping conduction. Not a validated pulse-energy device or bidirectional TVS.",bounds,
                 Package("TVS-7X4",FootprintStyle.Axial,7,4,4,12.7,.8),8e-9,0,new double[7],"tvs",true,2,.15);
             yield return new DiscreteLibraryProfile("diode.photodiode.educational",DiscreteFamily.Diode,"Windowed photodiode",
-                "Flat optical window, explicit externally imposed photocurrent and nonlinear dark junction. Optical watts/responsivity are owner inputs; no fabricated wavelength calibration.",bounds,
+                "Area-derived circular optical aperture, explicit stationary spectral irradiance/QE/transmission and nonlinear dark junction. Optional reverse depletion charge; no fabricated spectral calibration or dynamic optical response.",bounds,
                 Package("PHOTO-5X5X3",FootprintStyle.PhotodiodeWindow,5,5,3,2.54,.5),1e-10,0,new double[7],"photo",true,1.5,5);
             yield return new DiscreteLibraryProfile("diode.tvs.bidirectional.educational",DiscreteFamily.Diode,"Bidirectional TVS clamp",
                 "Symmetric soft-knee conduction in both directions; replaces forward PN current, not two incorrectly paralleled rectifiers. No anode/cathode polarity or pulse-energy rating.",bounds,
