@@ -560,6 +560,7 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("accepted electrical graphics, passive currents and bounded visual publications", BenchElectricalVisualTests.Run);
+            RunCase("static DC graphics, exact checkpoint differences and presentation inventory", BenchElectricalCheckpointTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
             RunCase("Restricted n=1 diode diffusion and Johnson noise equilibrium", DiodeDiffusionNoiseTests.Run);
             RunCase("Explicit diode depletion/diffusion charge paired AC", DiodeChargeAcTests.Run);

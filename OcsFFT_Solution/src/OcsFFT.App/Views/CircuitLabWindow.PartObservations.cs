@@ -30,9 +30,9 @@ namespace Enf.OcsFFT.App.Views
             }
             PartOperatingText.Text=messages.Length==0?"":messages.ToString();
         }
-        private void UpdatePartObservations(OperatingPointResult op)
+        private void UpdatePartObservations(OperatingPointResult op,IList<LabElement> originalElements)
         {
-            ResetElectricalVisualFrame("DC operating point has no accepted transient animation clock");
+            CaptureDcElectricalVisuals(op,originalElements);
             if(op==null||!op.Ok) { PartOperatingText.Text=""; return; }
             var messages=new StringBuilder();
             foreach(var diode in _diodes)

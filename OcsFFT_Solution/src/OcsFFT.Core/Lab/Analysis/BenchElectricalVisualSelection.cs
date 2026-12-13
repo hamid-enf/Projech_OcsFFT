@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public string CompactText()
         {
-            return Item.TargetKind+" "+Item.Id+" · "+Item.Orientation+" · accepted t="+N(Frame.PhysicalSeconds)+" s"
+            return Item.TargetKind+" "+Item.Id+" · "+Item.Orientation+" · "+Frame.ClockLabel
                 +" · V(A−B)="+Value(Item.VoltageVolts,"V")+" · I(A→B)="+Value(Item.CurrentAmps,"A")
                 +(IsCurrentZero?" (exact zero at this endpoint)":!Item.CurrentAmps.HasValue?" (no arrow; not zero)":"")
                 +" · terminal P="+Value(TerminalAbsorbedWatts,"W")
@@ -54,8 +54,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("VISUAL SCALE, NOT ADDITIONAL ELECTRICAL DATA");
             text.Append("Normalized voltage geometry: ").AppendLine(N(Item.VoltageLevel));
             text.Append("Normalized current geometry: ").AppendLine(N(Item.CurrentLevel));
-            text.Append("Symbolic phase: ").AppendLine(N(Frame.Phase));
-            text.Append("Symbolic physical period: ").Append(N(Frame.SymbolicPeriodSeconds)).AppendLine(" s");
+            if(Frame.IsStaticOperatingPoint) text.AppendLine("Static DC: no physical timestamp or moving phase is claimed.");
+            else
+            {
+                text.Append("Symbolic phase: ").AppendLine(N(Frame.Phase));
+                text.Append("Symbolic physical period: ").Append(N(Frame.SymbolicPeriodSeconds)).AppendLine(" s");
+            }
             text.Append("Magnitude references: ").Append(N(Frame.VoltageReferenceVolts)).Append(" V, ").Append(N(Frame.CurrentReferenceAmps)).AppendLine(" A");
             text.AppendLine("The renderer may use a fixed marker size offset for legibility. No marker size/height/speed is a calibrated field/current-density/particle-velocity measurement. Exact zero and undetermined current both have no moving arrow but are distinguished numerically above.");
             text.AppendLine();

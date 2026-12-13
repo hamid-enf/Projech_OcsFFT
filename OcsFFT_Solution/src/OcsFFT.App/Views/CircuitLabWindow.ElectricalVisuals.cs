@@ -63,11 +63,16 @@ namespace Enf.OcsFFT.App.Views
             RefreshElectricalVisualPolicy();
             if(!CurrentWorkbenchAppearanceSettings.ElectricalVisualsEnabled)
             {
-                ResetElectricalVisualFrame("globally disabled");
+                ResetElectricalVisualFrame("globally disabled",false);
                 return;
             }
             // Only use an already published immutable endpoint while a worker
             // owns the session. No visual preference can run/advance a solve.
+            if(_dcElectricalVisualSnapshot!=null)
+            {
+                PublishDcElectricalVisuals();
+                return;
+            }
             var run=_runtimeLastPublished;
             if(!_runtimeBusy&&_runtimeSession!=null) run=_runtimeSession.Snapshot();
             if(run!=null) PublishElectricalVisualFrame(run);
@@ -125,6 +130,9 @@ namespace Enf.OcsFFT.App.Views
         }
         private void PublishElectricalVisualFrame(TransientResult run)
         {
+            // A new transient publication supersedes a retained DC result even
+            // while global overlays are off. Re-enabling must not revive DC.
+            _dcElectricalVisualSnapshot=null;
             if(!_electricalPreferencesReady||!CurrentWorkbenchAppearanceSettings.ElectricalVisualsEnabled) return;
             try
             {
@@ -159,15 +167,20 @@ namespace Enf.OcsFFT.App.Views
                 LabLogException(ex);
             }
         }
-        private void ResetElectricalVisualFrame(string reason)
+        private void ResetElectricalVisualFrame(string reason,bool discardStaticPoint=true)
         {
             _lastElectricalVisualFrame=null;
+            if(discardStaticPoint)
+            {
+                _dcElectricalVisualSnapshot=null;
+                _electricalVisualEpoch=Guid.NewGuid().ToString("N");
+            }
             _electricalVisualLedger=new BenchElectricalVisualLedger();
             RefreshElectricalSelectionReadout();
             _electricalVisualRefusal=null;
             _scene?.ResetElectricalVisuals();
             if(ElectricalVisualLegend!=null)
-                ElectricalVisualLegend.Text="No accepted transient electrical overlay · "+reason+". Unknown current is not drawn as zero.";
+                ElectricalVisualLegend.Text="No accepted electrical overlay · "+reason+". Unknown current is not drawn as zero.";
         }
         private void SetElectricalInstrumentSelection(string identity)
         {
@@ -229,9 +242,17 @@ namespace Enf.OcsFFT.App.Views
                 var files=new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.Ordinal);
                 foreach(var entry in BenchElectricalVisualExport.Create(pinned)) files.Add(entry.Key,entry.Value);
                 files.Add("visual-preferences-at-export.txt",ElectricalVisualContextText());
+                AddElectricalCheckpointExport(files,pinned);
                 files.Add("graphics-publications.csv",_electricalVisualLedger.Csv());
                 files.Add("graphics-publications.txt",_electricalVisualLedger.OwnerChecks());
-                try { files.Add("rendered-electrical-geometry.csv",_scene.ElectricalGeometryCsv(pinned)); }
+                if(_dcElectricalVisualSnapshot!=null&&pinned?.IsStaticOperatingPoint==true)
+                    files.Add("original-dc-point-diagnostics.txt",_dcElectricalVisualSnapshot.OriginalPointDiagnostics);
+                try
+                {
+                    files.Add("rendered-electrical-geometry.csv",_scene.ElectricalGeometryCsv(pinned));
+                    files.Add("rendered-presentation-diagnostics.txt",_scene.ElectricalPresentationDiagnostics(pinned));
+                    files.Add("rendered-presentation-diagnostics.csv",_scene.ElectricalPresentationDiagnosticsCsv(pinned));
+                }
                 catch(ArgumentException ex) { files.Add("rendered-electrical-geometry-unavailable.txt",ex.Message); }
                 files.Add("rendered-geometry-contract.txt","Actual renderer route endpoints, current arrow anchors/directions and voltage-bar endpoints for this exact immutable frame, when retained. Metres are scene geometry, not electron displacement or an electromagnetic field. Missing geometry is explicitly reported; it does not invalidate the separately pinned electrical values. Path starts/ends identify the cached rendered cable/body axis, not inferred connectivity. Up to seven marker/endpoint rows per mapped target; no full mesh or screenshot is captured.");
                 var selected=SelectedElectricalVisual();
@@ -253,7 +274,7 @@ namespace Enf.OcsFFT.App.Views
                             writer.Write(entry.Value);
                 File.Move(temporary,dialog.FileName,true);
                 temporary=null;
-                ElectricalVisualSettingsStatus.Text="Exported pinned original electrical endpoint at "+pinned.PhysicalSeconds.ToString("G9",CultureInfo.InvariantCulture)+" s, with mapping/provenance limitations; not raw trajectory samples.";
+                ElectricalVisualSettingsStatus.Text="Exported pinned electrical graphics · "+pinned.ClockLabel+", with mapping/provenance limitations; not raw trajectory samples.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is IOException||ex is UnauthorizedAccessException)
             {
@@ -289,7 +310,10 @@ namespace Enf.OcsFFT.App.Views
             text.AppendLine("Global settings are application preferences, not project electrical fields. Reduced-motion Windows settings leave static direction arrows and signed bars; unrelated ambient studio animation is independent.");
             if(!string.IsNullOrEmpty(_electricalVisualRefusal)) text.Append("Last visual refusal: ").AppendLine(_electricalVisualRefusal);
             text.AppendLine();
+            if(_lastElectricalVisualFrame?.IsStaticOperatingPoint==true)
+                text.AppendLine("Current graphics source is a detached accepted DC point. The transient graphics-publication ledger is intentionally empty; no time-zero trajectory is invented.");
             text.AppendLine(_electricalVisualLedger.OwnerChecks());
+            text.AppendLine(new BenchElectricalVisualAudit(_lastElectricalVisualFrame).ToText());
             text.AppendLine(_lastElectricalVisualFrame==null?"No retained accepted electrical visual frame.":_lastElectricalVisualFrame.ToText());
             return text.ToString();
         }

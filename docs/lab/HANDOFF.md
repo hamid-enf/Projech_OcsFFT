@@ -2766,3 +2766,54 @@ properties directly instead of cloning up to 4,096 vertices per target merely
 to export two endpoints. Invalid main-settings graphics references select the
 Lab graphics tab before focusing the offending field. Three follow-up C# files
 parsed without syntax errors and SettingsDialog XAML XML parsed; no execution.
+
+## Accepted DC electrical graphics and owner display diagnostics — 2026-12-06
+
+Extended the same global V/I overlay path to successful original DC operating
+points. Capture pairs the original accepted solution with the exact original
+compiled elements and diode laws; finite local terminal differences, original
+voltage-source/exact-inductor branch currents and compiler-owned passive input
+sums are copied into a detached bounded inventory. Capacitors are DC-open;
+legacy DC inductors retain the disclosed finite-short convention when there is
+no explicit original current row. Malformed solution dimensions, nonfinite
+unknowns and incomplete branch-row identities are refused. Supply regulator
+active-set internals are not reconstructed from setpoints: equipment leads use
+the actual original physical lead resistors. DC graphics remain stationary and
+export null/blank acquisition time, phase and symbolic period. They never enter
+the transient publication ledger. Original DC residual/iterations and separate
+passive A/B terminal-current residual diagnostics are exported without a
+conservation/tolerance/thermal-equilibrium claim.
+
+Global OFF can retain a detached DC observation for later preference remapping
+without solving again. Reset/edit/invalidation discards it; any new transient
+publication supersedes it even while overlays are OFF. No timer or fabricated
+waveform was added. New explicit historical display pin is bounded to one frame,
+never rendered back or used as physical restart state. Reset epoch identities
+prevent comparing coincident t=0 from different trajectories as one endpoint.
+Comparison separates exact nullable V/I, orientation, visual references/phase,
+acceptance qualifications, display policy and geometry counts. CSV/JSON/text
+preserve absent targets versus unknown values versus exact zero. Same-endpoint
+numeric mutations are flagged, not interpreted as a tolerance test. Different
+epoch differences are descriptive, not an integrated physical interval.
+
+Added per-target renderer reasons for missing routes/footprints and separate
+zero/unknown/disabled quantity explanations. The Studio action "Explain missing
+/ stationary V/I markers" combines exact electrical inventory, captured policy,
+count-consistency bounds and retained renderer diagnostics. ZIP export includes
+these artifacts and optional historical pin comparisons. Geometry CSV now leaves
+DC phase blank as well as time. Geometry-count equality is explicitly not exact
+geometry equality or proof of visible pixels/occlusion. Selection still stays
+in the existing top readout and does not open the wire dock.
+
+Registered BenchElectricalCheckpointTests for detached DC capture, static clock
+provenance, refusal of failed DC points/transient ledger insertion, exact pin
+comparisons, nullable/absent/zero machine exports, policy changes and marker
+bounds. Fixtures WRITTEN ONLY. No build, CI, executable tests, static_checks.py,
+Windows UI or owner acceptance was run. Source-only parser checked 19 changed/new
+C# files; touched XAML parsed with its electrical handlers present. Explicit
+member scan had 16 pre-existing global findings, none in the then-changed files;
+subsequent small additions were source-inspected. Definite-assignment scan covered
+1,464 C# paths without out-after-short-circuit findings. Whitespace diff clean.
+Production-added conservative proxy exceeds 1,000 nonblank, noncomment lines,
+excluding tests/docs/imports/namespaces/brace-only lines; this is not compilation,
+physics accuracy, rendering proof, full-scope balance or a request to owner-test.

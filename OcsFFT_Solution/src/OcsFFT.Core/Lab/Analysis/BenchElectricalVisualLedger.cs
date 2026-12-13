@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             refusal=null;
             if(frame==null) refusal="Null electrical presentation frame.";
+            else if(frame.IsStaticOperatingPoint) refusal="Static DC graphics have no accepted transient clock and cannot enter the transient publication ledger.";
             else if(_previous!=null&&frame.PhysicalSeconds<_previous.PhysicalSeconds)
                 refusal="Electrical presentation time moved backward without an explicit reset.";
             else if(_previous!=null&&frame.PhysicalSeconds==_previous.PhysicalSeconds&&!SameElectricalValues(_previous,frame))

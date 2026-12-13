@@ -53,6 +53,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     {
         public const int MaximumItems=256;
         public double PhysicalSeconds { get; }
+        public bool IsStaticOperatingPoint { get; }
+        public double? AcceptedPhysicalSeconds { get { return IsStaticOperatingPoint?(double?)null:PhysicalSeconds; } }
+        public string ClockLabel { get { return IsStaticOperatingPoint?"DC operating point · no physical timestamp":"accepted t="+N(PhysicalSeconds)+" s"; } }
         public double SymbolicPeriodSeconds { get; }
         public double Phase { get; }
         public double VoltageReferenceVolts { get; }
@@ -71,13 +74,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public int NegativeVoltageItems { get; }
         public string Summary { get; }
         private BenchElectricalVisualFrame(double time,double period,double voltageReference,double currentReference,
-            List<BenchElectricalVisualItem> items,int missing,int omitted,bool fault)
+            List<BenchElectricalVisualItem> items,int missing,int omitted,bool fault,bool staticPoint=false)
         {
             PhysicalSeconds=time;
+            IsStaticOperatingPoint=staticPoint;
             SymbolicPeriodSeconds=period;
             VoltageReferenceVolts=voltageReference;
             CurrentReferenceAmps=currentReference;
-            Phase=(time%period)/period;
+            Phase=staticPoint?0:(time%period)/period;
             Items=Array.AsReadOnly(items.ToArray());
             MissingItems=missing;
             OmittedByLimit=omitted;
@@ -103,9 +107,21 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             KnownZeroVoltageItems=zeroVoltage;
             PositiveVoltageItems=positive;
             NegativeVoltageItems=negative;
-            Summary="Accepted t="+N(time)+" s · "+items.Count+" electrical overlays · "+missing+" unavailable · "+omitted+" omitted by bound"
+            Summary=ClockLabel+" · "+items.Count+" electrical overlays · "+missing+" unavailable · "+omitted+" omitted by bound"
                 +(fault?" · last accepted before fault":"")
-                +". V is terminal A−B; arrows show signed conventional current A→B, not electrons or propagation. Phase is symbolic accepted-time motion, not waveform reconstruction.";
+                +". V is terminal A−B; arrows show signed conventional current A→B, not electrons or propagation. "
+                +(staticPoint?"Static directions only; no fabricated animation clock.":"Phase is symbolic accepted-time motion, not waveform reconstruction.");
+        }
+        internal static BenchElectricalVisualFrame StaticOperatingPoint(List<BenchElectricalVisualItem> items,int missing,int omitted,
+            double voltageReference,double currentReference)
+        {
+            if(items==null||items.Count>MaximumItems||missing<0||omitted<0) throw new ArgumentException("Invalid static electrical inventory.");
+            if(!double.IsFinite(voltageReference)||voltageReference<=0||!double.IsFinite(currentReference)||currentReference<=0)
+                throw new ArgumentException("Static electrical graphics references must be finite and positive.");
+            var keys=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var item in items)
+                if(item==null||!keys.Add(item.TargetKind+":"+item.Id)) throw new ArgumentException("Duplicated or null static visual item.");
+            return new BenchElectricalVisualFrame(0,1,voltageReference,currentReference,items,missing,omitted,false,true);
         }
         public static BenchElectricalVisualFrame Create(TransientResult run,CircuitGraph graph,BreadboardWorkspace boards,
             ValueMap values,IReadOnlyList<PassiveTerminalBinding> passive,DcPowerSupply supply,SignalGenerator generator,BenchOscilloscope scope,
@@ -220,7 +236,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 .Append(" / known zero ").Append(KnownZeroCurrentItems).Append(" / undetermined ").AppendLine(UndeterminedCurrentItems.ToString(CultureInfo.InvariantCulture));
             text.Append("Voltage item inventory: positive ").Append(PositiveVoltageItems).Append(" / negative ").Append(NegativeVoltageItems)
                 .Append(" / known zero ").Append(KnownZeroVoltageItems).Append(" / unavailable ").AppendLine(UnavailableVoltageItems.ToString(CultureInfo.InvariantCulture));
-            text.Append("Symbolic cycle period: ").Append(N(SymbolicPeriodSeconds)).AppendLine(" physical s; no wall-clock advancement.");
+            if(IsStaticOperatingPoint) text.AppendLine("Static DC result: no acquisition time, symbolic period or temporal interpolation.");
+            else text.Append("Symbolic cycle period: ").Append(N(SymbolicPeriodSeconds)).AppendLine(" physical s; no wall-clock advancement.");
             text.Append("Visual magnitude references: ").Append(N(VoltageReferenceVolts)).Append(" V / ").Append(N(CurrentReferenceAmps)).AppendLine(" A; level=|value|/(reference+|value|). Geometry, not calibrated brightness/speed.");
             foreach(var item in Items)
             {

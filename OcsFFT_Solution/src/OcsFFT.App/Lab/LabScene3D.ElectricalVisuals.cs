@@ -13,6 +13,7 @@ namespace Enf.OcsFFT.App.Lab
     {
         private readonly Model3DGroup _electricalVisualLayer=new Model3DGroup();
         private readonly Dictionary<string,Point3D[]> _electricalJumperPaths=new Dictionary<string,Point3D[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string,string> _electricalGeometryRefusals=new Dictionary<string,string>(StringComparer.Ordinal);
         private readonly Dictionary<string,ElectricalGlyph> _electricalGlyphs=new Dictionary<string,ElectricalGlyph>(StringComparer.Ordinal);
         private IDictionary<ComponentInstanceId,Placement> _electricalPlacements;
         private BenchElectricalVisualFrame _electricalFrame;
@@ -47,6 +48,7 @@ namespace Enf.OcsFFT.App.Lab
             {
                 _electricalVisualLayer.Children.Clear();
                 _electricalGlyphs.Clear();
+                _electricalGeometryRefusals.Clear();
                 _electricalFrame=null;
                 ElectricalUnrenderableItemCount=0;
                 return;
@@ -67,6 +69,7 @@ namespace Enf.OcsFFT.App.Lab
             _electricalFrame=null;
             ElectricalUnrenderableItemCount=0;
             _electricalGlyphs.Clear();
+            _electricalGeometryRefusals.Clear();
             _electricalVisualLayer.Children.Clear();
         }
         private void BeginElectricalGeometry(IDictionary<ComponentInstanceId,Placement> placements)
@@ -74,6 +77,7 @@ namespace Enf.OcsFFT.App.Lab
             _electricalPlacements=placements;
             _electricalJumperPaths.Clear();
             _electricalGlyphs.Clear();
+            _electricalGeometryRefusals.Clear();
             _electricalVisualLayer.Children.Clear();
         }
         private void EndElectricalGeometry()
@@ -98,6 +102,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             _electricalVisualLayer.Children.Clear();
             _electricalGlyphs.Clear();
+            _electricalGeometryRefusals.Clear();
             ElectricalUnrenderableItemCount=0;
             if(!_electricalEnabled||_electricalFrame==null||_electricalPlacements==null) return;
             foreach(var item in _electricalFrame.Items)
@@ -105,7 +110,11 @@ namespace Enf.OcsFFT.App.Lab
                 Point3D[] path;
                 if(item.TargetKind!=BenchVisualTargetKind.Component)
                 {
-                    if(!_electricalJumperPaths.TryGetValue(item.Id,out path)) { ElectricalUnrenderableItemCount++; continue; }
+                    if(!_electricalJumperPaths.TryGetValue(item.Id,out path))
+                    {
+                        RefuseElectricalGeometry(item,"No cached rendered cable route matches this accepted target identity.");
+                        continue;
+                    }
                 }
                 else
                 {
@@ -113,7 +122,16 @@ namespace Enf.OcsFFT.App.Lab
                     var part=_activeGraph?.Component(owner);
                     var template=part==null?null:PartLibrary.Find(part.Definition);
                     Placement pose;
-                    if(template?.Footprint==null||!_electricalPlacements.TryGetValue(owner,out pose)) { ElectricalUnrenderableItemCount++; continue; }
+                    if(template?.Footprint==null)
+                    {
+                        RefuseElectricalGeometry(item,"The placed component definition has no supported physical footprint.");
+                        continue;
+                    }
+                    if(!_electricalPlacements.TryGetValue(owner,out pose))
+                    {
+                        RefuseElectricalGeometry(item,"No current scene placement matches this accepted component identity.");
+                        continue;
+                    }
                     double half=template.Footprint.PinPitchM/2;
                     double z=pose.Z+template.Footprint.BodyHeightM/2+.0015;
                     path=new[]{new Point3D(pose.X-half*Math.Cos(pose.RotationRadians),pose.Y-half*Math.Sin(pose.RotationRadians),z),
@@ -121,7 +139,11 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 ElectricalGlyph glyph;
                 try { glyph=new ElectricalGlyph(path); }
-                catch(ArgumentException) { ElectricalUnrenderableItemCount++; continue; }
+                catch(ArgumentException ex)
+                {
+                    RefuseElectricalGeometry(item,"Cached route rejected: "+ex.Message);
+                    continue;
+                }
                 _electricalGlyphs.Add(ElectricalKey(item),glyph);
                 _electricalVisualLayer.Children.Add(glyph.Root);
             }
@@ -133,7 +155,7 @@ namespace Enf.OcsFFT.App.Lab
             foreach(var item in _electricalFrame.Items)
             {
                 if(!_electricalGlyphs.TryGetValue(ElectricalKey(item),out var glyph)) continue;
-                glyph.Apply(item,_electricalFrame.Phase,_electricalCurrent,_electricalVoltage,_electricalMotionAllowed);
+                glyph.Apply(item,_electricalFrame.Phase,_electricalCurrent,_electricalVoltage,_electricalMotionAllowed&&!_electricalFrame.IsStaticOperatingPoint);
             }
             _viewport.InvalidateVisual();
         }
@@ -263,14 +285,18 @@ namespace Enf.OcsFFT.App.Lab
                     GeometryRow(text,key,frame,item,"voltage_bar_tip",1,tip,direction);
                 }
             }
+            internal double RouteLengthMetres { get { return _path.LengthMetres; } }
+            internal bool HasCurrentMarkers { get { return Root.Children.Contains(_arrows); } }
+            internal bool HasVoltageMarker { get { return Root.Children.Contains(_voltage); } }
             private static void GeometryRow(StringBuilder text,string key,BenchElectricalVisualFrame frame,
                 BenchElectricalVisualItem item,string geometry,int index,Point3D point,Vector3D direction)
             {
                 text.Append('"').Append(key.Replace("\"","\"\"")).Append('"').Append(',');
-                text.Append(frame.PhysicalSeconds.ToString("G17",CultureInfo.InvariantCulture)).Append(',');
+                text.Append(frame.AcceptedPhysicalSeconds?.ToString("G17",CultureInfo.InvariantCulture)??"").Append(',');
                 text.Append(geometry).Append(',').Append(index.ToString(CultureInfo.InvariantCulture));
-                foreach(double value in new[]{point.X,point.Y,point.Z,direction.X,direction.Y,direction.Z,frame.Phase})
+                foreach(double value in new[]{point.X,point.Y,point.Z,direction.X,direction.Y,direction.Z})
                     text.Append(',').Append(value.ToString("G17",CultureInfo.InvariantCulture));
+                text.Append(',').Append(frame.IsStaticOperatingPoint?"":frame.Phase.ToString("G17",CultureInfo.InvariantCulture));
                 text.Append(',').Append(item.VoltageVolts?.ToString("G17",CultureInfo.InvariantCulture)??"");
                 text.Append(',').Append(item.CurrentAmps?.ToString("G17",CultureInfo.InvariantCulture)??"");
                 text.Append('\n');

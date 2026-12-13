@@ -1235,6 +1235,11 @@
                                         <Button Content="Apply global V/I mapping" Click="OnApplyElectricalVisualPreferences" Margin="0,6,0,0" />
                                         <Button Content="Inspect selected part / wire / lead V/I…" Click="OnInspectSelectedElectricalVisual" Margin="0,4,0,0" />
                                         <Button Content="Inspect accepted electrical graphics…" Click="OnInspectElectricalVisualFrame" Margin="0,4,0,0" />
+                                        <Button Content="Explain missing / stationary V/I markers…" Click="OnInspectElectricalPresentation" Margin="0,4,0,0" />
+                                        <Button Content="Pin current V/I for pause / reset comparison" Click="OnPinElectricalCheckpoint" Margin="0,4,0,0" />
+                                        <Button Content="Compare current V/I with pinned checkpoint…" Click="OnCompareElectricalCheckpoint" Margin="0,4,0,0" />
+                                        <Button Content="Clear historical V/I checkpoint" Click="OnClearElectricalCheckpoint" Margin="0,4,0,0" />
+                                        <TextBlock x:Name="ElectricalCheckpointStatus" Text="No historical V/I checkpoint pinned." Foreground="#90BCC6" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         <Button Content="Export pinned electrical graphics (.zip)" Click="OnExportElectricalVisualFrame" Margin="0,4,0,0" />
                                         <TextBlock x:Name="ElectricalVisualSettingsStatus" Foreground="#90BCC6" TextWrapping="Wrap" Margin="0,6,0,0" />
                                         <TextBlock Text="Accepted-time symbols only: arrows are not electron velocity or wave propagation. Warm upward bar = positive A−B; cyan downward = negative. Pause freezes; reset clears. Windows reduced motion uses static directions. Off by default; independent of decorative lighting." Foreground="{DynamicResource Brush.Text}" Opacity="0.75" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
