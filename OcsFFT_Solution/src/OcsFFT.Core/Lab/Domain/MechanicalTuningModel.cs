@@ -58,8 +58,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 Positive("relativePermeability",1,1e5); Positive("stroke",1e-6,.5); Positive("wireDiameter",1e-6,.01); Positive("conductorDiameter",1e-7,.01);
                 Positive("conductorResistivity",1e-10,1e-4); Positive("additionalLeadLength",1e-6,1); Positive("windingRadius",1e-5,.1); Positive("windingLength",1e-5,.5);
                 if(this["conductorDiameter"].Typ>this["wireDiameter"].Typ) throw new ArgumentException("Bare conductor diameter cannot exceed insulated outside diameter.");
-                if(this["turns"].Typ!=Math.Truncate(this["turns"].Typ)||this["stroke"].Typ>this["effectivePath"].Typ)
-                    throw new ArgumentException("Inserted-core geometry requires integer turns and stroke no longer than the effective magnetic path.");
+                if(this["turns"].Typ!=Math.Truncate(this["turns"].Typ)||this["stroke"].Typ>this["effectivePath"].Typ||this["effectivePath"].Typ<this["windingLength"].Typ)
+                    throw new ArgumentException("Inserted-core geometry requires integer turns, stroke no longer than the effective path, and an effective path at least as long as the axial winding span.");
             }
             foreach(double position in new[] {0.0,Position,1.0})
             {

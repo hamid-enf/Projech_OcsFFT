@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private void OnShowMechanicalTuningEndpoint(object sender,RoutedEventArgs e)
         {
-            if(_runtimeBusy) { StatusLine.Text="Pause at an accepted electrical publication before inspecting a mechanically tuned component."; return; }
+            if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused) { StatusLine.Text="Pause at an accepted electrical publication before inspecting a mechanically tuned component."; return; }
             if(!_values.TryGet(_lastPicked,out var value)||value.Passive?.Tuning==null)
             { StatusLine.Text="Select a component with an explicitly configured static rotor/core setting."; return; }
             var component=_graph.Component(_lastPicked);

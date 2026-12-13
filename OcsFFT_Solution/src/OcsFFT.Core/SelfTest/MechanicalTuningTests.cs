@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.Core
             double numerical=(thicker.WindingResistance().Typ-thinner.WindingResistance().Typ)/(2*h);
             Close(numerical,model.LocalResistanceDerivatives()["conductorDiameter"],1e-5,"bare diameter DCR derivative agrees with centered geometry difference");
             Reject(()=>Replace(model,"conductorDiameter",model["wireDiameter"].Typ*2),"bare metal cannot exceed insulated outside diameter");
+            Reject(()=>Replace(model,"effectivePath",.0035),"one-path model cannot use a flux path shorter than its axial winding span");
             Reject(()=>Replace(model,"turns",60.5),"fractional physical turn inventory refused");
             Reject(()=>Replace(model,"wireDiameter",.001).ValidatePackage(template.Footprint),"wire packing collision refused without downscaling geometry");
             Reject(()=>Replace(model,"additionalLeadLength",1e-5).ValidatePackage(template.Footprint),"conductor lead allowance cannot be shorter than winding-to-package exit paths");
