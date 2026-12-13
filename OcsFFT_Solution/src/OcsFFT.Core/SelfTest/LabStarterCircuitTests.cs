@@ -67,9 +67,34 @@ namespace Enf.OcsFFT.Core
                 independent.Project.Scope.Channel(1).Attach(true,null);
                 SelfTestHost.Check(starter.Project.Scope.Channel(1).Tip.HasValue,"starter calls do not share mutable instrument state");
             }
+            ProbeModes();
             MissingReturn();
             OccupancyError();
             BypassedLoad();
+        }
+        private static void ProbeModes()
+        {
+            var document=LabStarterProjectBuilder.Create(LabStarterKind.Divider).Project;
+            foreach(string mode in new[]{"Ideal","Realistic","RealisticButExcluded"})
+            {
+                document.ProbeLoading=mode;
+                var loaded=LabProject.FromJson(document.ToJson());
+                SelfTestHost.Check(loaded.Ok&&loaded.Project.ProbeLoading==mode,"project preserves named legacy probe mode: "+mode);
+            }
+            document.ProbeLoading="Realistic";
+            string original=document.ToJson();
+            foreach(string unknown in new[]{"Unknown","1","realistic"})
+            {
+                string malformed=original.Replace("\"probeLoading\": \"Realistic\"","\"probeLoading\": \""+unknown+"\"");
+                var refused=LabProject.FromJson(malformed);
+                SelfTestHost.Check(!refused.Ok&&refused.Outcome==ProjectLoadOutcome.InvalidContent,
+                    "unknown/numeric legacy probe mode does not silently become realistic: "+unknown);
+            }
+            document.ProbeLoading="Unknown";
+            bool rejected=false;
+            try { document.ToJson(); }
+            catch(ArgumentException) { rejected=true; }
+            SelfTestHost.Check(rejected,"serializer refuses unknown legacy mode before writing a misleading file");
         }
         private static void MissingReturn()
         {

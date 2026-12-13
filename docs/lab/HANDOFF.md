@@ -2663,3 +2663,18 @@ both accesses are unchanged from HEAD, confirmed against XAML and git show.
 No findings on newly added files or new accesses. Conservative new-production
 C# line proxy exceeded 1,000 excluding tests/docs/imports/comments/blanks and
 brace-only lines; this is a size accounting aid, never validation of behavior.
+
+Post-starter source review found additional cross-workspace leaks: the selected
+component/pin/value editor and main plot were not cleared on adoption; the
+chosen source net was static across window instances; and saved ProbeLoading
+was written but not restored. Adoption now clears old selection/edit/plot state,
+uses an instance-owned source target, and restores the named legacy-probe mode
+under a suppressed event so opening a project does not run its automatic probe
+comparison. Unknown/numeric/case-mismatched mode names are rejected by document
+read/write rather than silently selecting a different load. Explicit user mode
+changes invalidate the old trajectory/frame. Probe captions now distinguish
+absence of a legacy probe from physical scope inputs, which remain loaded under
+their own settings. Added unexecuted named-mode roundtrip and invalid-mode
+fixtures. Follow-up parser covered the three changed C# files with no syntax
+errors; definite-assignment again covered 1,444 paths without findings; whitespace
+check clean. Still no build, executable test or UI validation.

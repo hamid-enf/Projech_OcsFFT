@@ -184,6 +184,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return Graph == null ? new List<GraphProblem>() : Graph.Validate();
         }
 
+        private static bool IsKnownProbeLoading(string mode)
+        {
+            return mode=="Ideal"||mode=="Realistic"||mode=="RealisticButExcluded";
+        }
+
         // -----------------------------------------------------------------
         // Save
         // -----------------------------------------------------------------
@@ -196,6 +201,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string ToJson()
         {
             var sb = new StringBuilder(4096);
+            if(!IsKnownProbeLoading(ProbeLoading??"Realistic"))
+                throw new ArgumentException("Unknown legacy probe loading mode.");
             if(AutomaticCableMode!=WireRoutingMode.SmoothCurve&&AutomaticCableMode!=WireRoutingMode.Pcb45&&AutomaticCableMode!=WireRoutingMode.Orthogonal)
                 throw new ArgumentException("Invalid automatic cable geometry mode.");
             sb.Append("{\n");
@@ -612,6 +619,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ||(project.AutomaticCableMode!=WireRoutingMode.SmoothCurve&&project.AutomaticCableMode!=WireRoutingMode.Pcb45&&project.AutomaticCableMode!=WireRoutingMode.Orthogonal))
                 { result.Outcome=ProjectLoadOutcome.InvalidContent; result.Detail="Unknown automatic cable mode."; return result; }
                 project.ProbeLoading = ReadString(upgraded, "probeLoading") ?? "Realistic";
+                if(!IsKnownProbeLoading(project.ProbeLoading))
+                {
+                    result.Outcome=ProjectLoadOutcome.InvalidContent;
+                    result.Detail="Unknown legacy probe loading mode; expected Ideal, Realistic or RealisticButExcluded.";
+                    return result;
+                }
                 project.AmbientCelsius = ReadDouble(upgraded, "ambientCelsius", 25.0);
 
                 // A v3 project may still contain the former ideal-contact

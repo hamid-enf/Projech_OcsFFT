@@ -85,7 +85,8 @@ namespace Enf.OcsFFT.App.Views
 
         private NetId _measuredNet;
         private NetId _groundNet;
-        private static NetId _measuredSupply;
+        private NetId _measuredSupply;
+        private bool _restoringProbeMode;
 
         /// <summary>
         /// Chooses the net to measure: the ground is asked for by its FLAG, and
@@ -203,6 +204,7 @@ namespace Enf.OcsFFT.App.Views
             if (_measuredNet.IsEmpty || (_scope!=null&&_scope.HasTips&&_graph.Component(ProbeOwner)==null))
             {
                 _probe = null;
+                UpdateLegacyProbeNote();
                 return;
             }
 
@@ -211,6 +213,33 @@ namespace Enf.OcsFFT.App.Views
                 ParameterSpec.Exact("Rin", "ohm", 10e6, prov),
                 ParameterSpec.Exact("Cin", "F", 15e-12, prov),
                 _probeMode);
+            UpdateLegacyProbeNote();
+        }
+
+        private void UpdateLegacyProbeNote()
+        {
+            if(ProbeNote==null) return;
+            ProbeNote.Text=_probe==null
+                ?"No legacy probe attached. Physical scope channels retain their own declared input R/C, independent of this legacy mode."
+                :_probeMode==ProbeLoadingMode.Ideal
+                    ?"Legacy probe is ideal: its additional load is zero. Physical scope inputs, if attached, remain modeled."
+                    :_probeMode==ProbeLoadingMode.RealisticButExcluded
+                        ?"Legacy probe load is reported but excluded. Physical scope inputs, if attached, remain modeled."
+                        :"Legacy probe adds 10 Mohm || 15 pF at its declared measurement target, in addition to any physical scope inputs.";
+        }
+
+        private void RestoreLegacyProbeMode(string saved)
+        {
+            ProbeLoadingMode mode;
+            if(!Enum.TryParse(saved,false,out mode)||!Enum.IsDefined(typeof(ProbeLoadingMode),mode))
+                throw new ArgumentException("Unknown saved legacy probe loading mode.");
+            _restoringProbeMode=true;
+            try
+            {
+                _probeMode=mode;
+                ProbeModeCombo.SelectedIndex=(int)mode;
+            }
+            finally { _restoringProbeMode=false; }
         }
 
         /// <summary>
@@ -863,6 +892,11 @@ namespace Enf.OcsFFT.App.Views
         private void AdoptProject(LabProject project)
         {
             _starterOrigin=null;
+            _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
+            _workbenchConnectingPin=default(PinId); _boardDragAnchorValid=false; _wireBendEditMode=false;
+            InlineWireEditor.Visibility=Visibility.Collapsed; CompactWireSelection.Visibility=Visibility.Collapsed;
+            SelectionLine.Text="No selection · workspace replaced; select a part, jumper or instrument on this bench.";
+            ClearChart();
             ResetAuthoredBendHistory();
             ResetJumperGeometryHistory();
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
@@ -907,6 +941,8 @@ namespace Enf.OcsFFT.App.Views
             // The DOCUMENT's values, not the fixture's. This is the line that
             // makes "reopen the board" mean the board and not a lookalike.
             _values = project.Values ?? new ValueMap();
+            ShowValue(default(ComponentInstanceId));
+            RestoreLegacyProbeMode(project.ProbeLoading??"Realistic");
             SeedMissingValues();
             RebuildElements();
 
@@ -1655,8 +1691,11 @@ namespace Enf.OcsFFT.App.Views
             // Ignore the event that fires while the constructor is still
             // filling in the combo box: _probeMode is already being set from
             // the same value, and there is no circuit to measure yet.
-            if (!_built) return;
+            if (!_built||_restoringProbeMode) return;
             _probeMode = (ProbeLoadingMode)ProbeModeCombo.SelectedIndex;
+            InvalidateRuntime("Legacy probe loading mode changed");
+            _scope.Invalidate();
+            RenderScopeFrame();
             BuildProbe();
             // The report is recomputed from two real runs, so the user sees the
             // load's cost change when the mode changes rather than a caption.
@@ -1666,11 +1705,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ProbeNote.Text = report.Summary;
             }
-            ProbeNote.Text = _probeMode == ProbeLoadingMode.Ideal
-                ? "Ideal probe: zero load. The answer is what the circuit does with nothing attached."
-                : _probeMode == ProbeLoadingMode.RealisticButExcluded
-                    ? "The probe's load is computed and reported but NOT stamped into the run."
-                    : "Realistic probe: 10 MΩ ∥ 15 pF stamped into the matrix.";
+            UpdateLegacyProbeNote();
         }
 
         // =================================================================
