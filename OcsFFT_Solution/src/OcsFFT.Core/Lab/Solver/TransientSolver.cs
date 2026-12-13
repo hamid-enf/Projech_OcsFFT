@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public CircuitReferenceDomains ReferenceDomains;
         public GeneratorTimeline SourceTimeline;
         public BenchModelFidelity Fidelity;
+        public TransientInitialState InitialState;
         public bool UsesErrorControl;
         public long RejectedSteps;
         public double LastErrorRatio;

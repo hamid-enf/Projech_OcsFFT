@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private double _step,_duration,_work;
         private int _capacity;
         private bool _adaptive;
+        private TransientInitialState _initialState;
         public BenchModelFidelity Fidelity { get; private set; }
         public int SuggestedBatchSize { get { return Math.Max(1,Math.Min(64,(int)(2e6/Math.Max(1,_work)))); } }
         public BenchClockSelection Clock { get; private set; }
@@ -32,12 +33,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// never as a source period. Strict Create remains a fixed-step API.</summary>
         public static BenchTransientPlan CreateLive(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double maximumStep,double duration,int capacity=4096,
-            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard)
+            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard,TransientInitialState initialState=TransientInitialState.DcEquilibrium)
         {
+            if(!Enum.IsDefined(typeof(TransientInitialState),initialState)) throw new ArgumentException("Unknown transient initial-state contract.");
             var clock=BenchClockSelection.Resolve(maximumStep,generator,supply,scope,thermal);
             var plan=Create(graph,elements,diodes,generator,supply,scope,clock.InternalStepSeconds,duration,capacity,thermal,additionalDrives,storage,
                 allowPartialScopeHistory:scope!=null&&scope.Settings.Mode==ScopeTriggerMode.Roll,fidelity:fidelity);
-            plan.Clock=clock; plan._adaptive=true; return plan;
+            plan.Clock=clock; plan._adaptive=true; plan._initialState=initialState; return plan;
         }
         public static BenchTransientPlan Create(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double step,double duration,int capacity=4096,
@@ -84,7 +86,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.Enabled&&c.Settings.NoiseRmsVolts>0)
                     foreach(var binding in plan._storage) binding.Model.CheckFrequency(c.Settings.NoiseKnotRateHz);
             }
-            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            if(scope!=null) foreach(var c in scope.Channels) if(c.Tip.HasValue)
             {
                 if(c.Settings.ReceiverNoiseRmsVolts>0&&step>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
                     throw new ArgumentException("Scope CH "+c.Number+": receiver noise requires step <= 1/(20 * noise knot rate).");
@@ -97,17 +99,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             plan._work=order*order*order*Math.Pow(3,active)*(plan._storage.Count>0?80:1);
             if(!double.IsFinite(plan._work)||plan._work>2e7) throw new ArgumentException("Shared transient dense/active-set work budget exceeded. Simplify the network; never skip numerical steps to keep up.");
             int receiverCount=0;
-            if(scope!=null) foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue) receiverCount++;
+            if(scope!=null) foreach(var channel in scope.Channels) if(channel.Tip.HasValue) receiverCount++;
             int perSample=Math.Max(1,elements.Count+plan._diodes.Count+attached*4+receiverCount);
             plan._capacity=Math.Min(capacity,2000000/perSample);
             if(plan._capacity<2) throw new ArgumentException("Shared transient exceeds the two-million-element-sample history budget.");
-            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&!allowPartialScopeHistory
+            if(scope!=null) foreach(var c in scope.Channels) if(c.Tip.HasValue&&!allowPartialScopeHistory
                 &&Math.Ceiling(10*scope.Settings.SecondsPerDivision/step)+2>plan._capacity)
                 throw new ArgumentException("Scope display window does not fit the validated history budget; reduce time/div or simplify the network.");
             return plan;
         }
         public TransientSession StartSession(bool continuous=false)
-        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage,continuous,_scope,SourceTimeline,Fidelity,_adaptive); }
+        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage,continuous,_scope,SourceTimeline,Fidelity,_adaptive,_initialState); }
         /// <summary>Bounded full-record acquisition using the SAME session kernel
         /// as paced Play/Pause. Protection/readbacks are returned only on request.</summary>
         public TransientResult Run(out DcPowerSupply finalSupply)

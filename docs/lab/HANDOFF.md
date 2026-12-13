@@ -1937,3 +1937,53 @@ Remaining for honest acceptance: owner build/runtime/visual evidence; no claim o
 100% detailed physical rendering, LED failure/reverse-capacitor chemistry, full
 library balancing or completion of all previous architecture. The per-delivery
 10,000 useful production-line floor has not been met; no padding was added.
+
+## Basic-circuit path consolidation: startup, PSU trials, live scope controls
+
+Source implementation checkpoint, NOT a request for owner testing or an
+assertion of test readiness. No build/executable tests were run.
+
+- Added explicit DC-equilibrium versus unenergized-storage initialization.
+  Toolbar default is now Start C/L unenergized; uncheck for the previous DC-bias
+  behavior. The initial algebraic solve constrains C voltage to zero and L current
+  to zero, without a fake startup timestep. Parallel capacitors (including probe
+  loading) use independent spanning-forest voltage constraints, avoiding redundant
+  ideal sources. Existing zero-volt ideal source constraints seed that forest.
+  Incompatible ideal imposed voltages fail instead of overwriting initial state.
+- Unenergized startup is BE-only: initial capacitor derivative allocation is NOT
+  invented. t=0 capacitor branch states expose IsCurrentDetermined=false; storage
+  state and energy remain known. Subsequent accepted steps carry determined
+  currents. Pause/resume preserves the chosen trajectory and initial-state mode.
+  Snapshot/frame/export carry the initial-state contract.
+- Adaptive electrical storage trials now use isolated PSU clones and the same
+  PSU active-set solve for full/half intervals. The second half uses first-half
+  voltage/current history, not the last globally accepted state. Protection-trip
+  disagreement forces refinement. Only the accepted full candidate can commit
+  readbacks/protection/commands. This remains quasi-static PSU regulation, not a
+  hardware control-loop model.
+- Thermal split freezes accepted resistance for the electrical trials, advances
+  the existing thermal law only in the candidate, and refines instead of committing
+  a step with >1% resistance change. This is an electrical error estimate plus a
+  thermal change guard, NOT a demonstrated global coupled thermal LTE estimator.
+- All attached scope inputs now retain receiver samples even with traces hidden.
+  Receiver equality no longer mistakes visibility for an analog front-end change;
+  clock and memory budgeting include attached hidden receivers. Probe loading was
+  already independent of visibility and remains so.
+- Pure presentation/trigger Apply (unchanged hardware/analog front-end/acquisition
+  integration-step setting) no longer recompiles or resets the session. It reuses
+  the last published snapshot without reading mutable worker queues. Acquire on
+  a healthy running session follows its current trajectory. Held captures remain
+  held; hidden traces are omitted from plotting; all-hidden state is explicit.
+
+Registered BenchBasicCircuitReadinessTests adds analytic startup/pause RC, RL
+current ramp, underdamped RLC step, nonlinear diode RC rectification, PSU-fed
+adaptive RC startup, parallel DUT/probe initial constraints, and revealing an
+already-acquiring hidden scope channel. These tests are written/registered only.
+Changed C# syntax/XAML XML parsed; member/definite-assignment scans completed
+across 1339 C# files; diff whitespace clean. These are not compilation/runtime
+proof. Owner's last executed report remains 5727/0 before these newer changes.
+
+Not complete: executable evidence, screenshot/interaction evidence, general ideal
+switching, long-window acquisition/history, all pending integration paths and
+full phase acceptance. The 10,000 useful production-line per Continue requirement
+has not been met. No test-ready milestone is declared by this checkpoint.

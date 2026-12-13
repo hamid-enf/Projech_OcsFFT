@@ -40,7 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(supply!=null) foreach(var channel in supply.Channels)
                 if(channel.Connected&&channel.Settings.Enabled&&channel.Settings.NoiseRmsVolts>0)
                     Limit(1/(20*channel.Settings.NoiseKnotRateHz),"PSU CH"+channel.Number+" noise");
-            if(scope!=null) foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
+            if(scope!=null) foreach(var channel in scope.Channels) if(channel.Tip.HasValue)
             {
                 if(channel.Settings.ReceiverNoiseRmsVolts>0) Limit(1/(20*channel.Settings.NoiseKnotRateHz),"SCOPE CH"+channel.Number+" noise");
                 if(channel.Settings.ReceiverBandwidthHz>0) Limit(1/(20*channel.Settings.ReceiverBandwidthHz),"SCOPE CH"+channel.Number+" bandwidth");

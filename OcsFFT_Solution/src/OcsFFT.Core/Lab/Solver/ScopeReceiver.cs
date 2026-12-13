@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static bool SameFrontEnd(ScopeChannelSettings a,ScopeChannelSettings b)
         {
             if(a==null||b==null) return false;
-            return a.Enabled==b.Enabled&&a.Coupling==b.Coupling&&a.ProbeFactor==b.ProbeFactor
+            return a.Coupling==b.Coupling&&a.ProbeFactor==b.ProbeFactor
                 &&a.InputResistanceOhms==b.InputResistanceOhms&&a.InputCapacitanceFarads==b.InputCapacitanceFarads
                 &&a.ReceiverBandwidthHz==b.ReceiverBandwidthHz&&a.ReceiverNoiseRmsVolts==b.ReceiverNoiseRmsVolts
                 &&a.NoiseKnotRateHz==b.NoiseKnotRateHz&&a.NoiseSeed==b.NoiseSeed&&a.AdcBits==b.AdcBits&&a.AdcFullScaleVolts==b.AdcFullScaleVolts;

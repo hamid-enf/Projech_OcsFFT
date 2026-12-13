@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly BenchOscilloscope _scope;
         private GeneratorTimeline _sourceTimeline;
         public BenchModelFidelity Fidelity { get; }
+        public TransientInitialState InitialState { get; }
         public bool UsesErrorControl { get; private set; }
         public long RejectedSteps { get; private set; }
         public double LastErrorRatio { get; private set; }
@@ -139,13 +140,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false,BenchOscilloscope scope=null,GeneratorTimeline sourceTimeline=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard,bool adaptive=false)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false,BenchOscilloscope scope=null,GeneratorTimeline sourceTimeline=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard,bool adaptive=false,TransientInitialState initialState=TransientInitialState.DcEquilibrium)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
+            if(!Enum.IsDefined(typeof(TransientInitialState),initialState)) throw new ArgumentException("Unknown transient initial-state contract.");
+            InitialState=initialState;
+            if(initialState==TransientInitialState.UnenergizedStorage&&method!=IntegrationMethod.BackwardEuler)
+                throw new ArgumentException("Unenergized storage currently requires backward Euler; initial capacitor derivatives are not synthesized for trapezoidal history.");
             if(!Enum.IsDefined(typeof(BenchModelFidelity),fidelity)) throw new ArgumentException("Unknown model fidelity contract.");
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
-            int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue) receivers++;
+            int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Tip.HasValue) receivers++;
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count)+receivers)>2000000) throw new ArgumentException("History exceeds two million element samples.");
             _scope=scope?.Clone(); _sourceTimeline=sourceTimeline; Fidelity=fidelity;
             IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
@@ -193,10 +198,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     _storageByPrimitive.Add(binding.Primitive,binding);
                 }
             }
-            bool storagePresent=false,connectedSupply=false;
+            bool storagePresent=false;
             foreach(var element in _elements) if(element!=null&&(element.Kind==ElementKind.Capacitor||element.Kind==ElementKind.Inductor)) storagePresent=true;
-            if(_supply!=null) foreach(var channel in _supply.Channels) if(channel.Connected) connectedSupply=true;
-            UsesErrorControl=adaptive&&storagePresent&&!connectedSupply&&_thermal.Count==0&&method==IntegrationMethod.BackwardEuler;
+            UsesErrorControl=adaptive&&storagePresent&&method==IntegrationMethod.BackwardEuler;
             _adaptiveCeiling=step; _adaptiveTrial=step;
             foreach(var d in _drives)
             {
@@ -213,7 +217,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!op.Ok) { Fault(op.FailureDetail); return; }
                 live=accepted; var system=op.System; var x=op.X;
                 var volts=MnaAssembler.VoltagesAcross(system,x,live); var currents=new Dictionary<ComponentInstanceId,double>();
-                foreach(var e in live) if(e!=null) currents[e.Owner]=TransientSolver.BranchCurrent(system,x,e);
+                foreach(var e in live) if(e!=null) currents[e.Owner]=InitialState==TransientInitialState.UnenergizedStorage&&(e.Kind==ElementKind.Inductor||e.Kind==ElementKind.Capacitor)?0:TransientSolver.BranchCurrent(system,x,e);
                 double energy=StoredEnergy(live,volts,currents);
                 _receiverStates=PrepareReceiverStates(0,volts);
                 _branchStates=PrepareBranchStates(0,live,system,x,volts,currents);
@@ -292,29 +296,33 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         if(middle<=Time||middle>=next) throw new InvalidOperationException("Adaptive trial exhausted representable physical time.");
                         var halfLive=AtTemperature(TransientSolver.AtTime(candidateElements,candidateDrives,middle));
                         if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(halfLive);
-                        var half=NonlinearStorageSolver.Solve(halfLive,_graph,_diodes,h*.5,Method,_volts,_currents,_storage,true,cancellation);
+                        var halfSupply=_supply?.Clone();
+                        if(switchOff&&halfSupply!=null) foreach(var channel in halfSupply.Channels) channel.Configure(channel.Settings.WithEnabled(false));
+                        List<LabElement> halfAccepted;
+                        var half=SolveCircuit(halfLive,h*.5,middle,halfSupply,out halfAccepted,cancellation);
                         if(cancellation.IsCancellationRequested) break;
                         OperatingPointResult refined=null;
                         if(half.Ok)
                         {
-                            var halfVolts=MnaAssembler.VoltagesAcross(half.System,half.X,halfLive);
-                            var halfCurrents=TransientErrorControl.Currents(halfLive,half);
+                            var halfVolts=MnaAssembler.VoltagesAcross(half.System,half.X,halfAccepted);
+                            var halfCurrents=TransientErrorControl.Currents(halfAccepted,half);
                             foreach(var binding in _storage) if(binding.Model.Kind==ElementKind.Capacitor)
                             {
                                 int position=_primitivePositions[binding.Primitive];
                                 var element=halfLive[position];
                                 halfCurrents[binding.Primitive]=(binding.Model.Storage(element.Primary.Typ,halfVolts[binding.Primitive])-binding.Model.Storage(element.Primary.Typ,_volts[binding.Primitive]))/(h*.5);
                             }
-                            refined=NonlinearStorageSolver.Solve(live,_graph,_diodes,h*.5,Method,halfVolts,halfCurrents,_storage,true,cancellation);
+                            List<LabElement> refinedAccepted;
+                            refined=SolveCircuit(live,h*.5,next,halfSupply,out refinedAccepted,cancellation,halfVolts,halfCurrents);
+                            if(candidateSupply!=null&&halfSupply!=null)
+                                foreach(var channel in candidateSupply.Channels)
+                                    if(channel.Trip!=halfSupply.Channel(channel.Number).Trip) { refined=new OperatingPointResult {FailureDetail="Trial protection histories disagree; refine the interval."}; break; }
                         }
                         if(cancellation.IsCancellationRequested) break;
                         errorRatio=TransientErrorControl.Ratio(live,op,refined);
                         if(errorRatio>1)
                         {
-                            RejectedSteps++; _rejectionStreak++;
-                            _adaptiveTrial=TransientErrorControl.NextInterval(h,errorRatio,_adaptiveCeiling);
-                            if(_rejectionStreak>32||_adaptiveTrial<=0||Time+_adaptiveTrial<=Time)
-                                throw new InvalidOperationException("Adaptive error target cannot be met within 32 retries; no rejected trial state was committed.");
+                            RejectAdaptiveTrial(h,errorRatio);
                             continue;
                         }
                     }
@@ -336,6 +344,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         else if(e.Kind==ElementKind.CurrentSource) supplied+=(v+old)*.5*e.Source.Typ*h;
                     }
                     var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
+                    double thermalErrorRatio=0;
                     foreach(var binding in _thermal)
                     {
                         double voltage=volts[binding.Primitive];
@@ -344,9 +353,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         nextTemperatures[binding.Owner]=binding.Model.Advance(_temperatures[binding.Owner],binding.AmbientCelsius,power,h);
                         double oldResistance=binding.AtTemperature(_temperatures[binding.Owner]).Typ;
                         double nextResistance=binding.AtTemperature(nextTemperatures[binding.Owner]).Typ;
-                        if(Math.Abs(nextResistance-oldResistance)>oldResistance*.01)
-                            throw new InvalidOperationException("Electrothermal resistance changes by more than 1% per step for "+binding.Owner+"; reduce timestep. No clock/thermal state committed.");
+                        thermalErrorRatio=Math.Max(thermalErrorRatio,Math.Abs(nextResistance-oldResistance)/(oldResistance*.01));
                     }
+                    if(thermalErrorRatio>1)
+                    {
+                        if(UsesErrorControl) { RejectAdaptiveTrial(h,thermalErrorRatio); continue; }
+                        throw new InvalidOperationException("Electrothermal resistance changes by more than 1% per step; reduce timestep. No clock/thermal state committed.");
+                    }
+                    errorRatio=Math.Max(errorRatio,thermalErrorRatio);
                     double storedEnergy=StoredEnergy(live,volts,currents);
                     var nextReceivers=PrepareReceiverStates(next,volts);
                     var nextBranchStates=PrepareBranchStates(next,live,sys,x,volts,currents);
@@ -400,6 +414,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             return advanced;
         }
+        private void RejectAdaptiveTrial(double interval,double ratio)
+        {
+            RejectedSteps++; _rejectionStreak++;
+            _adaptiveTrial=TransientErrorControl.NextInterval(interval,ratio,_adaptiveCeiling);
+            if(_rejectionStreak>32||_adaptiveTrial<=0||Time+_adaptiveTrial<=Time)
+                throw new InvalidOperationException("Adaptive error target cannot be met within 32 retries; rejected electrical/thermal/protection state was not committed.");
+        }
         private void ApplyGeneratorOff(List<LabElement> live)
         {
             if(_generator==null) return;
@@ -422,17 +443,24 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             return live;
         }
-        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted,CancellationToken cancellation=default(CancellationToken))
+        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted,CancellationToken cancellation=default(CancellationToken),
+            IReadOnlyDictionary<ComponentInstanceId,double> oldVolts=null,IReadOnlyDictionary<ComponentInstanceId,double> oldCurrents=null)
         {
             List<LabElement> last=null;
             Func<IList<LabElement>,OperatingPointResult> solve=candidate=>
             {
-                var op=NonlinearStorageSolver.Solve(candidate,_graph,_diodes,h,Method,_volts,_currents,_storage,false,cancellation);
+                var op=h==0&&InitialState==TransientInitialState.UnenergizedStorage
+                    ?DcAnalysis.OperatingPoint(_graph,TransientInitialConditions.ConstrainUnenergized(candidate),_diodes)
+                    :NonlinearStorageSolver.Solve(candidate,_graph,_diodes,h,Method,oldVolts??_volts,oldCurrents??_currents,_storage,false,cancellation);
                 last=new List<LabElement>(candidate); return op;
             };
             var result=supply==null?solve(live):DcSupplyNetwork.Solve(_graph,live,_diodes,supply,solve,timeSeconds);
             accepted=last??live;
-            if(result.Ok) NonlinearStorageSolver.Validate(result.System,result.X,accepted,_storage);
+            if(result.Ok)
+            {
+                if(h==0&&InitialState==TransientInitialState.UnenergizedStorage) foreach(var binding in _storage) binding.Model.ValidateState(0);
+                else NonlinearStorageSolver.Validate(result.System,result.X,accepted,_storage);
+            }
             return result;
         }
         private double StoredEnergy(IList<LabElement> live,IDictionary<ComponentInstanceId,double> volts,IDictionary<ComponentInstanceId,double> currents)
@@ -466,7 +494,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     NonlinearStorageBinding binding;
                     energy=_storageByPrimitive.TryGetValue(element.Owner,out binding)?binding.Model.Energy(element.Primary.Typ,state):.5*element.Primary.Typ*state*state;
                 }
-                states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage));
+                states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage,currentDetermined:!(time==0&&InitialState==TransientInitialState.UnenergizedStorage&&element.Kind==ElementKind.Capacitor)));
             }
             foreach(var diode in _diodes)
             {
@@ -480,7 +508,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             var result=new Dictionary<int,ScopeReceiverState>();
             if(_scope==null) return result;
-            foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
+            foreach(var channel in _scope.Channels) if(channel.Tip.HasValue)
             {
                 double input;
                 if(!volts.TryGetValue(BenchScopeNetwork.ReadOwner(channel.Number),out input))
@@ -511,7 +539,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public TransientResult Snapshot()
         {
-            var result=new TransientResult {Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
+            var result=new TransientResult {InitialState=InitialState,Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
                 StepSeconds=LastAcceptedStepSeconds>0?LastAcceptedStepSeconds:StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)

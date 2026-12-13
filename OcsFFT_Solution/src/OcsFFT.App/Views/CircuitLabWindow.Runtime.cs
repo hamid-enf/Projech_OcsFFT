@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private TransientSession _runtimeSession;
+        private TransientResult _runtimeLastPublished;
         private CancellationTokenSource _runtimeCancellation;
         private DispatcherTimer _runtimeTimer;
         private readonly Stopwatch _runtimeWall=new Stopwatch();
@@ -35,7 +36,7 @@ namespace Enf.OcsFFT.App.Views
             _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null; _lastAcPowerCsv=null; _lastTwoPortCsv=null; _lastCrossNoiseCsv=null; _lastTwoPortSweep=null; _lastReferenceComparisonCsv=null; _lastDiffusionNoiseCsv=null; _lastLoadedTwoPortCsv=null; _lastRebiasedTerminationCsv=null; _lastDiodeThermalCsv=null; _lastOperatingMap=null; _lastMixedNoiseMap=null; _lastThermalModulation=null; _lastDiodeCharge=null; _lastJunctionNoise=null; _lastJunctionNoiseCsv=null; _lastDiodeChargeCsv=null; _lastDiodeThermalNoiseCsv=null;
             _bandPlotWindow?.Close(); _bandPlotWindow=null;
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
-            _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;
+            _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null; _runtimeLastPublished=null;
             _runtimeWall.Stop(); _runtimePaused=false;
             if(PartOperatingText!=null) PartOperatingText.Text="";
             _scene?.ResetLedObservations();
@@ -58,6 +59,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 bool continuous=RuntimeRecordMode.IsChecked!=true;
+                var initialState=RuntimeUnenergizedCheck.IsChecked==true?TransientInitialState.UnenergizedStorage:TransientInitialState.DcEquilibrium;
                 double presentationInterval=RuntimeSeconds(RuntimeStepBox.Text,RuntimeStepUnit.SelectedIndex);
                 _runtimeDisplayUnit=Math.Pow(10,-3*Math.Max(0,RuntimeStepUnit.SelectedIndex));
                 _runtimeDisplaySymbol=new[]{"s","ms","µs","ns","ps","fs"}[Math.Max(0,Math.Min(5,RuntimeStepUnit.SelectedIndex))];
@@ -73,7 +75,7 @@ namespace Enf.OcsFFT.App.Views
                 _runtimeClockDetail=clock.Description+" · "+BenchFrequencyPolicy.Description(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard);
                 if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds<=step
                     &&_runtimeSession.Fidelity==(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard)
-                    &&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
+                    &&_runtimeSession.InitialState==initialState&&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
                     _runtimeSession.Play(); _runtimePaused=false; _runtimeRate=rate;
@@ -102,13 +104,13 @@ namespace Enf.OcsFFT.App.Views
                     capacity=Math.Max(capacity,(int)Math.Min(20001,required));
                 }
                 LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
-                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings,RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard);
+                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings,RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard,initialState);
                 _runtimeClockDetail+=" · record needs at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" steps"
                     +" · raw history <= "+plan.HistorySpanAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" s at initial ceiling";
                 if(plan.MinimumStepsAtCeiling>1e8) StatusLine.Text="Long numerical run: at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" accepted steps. No real-time completion promised; choose shorter physical record or slower playback.";
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
-                _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
+                _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving initial-state constraints off the UI thread…";
                 try
                 {
                     var session=await Task.Run(()=>plan.StartSession(continuous));
@@ -119,7 +121,7 @@ namespace Enf.OcsFFT.App.Views
                     session.Play(); _runtimeRate=rate; _runtimeRequested=0; _runtimeLastWall=0;
                     if(_runtimePaused) { session.Pause(); RuntimeClockText.Text="PAUSED · initialized at t = 0 s"; return; }
                     _runtimeWall.Restart(); _runtimeTimer.Start();
-                    RuntimeClockText.Text="RUNNING · t = 0 s · DC initialized · "+_runtimeClockDetail;
+                    RuntimeClockText.Text="RUNNING · t = 0 s · "+initialState+" · "+_runtimeClockDetail;
                 }
                 finally { _runtimeBusy=false; }
             }
@@ -157,6 +159,7 @@ namespace Enf.OcsFFT.App.Views
                 double target=_runtimeRequested;
                 var run=await Task.Run(()=> { BenchWorkerSlice.AdvanceUntil(session,target,.020,token); return session.Snapshot(); });
                 if(epoch!=_runtimeEpoch) return;
+                _runtimeLastPublished=run;
                 if(_runtimePaused) session.Pause();
                 RuntimeClockText.Text=session.State.ToString().ToUpperInvariant()+" · t = "+BenchPlaybackClock.FormatTime(session.Time,_runtimeDisplayUnit,_runtimeDisplaySymbol)
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"

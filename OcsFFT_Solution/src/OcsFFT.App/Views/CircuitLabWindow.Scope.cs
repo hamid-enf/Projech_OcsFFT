@@ -112,19 +112,39 @@ namespace Enf.OcsFFT.App.Views
                 if(topology!=_scope.InputTopology&&MessageBox.Show(this,
                     "Change the simulated input hardware? Shared inputs connect all returns. Isolated pairs stamp separate input loads with ideal isolation, not a safety-rated physical barrier or calibrated common-mode response. This recompiles the circuit and resets its trajectory.",
                     "Input hardware topology",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return false;
+                bool presentationOnly=topology==_scope.InputTopology
+                    &&acquisition.BondCommonToGround==_scope.Settings.BondCommonToGround
+                    &&acquisition.StepSeconds==_scope.Settings.StepSeconds
+                    &&ScopeReceiver.SameFrontEnd(channel,_scope.Channel(ScopeChannelNumber).Settings);
+                var heldFrame=_scope.LastFrame; bool held=_scope.Hold;
                 if(topology==ScopeInputTopology.SharedCommon) _scope.ConfigureInputTopology(topology);
                 _scope.Channel(ScopeChannelNumber).Configure(channel); _scope.Configure(acquisition); _scope.ConfigureInputTopology(topology);
+                if(presentationOnly)
+                {
+                    if(held&&heldFrame!=null&&heldFrame.Ok) { _scope.Accept(heldFrame); _scope.SetHold(true); }
+                    else if(_runtimeLastPublished!=null) PublishScopeTransient(_runtimeLastPublished,true);
+                    else if(heldFrame!=null) _scope.Accept(heldFrame);
+                    RenderScopeFrame();
+                    ScopeStatusText.Text+=" · display/trigger settings changed without resetting the circuit clock";
+                    return true;
+                }
                 RebuildElements(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); return true;
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             { LabLogException(ex); ScopeStatusText.Text=ex.Message; StatusLine.Text=ex.Message; return false; }
         }
         private void OnApplyScope(object sender,RoutedEventArgs e)
-        { LabLogOperation(); if(ApplyScopeSettings()) ScopeStatusText.Text="Settings applied. Connected probes load every analysis even with their trace hidden. Acquire a fresh frame."; }
+        { LabLogOperation(); if(ApplyScopeSettings()) ScopeStatusText.Text+=" · settings applied; connected probes still load the circuit even when hidden."; }
         private void OnAcquireScope(object sender,RoutedEventArgs e)
         { LabLogOperation();
             if(!ApplyScopeSettings()) return;
             _scope.SetHold(false);
+            if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Running)
+            {
+                if(_runtimeLastPublished!=null) PublishScopeTransient(_runtimeLastPublished,true);
+                ScopeStatusText.Text="Acquisition follows the current accepted trajectory; no source or storage reset.";
+                return;
+            }
             RuntimeEngineStepBox.Text=ScopeStepBox.Text; RuntimeEngineStepUnit.SelectedIndex=0;
             RuntimeDurationBox.Text=(20*_scope.Settings.SecondsPerDivision).ToString("G9",CultureInfo.InvariantCulture); RuntimeDurationUnit.SelectedIndex=0;
             ScopeStatusText.Text="Acquiring the shared clock trajectory; connected channels load the same circuit.";
@@ -155,6 +175,9 @@ namespace Enf.OcsFFT.App.Views
             double window=10*_scope.Settings.SecondsPerDivision;
             ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
             if(frame==null||!frame.Ok) return;
+            bool visibleChannel=false;
+            foreach(var trace in frame.Traces) if(_scope.Channel(trace.Channel).Settings.Enabled) visibleChannel=true;
+            if(!visibleChannel) { ScopeEmptyHint.Text="All captured channels are hidden; physical probe loading and acquisition continue."; ScopeEmptyHint.Visibility=Visibility.Visible; return; }
             double[] time=frame.Time; var text=new StringBuilder();
             ScopeMiniChart.SetXRange(time[0],time[time.Length-1]);
             int axisChannel=frame.Traces[0].Channel;
@@ -172,6 +195,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeMiniChart.SetAxisStyle(_scope.Settings.Mode==ScopeTriggerMode.Roll?"time before newest sample (s)":"time relative to trigger (s)","probe voltage (V) · shared scale",AxisTickStyle.Time,AxisTickStyle.Plain);
             foreach(var trace in frame.Traces)
             {
+                if(!_scope.Channel(trace.Channel).Settings.Enabled) continue;
                 double[] values=trace.Samples; bool clipped=false;
                 for(int i=0;i<values.Length;i++) clipped|=values[i]<low||values[i]>high;
                 var colour=ScopeColour(trace.Channel);
