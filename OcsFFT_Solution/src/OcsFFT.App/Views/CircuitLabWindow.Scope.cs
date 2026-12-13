@@ -24,7 +24,14 @@ namespace Enf.OcsFFT.App.Views
          ShowWorkspaceDock("Oscilloscope",ScopePanel); }
         private void OnCloseScope(object sender,RoutedEventArgs e) { LabLogOperation(); ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
-        { if(ScopePositionBox!=null&&_scope!=null) { ShowScopeChannel(); RefreshScopeCursors(); } }
+        { if(ScopePositionBox!=null&&_scope!=null) { ShowScopeChannel(); RenderScopeFrame(); } }
+        private void OnScopeDisplayOptionsChanged(object sender,RoutedEventArgs e)
+        {
+            if(_scope==null||ScopeMiniChart==null||ScopeFollowDisplayCheck==null||ScopeFollowTimeCheck==null||ScopeMeasurements==null) return;
+            if(_scope.LastFrame!=null&&_scope.LastFrame.Ok&&ScopeFollowDisplayCheck.IsChecked==true) _scope.FitCapturedVoltages();
+            RenderScopeFrame();
+            if(_scene!=null) _scene.RefreshScopeDisplay();
+        }
         private void ShowScopeSettings()
         {
             if(ScopePositionBox==null) return;
@@ -107,26 +114,40 @@ namespace Enf.OcsFFT.App.Views
             ScopeMeasurements.Text="";
             ScopeEmptyHint.Text=frame==null?"Connect a tip and a return, then Play or Acquire.":frame.Status;
             ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
-            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","vertical divisions",AxisTickStyle.Time,AxisTickStyle.Plain);
+            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","probe voltage (V)",AxisTickStyle.Time,AxisTickStyle.Plain);
             ScopeMiniChart.SetAxisAutoRange(false,false);
             double window=10*_scope.Settings.SecondsPerDivision;
             ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
             if(frame==null||!frame.Ok) return;
             double[] time=frame.Time; var text=new StringBuilder();
+            ScopeMiniChart.SetXRange(time[0],time[time.Length-1]);
+            int axisChannel=frame.Traces[0].Channel;
+            foreach(var candidate in frame.Traces) if(candidate.Channel==ScopeChannelNumber) axisChannel=ScopeChannelNumber;
+            var axisSettings=_scope.Channel(axisChannel).Settings;
+            double low=-4*axisSettings.VoltsPerDivision-axisSettings.PositionVolts;
+            double high=4*axisSettings.VoltsPerDivision-axisSettings.PositionVolts;
+            if(ScopeFollowDisplayCheck.IsChecked==true)
+            {
+                low=0; high=0;
+                foreach(var candidate in frame.Traces) { low=Math.Min(low,candidate.Minimum); high=Math.Max(high,candidate.Maximum); }
+                double pad=Math.Max(.004,(high-low)*.125); low-=pad; high+=pad;
+            }
+            ScopeMiniChart.SetYRange(low,high);
+            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","probe voltage (V) · shared scale",AxisTickStyle.Time,AxisTickStyle.Plain);
             foreach(var trace in frame.Traces)
             {
-                var settings=_scope.Channel(trace.Channel).Settings; double[] values=trace.Samples; bool clipped=false;
-                for(int i=0;i<values.Length;i++) { values[i]=(values[i]+settings.PositionVolts)/settings.VoltsPerDivision; clipped|=Math.Abs(values[i])>4; }
+                double[] values=trace.Samples; bool clipped=false;
+                for(int i=0;i<values.Length;i++) clipped|=values[i]<low||values[i]>high;
                 var colour=ScopeColour(trace.Channel);
                 ScopeMiniChart.SetLineStroke(trace.Channel-1,colour.R,colour.G,colour.B,2,null);
                 ScopeMiniChart.SetParametricData(trace.Channel-1,time,values); ScopeMiniChart.SetLineVisible(trace.Channel-1,true);
                 if(text.Length>0) text.AppendLine();
-                text.Append("CH").Append(trace.Channel).Append(" · ").Append(G(settings.VoltsPerDivision)).Append(" V/div · Vpp ").Append(G(trace.Maximum-trace.Minimum))
-                    .Append(" V · mean ").Append(G(trace.Mean)).Append(" V · RMS ").Append(G(trace.Rms)).Append(" V · f_est ")
+                text.Append("CH").Append(trace.Channel).Append("   Mean ").Append(G(trace.Mean)).Append(" V   RMS ").Append(G(trace.Rms))
+                    .Append(" V   Vpp ").Append(G(trace.Maximum-trace.Minimum)).Append(" V   f_est ")
                     .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");
             }
-            ScopeMeasurements.Text=text.ToString();
-            if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside ±4 divisions: enable Auto-fit live display or use Fit captured voltages";
+            ScopeMeasurements.Text=text.ToString()+"\nDC: a steady nonzero voltage is a flat line; Vpp measures variation, so it may be zero. All traces use the labelled voltage axis.";
+            if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside voltage viewport: enable Auto range or select the channel and Fit";
             RefreshScopeCursors();
         }
         private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
@@ -177,9 +198,9 @@ namespace Enf.OcsFFT.App.Views
         private void PublishScopeTransient(TransientResult run,bool latest=false)
         {
             if(!_scope.HasTips||_scope.Hold) return;
-            var frame=BenchScopeAcquisition.FromTransient(_scope,run,latest);
+            var frame=BenchScopeAcquisition.FromTransient(_scope,run,latest,ScopeFollowTimeCheck.IsChecked==true);
             _scope.Accept(frame);
-            if(frame.Ok&&ScopeFollowDisplayCheck.IsChecked==true) { _scope.FitCapturedVoltages(); ShowScopeChannel(); }
+            if(frame.Ok&&ScopeFollowDisplayCheck.IsChecked==true) { _scope.FitCapturedVoltages(); }
             RenderScopeFrame();
             _scene.RefreshScopeDisplay();
         }

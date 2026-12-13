@@ -63,12 +63,12 @@
                     <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
                     <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
                     <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
-                    <TextBlock Text="Step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
+                    <TextBlock Text="Integration step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <CheckBox x:Name="RuntimeRecordMode" Content="Timed record" IsChecked="False" VerticalAlignment="Center" ToolTip="Unchecked: continuous Play with bounded rolling history. Checked: stop after record duration." Margin="8,0,4,0" />
                     <TextBlock Text=" Record duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeDurationUnit" SelectedIndex="1" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
-                    <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="0.001" Width="75" ToolTip="Requested pacing only; numerical timestep is independent. CPU limits can slow simulation, never skip physics steps." />
+                    <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Requested pacing only; numerical timestep is independent. CPU limits can slow simulation, never skip physics steps." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · initial state: DC equilibrium" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
@@ -765,25 +765,74 @@
 
                         <ScrollViewer x:Name="ScopePanel" Visibility="Collapsed" Width="610" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
                                       MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ScrollViewer.Resources>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="MinHeight" Value="34" /><Setter Property="Padding" Value="12,5" />
+                                    <Setter Property="Margin" Value="0,3,6,3" />
+                                </Style>
+                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                    <Setter Property="MinHeight" Value="30" /><Setter Property="VerticalContentAlignment" Value="Center" />
+                                </Style>
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                    <Setter Property="MinHeight" Value="30" /><Setter Property="VerticalContentAlignment" Value="Center" />
+                                </Style>
+                                <Style TargetType="TabItem"><Setter Property="Padding" Value="10,7" /></Style>
+                            </ScrollViewer.Resources>
                             <Border Style="{StaticResource LabCard}"><StackPanel>
-                                <DockPanel><Button DockPanel.Dock="Right" Content="✕" Width="30" Click="OnCloseScope" /><TextBlock Text="CIRCUIT SCOPE · FOUR CHANNELS" Style="{StaticResource LabSectionTitle}" /></DockPanel>
-                                <CheckBox x:Name="ScopeFollowDisplayCheck" Content="Auto-fit live display (display only; capture values unchanged)" IsChecked="True" Margin="0,4" />
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="✕" ToolTip="Close oscilloscope controls" Width="38" Click="OnCloseScope" />
+                                    <StackPanel><TextBlock Text="OSCILLOSCOPE" FontSize="19" FontWeight="SemiBold" Foreground="#E5EEF6" />
+                                    <TextBlock Text="LIVE CIRCUIT · 4 CHANNELS" Foreground="#79D6B3" FontSize="10" Margin="0,3" /></StackPanel>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <Button Content="▶ Run" Click="OnRuntimePlay" ToolTip="Run using the global integration step and pacing; no settings are silently applied" />
+                                    <Button Content="Ⅱ Pause" Click="OnRuntimePause" /><Button Content="■ Reset" Click="OnRuntimeStop" />
+                                    <Button x:Name="ScopeHoldButton" Content="Hold frame" Click="OnHoldScope" />
+                                    <Button Content="Fit" Click="OnAutoScaleScope" ToolTip="Fit captured voltages including the zero reference" />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,5">
+                                    <CheckBox x:Name="ScopeFollowDisplayCheck" Checked="OnScopeDisplayOptionsChanged" Unchecked="OnScopeDisplayOptionsChanged" Content="Auto range · include 0 V" IsChecked="True" Margin="0,3,12,3" />
+                                    <CheckBox x:Name="ScopeFollowTimeCheck" Content="Live time window" IsChecked="True" Margin="0,3" ToolTip="Auto mode only: use real buffered samples during warm-up and widen for coarse steps. Does not change integration or receiver sampling guards." />
+                                </WrapPanel>
                                 <TextBlock x:Name="ScopeStatusText" Text="SIMULATED · NO ACQUISITION" Foreground="#79D6B3" TextWrapping="Wrap" Margin="0,4,0,6" />
-                                <Grid Height="205"><controls:NativeScopeChart x:Name="ScopeMiniChart" />
+                                <Grid Height="280" Margin="0,8"><controls:NativeScopeChart x:Name="ScopeMiniChart" />
                                     <TextBlock x:Name="ScopeEmptyHint" Text="Connect a tip and a return, then Acquire.&#10;No decorative waveform is shown." IsHitTestVisible="False"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="#AEBECB" />
                                 </Grid>
-                                <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,5" />
-                                <Expander Header="Measurement cursors / captured-data export" Margin="0,5"><StackPanel>
-                                    <WrapPanel><TextBlock Text="A (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorABox" Text="0" Width="100" Margin="0,0,8,0" /><TextBlock Text="B (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorBBox" Text="0.001" Width="100" /></WrapPanel>
-                                    <WrapPanel Margin="0,6"><Button Content="Measure selected CH" Click="OnMeasureScopeCursors" Margin="0,0,5,0" /><Button Content="Use captured span" Click="OnScopeCursorSpan" Margin="0,0,5,0" /><Button Content="Export captured frame (.zip)" Click="OnExportScopeCapture" /></WrapPanel>
-                                    <TextBlock x:Name="ScopeCursorReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
-                                    <TextBlock Text="Cursor times are seconds relative to trigger, constrained to captured samples. Mean/RMS/AC RMS integrate piecewise-linear receiver samples with time weighting, unlike the sample-weighted headline statistics. 1/|Δt| is a cursor interval reciprocal, not automatically a signal frequency. Export includes all captured channels, window measurements and acquisition-time settings; it does not export unsaved editor fields or a reproducible circuit model. Cursor positions are session-only numerical controls, not draggable chart handles." Style="{StaticResource LabHint}" Margin="0,6" />
+                                <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,8" />
+
+                                <TabControl Margin="0,8,0,0" Background="#101E2B" BorderBrush="#30495C">
+                                    <TabItem Header="Channel"><StackPanel Margin="10">
+                                        <TextBlock Text="VERTICAL / SELECTED INPUT" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
+                                        <UniformGrid Columns="3" Margin="0,0,0,6">
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Channel" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
+                                                <ComboBox x:Name="ScopeChannelCombo" SelectedIndex="0" SelectionChanged="OnScopeChannelChanged"><ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" /><ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" /></ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Coupling" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
+                                                <ComboBox x:Name="ScopeCouplingCombo" SelectedIndex="0"><ComboBoxItem Content="DC" /><ComboBoxItem Content="AC" /><ComboBoxItem Content="GND" /></ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,0,8"><TextBlock Text="Probe" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
+                                                <ComboBox x:Name="ScopeProbeCombo" SelectedIndex="1" SelectionChanged="OnScopeProbeDefaults"><ComboBoxItem Content="×1" /><ComboBoxItem Content="×10" /></ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual V / division" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><TextBox x:Name="ScopeVoltsBox" Text="1" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual position (V)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><TextBox x:Name="ScopePositionBox" Text="0" /></StackPanel>
+                                            <CheckBox x:Name="ScopeEnabledCheck" Content="Trace enabled" IsChecked="True" VerticalAlignment="Center" Margin="0,16,0,0" />
+                                        </UniformGrid>
+                                        <TextBlock Text="V/div and position define the manual viewport. Auto range keeps zero and the signal visible. All chart traces share the labelled voltage axis." Style="{StaticResource LabHint}" Margin="0,6" />
+                                <WrapPanel Margin="0,5"><Button Content="Attach tip" Tag="p" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Attach ground" Tag="g" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Unplug tip" Tag="p" Click="OnUnplugScopeTip" Margin="0,0,5,0" /><Button Content="Unplug ground" Tag="g" Click="OnUnplugScopeTip" /></WrapPanel>
+                                <TextBlock x:Name="ScopeContactNote" Style="{StaticResource LabHint}" />
+                                <Expander Header="Shared returns / reference bond / model limits" Margin="0,8"><StackPanel Margin="0,8,0,0">
+                                <CheckBox x:Name="ScopeBondCheck" Content="Explicitly bond shared scope common to the circuit reference" Margin="0,7" />
+                                <TextBlock Text="CAUTION: all FOUR ground clips are electrically COMMON and can short two circuit nodes. No hidden earth bond. ×1: estimated 1 MΩ ∥ 100 pF; ×10: 10 MΩ ∥ 15 pF (input-referred). AC uses a real estimated 10 nF series coupling capacitor. Visible OFF does not remove connected probe loading. The chart uses an actual voltage axis shared by all channels. The instrument graticule has per-channel zero markers." Style="{StaticResource LabHint}" />
+                                <TextBlock Text="Shared-clock simulated acquisitions, not hardware measurements. Single holds one qualifying frame without stopping the circuit; Normal waits for an edge; Auto can show an untriggered frame. Existing source frequency and work-budget limits apply. PSU integration is quasi-static regulation, not internal control-loop dynamics." Style="{StaticResource LabHint}" Margin="0,5,0,0" />
                                 </StackPanel></Expander>
-                                <WrapPanel Margin="0,5"><Button Content="Apply / acquire" Click="OnAcquireScope" MinHeight="31" Margin="0,0,5,0" /><Button x:Name="ScopeHoldButton" Content="Hold frame" Click="OnHoldScope" Margin="0,0,5,0" /><Button Content="Fit captured voltages" Click="OnAutoScaleScope" Margin="0,0,5,0" /><Button Content="Apply settings only" Click="OnApplyScope" /></WrapPanel>
+
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Time / trigger"><StackPanel Margin="10">
+                                        <TextBlock Text="ACQUISITION" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
                                 <WrapPanel Margin="0,5">
                                     <TextBlock Text="Time/div (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeTimeBox" Text="0.0005" Width="85" Margin="0,0,8,0" />
-                                    <TextBlock Text="Timestep (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeStepBox" Text="0.00001" Width="85" />
+                                    <TextBlock Text="Acquire step (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeStepBox" Text="0.00001" Width="85" />
                                 </WrapPanel>
                                 <WrapPanel Margin="0,5">
                                     <TextBlock Text="Trigger " VerticalAlignment="Center" /><ComboBox x:Name="ScopeTriggerChannelCombo" SelectedIndex="0" Width="65"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox>
@@ -792,16 +841,20 @@
                                     <TextBlock Text=" Level (V) " VerticalAlignment="Center" /><TextBox x:Name="ScopeLevelBox" Text="0" Width="65" />
                                     <TextBlock Text=" Pre (%) " VerticalAlignment="Center" /><TextBox x:Name="ScopePreBox" Text="20" Width="45" />
                                 </WrapPanel>
-                                <Separator Margin="0,6" />
-                                <WrapPanel Margin="0,4">
-                                    <ComboBox x:Name="ScopeChannelCombo" SelectedIndex="0" SelectionChanged="OnScopeChannelChanged" Width="75"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox>
-                                    <CheckBox x:Name="ScopeEnabledCheck" Content="Visible" IsChecked="True" VerticalAlignment="Center" Margin="8,0" />
-                                    <ComboBox x:Name="ScopeCouplingCombo" SelectedIndex="0" Width="65"><ComboBoxItem Content="DC" /><ComboBoxItem Content="AC" /><ComboBoxItem Content="GND" /></ComboBox>
-                                    <ComboBox x:Name="ScopeProbeCombo" SelectedIndex="1" SelectionChanged="OnScopeProbeDefaults" Width="65" Margin="5,0"><ComboBoxItem Content="×1" /><ComboBoxItem Content="×10" /></ComboBox>
-                                    <TextBlock Text=" V/div " VerticalAlignment="Center" /><TextBox x:Name="ScopeVoltsBox" Text="1" Width="65" />
-                                    <TextBlock Text=" Pos (V) " VerticalAlignment="Center" /><TextBox x:Name="ScopePositionBox" Text="0" Width="65" />
-                                </WrapPanel>
-                                <Expander Header="Actual input loading / receiver bandwidth / noise / ADC" Margin="0,5"><StackPanel>
+
+                                        <TextBlock Text="Run uses the global clock step. Acquire starts a new run using Acquire step and the requested timebase. A one-second step at pace 0.001 needs 1,000 wall seconds per step; pacing is not the integration step." Style="{StaticResource LabHint}" Margin="0,7" />
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Measure"><StackPanel Margin="10">
+                                <StackPanel>
+                                    <WrapPanel><TextBlock Text="A (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorABox" Text="0" Width="100" Margin="0,0,8,0" /><TextBlock Text="B (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorBBox" Text="0.001" Width="100" /></WrapPanel>
+                                    <WrapPanel Margin="0,6"><Button Content="Measure selected CH" Click="OnMeasureScopeCursors" Margin="0,0,5,0" /><Button Content="Use captured span" Click="OnScopeCursorSpan" Margin="0,0,5,0" /><Button Content="Export captured frame (.zip)" Click="OnExportScopeCapture" /></WrapPanel>
+                                    <TextBlock x:Name="ScopeCursorReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                                    <TextBlock Text="Cursor times are seconds relative to trigger, constrained to captured samples. Mean/RMS/AC RMS integrate piecewise-linear receiver samples with time weighting, unlike the sample-weighted headline statistics. 1/|Δt| is a cursor interval reciprocal, not automatically a signal frequency. Export includes all captured channels, window measurements and acquisition-time settings; it does not export unsaved editor fields or a reproducible circuit model. Cursor positions are session-only numerical controls, not draggable chart handles." Style="{StaticResource LabHint}" Margin="0,6" />
+                                </StackPanel>
+
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Receiver"><StackPanel Margin="10">
+                                <StackPanel>
                                     <TextBlock Text="Input-referred resistance (Ω) — actual circuit load" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeInputResistanceBox" Text="10000000" />
                                     <TextBlock Text="Input-referred capacitance (F; 0 removes C)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeInputCapacitanceBox" Text="15e-12" />
                                     <TextBlock Text="Receiver one-pole −3 dB bandwidth (Hz; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeBandwidthBox" Text="0" />
@@ -811,12 +864,14 @@
                                     <TextBlock Text="ADC resolution (0: disabled; 2–24 bits)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeAdcBitsBox" Text="0" />
                                     <TextBlock Text="ADC input-referred ± rail (V; independent of V/div)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeAdcRangeBox" Text="10" />
                                     <TextBlock Text="R/C load the circuit even with trace hidden. One-pole signal filtering, then receiver noise and clipping/quantization act before trigger/statistics; they do not inject a source into the circuit. Noise uses interpolated uniform knots, not calibrated thermal noise. Selecting ×1/×10 resets R/C fields to their generic input-referred defaults. Bandwidth is a user-defined one-pole receiver approximation, not calibrated probe compensation or a brick-wall anti-alias filter. Each record starts at equilibrium with its first input sample; use pre-roll for settling. Require at least 20 samples per bandwidth period. ADC gain error is not modelled." Style="{StaticResource LabHint}" Margin="0,7" />
-                                </StackPanel></Expander>
-                                <WrapPanel Margin="0,5"><Button Content="Attach tip" Tag="p" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Attach ground" Tag="g" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Unplug tip" Tag="p" Click="OnUnplugScopeTip" Margin="0,0,5,0" /><Button Content="Unplug ground" Tag="g" Click="OnUnplugScopeTip" /></WrapPanel>
-                                <TextBlock x:Name="ScopeContactNote" Style="{StaticResource LabHint}" />
-                                <CheckBox x:Name="ScopeBondCheck" Content="Explicitly bond shared scope common to the circuit reference" Margin="0,7" />
-                                <TextBlock Text="CAUTION: all FOUR ground clips are electrically COMMON and can short two circuit nodes. No hidden earth bond. ×1: estimated 1 MΩ ∥ 100 pF; ×10: 10 MΩ ∥ 15 pF (input-referred). AC uses a real estimated 10 nF series coupling capacitor. Visible OFF does not remove connected probe loading. Chart vertical axis is divisions; voltages/statistics are input-referred." Style="{StaticResource LabHint}" />
-                                <TextBlock Text="Shared-clock simulated acquisitions, not hardware measurements. Single holds one qualifying frame without stopping the circuit; Normal waits for an edge; Auto can show an untriggered frame. Existing source frequency and work-budget limits apply. PSU integration is quasi-static regulation, not internal control-loop dynamics." Style="{StaticResource LabHint}" Margin="0,5,0,0" />
+                                </StackPanel>
+
+                                    </StackPanel></TabItem>
+                                </TabControl>
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Content="Apply settings" Click="OnApplyScope" />
+                                    <Button Content="Apply + acquire" Click="OnAcquireScope" ToolTip="Starts a fresh shared-clock run using the acquisition settings" />
+                                </WrapPanel>
                             </StackPanel></Border>
                         </ScrollViewer>
                         <ScrollViewer x:Name="GeneratorEditorPanel" Visibility="Collapsed" Width="330" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"

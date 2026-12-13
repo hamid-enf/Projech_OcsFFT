@@ -41,6 +41,13 @@ namespace Enf.OcsFFT.Core
             continuous.Play(); continuous.Advance(2); continuous.Stop(); double stopped=continuous.Time; continuous.Advance(4);
             SelfTestHost.Check(stopped>paused&&continuous.Time==stopped&&continuous.State==SimulationRunState.Stopped,
                 "bench Play: continuous session resumes and explicitly stops without completing at record duration");
+            var secondsPlan=BenchTransientPlan.Create(graph,elements,null,null,supply,null,1,.0001,1024);
+            var secondsSession=secondsPlan.StartSession(true); secondsSession.Play(); secondsSession.Advance(2);
+            SelfTestHost.Check(secondsSession.State==SimulationRunState.Running&&secondsSession.Time==2&&secondsSession.AcceptedSteps==2,
+                "bench Play: one-second continuous physics steps are independent of shorter record duration",secondsSession.FailureDetail);
+            var secondsFrame=BenchScopeAcquisition.FromTransient(scope,secondsSession.Snapshot(),true,true);
+            SelfTestHost.Check(secondsFrame.Ok&&Math.Abs(secondsFrame.Traces[0].Mean-5)<.001,
+                "bench Play: actual one-second PSU trajectory reaches the live scope as 5 V DC",secondsFrame.Status);
             // A second, disconnected circuit output must not be silently tied to
             // the first. Selecting a datum changes flags only, never net count.
             var n2=DcSupplyNetwork.Terminal(2,false); graph.AddNet(n2,false);

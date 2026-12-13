@@ -1,3 +1,21 @@
+# Current checkpoint — live scope volts, coarse-clock pacing and control layout
+
+Owner result before patch: 5663 passed / 0 failed; Circuit Laboratory 80/369
+core cases, 289 core + 7 external skipped, not master coverage.
+Default pace changes from .001 to 1 sim s/wall s, with explicit next-step wait
+readout. Native scope now plots actual receiver volts; auto range and Core fit
+include electrical zero. Optional live Auto window uses real buffered samples
+during warm-up and coarse stepping, without weakening receiver/source guards.
+Physical display labels per-channel zero/mean/RMS and actual captured time span.
+Controls reorganized into task tabs with labelled channel grid and wider dock.
+Registered ScopeLiveDisplayTests and one-second continuous PSU/scope regression;
+none executed by the agent. Source checks only, no build/tests/CI/static_checks.py.
+Windows runtime and visuals remain unverified; isolated domains and 10k useful
+production-line delivery floor remain incomplete. See latest section of
+BENCH_REFERENCE_AND_PANEL_TRIAGE.md for semantics and limits.
+
+## Previous checkpoint
+
 # Current checkpoint — instrument-only reference and panel interaction
 
 Owner scoped result before this patch: 5650 passed / 0 failed; 80/369 core

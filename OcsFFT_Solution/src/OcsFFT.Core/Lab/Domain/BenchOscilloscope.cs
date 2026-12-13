@@ -167,8 +167,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(var trace in LastFrame.Traces)
             {
                 var s=Channel(trace.Channel).Settings;
-                double mid=trace.Minimum/2+trace.Maximum/2;
-                double division=Math.Max(.001,Math.Max((trace.Maximum-trace.Minimum)*1.25/8,Math.Abs(mid)*.01));
+                // Include electrical zero: a DC supply must not be zoomed into
+                // a flat line at the centre with its reference far off screen.
+                double low=Math.Min(0,trace.Minimum),high=Math.Max(0,trace.Maximum);
+                double mid=low/2+high/2;
+                double division=Math.Max(.001,(high-low)*1.25/8);
                 proposed.Add(trace.Channel,s.WithDisplay(division,-mid));
             }
             foreach(var entry in proposed) Channel(entry.Key).Configure(entry.Value);

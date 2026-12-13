@@ -91,3 +91,63 @@ remains. Do not interpret rejection as support for floating-domain analysis.
 This follow-up is partial: it does not meet the requested 10,000 useful
 production-line delivery floor or complete isolated-ground support. No build,
 CI, executable test or static_checks.py was run by the agent.
+
+## Follow-up: owner reports 5663/0, coarse-step pacing and voltage semantics
+
+Owner evidence before these edits: 5663 passed, zero failed, Circuit Laboratory
+80/369 core cases; 289 core and 7 external skipped. This is not master coverage
+or evidence for the changes described below.
+
+### Identified causes
+
+* The default global pacing was 0.001 simulation seconds per wall second. A
+  one-second integration step therefore waited 1000 wall seconds. This was not
+  a prohibition on a one-second DC timestep. Default pace is now 1, and an idle
+  running timer reports the wall-time countdown to the next accepted-step
+  attempt. Existing explicitly entered slow pacing remains respected.
+* Live fitting centred a 5 V constant trace using a -5 V position. The native
+  chart plotted normalized divisions, so a centre-line zero tick could be
+  mistaken for 0 V despite correct mean/RMS. The native chart now plots receiver
+  volts directly against a shared voltage axis. Auto range includes electrical
+  zero and all captured traces. Manual range uses the selected captured channel
+  (first captured channel fallback); its V/div/position define the shared range.
+* A fixed 5 ms window cannot contain two one-second samples. The optional live
+  Auto window now expands for a coarse clock and uses the available warm-up
+  span. Only existing accepted samples are selected: no synthetic endpoints,
+  source resampling, fake solver advances or relaxed receiver guards.
+
+Normal and Single retain exact trigger-window rules. Fixed-window API callers
+retain prior defaults. Frame status records the effective live-window duration
+and sample count; captured acquisition settings remain the requested settings.
+Both renderers use the actual captured horizontal span. Native vertical ticks
+are volts; the physical instrument retains per-channel graticule scaling and
+now labels each channel's zero reference, mean voltage, and RMS. Core fitting
+includes zero as well as the signal and preserves immutable captured samples.
+A constant 5 V signal should have mean/RMS approximately 5 V and Vpp approximately
+zero; a flat trace does not itself indicate 0 V.
+
+### Controls and layout
+
+The scope opens at a wider dock size and gets a larger floating-window default.
+The chart is taller, with Run/Pause/Reset/Hold/Fit controls above it. Controls are
+grouped into Channel, Time/trigger, Measure, and Receiver tabs. Channel/coupling/
+probe and manual scaling use labelled grid cells. Long electrical cautions and
+reference bonding are collapsed into a dedicated expander. Run uses existing
+global integration settings; Apply+acquire explicitly applies editor fields and
+starts a fresh trajectory. Live fitting no longer rewrites editor fields every
+frame, so typing into channel settings is not repeatedly interrupted.
+
+### Source-only review and registered cases
+
+Added ScopeLiveDisplayTests through BenchScopeInstrumentTests, covering coarse
+millisecond/second DC samples, immutable values, zero-inclusive positive/negative/
+zero fitting, warm-up, fixed-window and trigger-mode preservation, and receiver
+noise/bandwidth refusal. BenchReferenceTests also includes an actual continuous
+PSU session with one-second steps and its scope frame. These are authored tests,
+not agent-executed results. Source syntax, XML/unique names, member/assignment and
+whitespace checks are not a Windows build or visual validation.
+
+No build, CI, executable test or static_checks.py run was performed. Final
+Windows interaction/appearance remains unverified. Multi-isolated-domain solving
+and the requested 10,000 useful production-line delivery floor remain unmet;
+these focused corrections must not be reported as completion of that scope.

@@ -177,7 +177,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(input.Length!=run.Time.Length) return Array.Empty<double>();
             return ScopeReceiver.Process(channel.Settings,run.Time,input);
         }
-        public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false)
+        public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false,bool followLiveWindow=false)
         {
             if(run==null||!run.Ok) return new ScopeFrame("ACQUISITION FAILED: "+(run==null?"no circuit run":run.FailureDetail));
             if(!scope.HasReturn) return new ScopeFrame("NO RETURN: scope clips are common; connect a return before acquiring.");
@@ -205,8 +205,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(samples.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
                 received.Add(c.Number,samples);
             }
-            double window=10*scope.Settings.SecondsPerDivision,pre=window*scope.Settings.PretriggerFraction;
-            double start=run.Time[0],end=run.Time[run.Time.Length-1],trigger=start+pre; bool triggered=false;
+            double nominalWindow=10*scope.Settings.SecondsPerDivision;
+            double start=run.Time[0],end=run.Time[run.Time.Length-1];
+            // Live Auto may show the accepted samples during warm-up or on a
+            // coarse clock. Never invent intermediate samples or relax receiver
+            // sampling guards; Normal/Single retain their exact trigger window.
+            bool rolling=latest&&followLiveWindow&&scope.Settings.Mode==ScopeTriggerMode.Auto;
+            double window=rolling?Math.Min(end-start,Math.Max(nominalWindow,maximumStep*10)):nominalWindow;
+            double pre=window*scope.Settings.PretriggerFraction;
+            double trigger=start+pre; bool triggered=false;
             if(latest) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
             double[] source; if(!received.TryGetValue(triggerChannel.Number,out source)) source=Array.Empty<double>();
@@ -237,6 +244,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":triggered
                 ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
                 :"SIMULATED · AUTO / no edge · frame held";
+            if(rolling) status+=" · LIVE window "+window.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s · "+time.Length+" accepted samples";
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
                 if(c.Settings.ReceiverBandwidthHz>0) status+=" · CH"+c.Number+" one-pole BW "+c.Settings.ReceiverBandwidthHz.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" Hz";

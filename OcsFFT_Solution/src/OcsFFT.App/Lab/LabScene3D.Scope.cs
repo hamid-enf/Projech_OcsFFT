@@ -93,11 +93,12 @@ namespace Enf.OcsFFT.App.Lab
                 var frame=Scope.LastFrame;
                 ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
                     16,Brushes.LightSteelBlue,new Point(28,7));
-                ScopeScreenText(dc,Scope.Settings.SecondsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),
+                double displaySpan=frame!=null&&frame.Ok?frame.TimeSpan[frame.TimeSpan.Length-1]-frame.TimeSpan[0]:10*Scope.Settings.SecondsPerDivision;
+                ScopeScreenText(dc,(displaySpan/10).ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),
                     14,Brushes.LightSteelBlue,new Point(430,9));
                 if(frame!=null&&frame.Ok)
                 {
-                    var time=frame.TimeSpan; double left=-Scope.Settings.PretriggerFraction*10*Scope.Settings.SecondsPerDivision,span=10*Scope.Settings.SecondsPerDivision;
+                    var time=frame.TimeSpan; double left=time[0],span=time[time.Length-1]-time[0];
                     dc.PushClip(new RectangleGeometry(new Rect(28,36,580,272)));
                     foreach(var trace in frame.Traces)
                     {
@@ -106,6 +107,17 @@ namespace Enf.OcsFFT.App.Lab
                         // Min/max envelope per texture column preserves narrow
                         // peaks without allocating tens of thousands of drawing objects.
                         double Y(double v) { return 172-34*Math.Max(-1000,Math.Min(1000,(v+c.Settings.PositionVolts)/c.Settings.VoltsPerDivision)); }
+                        double zeroY=Y(0);
+                        if(zeroY>=38&&zeroY<=305)
+                        {
+                            var referencePen=new Pen(new SolidColorBrush(SupplyColours[trace.Channel-1]),.8) { DashStyle=DashStyles.Dash };
+                            dc.DrawLine(referencePen,new Point(28,zeroY),new Point(608,zeroY));
+                            ScopeScreenText(dc,"CH"+trace.Channel+" 0 V",13,new SolidColorBrush(SupplyColours[trace.Channel-1]),new Point(32,Math.Clamp(zeroY-17,37,288)));
+                        }
+                        double meanY=Y(trace.Mean);
+                        if(meanY>=38&&meanY<=305)
+                            ScopeScreenText(dc,"CH"+trace.Channel+" "+trace.Mean.ToString("G5",CultureInfo.InvariantCulture)+" V mean",16,
+                                new SolidColorBrush(SupplyColours[trace.Channel-1]),new Point(390,Math.Clamp(meanY-23,38,282)));
                         Point? previous=null;
                         for(int first=0;first<time.Length;)
                         {
@@ -121,8 +133,14 @@ namespace Enf.OcsFFT.App.Lab
                     }
                     dc.Pop();
                 }
-                for(int i=1;i<=4;i++) ScopeScreenText(dc,"CH"+i+" "+Scope.Channel(i).Settings.VoltsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+"V/div",
-                    14,new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,326));
+                for(int i=1;i<=4;i++)
+                {
+                    string legend="CH"+i+" "+Scope.Channel(i).Settings.VoltsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+" V/div";
+                    ScopeScreenText(dc,legend,14,new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,318));
+                    if(frame!=null&&frame.Ok) foreach(var trace in frame.Traces) if(trace.Channel==i)
+                        ScopeScreenText(dc,"RMS "+trace.Rms.ToString("G4",CultureInfo.InvariantCulture)+" V",13,
+                            new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,338));
+                }
             }
             var brush=new DrawingBrush(drawing); brush.Freeze();
             var material=new EmissiveMaterial(brush); material.Freeze();

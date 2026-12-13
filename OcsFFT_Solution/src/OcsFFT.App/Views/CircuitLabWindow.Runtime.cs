@@ -123,7 +123,15 @@ namespace Enf.OcsFFT.App.Views
             _runtimeRequested=session.IsContinuous?requested:Math.Min(session.EndSeconds,requested); _runtimeLastWall=wall;
             int count=(int)Math.Min(_runtimeBatch,Math.Max(0,Math.Floor((_runtimeRequested-session.Time)/session.StepSeconds+1e-9)));
             if(!session.IsContinuous&&_runtimeRequested>=session.EndSeconds&&session.Time<session.EndSeconds) count=Math.Max(1,count);
-            if(count==0) return;
+            if(count==0)
+            {
+                double wait=Math.Max(0,session.Time+session.StepSeconds-_runtimeRequested)/_runtimeRate;
+                RuntimeClockText.Text="RUNNING · t = "+session.Time.ToString("G9",CultureInfo.InvariantCulture)
+                    +" s · next solved step in "+wait.ToString("F1",CultureInfo.InvariantCulture)
+                    +" wall s · step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)
+                    +" s / pace "+_runtimeRate.ToString("G5",CultureInfo.InvariantCulture)+" sim s/wall s";
+                return;
+            }
             _runtimeBusy=true;
             try
             {
