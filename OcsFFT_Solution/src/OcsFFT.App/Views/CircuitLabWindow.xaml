@@ -197,6 +197,7 @@
                             <TextBlock x:Name="ThermalReadbackText" Text="No thermal trajectory yet." TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#8DC6DB" />
                             <Button Content="Junction / RGB channel parameters…" Click="OnConfigureJunctionExtension" Margin="0,8,0,0" />
                             <Button Content="RGB accepted endpoint / retained trace…" Click="OnShowRgbTrace" Margin="0,6,0,0" />
+                            <Button Content="Magnetic assembly accepted endpoint…" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
                             <Button Content="Configure selected passive model…" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />
                             <Button Content="Delete selected component  ·  Del"
                                     Margin="0,9,0,0" MinHeight="30"

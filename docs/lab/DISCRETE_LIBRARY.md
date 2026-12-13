@@ -181,3 +181,52 @@ The display's 20 mA reference is not a safe current rating. Spectrum, colorimetr
 white balance, luminous flux, optical power, shared junction heating, diffusion
 charge and recovery are unavailable. PIN/recovery and coupled/common-mode/
 multiwinding magnetics still require separate actual implementations.
+
+## Shared-core magnetic assemblies (schema 31)
+
+The coupled-inductor, common-mode-choke and three-winding educational entries
+have four/six actual terminals, ordered w1.dot/w1.end, w2.dot/w2.end, optionally
+w3.dot/w3.end. Their complete inline footprint, core yokes, multiple copper
+windings, lead-root connections and dot markers follow the declared package.
+Insertion checks every lead, all occupied holes and the whole package envelope.
+Reversing the secondary convention changes mutual signs and the rendered coil
+end connections without renaming document pin identities.
+
+The constitutive matrix is Lij = Lprimary*ri*rj*k*si*sj off diagonal, and
+Lii = Lprimary*ri^2. It is a rank-one shared magnetizing term plus strictly
+positive diagonal leakage (0 <= k <= .9999). Secondary ratios share one explicit
+coefficient. No ideal k=1 regularization or independent-inductor substitution is
+performed. Each winding DCR is an actual resistor on a private derived node;
+physical user nets are not mutated. Complete-group/marker/DCR checks refuse
+partial or altered assemblies. The standard passive compilation stage is
+required before solving these marked primitives.
+
+BE/TR MNA adds cross-current companion terms, including mutual history. AC adds
+signed off-diagonal j*omega*M terms. DC retains the existing solver's declared
+inductor-short representation, not an invented transformer DC voltage ratio.
+The transient energy total uses the complete shared quadratic field energy,
+not the sum of independent self-inductor energies. Per-winding branch storage
+readouts split shared energy equally ONLY for aggregate bookkeeping; local
+winding work defects include reversible interwinding transfer and must not be
+misread as independent losses. DCR dissipation remains in the resistor ledger.
+
+Dedicated configuration exposes primary L, k, turns ratio, winding DCR and dot
+orientation, with explicit imposed current/derivative, full impedance matrix,
+isolated loaded-secondary fixture and open/short frequency comparisons. The
+load fixture includes secondary-to-secondary mutual terms and uses RMS phasors.
+Null secondary loads are open; zero loads are external shorts, with DCR retained.
+None of these previews connects sources/loads to the bench or advances time.
+
+The right dock shows/exports immutable accepted winding currents, inductive and
+copper voltage drops, flux linkage, shared field energy and copper power. A
+single-step witness is available only when two retained publications bracket
+exactly one accepted step without a law boundary. It checks integrated flux and
+the method-specific endpoint-power quadrature identity. BE defect is
+0.5*deltaI^T*L*deltaI; TR endpoint-power defect is dt/4*sum(deltaI*deltaV), NOT
+generally zero. Neither numerical quantity is core heat or physical loss.
+
+These are linear educational equivalents, not manufacturer-qualified cores or
+chokes. Saturation, hysteresis, frequency-dependent core loss, interwinding
+capacitance, shared thermal evolution, material geometry calibration, insulation
+withstand and mains safety remain unavailable. Common-mode versus differential
+response depends on external current directions, not the selected family label.

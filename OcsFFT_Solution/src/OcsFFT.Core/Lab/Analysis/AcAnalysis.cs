@@ -246,6 +246,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                 }
             }
+            MagneticWinding.StampAc(elements,sys,frequencyHz);
             return sys;
         }
 

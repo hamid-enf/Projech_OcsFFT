@@ -233,9 +233,10 @@ namespace Enf.OcsFFT.App.Views
                 PreviewLine(cx+w*.28,cy-h*.45,cx+w*.28,cy+h*.45,Brushes.LightGray,Math.Max(2,w*.06));
             if(profile?.Polarized==true&&!template.IsDiode)
                 PreviewLabel(cx-w*.35,cy-h*.35,"+",Brushes.Black);
-            if(template.Pins.Count==4)
+            if(template.Pins.Count>2)
             {
-                for(int i=0;i<4;i++) PreviewLabel(cx+((double)i/3-.5)*pitch-12,164,new[]{"R","COM","G","B"}[i],Brushes.Gainsboro);
+                for(int i=0;i<template.Pins.Count;i++) PreviewLabel(cx+((double)i/(template.Pins.Count-1)-.5)*pitch-12,164,
+                    MagneticAssemblyModel.IsDefinition(template.Definition.Value)?(i/2+1)+(i%2==0?"•":"−"):new[]{"R","COM","G","B"}[i],Brushes.Gainsboro);
             }
             else
             {

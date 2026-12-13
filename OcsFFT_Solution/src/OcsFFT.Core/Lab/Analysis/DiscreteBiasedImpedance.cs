@@ -25,6 +25,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(template==null||template.IsSource||value?.Primary==null)
                 throw new ArgumentException("Choose a configured discrete model, not an independent source.");
+            if(value.Magnetic!=null) throw new ArgumentException("A multiwinding impedance needs the full magnetic matrix and explicit load topology, not a scalar storage tangent.");
             if(!double.IsFinite(state)||!double.IsFinite(ambient)||ambient< -73.15||ambient>226.85)
                 throw new ArgumentException("Explicit state and ambient in 200..500 K numeric budget are required; these are not device ratings.");
             if(!double.IsFinite(minimumFrequency)||!double.IsFinite(maximumFrequency)||minimumFrequency<=0||minimumFrequency>=maximumFrequency||maximumFrequency>1e9)

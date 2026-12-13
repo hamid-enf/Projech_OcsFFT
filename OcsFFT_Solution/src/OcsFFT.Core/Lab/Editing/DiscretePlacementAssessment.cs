@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             var issues=new List<DiscretePlacementIssue>();
             var component=graph?.Component(owner);
-            if(component==null||(component.Pins.Count!=2&&!RgbLedModel.IsDefinition(component.Definition.Value)))
+            if(component==null||(component.Pins.Count!=2&&!RgbLedModel.IsDefinition(component.Definition.Value)&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)))
             {
                 issues.Add(new DiscretePlacementIssue(DiscretePlacementIssueKind.InvalidComponent,"A supported two-terminal component is required.","Choose a supported two-terminal model; multiple windings need their own electrical topology."));
                 Issues=issues.AsReadOnly(); Summary=issues[0].Detail; return;
@@ -57,13 +57,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 issues.Add(new DiscretePlacementIssue(DiscretePlacementIssueKind.MissingBoard,"No selected physical board exists.","Add/select a physical board before inserting through-hole leads."));
                 Issues=issues.AsReadOnly(); Summary=issues[0].Detail; return;
             }
-            if(component.Pins.Count==4)
+            if(component.Pins.Count>2)
             {
                 bool found=BreadboardInsertion.FindFreePlacement(graph,placements,workspace,seats,owner,boardId,out var inline,values:values);
                 CompatibleHolePairCount=found?1:0; FreeHolePairCount=found?1:0;
                 if(!found) issues.Add(new DiscretePlacementIssue(DiscretePlacementIssueKind.NoFreePlan,
-                    "No complete four-terminal inline insertion is available.","Free four independent strips and a package-sized envelope; endpoint-only availability is insufficient."));
-                Summary=found?"Complete four-lead insertion found; all interior pins checked.":issues[issues.Count-1].Detail;
+                    "No complete multi-terminal inline insertion is available.","Free four independent strips and a package-sized envelope; endpoint-only availability is insufficient."));
+                Summary=found?"Complete multi-lead insertion found; all interior pins checked.":issues[issues.Count-1].Detail;
                 Issues=issues.AsReadOnly(); return;
             }
             var holes=new List<BreadboardContactLocation>();

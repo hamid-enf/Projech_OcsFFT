@@ -55,8 +55,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             EvidenceTitle=SourceBound?(Modified?"اطلاعات منبع با مدل الکتریکی ویرایش‌شده":"اطلاعات منبع، اظهارشده توسط کاربر"):"مدل آموزشی عمومی؛ بدون شمارهٔ سازنده";
             Summary=profile?.Description??"مدل پارامتریک دوپایه با مقادیر قابل تنظیم؛ محدودهٔ اعتبار باید جداگانه بررسی شود.";
             bool polarized=profile?.Polarized==true||template.Definition.Value=="capacitor.electrolytic.generic";
-            Polarity=value.Junction?.Rgb!=null?(value.Junction.Rgb.CommonAnode?"چهار پایه: قرمز، آند مشترک، سبز، آبی":"چهار پایه: قرمز، کاتد مشترک، سبز، آبی"):value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
-            ModelContract=value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
+            Polarity=value.Magnetic!=null?"هر سیم‌پیچ: پایهٔ نقطه‌دار و انتهای مستقل؛ علامت کوپل طبق جهت انتخاب‌شده":value.Junction?.Rgb!=null?(value.Junction.Rgb.CommonAnode?"چهار پایه: قرمز، آند مشترک، سبز، آبی":"چهار پایه: قرمز، کاتد مشترک، سبز، آبی"):value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
+            ModelContract=value.Magnetic!=null?value.Magnetic.Describe():value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
             Identity(template,value);
             Geometry(template);
             Terminals(template);
@@ -71,10 +71,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 rows.Add(new DiscretePropertyRow("حد اعتبار","بایاس معکوس تا صفر","V",value.Junction.Depletion.Describe(),DiscretePropertyState.Warning));
                 _sections.Add(new DiscretePropertySection("ذخیرهٔ بار ناحیهٔ تهی",rows));
             }
+            else if(value.Magnetic!=null) Magnetic(value);
             else Passive(value);
             Ratings(template,value,family);
             if(SourceBound) Sources(value);
             Sections=new ReadOnlyCollection<DiscretePropertySection>(_sections);
+        }
+        private void Magnetic(PartValue value)
+        {
+            var model=value.Magnetic;
+            var rows=new List<DiscretePropertyRow>();
+            rows.Add(Row("تعداد سیم‌پیچ",model.WindingCount.ToString(CultureInfo.InvariantCulture),"","هر سیم‌پیچ دو ترمینال مستقل دارد؛ پایهٔ برگشت مشترک ساخته نمی‌شود."));
+            rows.Add(Row("اندوکتانس اولیه",N(value.Primary.Typ),"H","اندوکتانس خودی سیم‌پیچ اول، نه اندوکتانس مد مشترک کل پورت"));
+            rows.Add(Row("ضریب کوپل",N(model.Coupling.Typ),"1","کمتر از یک؛ نشتی مثبت برای ماتریس انرژی مثبت"));
+            rows.Add(Row("نسبت دور",N(model.TurnsRatio.Typ),"1","نسبت هر ثانویه به اولیه"));
+            rows.Add(Row("مقاومت هر سیم‌پیچ",N(model.WindingResistance.Typ),"ohm","شاخهٔ مقاومتی صریح؛ توان آن جدا از انرژی هسته حساب می‌شود."));
+            rows.Add(Row("جهت ثانویه",model.ReverseSecondary?"معکوس":"هم‌جهت","","علامت جمله‌های متقابل مطابق قرارداد نقطه است."));
+            for(int i=0;i<model.WindingCount;i++)
+                for(int j=0;j<model.WindingCount;j++)
+                    rows.Add(Row("L["+(i+1)+","+(j+1)+"]",N(model.Inductance(value.Primary.Typ,i,j)),"H","ماتریس کامل متقارنِ اندوکتانس خودی و متقابل"));
+            rows.Add(Row("انرژی میدان","مشترک میان سیم‌پیچ‌ها","J","برای محاسبهٔ انرژی، جریان همهٔ سیم‌پیچ‌ها لازم است؛ انرژی سلف‌های مستقل جایگزین آن نیست."));
+            rows.Add(Missing("اشباع و پسماند","این مدل خطی و برگشت‌پذیر است؛ نام هسته قانون اشباع یا تلفات نمی‌سازد."));
+            rows.Add(Missing("تلفات هسته","فقط مقاومت صریح مس مدل شده است؛ تلفات فرکانسی هسته موجود نیست."));
+            rows.Add(Missing("عایق و ایمنی","جدایی گالوانیکی گراف، گواه ولتاژ عایقی یا ایمنی برق شهر نیست."));
+            rows.Add(Missing("خازن بین سیم‌پیچ‌ها","مدل صریح فرکانس بالای سیم‌پیچ و تشدید انگلی موجود نیست."));
+            Section("مجموعهٔ مغناطیسی چندسیم‌پیچه",rows);
         }
         private void Rgb(PartValue value)
         {
@@ -134,7 +155,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 rows.Add(Row("پایهٔ "+pin.Number.ToString(CultureInfo.InvariantCulture),pin.Name,"",pin.Type.ToString(),DiscretePropertyState.Declared));
             }
             rows.Add(Row("تعداد ترمینال",template.Pins.Count.ToString(CultureInfo.InvariantCulture),"","توپولوژی چندسیم‌پیچه با ظاهر یک قطعهٔ دوپایه جایگزین نمی‌شود.",DiscretePropertyState.Declared));
-            rows.Add(Row("نوع اتصال فیزیکی",template.Footprint.IsSmdCarrier?"قطعهٔ سطحی روی مبدل پایه‌دارِ صریح":(template.Pins.Count==4?"چهار پایه؛ نیازمند چهار سوراخ و نوار مسی مستقل":"پایه‌دار؛ نیازمند جفت سوراخ سازگار"),"","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
+            rows.Add(Row("نوع اتصال فیزیکی",template.Footprint.IsSmdCarrier?"قطعهٔ سطحی روی مبدل پایه‌دارِ صریح":(template.Pins.Count>2?"چندپایه؛ نیازمند همهٔ سوراخ‌ها و نوارهای مسی مستقل":"پایه‌دار؛ نیازمند جفت سوراخ سازگار"),"","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
             Section("ترمینال‌های واقعی مدل",rows);
         }
         private void Geometry(PartTemplate template)

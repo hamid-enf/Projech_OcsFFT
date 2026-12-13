@@ -33,9 +33,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 var primary=ParameterSpec.Exact(value.Primary.Name,value.Primary.Unit,commonPrimary.Value,
                     new Provenance(SourceKind.UserDefined,"Explicit common primary for library comparison only; circuit is unchanged"));
-                value=new PartValue(primary,value.Source,value.SeriesResistance,value.Passive);
+                value=new PartValue(primary,value.Source,value.SeriesResistance,value.Passive,magnetic:value.Magnetic);
             }
             Primary=N(value.Primary.Typ)+" "+value.Primary.Unit;
+            if(value.Magnetic!=null)
+            {
+                SeriesResistance=N(value.Magnetic.WindingResistance.Typ); SeriesInductance="shared matrix";
+                ShuntCapacitance="not modelled"; ShuntResistance="not modelled"; ImpedanceMagnitude="load dependent"; ImpedancePhase="load dependent";
+                Status=value.Magnetic.Describe(); return;
+            }
             if(template.IsDiode)
             {
                 SeriesResistance=value.SeriesResistance==null?"—":N(value.SeriesResistance.Typ);

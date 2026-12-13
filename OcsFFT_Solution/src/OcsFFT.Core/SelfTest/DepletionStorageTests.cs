@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
         {
             foreach(var profile in DiscreteLibraryProfiles.All)
             {
-                if(profile.IsDiode||profile.Family==DiscreteFamily.Resistor) continue;
+                if(profile.IsDiode||profile.Family==DiscreteFamily.Resistor||MagneticAssemblyModel.IsDefinition(profile.DefinitionId)) continue;
                 var template=PartLibrary.Find(new ComponentDefinitionId(profile.DefinitionId));
                 var value=template.NewValue();
                 var law=value.Passive.NonlinearStorage;

@@ -25,6 +25,11 @@ namespace Enf.OcsFFT.Core
                 var profile=DiscreteLibraryProfiles.Find(template.Definition.Value);
                 if(profile==null) continue;
                 SelfTestHost.Check(!profile.HasManufacturerOrderingCode&&profile.PartNumber==null,"generic physical technology is never relabeled as a manufacturer ordering code");
+                if(value.Magnetic!=null)
+                {
+                    SelfTestHost.Check(template.Pins.Count==value.Magnetic.WindingCount*2,"magnetic catalog keeps all independently connected winding ends");
+                    continue;
+                }
                 if(!template.IsDiode)
                 {
                     SelfTestHost.Check(value.Passive!=null&&value.Passive.Technology.Contains(profile.Technology),"new physical subtype carries its own explicit equivalent into placement");

@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(value?.Primary==null||value.Source!=null||value.Junction!=null)
                 throw new ArgumentException("Material curve needs an explicitly configured passive C/L model.");
+            if(value.Magnetic!=null) throw new ArgumentException("Shared magnetic energy needs all winding currents; a scalar storage curve is not the assembly model.");
             var model=value.Passive??IdealStorage(value.Primary);
             if(model.Kind!=ElementKind.Capacitor&&model.Kind!=ElementKind.Inductor)
                 throw new ArgumentException("Material curve is Q(V) for capacitors or flux(I) for inductors, not resistor self-heating.");

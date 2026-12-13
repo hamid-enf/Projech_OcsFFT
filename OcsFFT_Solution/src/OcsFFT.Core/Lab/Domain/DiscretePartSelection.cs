@@ -53,7 +53,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             text.Append("Body L×W×H: ").Append(Mm(f.BodyLengthM)).Append(" × ").Append(Mm(f.BodyWidthM)).Append(" × ").Append(Mm(f.BodyHeightM)).AppendLine(" mm");
             text.Append("Placement pin pitch: ").Append(Mm(f.PinPitchM)).Append(" mm; illustrative lead diameter: ").Append(Mm(f.LeadDiameterM)).AppendLine(" mm");
             text.AppendLine("These are declared generic geometry dimensions, not a manufacturer's toleranced mechanical envelope or guaranteed footprint. The same footprint drives body, leads and insertion checks.");
-            if(RgbLedModel.IsDefinition(template.Definition.Value))
+            if(MagneticAssemblyModel.IsDefinition(template.Definition.Value))
+            {
+                text.AppendLine(template.NewValue().Magnetic.Describe());
+                text.AppendLine("A scalar two-terminal impedance is not a complete multiwinding characteristic. The dedicated editor exposes the full winding matrix without assuming a hidden load.");
+            }
+            else if(RgbLedModel.IsDefinition(template.Definition.Value))
             {
                 text.AppendLine(template.NewValue().Junction.Rgb.Describe());
                 text.AppendLine("Independent branch models are compiled from all connected color/common nets, not the first pair of pins.");

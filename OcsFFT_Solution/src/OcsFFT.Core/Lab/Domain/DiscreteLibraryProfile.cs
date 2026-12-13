@@ -92,7 +92,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool symmetric=DefinitionId=="diode.tvs.bidirectional.educational";
             string first=IsDiode&&!symmetric?"anode":Polarized?"positive":"1";
             string second=IsDiode&&!symmetric?"cathode":Polarized?"negative":"2";
-            var pins=RgbLedModel.IsDefinition(DefinitionId)?new[] {
+            var magneticPins=new List<PinDefinition>();
+            if(MagneticAssemblyModel.IsDefinition(DefinitionId))
+            {
+                int count=DefinitionId=="inductor.three-winding.educational"?3:2;
+                for(int i=0;i<count*2;i++) magneticPins.Add(new PinDefinition("w"+(i/2+1)+(i%2==0?".dot":".end"),PinElectricalType.Passive,i+1));
+            }
+            var pins=magneticPins.Count>0?magneticPins.ToArray():RgbLedModel.IsDefinition(DefinitionId)?new[] {
                 new PinDefinition("red",PinElectricalType.Passive,1),new PinDefinition("common",PinElectricalType.Passive,2),
                 new PinDefinition("green",PinElectricalType.Passive,3),new PinDefinition("blue",PinElectricalType.Passive,4)}:
                 new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
@@ -107,7 +113,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             return Technology+"\n"+Description+"\n"+EvidenceLabel+"\n"+Limitations
                 +"\nPackage is an explicitly generic dimensional illustration, not an IEC/JEDEC qualification, manufacturer mechanical drawing or certified lead-form recommendation."
-                +"\nPolarity: "+(RgbLedModel.IsDefinition(DefinitionId)?"red / common / green / blue; polarity fixed by common-anode or common-cathode definition":Polarized||IsDiode?"pin 1 positive/anode, pin 2 negative/cathode":"non-polarized")
+                +"\nPolarity: "+(MagneticAssemblyModel.IsDefinition(DefinitionId)?"independent w1.dot/w1.end, w2.dot/w2.end and optional w3.dot/w3.end; configured mutual dot signs":RgbLedModel.IsDefinition(DefinitionId)?"red / common / green / blue; polarity fixed by common-anode or common-cathode definition":Polarized||IsDiode?"pin 1 positive/anode, pin 2 negative/cathode":"non-polarized")
                 +". A generic label must never be exported as an exact manufacturer ordering code.";
         }
         public override string ToString() { return Technology+" [generic]"; }

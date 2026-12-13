@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             plan=null;
             var component=graph.Component(owner);
             var template=PartLibrary.Resolve(component,values);
-            if(component.Pins.Count!=4||!RgbLedModel.IsDefinition(component.Definition.Value))
+            if(!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value))
                 return EditResult.Refused("Unsupported inline multi-terminal package.","Choose an implemented electrical topology.");
             foreach(var pin in component.Pins)
             {
@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     return EditResult.Refused("Legacy bb.* net cannot become a physical inline seat.","Disconnect legacy assignments first.");
             }
             double best=double.PositiveInfinity;
-            string rejection="No complete four-hole match near this drop.";
+            string rejection="No complete inline multi-lead match near this drop.";
             foreach(var board in workspace.Boards)
             {
                 board.WorldToLocal(proposed.X,proposed.Y,proposed.Z,out double x,out double y,out double z);
@@ -47,15 +47,15 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     { valid=false; rejection="Every inline pin must match a distinct real hole centre."; break; }
                     if(!strips.Add(board.ElectricalProfile.EffectiveStripId(contacts[i]))) shunts=true;
                     if(HoleOccupied(contacts[i],owner,seats,workspace,supply,generator,scope))
-                    { valid=false; rejection="An inline destination is occupied, including an interior color/common pin."; break; }
+                    { valid=false; rejection="An inline destination is occupied, including an interior lead."; break; }
                 }
                 if(!valid) continue;
                 plan=new BreadboardInsertionPlan {Component=owner,Board=board.Id,Placement=pose,
                     First=contacts[0],Second=contacts[contacts.Length-1],LeadContacts=contacts,ShuntsComponent=shunts};
                 best=distance;
             }
-            return plan==null?EditResult.Refused(rejection,"All four pins must fit, with independent color/common strips and a clear body envelope."):
-                EditResult.Done("All four physical inline leads fit; no two-pin substitution.");
+            return plan==null?EditResult.Refused(rejection,"All inline pins must fit, with independent color/common strips and a clear body envelope."):
+                EditResult.Done("All physical inline leads fit; no two-pin substitution.");
         }
         private static bool HoleOccupied(BreadboardContactLocation contact,ComponentInstanceId owner,BreadboardSeatMap seats,
             BreadboardWorkspace workspace,DcPowerSupply supply,SignalGenerator generator,BenchOscilloscope scope)

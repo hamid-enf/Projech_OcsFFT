@@ -51,7 +51,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         SmdShieldedCarrier = 22,
         SupercapModule = 23,
         RadialFilmCylinder = 24,
-        RgbLedRadial = 25
+        RgbLedRadial = 25,
+        MagneticAssembly = 26
     }
 
     /// <summary>
@@ -152,8 +153,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
             if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
             if (defaultValue == null) throw new ArgumentNullException(nameof(defaultValue));
-            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))))
-                throw new ArgumentException("Only two-terminal parts or the explicit four-pin RGB topology are supported", nameof(pins));
+            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))&&!(MagneticAssemblyModel.IsDefinition(definition.Value)&&pins.Count==(definition.Value=="inductor.three-winding.educational"?6:4))))
+                throw new ArgumentException("Only two-terminal parts, explicit four-pin RGB or complete four/six-pin magnetic assemblies are supported", nameof(pins));
             if (isDiode && diodeEmission == null)
                 throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));
 
@@ -188,6 +189,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public PartValue NewValue()
         {
             ParameterSpec primary = Copy(Default);
+            if(MagneticAssemblyModel.IsDefinition(Definition.Value)) return new PartValue(primary,magnetic:MagneticAssemblyModel.Educational(Definition.Value));
             if (IsDiode)
                 return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance),junction:DiscreteJunctionDefaults.For(Definition.Value));
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);

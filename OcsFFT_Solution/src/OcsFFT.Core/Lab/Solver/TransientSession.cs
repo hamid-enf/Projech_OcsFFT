@@ -521,7 +521,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double state=e.Kind==ElementKind.Capacitor?volts[e.Owner]:currents[e.Owner];
                 NonlinearStorageBinding storage;
                 _storageByPrimitive.TryGetValue(e.Owner,out storage);
-                energy+=storage==null?.5*e.Primary.Typ*state*state:storage.Model.Energy(e.Primary.Typ,state);
+                energy+=e.Magnetic!=null?MagneticWinding.SharedEnergy(e.Magnetic,id=>currents[id])/e.Magnetic.Model.WindingCount:
+                    storage==null?.5*e.Primary.Typ*state*state:storage.Model.Energy(e.Primary.Typ,state);
             }
             if(!double.IsFinite(energy)) throw new InvalidOperationException("Stored energy is nonfinite; no accepted state/time committed.");
             return energy;
@@ -542,7 +543,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     double state=element.Kind==ElementKind.Capacitor?voltage:current;
                     NonlinearStorageBinding binding;
-                    energy=_storageByPrimitive.TryGetValue(element.Owner,out binding)?binding.Model.Energy(element.Primary.Typ,state):.5*element.Primary.Typ*state*state;
+                    energy=element.Magnetic!=null?MagneticWinding.SharedEnergy(element.Magnetic,id=>currents[id])/element.Magnetic.Model.WindingCount:
+                        _storageByPrimitive.TryGetValue(element.Owner,out binding)?binding.Model.Energy(element.Primary.Typ,state):.5*element.Primary.Typ*state*state;
                 }
                 states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage,currentDetermined:!(time==0&&InitialState==TransientInitialState.UnenergizedStorage&&element.Kind==ElementKind.Capacitor),kind:element.Kind));
             }

@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec Primary;
         public PassiveModel Passive { get; }
         public JunctionExtension Junction { get; }
+        public MagneticAssemblyModel Magnetic { get; }
         public DiscreteSourceDefinition SourceDefinition { get; }
         /// <summary>V or I, for a source. Null for a passive part.</summary>
         public ParameterSpec Source;
@@ -48,8 +49,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec SeriesResistance;
 
         public PartValue(ParameterSpec primary, ParameterSpec source = null,
-                         ParameterSpec seriesResistance = null, PassiveModel passive = null,DiscreteSourceDefinition sourceDefinition=null,JunctionExtension junction=null)
+                         ParameterSpec seriesResistance = null, PassiveModel passive = null,DiscreteSourceDefinition sourceDefinition=null,JunctionExtension junction=null,MagneticAssemblyModel magnetic=null)
         {
+            if(magnetic!=null&&(primary?.Name!="L"||primary.Unit!="H"||source!=null||seriesResistance!=null||passive!=null||junction!=null||sourceDefinition!=null))
+                throw new ArgumentException("Magnetic assembly needs a separate attributed L and no incompatible passive/junction/source topology.");
+            magnetic?.ValidatePrimary(primary);
+            Magnetic=magnetic;
             if(passive!=null&&(primary==null||source!=null||seriesResistance!=null||
                 primary.Unit!=(passive.Kind==Solver.ElementKind.Resistor?"ohm":passive.Kind==Solver.ElementKind.Capacitor?"F":"H")))
                 throw new ArgumentException("Passive equivalent requires a compatible R/C/L primary and no source/legacy series field.");
@@ -74,6 +79,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var list = new List<ParameterSpec>(3);
             if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.NonlinearStorage!=null) list.AddRange(Passive.NonlinearStorage.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
             if(Junction!=null) list.AddRange(Junction.Parameters);
+            if(Magnetic!=null) list.AddRange(Magnetic.Parameters);
             if (Primary != null) list.Add(Primary);
             if (Source != null) list.Add(Source);
             if (SeriesResistance != null) list.Add(SeriesResistance);

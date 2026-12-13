@@ -127,7 +127,7 @@ namespace Enf.OcsFFT.Core
                     "parts: every template has a definition and a label");
                 SelfTestHost.Check(seen.Add(t.Definition.Value),
                     "parts: definition '" + t.Definition + "' appears once");
-                SelfTestHost.Check(t.Pins != null && (t.Pins.Count == 2||RgbLedModel.IsDefinition(t.Definition.Value)&&t.Pins.Count==4),
+                SelfTestHost.Check(t.Pins != null && (t.Pins.Count == 2||RgbLedModel.IsDefinition(t.Definition.Value)&&t.Pins.Count==4||MagneticAssemblyModel.IsDefinition(t.Definition.Value)&&t.Pins.Count>=4),
                     "parts: '" + t.Label + "' has exactly two pins, so the solver "
                     + "can stamp it");
                 SelfTestHost.Check(t.Default != null && t.Default.Provenance != null,
@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.Core
                     && part.Footprint.PinPitchM > 0.0
                     && part.Footprint.LeadDiameterM > 0.0,
                     "parts: " + part.Label + " has complete physical package dimensions");
-                SelfTestHost.Check((part.Pins.Count == 2||RgbLedModel.IsDefinition(part.Definition.Value)&&part.Pins.Count==4),
+                SelfTestHost.Check((part.Pins.Count == 2||RgbLedModel.IsDefinition(part.Definition.Value)&&part.Pins.Count==4||MagneticAssemblyModel.IsDefinition(part.Definition.Value)&&part.Pins.Count>=4),
                     "parts: " + part.Label + " matches the current two-terminal solver boundary");
             }
 

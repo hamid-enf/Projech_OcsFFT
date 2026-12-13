@@ -75,6 +75,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// matrix row can be traced back to the object on the table.</summary>
         public ComponentInstanceId Owner { get; }
         public NonlinearStorageModel RequiredStorageLaw { get; }
+        public MagneticWinding Magnetic { get; }
         public ElementKind Kind { get; }
         public NetId NetA { get; }
         public NetId NetB { get; }
@@ -91,7 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public LabElement(ComponentInstanceId owner, ElementKind kind,
                           NetId netA, NetId netB, ParameterSpec primary,
-                          ParameterSpec source = null, ParameterSpec seriesResistance = null,NonlinearStorageModel requiredStorageLaw=null)
+                          ParameterSpec source = null, ParameterSpec seriesResistance = null,NonlinearStorageModel requiredStorageLaw=null,MagneticWinding magnetic=null)
         {
             if (owner.IsEmpty)
                 throw new ArgumentException("an element must name its component instance", nameof(owner));
@@ -104,6 +105,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(requiredStorageLaw!=null&&(primary==null||source!=null||seriesResistance!=null||primary.Unit!="F"
                 ||primary.Typ!=requiredStorageLaw.Depletion.ZeroBiasCapacitance.Typ))
                 throw new ArgumentException("Intrinsic depletion capacitor requires its explicit Cj0, no source and no hidden series resistance.");
+            if(magnetic!=null&&(kind!=ElementKind.Inductor||owner!=magnetic.Primitive||requiredStorageLaw!=null||seriesResistance!=null||source!=null))
+                throw new ArgumentException("Shared magnetic winding must remain a complete marked inductor primitive.");
+            Magnetic=magnetic;
             RequiredStorageLaw=requiredStorageLaw;
             Kind = kind;
             Owner = owner;

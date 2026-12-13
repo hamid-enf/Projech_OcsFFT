@@ -25,6 +25,12 @@ namespace Enf.OcsFFT.App.Views
         }
         private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false)
         {
+            if(MagneticAssemblyModel.IsDefinition(template.Definition.Value))
+            {
+                var magnetic=new MagneticAssemblyEditorWindow(template,initial) {Owner=this};
+                magnetic.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return magnetic.ShowDialog()==true?magnetic.ConfiguredValue:null;
+            }
             var selected=template; bool firstLoad=true;
             var dialog=new Window {Owner=this,Title="Configure "+template.LibraryName+" · Circuit Laboratory",Width=650,Height=760,
                 MinWidth=560,MinHeight=600,WindowStartupLocation=WindowStartupLocation.CenterOwner,

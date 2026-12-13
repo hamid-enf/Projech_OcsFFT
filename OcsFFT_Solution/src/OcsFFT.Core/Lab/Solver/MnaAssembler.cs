@@ -398,6 +398,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             }
 
+            MagneticWinding.StampTransient(elements,sys,transient?h:0,method,currentThrough);
             return sys;
         }
 

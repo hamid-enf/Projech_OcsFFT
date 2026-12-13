@@ -98,6 +98,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     anode?"RGB LED, common anode":"RGB LED, common cathode",
                     "Four independently seated physical pins and three solved electrical junctions. Red/green/blue have separate Is/n/Rs. No calibrated color or luminous output.",bounds,
                     Package("RGB-4PIN-8MM",FootprintStyle.RgbLedRadial,8,8,10,7.62,.5),1e-20,0,new double[7],"rgb",true,2,10);
+            foreach(string id in new[]{"inductor.coupled.educational","inductor.common-mode.educational","inductor.three-winding.educational"})
+                yield return new DiscreteLibraryProfile(id,DiscreteFamily.Inductor,
+                    id.Contains("three-winding")?"Three-winding shared-core assembly":id.Contains("common-mode")?"Two-winding common-mode choke":"Coupled two-winding inductor",
+                    "Individually connected dot/end windings, explicit DCR, reciprocal mutual inductance and leakage. Common-mode behavior depends on wiring, not the family name.",bounds,
+                    Package("MAGNETIC-INLINE-"+(id.Contains("three-winding")?6:4),FootprintStyle.MagneticAssembly,18,12,12,id.Contains("three-winding")?12.7:7.62,.6),1e-3,0,new double[7],"ferrite");
             foreach(var led in AdditionalLeds()) yield return led;
         }
         private static IEnumerable<DiscreteLibraryProfile> SurfaceMountCarriers()

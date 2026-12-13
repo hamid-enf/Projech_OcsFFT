@@ -1069,6 +1069,7 @@ namespace Enf.OcsFFT.App.Views
         {
             LabLog(LabLogLevel.Info,"compile.begin","nets="+_graph.Nets.Count+" components="+_graph.Components.Count+" seats="+_breadboardSeats.Count+" ambientC="+_ambientCelsius);
             InvalidateRuntime("Circuit/settings changed");
+            _magneticPriorPublication=null; _magneticCurrentPublication=null;
             _scope.Invalidate();
             if(ScopeStatusText!=null) RenderScopeFrame();
             _scene.Scope=_scope;
@@ -1434,7 +1435,7 @@ namespace Enf.OcsFFT.App.Views
             if (isDiode)
                 _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance,sourceDefinition:value.SourceDefinition,junction:value.Junction));
             else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
-                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction));
+                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction,value.Magnetic));
             else
                 _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
 

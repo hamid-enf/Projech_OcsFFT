@@ -3156,3 +3156,35 @@ Still incomplete: coupled/multiwinding/common-mode magnetics, PIN carrier-lifeti
 and reverse-recovery physics, manufacturer-qualified coefficients/examples and
 full integrated owner acceptance. RGB optical/thermal calibration is not present.
 Do not interpret this checkpoint or the production line count as readiness.
+
+## Coupled magnetics continuation (2026-12-06; not full-scope completion)
+
+Added four-pin coupled/common-mode and six-pin three-winding assemblies, shared
+positive-definite L matrix, explicit derived DCR branches, BE/TR mutual history
+stamps, AC mutual stamps and aggregate shared-field energy integration. Library,
+configuration, schema-31 persistence, all-lead insertion/seat validation, body/
+coil/dot geometry and accepted electrical readback/export are integrated in
+source. Scalar material/bias previews refuse multiwinding substitution.
+
+Added full matrix/imposed-state, isolated RMS load and open/short fixture
+previews. Accepted endpoint binding checks actual physical dot/end and private
+DCR paths. Single-step evidence refuses publication gaps and law boundaries;
+TR endpoint-power defect is explicitly not assumed zero. Per-winding shared
+energy allocation is bookkeeping, not independent stored field energy.
+
+MagneticAssemblyTests authored/registered, NOT executed: reciprocal flux/energy,
+modal dot reversal, open/short/loaded RMS power, strict persistence, AC cross
+stamp, BE/TR accepted dynamics and flux/work identities, total field energy and
+complete four/six-lead placement. Existing catalog/scalar-only fixtures updated
+to respect the new topology. No build, CI, executable test or static_checks.py.
+
+Remaining original scope: PIN carrier-lifetime/recovery, qualified commercial
+examples/coefficients and integrated owner acceptance. Magnetic nonlinear core
+loss/saturation/thermal/insulation qualification is NOT supplied by this linear
+educational model. A code checkpoint is not readiness or full-scope completion.
+
+Final source-only checkpoint checks: 43 changed/new C# parse trees clean, XAML
+XML clean, 1591-file definite-assignment scan clean, 0 changed member findings
+(17 elsewhere), and diff whitespace clean. Production added-line proxy excluding
+tests/docs/comments/blanks/brace-only/using lines: 1009. These are source
+observations, not compilation/runtime proof or full-scope acceptance.

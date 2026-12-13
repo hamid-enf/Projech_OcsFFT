@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.App.Views
                 foreach(double value in voltage) minimum=Math.Min(minimum,value);
                 if(minimum<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · change orientation or use ceramic for bipolar AC; breakdown/damage NOT modelled. ");
             }
+            AppendMagneticObservations(messages,run);
             AppendRgbObservations(messages,run);
             PartOperatingText.Text=messages.Length==0?"":messages.ToString();
         }
@@ -50,8 +51,37 @@ namespace Enf.OcsFFT.App.Views
                 double voltage=op.VoltageBetween(_graph.NetOf(PinId.Of(component.Id,component.Pins[0].Name)),_graph.NetOf(PinId.Of(component.Id,component.Pins[1].Name)));
                 if(voltage<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · polarity must be corrected; no damage simulation. ");
             }
+            AppendMagneticObservations(messages,op);
             AppendRgbObservations(messages,op);
             PartOperatingText.Text=messages.ToString();
+        }
+        private void AppendMagneticObservations(StringBuilder messages,TransientResult run)
+        {
+            RememberMagneticPublication(run);
+            foreach(var component in _graph.Components) if(MagneticAssemblyModel.IsDefinition(component.Definition.Value))
+            {
+                try
+                {
+                    var value=_values.TryGet(component.Id,out var configured)?configured:PartLibrary.Resolve(component,_values).NewValue();
+                    var binding=Enf.OcsFFT.Core.Lab.Analysis.MagneticAssemblyBinding.Create(_graph,component,value,_elements);
+                    messages.AppendLine(binding.Endpoint(run).Describe());
+                }
+                catch(ArgumentException ex) { messages.Append(component.Reference).Append(": magnetic evidence unavailable: ").AppendLine(ex.Message); }
+                catch(InvalidOperationException ex) { messages.Append(component.Reference).Append(": magnetic model refused: ").AppendLine(ex.Message); }
+            }
+        }
+        private void AppendMagneticObservations(StringBuilder messages,OperatingPointResult point)
+        {
+            foreach(var component in _graph.Components) if(MagneticAssemblyModel.IsDefinition(component.Definition.Value))
+            {
+                try
+                {
+                    var value=_values.TryGet(component.Id,out var configured)?configured:PartLibrary.Resolve(component,_values).NewValue();
+                    var binding=Enf.OcsFFT.Core.Lab.Analysis.MagneticAssemblyBinding.Create(_graph,component,value,_elements);
+                    messages.AppendLine(binding.OperatingPoint(point,_elements).Describe());
+                }
+                catch(ArgumentException ex) { messages.Append(component.Reference).Append(": magnetic DC evidence unavailable: ").AppendLine(ex.Message); }
+            }
         }
         private void AppendRgbObservations(StringBuilder messages,TransientResult run)
         {
