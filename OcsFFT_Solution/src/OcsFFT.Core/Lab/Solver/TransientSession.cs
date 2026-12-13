@@ -228,6 +228,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 _receiverStates=PrepareReceiverStates(0,volts);
                 _branchStates=PrepareBranchStates(0,live,system,x,volts,currents);
                 _instantaneousBalance=new TransientInstantaneousBalance(_branchStates);
+                _thermalStates=PrepareThermalStates(0,_temperatures,live,volts,currents);
+                if(_thermalStates.Count>0) _thermalHistory=new TransientThermalHistory(_capacity,new TransientThermalHistoryRecord(_thermalStates,null));
                 _volts=volts; _currents=currents; _supply=initialSupply; EnergyStored=energy; InitialEnergyStored=energy;
                 Record(system,x,live);
             }
@@ -379,8 +381,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     foreach(var binding in _thermal)
                     {
                         double voltage=volts[binding.Primitive];
-                        double resistance=live[_primitivePositions[binding.Primitive]].Primary.Typ;
-                        double power=voltage*voltage/resistance;
+                        double power=voltage*currents[binding.Primitive];
                         nextTemperatures[binding.Owner]=binding.Model.Advance(_temperatures[binding.Owner],binding.AmbientCelsius,power,h);
                         double oldResistance=binding.AtTemperature(_temperatures[binding.Owner]).Typ;
                         double nextResistance=binding.AtTemperature(nextTemperatures[binding.Owner]).Typ;
@@ -400,6 +401,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         dueChanges.Count>0||edit!=null||switchOff||generatorSwitchOff
                         ||StartsAtGeneratorBoundary(candidateTimeline,edit!=null,_generatorOutputsOff||generatorSwitchOff));
                     var nextWorkLedger=nextStepWork==null?null:new TransientWorkLedger(_workLedger,nextStepWork);
+                    var nextThermalStep=PrepareThermalStep(next,nextTemperatures,live,volts,currents,nextStepWork);
+                    var nextThermalLedger=nextThermalStep==null?null:new TransientThermalLedger(_thermalLedger,nextThermalStep);
+                    var nextThermalStates=PrepareThermalStates(next,nextTemperatures,live,volts,currents);
+                    var nextThermalRecord=_thermalHistory==null?null:new TransientThermalHistoryRecord(nextThermalStates,nextThermalStep);
+                    if(nextThermalRecord!=null) _thermalHistory.ValidateAppend(nextThermalRecord);
                     var boundaryCommit=PrepareGeneratorBoundaryCommit(candidateTimeline,candidateTimelineRevision,next,
                         edit!=null||generatorSwitchOff,_generatorOutputsOff||generatorSwitchOff);
                     if(cancellation.IsCancellationRequested) break;
@@ -436,6 +442,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         _stepOrigin=next; _stepOriginTicks=_ticks+1;
                     }
                     CommitGeneratorBoundaries(boundaryCommit);
+                    _thermalStates=nextThermalStates; _lastThermalStep=nextThermalStep; _thermalLedger=nextThermalLedger;
+                    if(nextThermalRecord!=null) _thermalHistory.CommitAppend(nextThermalRecord);
                     _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates; _instantaneousBalance=nextInstantaneousBalance; _lastStepWork=nextStepWork; _workLedger=nextWorkLedger;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
@@ -598,6 +606,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             result.InstantaneousBalance=_instantaneousBalance;
             result.LastStepWork=_lastStepWork;
             result.WorkLedger=_workLedger;
+            result.ThermalStates=_thermalStates;
+            result.LastThermalStep=_lastThermalStep;
+            result.ThermalLedger=_thermalLedger;
+            result.ThermalHistory=_thermalHistory?.Snapshot();
             result.ScopeHistory=_scopeHistory?.Snapshot();
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
             result.GeneratorBoundaryReceipts=_generatorBoundaryReceipts.ToArray();

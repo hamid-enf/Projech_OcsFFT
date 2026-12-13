@@ -2517,3 +2517,78 @@ unexecuted one-ULP-decrement source fixture; no numerical test was executed.
 Final explicit member-function scan before this shallow-log follow-up covered
 1,419 source files: 16 global findings, zero changed-path findings. Subsequent
 parser/definite-assignment scans covered the follow-up; neither proves compilation.
+
+### Accepted resistor thermal evidence, original history and endpoint plot
+
+Continued from 55be2f8. Resistor single-mass updates now publish immutable thermal
+states, latest accepted interval heat terms and persistent per-mass/session heat
+ledgers. Input is the solved resistor's nonnegative endpoint V*I held constant
+over that thermal interval. The electrical solve uses the PREVIOUS accepted
+temperature's resistance; accepted new temperature and its next-solve resistance
+are reported separately, not falsely presented as a simultaneous re-solve.
+The existing tau/20 splitting guard and 1% per-step TCR guard remain; no fully
+coupled thermal LTE/control, radiation, shared-board coupling, burnout or safety
+certificate has been added or claimed.
+
+Thermal input energy, analytic held-input storage increment, signed ambient heat,
+rounded endpoint-storage change and electrical endpoint quadrature comparison
+are separate quantities. A sub-ULP accepted temperature increment may round away
+while the conditional analytic energy remains representable; this is counted,
+not relabelled as exact accepted endpoint energy or physical heat. Unrepresentable
+terms/sums remain nullable with explicit incomplete/overflow counters. Thermal
+storage is not added again to electrical C/L storage as an independent loss.
+Initial mass starts at binding ambient with no invented preparation work.
+
+Numerical single-pole kernels use cancellation-safe decay/rise series and binary
+exponent-scaled products/quotients. Short-time finite heating need not first form
+an overflowing hypothetical P*R equilibrium. Heating/cooling small increments
+are combined before adding the absolute temperature. This preserves numerical
+information but does not turn generic thermal estimates into calibrated physics.
+Parameter-sidecar rows preserve nominal R, TCR, Rtheta, Ctheta and model ceiling
+min/typ/max, source reference/revision and declared uncertainty; typical values
+are still used, without confidence propagation or all-corners temperature claims.
+
+Added bounded recent ORIGINAL accepted thermal history, with explicit 65,536
+mass-sample memory budget and capacity also limited by the session record size.
+Older endpoint records are dropped rather than compressed into synthetic data.
+A separate cumulative ledger retains qualified sums, not discarded trajectories.
+Query heat includes only entire retained intervals with both endpoints inside the
+requested absolute-time window; partial/unretained-start overlaps are counted,
+never prorated. Min/max carry actual retained endpoint time witnesses. Queries,
+exports and the temperature plot pin one immutable history snapshot. Failed
+query requests and trajectory reset clear stale pins/plots.
+
+New native WPF temperature plot draws accepted points only, with first/last/min/
+max REAL witnesses per pixel column when dense. Witness x/y coordinates remain
+their actual time/temperature; there is no continuous connecting curve, filled
+uncertainty band or reconstructed missing trajectory. Explicit °C and absolute
+physical-second axes are separate from voltage scope axes. Display padding is
+labelled non-uncertainty. UI thermal evidence is collapsed by default and its
+expanded content scrolls within a bounded height rather than swallowing the lab.
+Wire-selection/right-dock behavior was not changed.
+
+Accepted balance ZIP includes thermal sidecars; separate thermal state/ledger and
+pinned history-query ZIP actions are also wired. Snapshot validation pairs time,
+owner/primitive inventory, endpoint temperature and history/ledger record counts.
+All evidence/record allocations and refusal checks are prepared before the
+accepted circuit commit; canceled/rejected/failed candidate updates cannot append
+thermal history or cumulative heat. No-thermal runs carry empty state/history,
+not a claim that unmodeled diode/source/wire heat equals zero.
+
+Registered TransientThermalEvidenceTests via existing ResistorThermalTests.Run:
+constant-power analytic accounting, previous/new-temperature resistance split,
+immutable snapshots, pause/cancellation/fault atomicity, bounded old-record loss,
+complete-interval queries, archive provenance/readback validation, extreme
+short-time scaled arithmetic, sub-ULP temperature rounding and signed ambient
+heating/cooling. Tests were WRITTEN ONLY. No build, executable tests, CI,
+static_checks.py or Windows interaction performed.
+
+Source-only checks: 20 changed C# files tree-sitter parse clean; XAML XML/unique
+names/handler-presence and whitespace checks passed; definite-assignment scan
+1,437 C# paths found no out-after-&& hazards. Explicit member_access_problems scan
+1,433 non-bin/obj C# sources: 16 repository-wide findings, zero on changed paths
+(at that scan; subsequent small model/validation/UI edits were source-inspected
+and parsed). Conservative useful-production-added-C# proxy is 1,000 after
+excluding tests/docs/XAML/comments/blanks/imports/brace-only lines. This is not
+compilation, runtime/numerical/graphics/performance evidence or original-scope
+readiness. Owner-run combined validation remains absent.

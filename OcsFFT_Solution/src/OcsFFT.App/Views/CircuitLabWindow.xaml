@@ -81,6 +81,26 @@
                     <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <Button Content="Accepted balance (.zip)" Click="OnExportRuntimeBalance" Margin="8,0" />
                     <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <Expander Header="Accepted resistor thermal evidence · split model, not a safety certificate" Margin="12,6,0,0">
+                        <ScrollViewer MaxHeight="360" MaxWidth="1000" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Button Content="Export accepted thermal state / ledger (.zip)" Click="OnExportRuntimeThermalEvidence" HorizontalAlignment="Left" />
+                            <TextBlock x:Name="RuntimeThermalEvidenceText" TextWrapping="Wrap" MaxWidth="1000" Foreground="#A9C4D5" Margin="0,5" />
+                            <TextBlock Text="Recent original thermal endpoints · absolute physical seconds · missing history is not reconstructed" TextWrapping="Wrap" Foreground="#A9C4D5" />
+                            <WrapPanel Margin="0,5">
+                                <TextBlock Text="Start (s) " Foreground="#A9C4D5" VerticalAlignment="Center" /><TextBox x:Name="RuntimeThermalQueryStartBox" Text="0" Width="100" />
+                                <TextBlock Text=" End (s) " Foreground="#A9C4D5" VerticalAlignment="Center" /><TextBox x:Name="RuntimeThermalQueryEndBox" Text="1" Width="100" />
+                                <Button Content="Use retained span" Click="OnUseRuntimeThermalHistorySpan" Margin="5,0" />
+                                <Button Content="Inspect and pin" Click="OnInspectRuntimeThermalQuery" Margin="0,0,5,0" />
+                                <Button Content="Export pinned thermal query (.zip)" Click="OnExportRuntimeThermalQuery" />
+                            </WrapPanel>
+                            <TextBlock Text="Pinned accepted temperature endpoints · no continuous reconstructed curve" Foreground="#A9C4D5" Margin="0,6" />
+                            <ComboBox x:Name="RuntimeThermalPlotMassCombo" SelectionChanged="OnRuntimeThermalPlotMassChanged" MinWidth="180" HorizontalAlignment="Left" Margin="0,0,0,5" />
+                            <controls:NativeThermalEndpointPlot x:Name="RuntimeThermalPlot" Height="250" MaxWidth="1000" HorizontalAlignment="Stretch" />
+                            <TextBlock x:Name="RuntimeThermalQueryText" TextWrapping="Wrap" MaxWidth="1000" Foreground="#A9C4D5" FontFamily="Consolas" FontSize="11" />
+                        </StackPanel>
+                        </ScrollViewer>
+                    </Expander>
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · selected storage initial state" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
                 <Expander x:Name="RuntimeSchedulePanel" Grid.Row="2" Grid.ColumnSpan="2" Header="Physical event schedule · finite source/resistor laws" Expanded="OnRuntimeScheduleExpanded" Margin="0,7,0,0">

@@ -46,6 +46,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public TransientInstantaneousBalance InstantaneousBalance;
         public TransientStepWork LastStepWork;
         public TransientWorkLedger WorkLedger;
+        public IReadOnlyList<TransientThermalState> ThermalStates=Array.Empty<TransientThermalState>();
+        public TransientThermalStep LastThermalStep;
+        public TransientThermalLedger ThermalLedger;
+        public TransientThermalHistorySnapshot ThermalHistory;
         public IReadOnlyList<TransientBranchState> BranchStates=Array.Empty<TransientBranchState>();
         public ScopeInputTopology? ReceiverInputTopology;
         public Dictionary<int,double[]> ReceiverVoltageByChannel=new Dictionary<int,double[]>();

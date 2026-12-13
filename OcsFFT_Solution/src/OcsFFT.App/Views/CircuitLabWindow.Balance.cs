@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private void ShowRuntimeBalance(TransientResult run)
         {
+            ShowRuntimeThermalEvidence(run);
             if(RuntimeBalanceText==null) return;
             var balance=run?.InstantaneousBalance;
             if(balance==null) { RuntimeBalanceText.Text="No accepted branch balance is available."; return; }

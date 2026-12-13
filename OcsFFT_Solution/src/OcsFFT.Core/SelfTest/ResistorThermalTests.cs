@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
         }
         public static void Run()
         {
+            TransientThermalEvidenceTests.Run();
             var thermal=Thermal();
             double analytic=25+100*(1-Math.Exp(-1));
             SelfTestHost.Check(Math.Abs(thermal.Advance(25,25,1,1)-analytic)<1e-12,

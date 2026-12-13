@@ -35,9 +35,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(!double.IsFinite(temperature)||!double.IsFinite(ambient)||!double.IsFinite(watts)||!double.IsFinite(seconds)
                 ||temperature<=-273.15||ambient<=-273.15||watts<0||seconds<0) throw new ArgumentException("Invalid thermal state/input.");
             double x=seconds/TimeConstant;
-            // Cancellation-safe 1-exp(-x), including tiny timestep/time-constant ratios.
-            double weight=x<1e-5?x*(1-x*(.5-x/6)):1-Math.Exp(-x);
-            double next=temperature+(ambient+watts*Resistance.Typ-temperature)*weight;
+            double heating=ThermalRelaxationMath.HeatingRise(watts,seconds,Resistance.Typ,Capacity.Typ,x);
+            double cooling=ThermalRelaxationMath.ProductQuotient(ambient-temperature,seconds,ThermalRelaxationMath.MeanDecay(x),TimeConstant);
+            // Combine the small cooling/heating increments before adding the
+            // large absolute temperature; neither term should round away first.
+            double next=x<=1?temperature+(cooling+heating):ambient+(temperature-ambient)*Math.Exp(-x)+heating;
             if(!double.IsFinite(next)||next>MaximumCelsius.Typ||next<=-273.15)
                 throw new InvalidOperationException("Resistor thermal model temperature range exceeded; no damage/failure law is implemented.");
             return next;
