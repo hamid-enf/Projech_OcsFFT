@@ -1,3 +1,23 @@
+# Current continuation checkpoint — nonlinear solve workspaces
+
+Fixed queue remains 50/100 source-touched, 50 pending, zero measured acceptances.
+New supporting paths are outside that queue; no additional queue credit taken.
+Newton reuses lazy per-Solve Jacobian/residual/trial/RHS scratch through its
+existing line search/Gmin/source retries and prepares diode terminal rows lazily.
+Nonlinear storage uses per-candidate owner+kind and node/branch indexes with lazy
+binding preparation after successful assembly. Equations, arithmetic order,
+convergence thresholds, guess clamps and refusal paths are intended unchanged.
+No LU reuse across changed Newton Jacobians and no global caches.
+
+Frozen pre-change implementations and registered matrix/solution/full-history
+parity tests written, NOT executed. Source syntax/member/definite-assignment/
+whitespace checks only, not compilation. No build, CI, executable tests,
+static_checks.py or profiling. Speed/equivalence remain unverified. The required
+10,000 useful net production-line delivery floor is unmet; full task incomplete.
+See performance/OPTIMIZATION_QUEUE_100.md for scope and invariants.
+
+## Previous checkpoint
+
 # Current continuation checkpoint — borrowed scope readers
 
 Queue: 50/100 source-touched, 50 pending, zero measured acceptances. New source

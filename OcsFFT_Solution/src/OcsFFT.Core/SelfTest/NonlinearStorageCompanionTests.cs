@@ -8,6 +8,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            NonlinearPreparedSolverTests.Run();
             foreach(var kind in new[]{ElementKind.Capacitor,ElementKind.Inductor})
             {
                 bool cap=kind==ElementKind.Capacitor; double nominal=cap?1e-6:.001;

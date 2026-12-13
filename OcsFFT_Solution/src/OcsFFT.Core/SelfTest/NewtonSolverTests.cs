@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            NewtonWorkspaceOptimizationTests.Run();
             TheThermalVoltageIsDerivedNotTyped();
             TheDiodeRefusesReverseBreakdown();
             TheCriticalVoltageMatchesItsDefinition();

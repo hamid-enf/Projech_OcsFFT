@@ -141,6 +141,39 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public const int DefaultMaxIterations = 100;
 
+        // Scratch belongs to one Solve, including its Gmin/source retries.
+        // Neither the caller's MNA arrays nor its initial guess are overwritten.
+        // A diode's first-match node rows are prepared lazily when its original
+        // stamp would have been visited, retaining malformed-input refusal order.
+        private sealed class Workspace
+        {
+            private readonly int _order;
+            private double[,] _jacobian;
+            private double[] _residual,_trialResidual,_trial,_rhs;
+            internal double[,] Jacobian { get { return _jacobian??(_jacobian=new double[_order,_order]); } }
+            internal double[] Residual { get { return _residual??(_residual=new double[_order]); } }
+            internal double[] TrialResidual { get { return _trialResidual??(_trialResidual=new double[_order]); } }
+            internal double[] Trial { get { return _trial??(_trial=new double[_order]); } }
+            internal double[] Rhs { get { return _rhs??(_rhs=new double[_order]); } }
+            private readonly int[] _anodes,_cathodes;
+            private readonly bool[] _prepared;
+            internal Workspace(int order,int diodeCount)
+            {
+                _order=order;
+                _anodes=new int[diodeCount]; _cathodes=new int[diodeCount];
+                _prepared=new bool[diodeCount];
+            }
+            internal void Rows(MnaSystem system,DiodeElement diode,int index,out int anode,out int cathode)
+            {
+                if(!_prepared[index])
+                {
+                    _anodes[index]=DiodeElement.RowOf(system,diode.Anode);
+                    _cathodes[index]=DiodeElement.RowOf(system,diode.Cathode);
+                    _prepared[index]=true;
+                }
+                anode=_anodes[index]; cathode=_cathodes[index];
+            }
+        }
         /// <summary>Solve for the operating point, damping the trial voltage
         /// logarithmically and backtracking until the residual falls.</summary>
         public static NewtonResult Solve(
@@ -163,12 +196,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 Array.Copy(initialGuess, x, sys.Order);
             }
 
+            var workspace=new Workspace(sys.Order,diodes==null?0:diodes.Count);
             double scale = ReferenceScale(sys.B);
             double[] gminDiag = null;    // extra conductance on every node row
             double sourceScale = 1.0;
 
             NewtonStatus outcome = RunNewton(sys, diodes, x, tolerance, maxIterations,
-                                             gminDiag, sourceScale, scale, result);
+                                             gminDiag, sourceScale, scale, result,workspace);
             if (outcome == NewtonStatus.Converged)
             {
                 result.Status = NewtonStatus.Converged;
@@ -184,7 +218,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             bool gminWorked = false;
             for (int i = 0; i < sys.NodeRows; i++) gminDiag[i] = gmin;
             NewtonStatus g = RunNewton(sys, diodes, x, tolerance, maxIterations,
-                                       gminDiag, sourceScale, scale, result);
+                                       gminDiag, sourceScale, scale, result,workspace);
             if (g == NewtonStatus.Converged)
             {
                 // shrink gmin by decades, re-solving from the last answer
@@ -193,7 +227,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     gmin *= 0.1;
                     for (int i = 0; i < sys.NodeRows; i++) gminDiag[i] = gmin;
                     g = RunNewton(sys, diodes, x, tolerance, maxIterations,
-                                  gminDiag, sourceScale, scale, result);
+                                  gminDiag, sourceScale, scale, result,workspace);
                     if (g != NewtonStatus.Converged) break;
                 }
                 if (g == NewtonStatus.Converged)
@@ -201,7 +235,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     // final solve with no Gmin at all
                     for (int i = 0; i < sys.Order; i++) gminDiag[i] = 0.0;
                     g = RunNewton(sys, diodes, x, tolerance, maxIterations,
-                                  gminDiag, sourceScale, scale, result);
+                                  gminDiag, sourceScale, scale, result,workspace);
                     if (g == NewtonStatus.Converged) gminWorked = true;
                 }
             }
@@ -222,7 +256,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 sourceScale = step / 20.0;
                 NewtonStatus s = RunNewton(sys, diodes, xRamp, tolerance, maxIterations,
-                                           gminDiag, sourceScale, scale, result);
+                                           gminDiag, sourceScale, scale, result,workspace);
                 if (s != NewtonStatus.Converged) rampWorked = false;
             }
             if (rampWorked)
@@ -264,7 +298,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             MnaSystem sys, IList<DiodeElement> diodes, double[] x,
             double tolerance, int maxIterations,
             double[] gminDiag, double sourceScale, double scale,
-            NewtonResult result)
+            NewtonResult result,Workspace workspace)
         {
             int n = sys.Order;
             result.FinalResidual = double.MaxValue;
@@ -273,7 +307,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 // ---- residual at the current x, built from the LINEAR part
                 // plus the diodes' contribution evaluated at x.
-                double[] f = Residual(sys, diodes, x, gminDiag, sourceScale, out double[,] jac);
+                double[] f = Residual(sys, diodes, x, gminDiag, sourceScale, workspace,out double[,] jac);
 
                 double norm = Norm(f);
                 result.History.Add(new NewtonIteration
@@ -303,7 +337,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     lu.RowLabels = sys.RowLabels;
                     lu.SetMatrix(jac);
                     lu.Factor();
-                    double[] rhs = new double[n];
+                    double[] rhs = workspace.Rhs;
                     for (int i = 0; i < n; i++) rhs[i] = -f[i];
                     dx = lu.Solve(rhs);
                 }
@@ -319,17 +353,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // along it still satisfies every linear row: backing off a
                 // step that already split the branch constraint would leave
                 // v_vin != 5 and no amount of halving would help.
-                ApplyJunctionLimiting(sys, diodes, x, dx);
+                ApplyJunctionLimiting(sys, diodes, x, dx,workspace);
 
                 // ---- backtrack until the residual actually falls
                 double step = 1.0;
-                double[] trial = new double[n];
+                double[] trial = workspace.Trial;
                 double bestNorm = norm;
                 bool improved = false;
                 for (int back = 0; back < 60; back++)
                 {
                     for (int i = 0; i < n; i++) trial[i] = x[i] + step * dx[i];
-                    double trialNorm = ResidualNormOnly(sys, diodes, trial, gminDiag, sourceScale);
+                    double trialNorm = ResidualNormOnly(sys, diodes, trial, gminDiag, sourceScale,workspace);
                     if (trialNorm < bestNorm * (1.0 - 1e-4))
                     {
                         Array.Copy(trial, x, n);
@@ -365,13 +399,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </summary>
         private static double[] Residual(
             MnaSystem sys, IList<DiodeElement> diodes, double[] x,
-            double[] gminDiag, double sourceScale, out double[,] jac)
+            double[] gminDiag, double sourceScale, Workspace workspace,out double[,] jac)
         {
             int n = sys.Order;
-            jac = new double[n, n];
+            jac = workspace.Jacobian;
             Array.Copy(sys.A, jac, sys.A.Length);
 
-            var f = new double[n];
+            var f = workspace.Residual;
             for (int r = 0; r < n; r++)
             {
                 double sum = 0.0;
@@ -388,10 +422,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int d = 0; d < diodes.Count; d++)
             {
                 DiodeElement de = diodes[d];
-                int a = DiodeElement.RowOf(sys, de.Anode);
-                int k = DiodeElement.RowOf(sys, de.Cathode);
-                double v = DiodeElement.NetVoltage(sys, x, de.Anode)
-                         - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                int a,k; workspace.Rows(sys,de,d,out a,out k);
+                double v = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                 double g;
                 double i = de.Model.Current(v, out g);
 
@@ -420,18 +452,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// what turns a 100 V cold-start proposal into a 6-iteration solve.
         /// </summary>
         private static void ApplyJunctionLimiting(MnaSystem sys, IList<DiodeElement> diodes,
-                                                  double[] x, double[] dx)
+                                                  double[] x, double[] dx,Workspace workspace)
         {
             if (diodes == null) return;
             for (int d = 0; d < diodes.Count; d++)
             {
                 DiodeElement de = diodes[d];
-                int a = DiodeElement.RowOf(sys, de.Anode);
-                int k = DiodeElement.RowOf(sys, de.Cathode);
+                int a,k; workspace.Rows(sys,de,d,out a,out k);
                 if (a < 0 && k < 0) continue;
 
-                double vOld = DiodeElement.NetVoltage(sys, x, de.Anode)
-                            - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                double vOld = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                 double dv = (a >= 0 ? dx[a] : 0.0) - (k >= 0 ? dx[k] : 0.0);
                 double vNew = vOld + dv;
                 double vt = de.Model.Nvt;
@@ -482,10 +512,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// loose one, because it sends you to the circuit instead of the norm.
         /// </summary>
         private static double ResidualNormOnly(MnaSystem sys, IList<DiodeElement> diodes,
-                                               double[] x, double[] gminDiag, double sourceScale)
+                                               double[] x, double[] gminDiag, double sourceScale,Workspace workspace)
         {
             int n = sys.Order;
-            var row = new double[n];
+            var row = workspace.TrialResidual;
 
             for (int r = 0; r < n; r++)
             {
@@ -500,10 +530,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 for (int d = 0; d < diodes.Count; d++)
                 {
                     DiodeElement de = diodes[d];
-                    int a = DiodeElement.RowOf(sys, de.Anode);
-                    int k = DiodeElement.RowOf(sys, de.Cathode);
-                    double v = DiodeElement.NetVoltage(sys, x, de.Anode)
-                             - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                    int a,k; workspace.Rows(sys,de,d,out a,out k);
+                    double v = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                     double g;
                     double i = de.Model.Current(v, out g);
                     if (double.IsNaN(i) || double.IsInfinity(i)) return double.NaN;

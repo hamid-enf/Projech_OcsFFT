@@ -309,3 +309,45 @@ Only source syntax/member/definite-assignment/whitespace checks were performed;
 no build, CI, executable tests, static_checks.py or profiling. These checks do
 not establish compilation, equivalence or speed. The 10,000 useful net
 production-line requirement for this delivery remains unmet; full task incomplete.
+
+## Nonlinear solver support paths outside the fixed queue (unmeasured)
+
+The fixed 100-location queue is unchanged: 50 source-touched / 50 pending /
+zero measured acceptances. NewtonSolver.Solve and NonlinearStorageSolver.Solve
+are supporting paths, not newly invented queue entries. Their changes are not
+counted as completing any additional listed caller.
+
+Newton now owns one lazily allocated workspace per Solve. Jacobian, residual,
+trial residual, trial state and negated RHS buffers are fully overwritten at
+the same points as before and reused across Newton iterations, line-search
+backtracks, Gmin retries and source stepping. DenseLu still owns/copies/factors
+its matrix independently; no Jacobian-factor reuse across changed iterates.
+Diode terminal rows use lazy first-match preparation. The original arithmetic,
+limiter order, source scales, tolerances and accepted/refused stage logic remain.
+The supplied MNA system and initial guess are not used as writable scratch.
+
+Nonlinear storage prepares candidate-local owner+kind element indexes and
+first-match node/branch rows after the original assembler succeeds. Each binding
+is resolved lazily in original stamp order; missing inductor branch refusal
+remains after that binding's model evaluation. Cached rows remain valid because
+all outer iterations assemble the same graph/elements with fixed h, method and
+accepted histories. There is no cross-candidate/session/global cache. DC-only,
+linear and empty-binding paths do not allocate the index. Storage equations,
+previous-state reads, guess clamp, residual threshold and acceptance validation
+are unchanged; no reduced-accuracy approximation or forced SIMD was added.
+
+Frozen pre-change solvers and registered regressions were written but NOT run.
+Newton cases cover orders from multi-diode networks, cold/hot/negative starts,
+short iteration budgets, null/empty diode lists, singular systems, caller input
+isolation and full residual/step-fraction histories. Storage cases compare full
+stamped matrices, capacitor companions, solutions, residuals, iterations,
+reversed terminals, DC/transient intervals, diode coupling, cancellation and
+subsequent small-signal tangent. The frozen storage oracle uses the shared
+Newton implementation; Newton itself has a separate frozen oracle.
+
+Only source syntax/member/definite-assignment/whitespace checks were performed.
+No build, CI, executable tests, static_checks.py or profiling. No compilation,
+numerical-equivalence, speedup or measured bottleneck acceptance claim. The
+10,000 useful net production-line minimum for this continuation is unmet and
+full requested scope remains incomplete; frozen references/tests are excluded
+from production-line credit.

@@ -16,13 +16,6 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public static double State(MnaSystem system,double[] x,LabElement e)
         { return e.Kind==ElementKind.Capacitor?TransientSolver.ElementVoltage(system,x,e):TransientSolver.BranchCurrent(system,x,e); }
-        private static int Node(MnaSystem system,NetId id)
-        { for(int i=0;i<system.NodeRows;i++) if(system.RowNet[i]==id) return i; return -1; }
-        private static int Branch(MnaSystem system,ComponentInstanceId owner)
-        {
-            for(int i=system.NodeRows;i<system.Order;i++) if(system.RowLabels[i]=="branch:"+owner.Value) return i;
-            throw new ArgumentException("Nonlinear inductor branch is missing: "+owner);
-        }
         private static double Previous(IReadOnlyDictionary<ComponentInstanceId,double> history,ComponentInstanceId owner)
         {
             double value;
@@ -34,6 +27,52 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(bindings==null) return;
             foreach(var binding in bindings) binding.Model.ValidateState(State(system,x,Element(elements,binding)));
         }
+        // Per candidate, never shared across sessions or supply active sets.
+        // Owner alone is insufficient for the low-level API: Element's original
+        // first owner+kind match is preserved even for malformed duplicate owners.
+        private sealed class CandidateIndex
+        {
+            private readonly Dictionary<(ComponentInstanceId,ElementKind),LabElement> _elements =
+                new Dictionary<(ComponentInstanceId,ElementKind),LabElement>();
+            private readonly Dictionary<NetId,int> _nodes = new Dictionary<NetId,int>();
+            private readonly Dictionary<string,int> _branches = new Dictionary<string,int>(StringComparer.Ordinal);
+            internal CandidateIndex(IList<LabElement> elements,MnaSystem system)
+            {
+                foreach(var element in elements) if(element!=null)
+                    _elements.TryAdd((element.Owner,element.Kind),element);
+                for(int i=0;i<system.NodeRows;i++) _nodes.TryAdd(system.RowNet[i],i);
+                for(int i=system.NodeRows;i<system.Order;i++) _branches.TryAdd(system.RowLabels[i],i);
+            }
+            internal LabElement Element(NonlinearStorageBinding binding)
+            {
+                LabElement element;
+                if(_elements.TryGetValue((binding.Primitive,binding.Model.Kind),out element)) return element;
+                throw new ArgumentException("Missing nonlinear storage primitive: "+binding.Primitive);
+            }
+            internal int Node(NetId net)
+            { int row; return _nodes.TryGetValue(net,out row)?row:-1; }
+            internal int Branch(ComponentInstanceId owner)
+            {
+                int row;
+                if(_branches.TryGetValue("branch:"+owner.Value,out row)) return row;
+                throw new ArgumentException("Nonlinear inductor branch is missing: "+owner);
+            }
+        }
+        private sealed class PreparedStorage
+        {
+            internal readonly LabElement Element;
+            internal readonly int A,B;
+            internal int BranchRow=-1;
+            internal PreparedStorage(CandidateIndex index,NonlinearStorageBinding binding)
+            {
+                Element=index.Element(binding);
+                A=index.Node(Element.NetA); B=index.Node(Element.NetB);
+            }
+            internal double Voltage(double[] x)
+            { return (A<0?0.0:x[A])-(B<0?0.0:x[B]); }
+            internal double State(double[] x)
+            { return Element.Kind==ElementKind.Capacitor?Voltage(x):x[BranchRow]; }
+        }
         public static OperatingPointResult Solve(IList<LabElement> elements,CircuitGraph graph,IList<DiodeElement> diodes,double h,IntegrationMethod method,
             IReadOnlyDictionary<ComponentInstanceId,double> oldVolts,IReadOnlyDictionary<ComponentInstanceId,double> oldCurrents,IReadOnlyList<NonlinearStorageBinding> bindings,bool validateAcceptedState=true,CancellationToken cancellation=default(CancellationToken))
         {
@@ -43,6 +82,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var guesses=new Dictionary<ComponentInstanceId,double>();
             if(nonlinear&&h>0) foreach(var binding in bindings)
                 guesses.Add(binding.Primitive,Previous(binding.Model.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,binding.Primitive));
+            CandidateIndex index=null;
+            PreparedStorage[] prepared=null;
             int iterations=nonlinear&&h>0?80:1;
             for(int iteration=0;iteration<iterations;iteration++)
             {
@@ -51,16 +92,23 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var system=h==0?(nonlinear?MnaAssembler.AssembleDcWithInductorBranches(elements,graph,out failure,out detail):MnaAssembler.AssembleDc(elements,graph,out failure,out detail))
                     :MnaAssembler.AssembleTransient(elements,graph,h,method,oldVolts,oldCurrents,out failure,out detail);
                 if(system==null) return new OperatingPointResult {FailureDetail=detail};
-                if(nonlinear&&h>0) foreach(var binding in bindings)
+                if(nonlinear&&h>0&&index==null)
                 {
-                    var e=Element(elements,binding); double nominal=e.Primary.Typ,guess=guesses[binding.Primitive];
+                    index=new CandidateIndex(elements,system);
+                    prepared=new PreparedStorage[bindings.Count];
+                }
+                if(nonlinear&&h>0) for(int bindingIndex=0;bindingIndex<bindings.Count;bindingIndex++)
+                {
+                    var binding=bindings[bindingIndex];
+                    var entry=prepared[bindingIndex]??(prepared[bindingIndex]=new PreparedStorage(index,binding));
+                    var e=entry.Element; double nominal=e.Primary.Typ,guess=guesses[binding.Primitive];
                     double old=Previous(e.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,e.Owner);
                     double slope=binding.Model.Differential(nominal,guess),stored=binding.Model.Storage(nominal,guess),previous=binding.Model.Storage(nominal,old);
                     if(e.Kind==ElementKind.Capacitor)
                     {
                         double conductance=slope/h,history=(previous-stored+slope*guess)/h;
                         double dg=conductance-system.CapacitorGeq[e.Owner],di=history-system.CapacitorIeq[e.Owner];
-                        int a=Node(system,e.NetA),b=Node(system,e.NetB);
+                        int a=entry.A,b=entry.B;
                         if(a>=0) { system.A[a,a]+=dg; system.B[a]+=di; }
                         if(b>=0) { system.A[b,b]+=dg; system.B[b]-=di; }
                         if(a>=0&&b>=0) { system.A[a,b]-=dg; system.A[b,a]-=dg; }
@@ -68,7 +116,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     else
                     {
-                        int row=Branch(system,e.Owner); system.A[row,row]= -slope/h;
+                        if(entry.BranchRow<0) entry.BranchRow=index.Branch(e.Owner);
+                        int row=entry.BranchRow; system.A[row,row]= -slope/h;
                         system.B[row]=(stored-previous-slope*guess)/h;
                     }
                 }
@@ -82,13 +131,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(x==null) return new OperatingPointResult {FailureDetail=detail};
                 if(!double.IsFinite(residual)) return new OperatingPointResult {FailureDetail="Nonfinite numerical residual refused."};
                 bool converged=true;
-                if(nonlinear&&h>0) foreach(var binding in bindings)
+                if(nonlinear&&h>0) for(int bindingIndex=0;bindingIndex<bindings.Count;bindingIndex++)
                 {
-                    var e=Element(elements,binding); double state=State(system,x,e),nominal=e.Primary.Typ;
+                    var binding=bindings[bindingIndex]; var entry=prepared[bindingIndex];
+                    var e=entry.Element; double state=entry.State(x),nominal=e.Primary.Typ;
                     if(!double.IsFinite(state)) return new OperatingPointResult {FailureDetail="Nonfinite nonlinear storage state refused."};
                     double old=Previous(e.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,e.Owner);
                     double rate=(binding.Model.Storage(nominal,state)-binding.Model.Storage(nominal,old))/h;
-                    double measured=e.Kind==ElementKind.Capacitor?TransientSolver.CapacitorCurrent(system,e,state):TransientSolver.ElementVoltage(system,x,e);
+                    double measured=e.Kind==ElementKind.Capacitor?TransientSolver.CapacitorCurrent(system,e,state):entry.Voltage(x);
                     // Scale the absolute term with this device's natural
                     // charge/flux scale; a fixed ampere tolerance would silently
                     // accept a wrong first tangent for tiny capacitors.
