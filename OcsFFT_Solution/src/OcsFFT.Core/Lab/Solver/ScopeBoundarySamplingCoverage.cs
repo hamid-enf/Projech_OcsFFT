@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public bool HasStoredExactBoundarySample { get; }
         public bool HasTwoSamplesOnEachSide { get; }
         public bool HasStoredLaterLawAcknowledgementInsideRequest { get; }
+        public bool AcceptedLaterLawTimeInsideRetainedRequest { get; }
         public bool WholeRequestTimeRetained { get; }
         public string Interpretation { get; }="Fractions describe the duration between selected original samples divided by requested side duration; they are not confidence, accuracy or settling percentages. The left endpoint boundary sample, if present, belongs to left-inclusive statistics. The central gap is excluded from separate side moments. No minimum acceptable fraction or step size is invented for the circuit.";
 
@@ -52,10 +53,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(report.AcknowledgedLaterSampleRelativeSeconds.HasValue)
             {
                 double later=report.AcknowledgedLaterSampleRelativeSeconds.Value;
-                HasStoredLaterLawAcknowledgementInsideRequest=later>=report.RequestedLeftRelativeSeconds
+                var rawTime=report.CapturedFrame.TimeSpan;
+                AcceptedLaterLawTimeInsideRetainedRequest=later>=report.RequestedLeftRelativeSeconds
                     &&later<=report.RequestedRightRelativeSeconds
-                    &&later>=report.CapturedFrame.TimeSpan[0]
-                    &&later<=report.CapturedFrame.TimeSpan[report.CapturedFrame.TimeSpan.Length-1];
+                    &&later>=rawTime[0]&&later<=rawTime[rawTime.Length-1];
+                int index=ScopeSampleKernels.LowerBound(rawTime,later);
+                HasStoredLaterLawAcknowledgementInsideRequest=AcceptedLaterLawTimeInsideRetainedRequest
+                    &&index<rawTime.Length&&rawTime[index]==later;
             }
         }
 
@@ -74,7 +78,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             text.AppendLine("Largest selected raw interval="+Number(LargestSelectedRawIntervalSeconds)+" s");
             text.AppendLine("Exact stored boundary sample="+HasStoredExactBoundarySample);
             text.AppendLine("At least two original samples on each side="+HasTwoSamplesOnEachSide);
-            text.AppendLine("Later-law acknowledgement in retained requested span="+HasStoredLaterLawAcknowledgementInsideRequest);
+            text.AppendLine("Later-law acknowledgement time within retained requested span="+AcceptedLaterLawTimeInsideRetainedRequest);
+            text.AppendLine("Original receiver sample stored at that exact relative acknowledgement time="+HasStoredLaterLawAcknowledgementInsideRequest);
             text.AppendLine("Whole requested time retained="+WholeRequestTimeRetained);
             if(!HasTwoSamplesOnEachSide)
                 text.AppendLine("At least one side cannot support physical-time moments; unavailable values are not replaced with zero voltage.");

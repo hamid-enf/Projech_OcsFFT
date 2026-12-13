@@ -41,7 +41,10 @@ namespace Enf.OcsFFT.Core
                     elements.Add(new LabElement(new ComponentInstanceId("finite.cap"),ElementKind.Capacitor,p,n,P("C","F",1e-6)));
             }
             GeneratorNetwork.AddElements(graph,elements,generator);
-            return BenchTransientPlan.Create(graph,elements,null,generator,null,null,1e-4,duration,1000);
+            double step=1e-4;
+            foreach(var channel in generator.Channels) if(channel.Connected&&channel.Settings.Enabled)
+                step=Math.Min(step,channel.Settings.MaximumStepSeconds());
+            return BenchTransientPlan.Create(graph,elements,null,generator,null,null,step,duration,1000);
         }
         internal static void Run()
         {

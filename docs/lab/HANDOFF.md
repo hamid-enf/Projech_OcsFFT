@@ -2422,3 +2422,13 @@ passed; definite-assignment scan over 1,411 C# paths found no out-after-&& hazar
 XAML XML/duplicate-name/handler-presence and git whitespace scans passed. These
 checks do not prove type correctness, Windows UI behavior, numerical accuracy,
 performance, balanced project readiness or manufacturer calibration.
+
+Post-checkpoint source review corrected the sweep fixture's own integration step
+to obey its higher end-frequency guard. Sampling-coverage evidence now separates
+an acknowledged later-law time merely lying within retained/requested coverage
+from an original receiver sample stored at exactly that relative time. Floating
+absolute-to-relative conversion or capture geometry must not imply an exact
+stored acknowledgement sample from coverage alone. No executable validation.
+Conservative production-added C# proxy for this continuation was 1,005 before
+these small follow-up changes (tests/docs/XAML/comments/blanks/imports/brace-only
+lines excluded); line count is not a correctness/readiness measurement.
