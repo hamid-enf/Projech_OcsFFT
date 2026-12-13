@@ -25,6 +25,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         private readonly WireRoutePoint[] _points;
         private readonly double[] _distance;
         public int VertexCount { get { return _points.Length; } }
+        public WireRoutePoint Start { get { return _points[0]; } }
+        public WireRoutePoint End { get { return _points[_points.Length-1]; } }
         public double LengthMetres { get { return _distance[_distance.Length-1]; } }
         public BenchVisualPath(IEnumerable<WireRoutePoint> points)
         {

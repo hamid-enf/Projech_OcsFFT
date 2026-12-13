@@ -237,9 +237,8 @@ namespace Enf.OcsFFT.App.Lab
             }
             internal void AppendGeometry(StringBuilder text,string key,BenchElectricalVisualFrame frame,BenchElectricalVisualItem item)
             {
-                var endpoints=_path.CopyVertices();
-                var start=endpoints[0];
-                var end=endpoints[endpoints.Length-1];
+                var start=_path.Start;
+                var end=_path.End;
                 GeometryRow(text,key,frame,item,"route_start",0,new Point3D(start.X,start.Y,start.Z),new Vector3D());
                 GeometryRow(text,key,frame,item,"route_end",1,new Point3D(end.X,end.Y,end.Z),new Vector3D());
                 if(Root.Children.Contains(_arrows))

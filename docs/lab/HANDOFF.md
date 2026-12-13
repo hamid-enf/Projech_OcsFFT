@@ -2760,3 +2760,9 @@ moves; not a compilation/runtime or readiness claim. Numeric selection now also
 pairs attached instrument leads and avoids retaining a selected part's numbers
 when an instrument body is selected. Global OFF/hidden/reset renderer counters
 and geometry availability are explicit, not stale successful rendering evidence.
+
+Post-commit source review: geometry export now reads immutable route start/end
+properties directly instead of cloning up to 4,096 vertices per target merely
+to export two endpoints. Invalid main-settings graphics references select the
+Lab graphics tab before focusing the offending field. Three follow-up C# files
+parsed without syntax errors and SettingsDialog XAML XML parsed; no execution.

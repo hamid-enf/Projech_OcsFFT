@@ -146,7 +146,7 @@
             </TabItem>
 
             <!-- ===================== Performance ===================== -->
-            <TabItem Header="Lab graphics">
+            <TabItem x:Name="LabGraphicsTab" Header="Lab graphics">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16" MaxWidth="640" HorizontalAlignment="Left">
                         <TextBlock Text="Circuit Laboratory · global electrical graphics" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />

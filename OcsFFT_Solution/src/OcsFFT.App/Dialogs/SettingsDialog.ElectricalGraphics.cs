@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Dialogs
             bool currentValid=double.TryParse(LabElectricalCurrentBox.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out current)
                 &&double.IsFinite(current)&&current>=1e-12&&current<=1e6;
             if(voltageValid&&currentValid) return true;
+            LabGraphicsTab.IsSelected=true;
             MessageBox.Show(this,"Electrical visual references require finite decimal-point numbers: voltage 1e-9..1e9 V and current 1e-12..1e6 A. These are visual scale references, NOT component ratings or solver tolerances. No settings were applied.",
                 "Electrical graphics settings",MessageBoxButton.OK,MessageBoxImage.Warning);
             if(!voltageValid)
