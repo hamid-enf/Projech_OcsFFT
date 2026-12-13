@@ -100,6 +100,8 @@
                             <WrapPanel>
                                 <Button Content="Inspect publication / motion details…" Click="OnInspectElectricalHistory" Margin="0,0,6,0" />
                                 <Button Content="Export selected dots + original V/I (.zip)" Click="OnExportElectricalHistory" />
+                                <Button Content="Check selected V/I limits · pinned DC point or transient dots…" Click="OnReviewSelectedObservationLimits" />
+                                <Button Content="Clear owner-bundle observation pins" Click="OnClearPinnedObservationChecks" />
                             </WrapPanel>
                             <TextBlock Text="Dots only at accepted physical times; no connecting lines or inferred signal between them. V/I axes autoscale independently. Cross = missing/unknown, not zero. OFF/refusal gaps and evictions are explicit. DC stays static. Apparent arrow travel is not AC frequency." Foreground="#A9C4D5" TextWrapping="Wrap" FontSize="10" Margin="0,5" />
                         </StackPanel>

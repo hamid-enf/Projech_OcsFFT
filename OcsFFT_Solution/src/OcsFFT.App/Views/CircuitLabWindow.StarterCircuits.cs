@@ -254,6 +254,7 @@ namespace Enf.OcsFFT.App.Views
                 foreach(var note in BenchCheckBundle.Create(document,report,_starterOrigin,TransportInspectionText(),CaptureElectricalPresentationBundle()))
                     notes.Add(note.Key,note.Value);
                 foreach(var note in CurrentPartLibraryEvidence()) notes.Add(note.Key,note.Value);
+                foreach(var note in PinnedObservationEvidence()) notes.Add(note.Key,note.Value);
                 var dialog=new Microsoft.Win32.SaveFileDialog
                 {
                     Title="Export editable bench and owner-check context · not a pass certificate",
