@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.Core
             frequency,2,0,0,50,1,50,frequency,.01,100,.5,100,2,true,false,new[]{-1.0,1.0}); }
         internal static void Run()
         {
-            FrequencyBoundary(); IdealMatchedLoad(); AdaptiveRc(); PeakEnvelope();
+            FrequencyBoundary(); IdealMatchedLoad(); NumericalScopeTimebase(); AdaptiveRc(); PeakEnvelope();
         }
         private static void FrequencyBoundary()
         {
@@ -48,6 +48,32 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(run.Ok&&Math.Abs(run.ValueAt(load,2.5e-10)-.5)<1e-8,
                 "GHz contract: explicitly ideal matched load solves one GHz period without pretending to model RF interconnect",run.FailureDetail);
         }
+        private static void NumericalScopeTimebase()
+        {
+            var scope=new BenchOscilloscope();
+            scope.Channel(1).Attach(true,new BreadboardContactLocation(new NetId("bb.tl.00"),0,BreadboardContactKind.TerminalStrip));
+            scope.Channel(1).Attach(false,new BreadboardContactLocation(new NetId("bb.tl.01"),0,BreadboardContactKind.TerminalStrip));
+            scope.Configure(new ScopeAcquisitionSettings(1e-9,1e-11,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Roll,.2,false));
+            // Analytic raw receiver fixture only. It does not stamp a GHz probe
+            // or widen any declared front-end/model frequency validity.
+            var settings=scope.Channel(1).Settings;
+            var time=new double[1001]; var values=new double[1001];
+            for(int i=0;i<time.Length;i++) { time[i]=i*1e-11; values[i]=Math.Sin(2*Math.PI*1e9*time[i]); }
+            var run=new TransientResult {Ok=true,Time=time,StepSeconds=1e-11,MaximumStepSeconds=1e-11,
+                Fidelity=BenchModelFidelity.IdealLumpedNetwork};
+            run.ReceiverSettingsByChannel.Add(1,settings);
+            run.ReceiverVoltageByChannel.Add(1,values);
+            var frame=BenchScopeAcquisition.FromTransient(scope,run,latest:true);
+            SelfTestHost.Check(frame.Ok&&!frame.IsHistorySummary&&frame.TimeSpan.Length>=1000
+                &&frame.Acquisition.SecondsPerDivision==1e-9&&frame.Fidelity==BenchModelFidelity.IdealLumpedNetwork,
+                "scope numerical timebase: nanosecond raw geometry is not blocked by the old 100 ns/div UI floor; no GHz probe calibration implied",frame.Status);
+            bool rejected=false;
+            try { new ScopeAcquisitionSettings(1e-12,2e-13,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Roll,.2,false); }
+            catch(ArgumentException) { rejected=true; }
+            SelfTestHost.Check(rejected,
+                "scope numerical timebase: smaller display units do not relax the ten-samples-per-division guard");
+        }
+
         private static void AdaptiveRc()
         {
             var graph=new CircuitGraph(); var g=new NetId("adaptive.g"); var p=new NetId("adaptive.p"); var n=new NetId("adaptive.n");

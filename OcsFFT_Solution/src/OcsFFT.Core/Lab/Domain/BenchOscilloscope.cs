@@ -79,10 +79,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             foreach(double v in new[]{secondsPerDivision,stepSeconds,triggerLevelVolts,pretriggerFraction})
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Scope settings must be finite.");
-            if(secondsPerDivision<1e-7||secondsPerDivision>1||stepSeconds<=0||stepSeconds>secondsPerDivision/10
+            if(secondsPerDivision<1e-12||secondsPerDivision>1||stepSeconds<=0||stepSeconds>secondsPerDivision/10
                 ||triggerChannel<1||triggerChannel>4||Math.Abs(triggerLevelVolts)>1000||pretriggerFraction<0||pretriggerFraction>.9
                 ||!Enum.IsDefined(typeof(ScopeTriggerSlope),slope)||!Enum.IsDefined(typeof(ScopeTriggerMode),mode))
-                throw new ArgumentException("Scope: timebase 100 ns..1 s/div; at least 10 samples/div; trigger CH1–4, level ±1000 V and pretrigger 0..90%.");
+                throw new ArgumentException("Scope: numerical timebase 1 ps..1 s/div (not a bandwidth specification); at least 10 samples/div; trigger CH1–4, level ±1000 V and pretrigger 0..90%.");
             SecondsPerDivision=secondsPerDivision; StepSeconds=stepSeconds; TriggerChannel=triggerChannel; TriggerLevelVolts=triggerLevelVolts;
             Slope=slope; Mode=mode; PretriggerFraction=pretriggerFraction; BondCommonToGround=bondCommonToGround;
         }

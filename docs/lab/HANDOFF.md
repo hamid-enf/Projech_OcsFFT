@@ -2361,3 +2361,17 @@ whitespace scan passed. Conservative added-production-C# source-size proxy now
 This is not an assertion of runtime behaviour or overall project balance. No
 build, executable tests, CI or static_checks.py run. Owner-run combined validation,
 Windows UI interaction and performance evidence remain absent.
+
+### Numerical scope timebase, distinct from front-end frequency validity
+
+Continued beyond ac4c6b5. ScopeAcquisitionSettings and UI now allow 1 ps..1 s/div
+numerical geometry, and the Acquire step editor permits femtosecond numbers.
+The previous 100 ns/div / 1 ns-entry floors prevented using already-supported
+finer accepted raw clocks. The >=10 samples/div guard, receiver/noise timestep
+checks, component/probe frequency validity and explicit ideal-network consent are
+NOT relaxed. UI explicitly says numerical timebase is not hardware bandwidth.
+The generic scope-front-end frequency assumptions remain unchanged; this does
+not establish a working/calibrated GHz probe. Added unexecuted analytic raw
+receiver fixture for nanosecond Roll framing and refusal of an under-sampled
+picosecond display. This is geometry evidence to be run, not a circuit-model or
+hardware bandwidth claim.
