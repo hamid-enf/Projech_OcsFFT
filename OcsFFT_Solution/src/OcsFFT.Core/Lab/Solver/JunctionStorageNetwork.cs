@@ -59,12 +59,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
                 if(values.TryGet(owner,out var value))
                 {
+                    if(element.RequiredStorageLaw.Diffusion!=null)
+                    {
+                        if(!element.RequiredStorageLaw.Diffusion.Matches(value)) throw new ArgumentException("Diffusion primitive and configured conduction/storage coefficients disagree: "+owner);
+                    }
+                    else
+                    {
                     var declared=value.Junction?.Depletion;
                     var compiled=element.RequiredStorageLaw.Depletion;
                     if(declared==null||declared.ZeroBiasCapacitance.Typ!=element.Primary.Typ
                         ||declared.JunctionPotential.Typ!=compiled.JunctionPotential.Typ||declared.Grading.Typ!=compiled.Grading.Typ
                         ||declared.MinimumVoltage.Typ!=compiled.MinimumVoltage.Typ||declared.MaximumFrequency.Typ!=compiled.MaximumFrequency.Typ)
                         throw new ArgumentException("Depletion primitive and saved coefficients disagree: "+owner);
+                    }
                 }
                 network.TerminalBindings.Add(new PassiveTerminalBinding(owner,element.NetA,element.NetB,new[]{owner,element.Owner}));
             }

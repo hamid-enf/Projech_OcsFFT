@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly object _elementLawGate=new object();
         private readonly Dictionary<ComponentInstanceId,Func<double,double>> _drives;
         private Dictionary<ComponentInstanceId,double> _volts,_currents;
+        private readonly Queue<long> _retainedStepIndices=new Queue<long>();
         private readonly Queue<double> _times=new Queue<double>();
         private readonly Dictionary<ComponentInstanceId,Queue<double>> _records=new Dictionary<ComponentInstanceId,Queue<double>>();
         private readonly int _capacity;
@@ -588,6 +589,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var receiver in _receiverStates) values.Add(receiver.Key,receiver.Value.OutputVolts);
                 _scopeHistory.Append(Time,values);
             }
+            _retainedStepIndices.Enqueue(AcceptedSteps);
+            if(_retainedStepIndices.Count>_capacity) _retainedStepIndices.Dequeue();
             _times.Enqueue(Time); if(_times.Count>_capacity) _times.Dequeue();
             foreach(var e in _elements) if(e!=null) Append(e.Owner,TransientSolver.ElementVoltage(sys,x,e));
             foreach(var d in _diodes) Append(d.Owner,d.VoltageAcross(x,sys));
@@ -605,6 +608,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)
                 result.NonlinearStorageByComponent.Add(binding.Owner,new NonlinearStorageReadback(binding,
                     binding.Model.Kind==ElementKind.Capacitor?_volts[binding.Primitive]:_currents[binding.Primitive]));
+            long[] retained=_retainedStepIndices.ToArray();
+            if(retained.Length==result.Time.Length&&retained.Length>0)
+            {
+                result.FirstRetainedStepIndex=retained[0]; result.LastRetainedStepIndex=retained[retained.Length-1];
+                result.RetainsEveryAcceptedStep=true;
+                for(int i=1;i<retained.Length;i++) if(retained[i]!=retained[i-1]+1) { result.RetainsEveryAcceptedStep=false; break; }
+            }
             foreach(var receiver in _receiverStates) result.ReceiverSettingsByChannel.Add(receiver.Key,receiver.Value.Settings);
             foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);

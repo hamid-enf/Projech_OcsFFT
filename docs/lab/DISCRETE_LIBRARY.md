@@ -230,3 +230,60 @@ chokes. Saturation, hysteresis, frequency-dependent core loss, interwinding
 capacitance, shared thermal evolution, material geometry calibration, insulation
 withstand and mains safety remain unavailable. Common-mode versus differential
 response depends on external current directions, not the selected family label.
+
+## Explicit quasi-static PN injection storage (schema 32, source-only)
+
+Two additional educational definitions, `diode.switching.diffusion.educational`
+and `diode.rectifier.diffusion.educational`, attach an explicit attributed
+`JunctionDiffusionModel` instead of inferring dynamic behavior from a name.
+They use different generic axial body dimensions, glass/moulded finishes,
+physical cathode bands, lead spacing, TT and background capacitance. Existing
+footprint-driven lead formation and insertion checks remain authoritative.
+These are not manufacturer package drawings or qualified ordering codes.
+
+The actual compiler emits parallel conduction and intrinsic nonlinear charge
+primitives on the same physical terminals. The model uses
+`Q=Cbase*V+TT*Is(T)*(exp(V/nVt)-1)` and its analytic differential. Accepted
+states must be inside the declared voltage interval AND below the conduction
+law's true-exponential ceiling. Numerical forward continuation is available
+only as a trial constitutive continuation, not accepted device physics. Internal
+Rs must be exactly zero across its attributed bounds; use explicit external
+resistance. Breakdown, optical drive, RGB and reverse-depletion extensions are
+currently mutually exclusive with this law. The existing nonlinear-storage
+BE-only contract remains; there is no silent TR approximation.
+
+`DiffusionChargeEvidence` reports accepted conduction, displacement and total
+terminal current, signed zero-reference charge, positive absolute mobile charge,
+and the electrical constitutive storage integral. Unknown initial displacement
+current stays unavailable. Terminal graphics use both compiled branches.
+`DiffusionStepWitness` requires exactly one accepted unchanged-law BE interval;
+it separates charge-equation residual, electrical storage change, conduction
+work and the convex BE numerical work defect. Numerical defect is not heat.
+
+The right settings dock opens a read-only inspection window containing explicit
+imposed-bias tables, infinitesimal AC tangents, local coefficient derivatives,
+accepted endpoint, one-step witness, original-step extraction and prescribed
+periodic-voltage evaluation. Preview modes are labeled imposed, not solved.
+Periodic evaluation uses analytic dV/dt, actual nonlinear Cdiff and conduction;
+cycle summaries are sampled quadrature, not accepted solver history or datasheet
+recovery tests. Each mode supports distinct CSV/report export without advancing
+physical time or expanding the top transport dock.
+
+`ReverseChargeExtraction` accepts only retained consecutive original BE step
+indices and exact retained timestamp bounds. It checks physical conduction and
+charge-voltage histories agree and reconstructs endpoint current by delta-Q/dt.
+Integrated reverse terminal charge includes background displacement and leakage;
+it is not exclusively mobile-carrier removal. Explicit tail thresholds describe
+observed endpoints only: no invented interpolated crossing, future settling,
+calibrated trr/Qrr, oscilloscope bandwidth or parasitic test fixture is inferred.
+
+Schema 32 strictly persists all five attributed diffusion coefficients, rejects
+unknown/duplicate/missing fields, and preserves earlier schemas without adding
+charge to existing definitions. Junction editors preserve/configure the law.
+
+Still absent: independent PIN carrier-population/lifetime state, intrinsic-layer
+spatial transport and conductivity modulation, high-level injection, trapping,
+snappy recovery, avalanche, temperature-dependent lifetime, and primary-datasheet
+manufacturer qualification. A quasi-static PN model does **not** complete those
+requirements. `DiffusionStorageTests` is registered but has not been executed;
+this section describes source implementation, not compilation/runtime acceptance.

@@ -64,6 +64,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Reverse depletion model requires explicit zero internal series resistance; place a separate external resistor.");
             if(junction?.Depletion!=null&&(seriesResistance.Min!=0||seriesResistance.Max!=0))
                 throw new ArgumentException("Depletion internal Rs must stay exactly zero across its attributed bounds, not only its typical value.");
+            if(junction?.Diffusion!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
+                throw new ArgumentException("Diffusion charge requires explicit exactly-zero internal Rs across all bounds; use external resistance.");
             Junction=junction;
             SourceDefinition=sourceDefinition;
             Passive=passive;

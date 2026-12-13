@@ -193,7 +193,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var binding in bindings)
                 for(int i=0;i<result.Count;i++) if(result[i]!=null&&result[i].Owner==binding.Primitive)
                 {
-                    var e=result[i]; double state=State(op.System,op.X,e),factor=binding.Model.Differential(1,state);
+                    var e=result[i]; double state=State(op.System,op.X,e),factor=binding.Model.Differential(e.Primary.Typ,state)/e.Primary.Typ;
                     var p=new ParameterSpec(e.Primary.Name,e.Primary.Unit,e.Primary.Min*factor,e.Primary.Typ*factor,e.Primary.Max*factor,e.Primary.Provenance);
                     // Validate the original nominal value before transforming it.
                     // Its value interval is NOT a bound on the biased derivative.
@@ -204,6 +204,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     { hasBand=true; lower=Math.Max(lower,coefficient.FrequencyValidity.Min??0); upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue); }
                     if(binding.Model.Depletion!=null)
                     { hasBand=true; upper=Math.Min(upper,binding.Model.Depletion.MaximumFrequency.Typ); }
+                    if(binding.Model.Diffusion!=null)
+                    { hasBand=true; upper=Math.Min(upper,binding.Model.Diffusion.Model.MaximumFrequency.Typ); }
                     if(lower>upper) throw new ArgumentException("Nonlinear curve and primary have disjoint frequency validity windows.");
                     if(hasBand) p.ValidWithinFrequency(lower,upper);
                     result[i]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p); break;

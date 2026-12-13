@@ -176,7 +176,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         +"; terminal current A+B diagnostic="+(residual.HasValue?N(residual.Value)+" A":"unavailable")
                         +". This residual is not a visual acceptance tolerance or integrated-energy certificate.";
                 }
-                else if(values.TryGet(part.Id,out var partValue)&&((partValue.Passive!=null&&!partValue.Passive.Ideal)||partValue.Junction?.Depletion!=null))
+                else if(values.TryGet(part.Id,out var partValue)&&((partValue.Passive!=null&&!partValue.Passive.Ideal)||partValue.Junction?.Depletion!=null||partValue.Junction?.Diffusion!=null))
                 {
                     current=null;
                     qualification="Composite terminal binding unavailable; a main-storage or conduction-only branch is NOT a complete terminal-current measurement.";

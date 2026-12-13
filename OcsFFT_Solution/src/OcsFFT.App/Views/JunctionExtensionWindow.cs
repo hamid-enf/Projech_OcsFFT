@@ -51,6 +51,12 @@ namespace Enf.OcsFFT.App.Views
             Add(form,"responsivity","Explicit responsivity [A/W]; no wavelength calibration inferred",0);
             Add(form,"Vmin","Minimum supported terminal voltage [V]",_original.MinimumVoltage.Typ);
             Add(form,"Vmax","Maximum supported terminal voltage [V]",_original.MaximumVoltage.Typ);
+            if(_original.Diffusion!=null)
+            {
+                form.Children.Add(new TextBlock {Text="Explicit PN injection charge; zero internal Rs required",Margin=new Thickness(5)});
+                foreach(var parameter in _original.Diffusion.Parameters) Add(form,parameter.Name,parameter.Name+" ["+parameter.Unit+"]",parameter.Typ);
+                form.Children.Add(new TextBlock {Text=_original.Diffusion.Describe(),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)});
+            }
             if(_original.Depletion!=null)
             {
                 form.Children.Add(new TextBlock {Text="Explicit reverse depletion storage — internal Rs must stay zero",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,12,5,4)});
@@ -88,8 +94,11 @@ namespace Enf.OcsFFT.App.Views
                 JunctionDepletionModel depletion=_original.Depletion;
                 if(depletion!=null) depletion=new JunctionDepletionModel(Parameter(depletion.ZeroBiasCapacitance),Parameter(depletion.JunctionPotential),
                     Parameter(depletion.Grading),Parameter(depletion.MinimumVoltage),Parameter(depletion.MaximumFrequency));
+                JunctionDiffusionModel diffusion=_original.Diffusion;
+                if(diffusion!=null) diffusion=new JunctionDiffusionModel(Parameter(diffusion.TransitTime),Parameter(diffusion.BaseCapacitance),
+                    Parameter(diffusion.MinimumVoltage),Parameter(diffusion.MaximumVoltage),Parameter(diffusion.MaximumFrequency));
                 var result=new JunctionExtension(Parameter(_original.BreakdownVoltage),Parameter(_original.BreakdownCurrent),Parameter(_original.BreakdownSlope),
-                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb);
+                    Parameter(_original.BreakdownTemperatureCoefficient),Parameter(_original.Photocurrent),Parameter(_original.MinimumVoltage),Parameter(_original.MaximumVoltage),_original.Basis,_symmetric.IsChecked==true,depletion,_original.Rgb,diffusion);
                 if(_optical.IsChecked==true)
                 {
                     double watts=Number("watts"),responsivity=Number("responsivity");

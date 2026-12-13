@@ -52,8 +52,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     value.Junction.Depletion.ValidateState(state);
                     DifferentialStorage=value.Junction.Depletion.Differential(value.Junction.Depletion.ZeroBiasCapacitance.Typ,state);
                 }
+                if(value.Junction?.Diffusion!=null)
+                {
+                    var law=new DiffusionChargeLaw(value.Junction.Diffusion,diode); law.ValidateState(state);
+                    DifferentialStorage=law.Differential(value.Junction.Diffusion.BaseCapacitance.Typ,state);
+                }
                 coefficients.AddRange(value.All());
-                Interpretation="Imposed terminal bias, not a solved circuit operating point. Y=g_terminal+j*omega*Cdiff only when explicit reverse depletion exists (which requires zero internal Rs); otherwise no junction charge is inferred. Bias source, loading, signal excursion, noise, thermal feedback and recovery are not solved.";
+                Interpretation="Imposed terminal bias, not a solved circuit operating point. Y=g_terminal+j*omega*Cdiff only when explicit reverse depletion or PN diffusion storage exists (which requires zero internal Rs); otherwise no junction charge is inferred. Bias source, loading, signal excursion, noise, thermal feedback and recovery are not solved.";
             }
             else
             {

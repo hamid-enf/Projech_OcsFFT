@@ -94,6 +94,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
             if(extension?.Depletion!=null&&seriesResistance?.Typ!=0)
                 throw new ArgumentException("Depletion terminal law requires explicit zero internal Rs; use an external resistor.");
+            if(extension?.Diffusion!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
+                throw new ArgumentException("Diffusion charge requires explicit zero internal Rs; use an external series resistor.");
             Extension=extension;
             Extension?.CheckTemperature(temperatureKelvin,referenceTemperatureKelvin);
             SaturationCurrent = saturationCurrent;

@@ -11,6 +11,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     var forward=JunctionExtension.Educational(0,0,0,0,-5,5,"Educational RGB branches; voltage interval is numerical model support, not a reverse rating");
                     return new JunctionExtension(forward.BreakdownVoltage,forward.BreakdownCurrent,forward.BreakdownSlope,forward.BreakdownTemperatureCoefficient,
                         forward.Photocurrent,forward.MinimumVoltage,forward.MaximumVoltage,forward.Basis,rgb:RgbLedModel.Educational(definition.Contains("common-anode")));
+                case "diode.switching.diffusion.educational":
+                case "diode.rectifier.diffusion.educational":
+                    var injection=JunctionExtension.Educational(0,0,0,0,-20,1.2,"Quasi-static PN injection storage; terminal current includes dynamic charge extraction");
+                    return new JunctionExtension(injection.BreakdownVoltage,injection.BreakdownCurrent,injection.BreakdownSlope,injection.BreakdownTemperatureCoefficient,
+                        injection.Photocurrent,injection.MinimumVoltage,injection.MaximumVoltage,injection.Basis,
+                        diffusion:JunctionDiffusionModel.Educational(definition.Contains("switching")?20e-9:2e-6,definition.Contains("switching")?4e-12:30e-12,"No calibrated recovery time or PIN layer model"));
                 case "diode.zener.educational":
                     return JunctionExtension.Educational(5.1,.005,.09,0,-15,2,"Editable 5.1 V soft-knee Zener conduction; no commercial ordering code or power rating");
                 case "diode.tvs.unidirectional.educational":

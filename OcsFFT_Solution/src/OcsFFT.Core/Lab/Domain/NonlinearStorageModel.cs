@@ -8,11 +8,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public sealed class NonlinearStorageModel
     {
         public JunctionDepletionModel Depletion { get; private set; }
+        public DiffusionChargeLaw Diffusion { get; private set; }
+        public ParameterSpec IntrinsicNominal => Depletion?.ZeroBiasCapacitance??Diffusion?.Model.BaseCapacitance;
         public ElementKind Kind { get; }
         public ParameterSpec Knee { get; }
         public ParameterSpec ResidualFraction { get; }
         public ParameterSpec MaximumAbsoluteState { get; }
-        public IEnumerable<ParameterSpec> Parameters { get { return Depletion!=null?Depletion.Parameters:new[]{Knee,ResidualFraction,MaximumAbsoluteState}; } }
+        public IEnumerable<ParameterSpec> Parameters { get { return Diffusion!=null?Diffusion.Parameters:Depletion!=null?Depletion.Parameters:new[]{Knee,ResidualFraction,MaximumAbsoluteState}; } }
         public NonlinearStorageModel(ElementKind kind,ParameterSpec knee,ParameterSpec residualFraction,ParameterSpec maximumAbsoluteState)
         {
             if(kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Nonlinear storage requires C or L.");
@@ -40,15 +42,25 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             result.Depletion=model;
             return result;
         }
+        public static NonlinearStorageModel ForDiffusion(DiffusionChargeLaw law)
+        {
+            if(law==null) throw new ArgumentNullException(nameof(law));
+            var p=law.Model.BaseCapacitance.Provenance;
+            double maximum=Math.Max(Math.Abs(law.Model.MinimumVoltage.Typ),law.Model.MaximumVoltage.Typ);
+            var result=new NonlinearStorageModel(ElementKind.Capacitor,ParameterSpec.Exact("knee","V",maximum,p),
+                ParameterSpec.Exact("residualFraction","1",1,p),ParameterSpec.Exact("maximumAbsoluteState","V",maximum,p));
+            result.Diffusion=law; return result;
+        }
         public void CheckFrequency(double frequencyHz)
         {
             if(!double.IsFinite(frequencyHz)||frequencyHz<0) throw new ArgumentException("Frequency must be finite and nonnegative.");
-            Depletion?.CheckFrequency(frequencyHz);
+            Depletion?.CheckFrequency(frequencyHz); Diffusion?.CheckFrequency(frequencyHz);
             foreach(var p in Parameters) if(p.FrequencyValidity!=null&&frequencyHz>0&&!p.FrequencyValidity.Contains(frequencyHz))
                 throw new InvalidOperationException("Nonlinear storage coefficient "+p.Name+" is outside its declared frequency validity.");
         }
         public void ValidateState(double state)
         {
+            if(Diffusion!=null) { Diffusion.ValidateState(state); return; }
             if(Depletion!=null) { Depletion.ValidateState(state); return; }
             if(!double.IsFinite(state)||Math.Abs(state)>MaximumAbsoluteState.Typ*(1+1e-9))
                 throw new InvalidOperationException((Kind==ElementKind.Capacitor?"Capacitor dielectric-bias voltage":"Inductor saturation current")+" exceeds the declared model interval; no breakdown/damage/extrapolation law is implemented.");
@@ -61,12 +73,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// evaluations can be outside the declared accepted-state interval.</summary>
         public double Differential(double nominal,double state)
         {
+            if(Diffusion!=null) return Diffusion.Differential(nominal,state);
             if(Depletion!=null) return Depletion.Differential(nominal,state);
             CheckEvaluation(nominal,state); double u=state/Knee.Typ,f=ResidualFraction.Typ;
             return nominal*(f+(1-f)/(1+u*u));
         }
         public double Storage(double nominal,double state)
         {
+            if(Diffusion!=null) return Diffusion.Charge(nominal,state);
             if(Depletion!=null) return Depletion.Charge(nominal,state);
             CheckEvaluation(nominal,state); double f=ResidualFraction.Typ;
             return nominal*(f*state+(1-f)*Knee.Typ*Math.Atan(state/Knee.Typ));
@@ -75,6 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// NOT half of differential C/L times state squared.</summary>
         public double Energy(double nominal,double state)
         {
+            if(Diffusion!=null) return Diffusion.Energy(nominal,state);
             if(Depletion!=null) return Depletion.Energy(nominal,state);
             CheckEvaluation(nominal,state); ValidateState(state);
             double u=state/Knee.Typ,z=u*u;

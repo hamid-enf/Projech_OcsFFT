@@ -154,7 +154,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     {
                         var model = new DiodeModel(value.Primary, value.Source,
                             value.SeriesResistance, temperatureKelvin,extension:value.Junction);
+                        LabElement diffusion=null;
+                        if(value.Junction?.Diffusion!=null)
+                        {
+                            var law=NonlinearStorageModel.ForDiffusion(new DiffusionChargeLaw(value.Junction.Diffusion,model));
+                            diffusion=new LabElement(JunctionStorageNetwork.Primitive(part.Id),ElementKind.Capacitor,a,b,value.Junction.Diffusion.BaseCapacitance,requiredStorageLaw:law);
+                        }
                         report.Diodes.Add(new DiodeElement(part.Id, a, b, model));
+                        if(diffusion!=null) elements.Add(diffusion);
                         if(value.Junction?.Depletion!=null)
                             elements.Add(new LabElement(JunctionStorageNetwork.Primitive(part.Id),ElementKind.Capacitor,a,b,value.Junction.Depletion.ZeroBiasCapacitance,requiredStorageLaw:NonlinearStorageModel.ForDepletion(value.Junction.Depletion)));
                     }

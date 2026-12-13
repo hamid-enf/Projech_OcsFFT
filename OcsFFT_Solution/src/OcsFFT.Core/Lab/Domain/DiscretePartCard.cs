@@ -63,7 +63,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Primary(template,value);
             if(value.Junction?.Rgb!=null) Rgb(value);
             else if(template.IsDiode) Junction(value,family);
-            if(value.Junction?.Depletion!=null)
+            if(value.Junction?.Diffusion!=null)
+            {
+                var rows=new List<DiscretePropertyRow>();
+                foreach(var p in value.Junction.Diffusion.Parameters)
+                    rows.Add(new DiscretePropertyRow(p.Name,N(p.Typ),p.Unit,"Explicit PN injection-charge coefficient; no manufacturer calibration",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("جریان واقعی پایانه","هدایت + تغییر بار","A","بار تزریق‌شده در حل گذرا حضور دارد؛ حرکت نمایشی جای حل الکتریکی نیست.",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("مقاومت داخلی","صفر؛ مقاومت خارجی مجاز است","ohm","هر دو شاخهٔ هدایت و بار باید ولتاژ فیزیکی یکسان داشته باشند.",DiscretePropertyState.Warning));
+                rows.Add(new DiscretePropertyRow("دامنهٔ معتبر","محدودهٔ مدل و زیر زانوی ادامهٔ عددی","V",value.Junction.Diffusion.Describe(),DiscretePropertyState.Warning));
+                rows.Add(new DiscretePropertyRow("بازیابی معکوس","فقط استخراج بار مدل در مدار متصل","","مدل انتقال فضایی یا طول عمر مستقل حامل‌ها در دیود ‏PIN نیست؛ ضریب ‏TT زمان بازیابی تأییدشدهٔ سازنده نیست.",DiscretePropertyState.Warning));
+                _sections.Add(new DiscretePropertySection("بار تزریق‌شدهٔ پیوند",rows));
+            }
+            else if(value.Junction?.Depletion!=null)
             {
                 var rows=new List<DiscretePropertyRow>();
                 foreach(var p in value.Junction.Depletion.Parameters)

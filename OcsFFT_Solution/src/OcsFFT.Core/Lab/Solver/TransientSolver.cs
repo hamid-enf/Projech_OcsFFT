@@ -62,6 +62,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             new Dictionary<ComponentInstanceId, double[]>();
         public Dictionary<ComponentInstanceId,double> TemperatureCelsiusByComponent = new Dictionary<ComponentInstanceId,double>();
         public Dictionary<ComponentInstanceId,NonlinearStorageReadback> NonlinearStorageByComponent = new Dictionary<ComponentInstanceId,NonlinearStorageReadback>();
+        public bool RetainsEveryAcceptedStep;
+        public long FirstRetainedStepIndex=-1;
+        public long LastRetainedStepIndex=-1;
         public IntegrationMethod Method;
         public double StepSeconds;
         /// <summary>Energy the source delivered, joules.</summary>

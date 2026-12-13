@@ -3188,3 +3188,27 @@ XML clean, 1591-file definite-assignment scan clean, 0 changed member findings
 (17 elsewhere), and diff whitespace clean. Production added-line proxy excluding
 tests/docs/comments/blanks/brace-only/using lines: 1009. These are source
 observations, not compilation/runtime proof or full-scope acceptance.
+
+## PN injection-charge continuation — source-only, not whole-library acceptance
+
+- Added explicit PN switching/rectifier diffusion definitions, attributed charge
+  law bound to actual temperature-adjusted conduction, intrinsic nonlinear BE
+  compilation, AC differential, terminal current composition, schema 32 strict
+  persistence and editor preservation/configuration.
+- Added physically sized axial glass/moulded finishes and cathode markers using
+  existing footprint-based seating/lead endpoints; no fake recovery animation.
+- Right-dock PN inspection provides accepted electrical evidence, original-step
+  extraction, exactly-one-step charge/work witness, imposed-bias/periodic
+  constitutive tables and local derivatives. No top-dock growth.
+- Retained transient snapshots carry original accepted-step adjacency metadata;
+  sparse/imported/uncertified histories are refused by reverse-charge analysis.
+- Registered DiffusionStorageTests: analytic derivatives, temperature binding,
+  compiler/terminal integration, persistence, accepted BE extraction and refusal
+  paths. Owner must run with the complete combined suite; none executed here.
+- Source parsing, XML parsing, member-name inspection and definite-assignment
+  scans are source checks only, not a build, test pass, physics benchmark or
+  readiness declaration. No CI/build/executable tests/static_checks.py invoked.
+- Remaining original scope explicitly includes actual independent PIN lifetime/
+  intrinsic-layer behavior and primary-datasheet manufacturer-qualified examples.
+  This work is quasi-static PN injection storage, NOT an implementation of that
+  missing PIN transport model or a claim that every requested family is ready.

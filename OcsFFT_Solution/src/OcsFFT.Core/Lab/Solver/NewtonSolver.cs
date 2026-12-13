@@ -296,7 +296,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var diode in diodes)
             {
                 if(diode.Model.Extension==null) continue;
-                try { diode.Model.Extension.CheckVoltage(diode.VoltageAcross(result.X,system)); }
+                try
+                {
+                    double voltage=diode.VoltageAcross(result.X,system);
+                    diode.Model.Extension.CheckVoltage(voltage);
+                    if(diode.Model.Extension.Diffusion!=null) new DiffusionChargeLaw(diode.Model.Extension.Diffusion,diode.Model).ValidateState(voltage);
+                }
                 catch(InvalidOperationException ex)
                 {
                     result.Status=NewtonStatus.Failed;

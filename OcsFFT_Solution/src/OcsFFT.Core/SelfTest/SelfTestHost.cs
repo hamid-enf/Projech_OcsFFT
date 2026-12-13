@@ -565,6 +565,7 @@ namespace Enf.OcsFFT.Core
             RunCase("explicit signed V/I limits on pinned original publications and coverage refusals", BenchObservationTests.Run);
             RunCase("reverse depletion constitutive storage and compiled varactor", DepletionStorageTests.Run);
             RunCase("four-terminal RGB branches, evidence and physical seating", RgbLedTests.Run);
+            RunCase("PN diffusion storage, physical binding and original-step extraction", DiffusionStorageTests.Run);
             RunCase("coupled magnetic matrices, dynamics and complete multi-lead seating", MagneticAssemblyTests.Run);
             RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
             RunCase("discrete technology families, supported source capacitor topology and polarity cues", DiscreteLibraryTests.Run);

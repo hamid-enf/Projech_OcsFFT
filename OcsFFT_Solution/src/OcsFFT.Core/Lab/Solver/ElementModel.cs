@@ -100,10 +100,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException(
                     "element '" + owner + "' has an empty terminal net; a floating"
                     + " element cannot be stamped", nameof(netA));
-            if(requiredStorageLaw!=null&&(kind!=ElementKind.Capacitor||requiredStorageLaw.Depletion==null))
-                throw new ArgumentException("Intrinsic storage marker currently describes reverse depletion capacitors only.");
+            if(requiredStorageLaw!=null&&(kind!=ElementKind.Capacitor||requiredStorageLaw.IntrinsicNominal==null))
+                throw new ArgumentException("Intrinsic storage marker requires an explicitly bound depletion or diffusion charge law.");
             if(requiredStorageLaw!=null&&(primary==null||source!=null||seriesResistance!=null||primary.Unit!="F"
-                ||primary.Typ!=requiredStorageLaw.Depletion.ZeroBiasCapacitance.Typ))
+                ||primary.Typ!=requiredStorageLaw.IntrinsicNominal.Typ))
                 throw new ArgumentException("Intrinsic depletion capacitor requires its explicit Cj0, no source and no hidden series resistance.");
             if(magnetic!=null&&(kind!=ElementKind.Inductor||owner!=magnetic.Primitive||requiredStorageLaw!=null||seriesResistance!=null||source!=null))
                 throw new ArgumentException("Shared magnetic winding must remain a complete marked inductor primitive.");

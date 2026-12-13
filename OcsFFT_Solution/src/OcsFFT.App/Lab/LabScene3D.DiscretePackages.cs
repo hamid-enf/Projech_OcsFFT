@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.App.Lab
             if(profile==null) return fallback;
             switch(profile.BodyFinish)
             {
+                case "rectifier": return Color.FromRgb(30,32,35);
                 case "rgb": return Color.FromRgb(167,178,186);
                 case "blue": return Color.FromRgb(45,87,211);
                 case "yellow": return Color.FromRgb(216,196,39);
@@ -135,6 +136,7 @@ namespace Enf.OcsFFT.App.Lab
                         MakeMaterial(Color.FromRgb(202,205,209),null,15));
                 return true;
             }
+            if(AddDiffusionPackageFinish(component,template,pose)) return true;
             if(AddExtendedPackageFinish(component,template,pose)) return true;
             var style=template.Footprint.Style;
             var f=template.Footprint;

@@ -92,6 +92,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             yield return new DiscreteLibraryProfile("capacitor.ceramic.x7r.educational",DiscreteFamily.Capacitor,"Class 2 X7R-like disc with explicit bias curve",
                 "Educational radial class-2 disc with finite absorption and explicitly decreasing differential capacitance under bias. X7R-like identity is not temperature-grade or manufacturer qualification.",bounds,
                 Package("DISC-X7R-BIAS-8X3",FootprintStyle.RadialDisc,8,3,8,5.08,.5),100e-9,20,new[]{.12,5e-9,0,1e10,1e6,1e-9,0},"ceramic-class2");
+            foreach(bool switching in new[]{true,false})
+                yield return new DiscreteLibraryProfile(switching?"diode.switching.diffusion.educational":"diode.rectifier.diffusion.educational",DiscreteFamily.Diode,
+                    switching?"PN switching diode with explicit injection charge":"PN rectifier with explicit injection charge",
+                    "Actual nonlinear Q(V) and conduction branches; extracted reverse charge is determined by the connected transient circuit. No fixed recovery-time animation or manufacturer rating.",bounds,
+                    Package(switching?"AXIAL-DIFFUSION-4X2":"AXIAL-DIFFUSION-7X3",FootprintStyle.Axial,switching?4:7,switching?2:3,switching?2:3,switching?10.16:12.7,.5),1e-12,0,new double[7],switching?"glass":"rectifier",true,1.7,0);
             foreach(var carrier in SurfaceMountCarriers()) yield return carrier;
             foreach(bool anode in new[]{false,true})
                 yield return new DiscreteLibraryProfile(anode?"led.rgb.common-anode.educational":"led.rgb.common-cathode.educational",DiscreteFamily.Led,

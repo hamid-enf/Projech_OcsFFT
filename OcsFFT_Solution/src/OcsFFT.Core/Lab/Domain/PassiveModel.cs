@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(leakageAcrossPrimary&&(ideal||kind!=ElementKind.Capacitor))
                 throw new ArgumentException("Inner leakage topology is supported only for a nonideal capacitor equivalent.");
             LeakageAcrossPrimary=leakageAcrossPrimary;
-            if(nonlinearStorage?.Depletion!=null)
+            if(nonlinearStorage?.Depletion!=null||nonlinearStorage?.Diffusion!=null)
                 throw new ArgumentException("Depletion storage belongs to an explicit junction extension, not a passive material model.");
             NonlinearStorage=nonlinearStorage;
             Temperature=temperature;
