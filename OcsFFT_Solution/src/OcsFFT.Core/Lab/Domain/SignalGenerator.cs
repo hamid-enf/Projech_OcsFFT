@@ -106,7 +106,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
                 return cycles+Math.Max(0,t-SweepSeconds)*SweepEndHz;
             }
-            if(Mode==GeneratorMode.FM) return FrequencyHz*t+DeviationHz*(1-Math.Cos(2*Math.PI*ModulationHz*t))/(2*Math.PI*ModulationHz);
+            if(Mode==GeneratorMode.FM) return GeneratorPhaseMath.FmIntegratedCycles(FrequencyHz,DeviationHz,ModulationHz,t);
             return FrequencyHz*t;
         }
         public double SourceVolts(double timeSeconds)
@@ -120,9 +120,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(Waveform==GeneratorWaveform.DC) return scale*OffsetVolts;
             if(Mode==GeneratorMode.Burst&&timeSeconds>=BurstCycles/FrequencyHz) return scale*OffsetVolts;
             double cycles=Cycles(timeSeconds)+PhaseDegrees/360;
-            if(double.IsNaN(cycles)||double.IsInfinity(cycles)||Math.Abs(Math.BitIncrement(cycles)-cycles)>1e-4)
-                throw new ArgumentOutOfRangeException(nameof(timeSeconds),"Physical time exceeds waveform phase resolution (1e-4 cycle); restart with an explicit new source epoch instead of displaying inaccurate phase.");
-            double p=cycles-Math.Floor(cycles), wave;
+            double p=GeneratorPhaseMath.ReducedCycles(cycles,"carrier/sweep/FM integrated"), wave;
             switch(Waveform)
             {
                 case GeneratorWaveform.Sine: wave=Math.Sin(2*Math.PI*p); break;
@@ -137,7 +135,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     wave=_arbitrary[i%_arbitrary.Length]*(1-f)+_arbitrary[(i+1)%_arbitrary.Length]*f; break;
                 default: wave=0; break;
             }
-            double envelope=Mode==GeneratorMode.AM?1+ModulationDepth*Math.Sin(2*Math.PI*ModulationHz*timeSeconds):1;
+            double envelope=Mode==GeneratorMode.AM&&ModulationDepth>0
+                ?1+ModulationDepth*GeneratorPhaseMath.Sine(GeneratorPhaseMath.ModulationCycles(ModulationHz,timeSeconds,"AM modulation")):1;
             return scale*(OffsetVolts+AmplitudeVpp*.5*envelope*wave);
         }
         /// <summary>Sampling guard, not an error estimate. Edges and the carrier

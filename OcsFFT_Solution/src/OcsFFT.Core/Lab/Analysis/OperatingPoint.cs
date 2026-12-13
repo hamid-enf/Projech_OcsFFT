@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// is 0 V by definition, not by absence).</summary>
         public double VoltsAt(NetId net)
         {
-            if (System == null || X == null) return double.NaN;
+            if (System == null || X == null || net.IsEmpty) return double.NaN;
             if(System.ReferenceDomains!=null&&!System.ReferenceDomains.SameDomain(net,System.ReferenceDomains.PrimaryDatum)) return double.NaN;
             return LocalPotential(net);
         }
@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// domain. Never subtract independently selected local zeroes.</summary>
         public double VoltageBetween(NetId a,NetId b)
         {
-            if(System==null||X==null) return double.NaN;
+            if(System==null||X==null||a.IsEmpty||b.IsEmpty) return double.NaN;
             if(System.ReferenceDomains!=null&&!System.ReferenceDomains.SameDomain(a,b)) return double.NaN;
             return LocalPotential(a)-LocalPotential(b);
         }
@@ -65,7 +65,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             for (int r = 0; r < System.NodeRows; r++)
                 if (System.RowNet[r].Equals(net)) return X[r];
-            return System.ReferenceDomains==null||System.ReferenceDomains.IsDatum(net)?0.0:double.NaN;
+            if(System.ReferenceDomains!=null) return System.ReferenceDomains.IsDatum(net)?0.0:double.NaN;
+            return !System.ReferenceNet.IsEmpty&&net==System.ReferenceNet?0.0:double.NaN;
         }
     }
 

@@ -2293,3 +2293,24 @@ assignment scans passed over 1,397 C# paths; git diff --check passed. Conservati
 added-production-C# line audit against 057919e counted 1,017 after omitting tests,
 docs, XAML, comments, blank/import/namespace/brace-only lines. This is a transparent
 source-size proxy, not a proof of useful behaviour, performance or readiness.
+
+### Continued beyond 5c0623d — absent-net zero and modulation phase guards
+
+Source inspection found legacy OperatingPointResult.LocalPotential returned zero
+for any missing row when independent-domain metadata was absent. MnaSystem now
+records the actual declared ReferenceNet, and legacy readout returns zero only for
+that net; unknown, unused and empty net queries remain NaN/unavailable. The normal
+assembler path sets this identity; no additional ground or shunt is stamped.
+Added an unexecuted legacy-readback fixture alongside independent-domain checks.
+
+AM/FM modulation trig previously used unbounded 2*pi*f*t directly. A slow carrier
+could pass the integrated carrier phase-resolution check while a much faster
+modulation had already lost phase precision. New pure GeneratorPhaseMath checks
+modulation cycle spacing independently before phase reduction, then uses bounded
+trig arguments. FM uses the equivalent squared half-angle integral to avoid
+one-minus-cosine cancellation close to zero. Zero modulation depth/deviation does
+not impose an irrelevant modulation phase guard. No stateful oscillator or hidden
+epoch reset was introduced; owner-visible explicit new epoch is still required
+when physical phase precision is exhausted. GeneratorModulationPhaseTests written
+and registered only (long-time AM/FM refusal, zero-depth/deviation exception,
+analytic quarter-cycle/tiny-phase identities and evaluation-order independence).

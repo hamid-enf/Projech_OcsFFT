@@ -11,7 +11,7 @@ namespace Enf.OcsFFT.Core
         { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.UserDefined,"independent reference regression")); }
         internal static void Run()
         {
-            IndependentSources(); ConflictingMarkers(); ReceiverContinuity(); TimelineEpoch();
+            IndependentSources(); LegacyUnknownNet(); ConflictingMarkers(); ReceiverContinuity(); TimelineEpoch();
         }
         private static void IndependentSources()
         {
@@ -45,6 +45,25 @@ namespace Enf.OcsFFT.Core
                 "reference domains: only an actual stamped bond establishes cross-domain voltage",bonded.FailureDetail);
             SelfTestHost.Check(!graph.IndependentIslandDatums&&graph.Nets.Count==4,"reference domains: preparation does not mutate the document graph");
         }
+        private static void LegacyUnknownNet()
+        {
+            var graph=new CircuitGraph(); var ground=new NetId("legacy.g"); var node=new NetId("legacy.n");
+            var unused=new NetId("legacy.unused");
+            graph.AddNet(ground,true); graph.AddNet(node,false); graph.AddNet(unused,false);
+            var elements=new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("legacy.v"),ElementKind.VoltageSource,node,ground,null,P("V","V",2)),
+                new LabElement(new ComponentInstanceId("legacy.r"),ElementKind.Resistor,node,ground,P("R","ohm",1000))
+            };
+            var op=DcAnalysis.OperatingPoint(graph,elements,null);
+            SelfTestHost.Check(op.Ok&&op.System.ReferenceDomains==null&&op.System.ReferenceNet==ground
+                &&op.VoltsAt(ground)==0&&Math.Abs(op.VoltageBetween(node,ground)-2)<1e-12,
+                "legacy DC readback: the actual declared reference remains zero without independent-domain metadata",op.FailureDetail);
+            SelfTestHost.Check(double.IsNaN(op.VoltsAt(unused))&&double.IsNaN(op.VoltsAt(new NetId("not.declared")))
+                &&double.IsNaN(op.VoltsAt(default(NetId)))&&double.IsNaN(op.VoltageBetween(node,unused)),
+                "legacy DC readback: missing/unused/empty nets never masquerade as a measured zero-volt ground");
+        }
+
         private static void ConflictingMarkers()
         {
             var graph=new CircuitGraph(); var a=new NetId("datum.a"); var b=new NetId("datum.b");

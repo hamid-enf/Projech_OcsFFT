@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.Core
         }
         public static void Run()
         {
-            MixedSourcesAndPause(); LiveGeneratorOff(); ScopeLaunchGuards(); BenchReferenceDomainTests.Run(); BenchPlaybackClockTests.Run(); BenchGigahertzArchitectureTests.Run(); BenchScheduledEventTests.Run(); BenchPartBalanceTests.Run(); BenchBasicCircuitReadinessTests.Run(); BenchScopeHistoryTests.Run(); ScopeRawSignalAnalysisTests.Run(); ScopeTriggerPrecisionTests.Run(); TransientCeilingRefinementTests.Run(); TransientScheduleAuthoringTests.Run(); TransientInstantaneousBalanceTests.Run(); ScopeHistoryBandTests.Run(); TransientStepWorkTests.Run();
+            MixedSourcesAndPause(); LiveGeneratorOff(); ScopeLaunchGuards(); BenchReferenceDomainTests.Run(); BenchPlaybackClockTests.Run(); BenchGigahertzArchitectureTests.Run(); BenchScheduledEventTests.Run(); BenchPartBalanceTests.Run(); BenchBasicCircuitReadinessTests.Run(); BenchScopeHistoryTests.Run(); ScopeRawSignalAnalysisTests.Run(); ScopeTriggerPrecisionTests.Run(); TransientCeilingRefinementTests.Run(); TransientScheduleAuthoringTests.Run(); TransientInstantaneousBalanceTests.Run(); ScopeHistoryBandTests.Run(); TransientStepWorkTests.Run(); GeneratorModulationPhaseTests.Run();
         }
         private static void MixedSourcesAndPause()
         {

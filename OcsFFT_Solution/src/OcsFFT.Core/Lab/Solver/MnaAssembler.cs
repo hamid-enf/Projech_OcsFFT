@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public sealed class MnaSystem
     {
         public CircuitReferenceDomains ReferenceDomains;
+        /// <summary>The declared primary numerical reference, including legacy
+        /// single-domain assembly. A missing row is not itself proof of ground.</summary>
+        public NetId ReferenceNet;
         public double[,] A;
         public double[] B;
         /// <summary>Row i is the KCL equation at this net, or a branch named
@@ -221,6 +224,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var sys = new MnaSystem
             {
                 ReferenceDomains=domains,
+                ReferenceNet=groundNet.Id,
                 A = new double[n, n],
                 B = new double[n],
                 RowLabels = new string[n],
