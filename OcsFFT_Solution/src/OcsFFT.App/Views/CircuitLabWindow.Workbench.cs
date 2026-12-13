@@ -123,6 +123,7 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if(string.IsNullOrEmpty(hit.JumperId)||hit.JumperId.StartsWith("$",StringComparison.Ordinal)) CompactWireSelection.Visibility=Visibility.Collapsed;
             if (hit.Hit && TryBeginJumperBendDrag(hit.JumperId, point)) { e.Handled = true; return; }
             _selectedBenchInstrument=null;
             if(hit.Hit&&BeginInstrumentMove(hit.JumperId,point)) { e.Handled=true; return; }
@@ -202,6 +203,7 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 _workbenchGesture = WorkbenchGesture.None;
+                CompactWireSelection.Visibility=Visibility.Collapsed;
                 SelectionLine.Text = "Left: select / move · Right-drag: orbit · Ctrl+left: zoom · Middle: pan";
             }
 
@@ -453,7 +455,7 @@ namespace Enf.OcsFFT.App.Views
                     double horizontal=(e.Key==Key.Left||e.Key==Key.A)?-1:(e.Key==Key.Right||e.Key==Key.D)?1:0;
                     double vertical=(e.Key==Key.Up||e.Key==Key.W)?1:(e.Key==Key.Down||e.Key==Key.S)?-1:0;
                     if((Keyboard.Modifiers&ModifierKeys.Control)!=0) MoveSelectedBy(horizontal*pitch,vertical*pitch);
-                    else _scene.NavigateWorkbench(horizontal,vertical,(Keyboard.Modifiers&ModifierKeys.Shift)!=0?3:1);
+                    else StartWorkbenchNavigation();
                     e.Handled=true;
                     break;
                 case Key.Space:

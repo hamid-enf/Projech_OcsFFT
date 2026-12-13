@@ -38,6 +38,16 @@ namespace Enf.OcsFFT.App.Views
             GeneratorNoiseRateBox.Text=G(s.NoiseKnotRateHz); GeneratorNoiseSeedBox.Text=s.NoiseSeed.ToString(CultureInfo.InvariantCulture);
             GeneratorArbitraryBox.Text=string.Join(",",Array.ConvertAll(s.Arbitrary,G));
             GeneratorTipNote.Text="+ "+(c.Positive.HasValue?c.Positive.Value.ToString():"unplugged")+"\n− "+(c.Negative.HasValue?c.Negative.Value.ToString():"unplugged");
+            RenderGeneratorPreview(s);
+        }
+        private void OnPreviewGeneratorEdits(object sender,RoutedEventArgs e)
+        {
+            if(!_built||_generator==null) return;
+            try { RenderGeneratorPreview(ReadGeneratorSettings()); GeneratorRunNote.Text="Preview of pending edits · Apply commits; the running source is unchanged."; }
+            catch(ArgumentException) { GeneratorRunNote.Text="Preview pending: finish a valid parameter combination. The running source is unchanged."; }
+        }
+        private void RenderGeneratorPreview(GeneratorSettings s)
+        {
             var values=new double[241]; double min=double.PositiveInfinity,max=double.NegativeInfinity;
             for(int i=0;i<values.Length;i++) { values[i]=s.SourceVolts(2.0*i/240/s.FrequencyHz); min=Math.Min(min,values[i]); max=Math.Max(max,values[i]); }
             double span=Math.Max(.1,max-min); var points=new PointCollection();
@@ -66,6 +76,19 @@ namespace Enf.OcsFFT.App.Views
                 if(settings.BondNegative&&_graph.Ground==null) throw new ArgumentException("Create a circuit ground before bonding an output.");
                 _generator.Channel(GeneratorChannelNumber).Configure(settings);
                 GeneratorChanged("CH "+GeneratorChannelNumber+" generator settings applied. Run restarts all channels at a common t=0.");
+            }
+            catch(ArgumentException ex) { LabLogException(ex); GeneratorRunNote.Text=ex.Message; StatusLine.Text=ex.Message; }
+        }
+        private void OnApplyAndRunGenerator(object sender,RoutedEventArgs e)
+        {
+            LabLogOperation();
+            try
+            {
+                var settings=ReadGeneratorSettings();
+                if(settings.BondNegative&&_graph.Ground==null) throw new ArgumentException("Create a circuit reference before bonding an output.");
+                _generator.Channel(GeneratorChannelNumber).Configure(settings);
+                GeneratorChanged("Output settings applied. Internal integration resolves source timing automatically.");
+                OnRunGenerator(sender,e);
             }
             catch(ArgumentException ex) { LabLogException(ex); GeneratorRunNote.Text=ex.Message; StatusLine.Text=ex.Message; }
         }

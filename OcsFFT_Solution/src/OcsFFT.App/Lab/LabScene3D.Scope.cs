@@ -91,7 +91,7 @@ namespace Enf.OcsFFT.App.Lab
                 for(int i=0;i<=10;i++) dc.DrawLine(grid,new Point(28+i*58,36),new Point(28+i*58,308));
                 for(int i=0;i<=8;i++) dc.DrawLine(grid,new Point(28,36+i*34),new Point(608,36+i*34));
                 var frame=Scope.LastFrame;
-                ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
+                ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":Scope.Settings.Mode==ScopeTriggerMode.Roll?"SIMULATED · ROLL":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
                     16,Brushes.LightSteelBlue,new Point(28,7));
                 double displaySpan=frame!=null&&frame.Ok?frame.TimeSpan[frame.TimeSpan.Length-1]-frame.TimeSpan[0]:10*Scope.Settings.SecondsPerDivision;
                 ScopeScreenText(dc,(displaySpan/10).ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),

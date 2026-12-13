@@ -228,6 +228,9 @@ namespace Enf.OcsFFT.App
                 "Lab diagnostics bounded session log", "Circuit Laboratory",
                 LabDiagnosticLogTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Bench instrument palette and exact-value sliders", "Circuit Laboratory",
+                BenchInstrumentUiTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Lab primitive mesh optimization parity", "Circuit Laboratory",
                 Enf.OcsFFT.App.Lab.LabScene3D.CheckPrimitiveOptimizationParity);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(

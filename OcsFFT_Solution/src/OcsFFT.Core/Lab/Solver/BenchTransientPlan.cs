@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int perSample=Math.Max(1,elements.Count+plan._diodes.Count+attached*4);
             plan._capacity=Math.Min(capacity,2000000/perSample);
             if(plan._capacity<2) throw new ArgumentException("Shared transient exceeds the two-million-element-sample history budget.");
-            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue
+            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&scope.Settings.Mode!=ScopeTriggerMode.Roll
                 &&Math.Ceiling(10*scope.Settings.SecondsPerDivision/step)+2>plan._capacity)
                 throw new ArgumentException("Scope display window does not fit the validated history budget; reduce time/div or simplify the network.");
             return plan;

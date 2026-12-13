@@ -156,7 +156,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!op.Ok) return new ScopeFrame("DC FAILED: "+op.FailureDetail);
             try { NonlinearStorageSolver.Validate(op.System,op.X,elements,storage); }
             catch(InvalidOperationException ex) { return new ScopeFrame("DC MODEL LIMIT: "+ex.Message); }
-            if(scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
+            if(scope.Settings.Mode!=ScopeTriggerMode.Auto&&scope.Settings.Mode!=ScopeTriggerMode.Roll) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
             var time=new double[101]; var traces=new List<ScopeTrace>();
             for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
@@ -210,14 +210,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // Live Auto may show the accepted samples during warm-up or on a
             // coarse clock. Never invent intermediate samples or relax receiver
             // sampling guards; Normal/Single retain their exact trigger window.
-            bool rolling=latest&&followLiveWindow&&scope.Settings.Mode==ScopeTriggerMode.Auto;
+            bool rollMode=scope.Settings.Mode==ScopeTriggerMode.Roll;
+            bool rolling=rollMode||(latest&&followLiveWindow&&scope.Settings.Mode==ScopeTriggerMode.Auto);
             double window=rolling?Math.Min(end-start,Math.Max(nominalWindow,maximumStep*10)):nominalWindow;
-            double pre=window*scope.Settings.PretriggerFraction;
+            double pre=rollMode?window:window*scope.Settings.PretriggerFraction;
             double trigger=start+pre; bool triggered=false;
-            if(latest) trigger=Math.Max(start,end-window)+pre;
+            if(latest||rollMode) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
             double[] source; if(!received.TryGetValue(triggerChannel.Number,out source)) source=Array.Empty<double>();
-            if(triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
+            if(!rollMode&&triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
                 for(int i=1;i<source.Length;i++)
                 {
                     double a=source[i-1]-scope.Settings.TriggerLevelVolts,b=source[i]-scope.Settings.TriggerLevelVolts;
@@ -226,7 +227,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double t=run.Time[i-1]+(run.Time[i]-run.Time[i-1])*(-a)/(b-a);
                     if(t-pre>=start-1e-12&&t+(window-pre)<=end+1e-12) { trigger=t; triggered=true; if(!latest) break; }
                 }
-            if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
+            if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto&&!rollMode) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
             if(end-start+1e-12<window) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");
             double left=trigger-pre,right=left+window;
             int first=ScopeSampleKernels.LowerBound(run.Time,left-1e-12);
@@ -241,7 +242,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var values=new double[time.Length]; Array.Copy(input,first,values,0,values.Length);
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
-            string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":triggered
+            string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":rollMode?"SIMULATED · ROLL · newest sample at 0 s":triggered
                 ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
                 :"SIMULATED · AUTO / no edge · frame held";
             if(rolling) status+=" · LIVE window "+window.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s · "+time.Length+" accepted samples";

@@ -128,7 +128,8 @@ namespace Enf.OcsFFT.App.Views
             foreach (BreadboardJumper wire in _breadboards.Jumpers)
                 if (wire.Id == id)
                 {
-                    JumperInspectorCard.BringIntoView();
+                    CompactWireSelectionText.Text=id+" · "+wire.Role+" · "+wire.Resistance.Typ.ToString("G4",System.Globalization.CultureInfo.InvariantCulture)+" Ω\n"+wire.Start+" → "+wire.End;
+                    CompactWireSelection.Visibility=Visibility.Visible;
                     _jumperRole = wire.Role;
                     ShowJumperConductor(wire.Conductor);
                     JumperColorBox.Text = wire.ColorHex;
@@ -205,6 +206,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (string.IsNullOrEmpty(_selectedJumperId)) return;
             string id = _selectedJumperId;
+            CompactWireSelection.Visibility=Visibility.Collapsed;
             _breadboards.RemoveJumper(id);
             _selectedJumperId = null;
             RebuildElements();

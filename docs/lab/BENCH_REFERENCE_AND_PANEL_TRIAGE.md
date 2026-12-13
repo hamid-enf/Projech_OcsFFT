@@ -151,3 +151,100 @@ No build, CI, executable test or static_checks.py run was performed. Final
 Windows interaction/appearance remains unverified. Multi-isolated-domain solving
 and the requested 10,000 useful production-line delivery floor remain unmet;
 these focused corrections must not be reported as completion of that scope.
+
+## Follow-up: rolling instrument controls, source sampling and selection UX
+
+Owner evidence before this follow-up: 5685 passed, zero failed; Circuit Laboratory
+80/369 core cases, 289 core and 7 external skipped. The owner confirms a real
+scope voltage is now visible and reports approximately 2 Vpp on the generator
+channel. This evidence predates the edits below, not a new patch validation.
+
+### Roll versus triggered acquisition
+
+ScopeTriggerMode appends Roll as value 3; old Auto/Normal/Single values remain
+0/1/2. New scopes default to Roll; saved explicit modes are preserved. A Roll
+button changes acquisition mode without restarting the circuit clock. Roll
+never seeks an edge, never claims Triggered and never latches Single hold. Its
+newest accepted sample is at relative time zero, with history to the left.
+Short warm-up or history-budget-limited spans remain labelled with actual window
+and sample count. Strict triggered/fixed-window behavior remains available.
+Roll can use a bounded shorter history rather than rejecting a launch solely
+because a nominal display window exceeds history capacity. No decimation,
+fabricated endpoint, skipped integration or weakened receiver guard is involved.
+The native chart labels time before the newest sample in Roll.
+
+### Generator timing
+
+BenchClockSelection resolves a user maximum integration interval to an internal
+step satisfying connected/enabled generator sampling, source noise, receiver
+noise/bandwidth and thermal split limits. It reports the requested and resolved
+step and limiting devices. The strict BenchTransientPlan guard still validates
+that resolved step; batch APIs retain strict explicit-step behavior. Live Play
+uses the resolver before launch/resume and computes scope capacity from the
+resolved interval. Generator source functions continue to use physical simulation
+time, not UI refresh count or the requested coarse step. Their frequency/phase
+settings are not retuned. This is not an independent wall-clock/hardware thread:
+circuit and source must share physical time for their interaction to be solved.
+CPU limitations slow simulation; they never justify jumping unsolved intervals.
+Existing RF/model, dense-solver and memory limits remain refusals. This policy is
+a sampling guard, not adaptive local-error control or an accuracy certificate.
+
+### Palette, sliders and commit semantics
+
+BenchInstruments.xaml supplies an explicit dark palette and templates for
+buttons, entries, combo popups/items, tabs, sliders, checkboxes and expanders.
+Both instrument panels use it, including local high-contrast headings/hints so
+global light-theme text does not leak onto dark cards. Generator controls are
+split into Output, Modulation, Electrical and Clock tasks, with a common channel
+selector, output-enable setting, preview and Apply+run action.
+
+InstrumentValueEditor pairs exact invariant-culture text with a slider. Frequency,
+time, resistance, capacitance and bandwidth use logarithmic travel; signed
+position/offset use symmetric log travel with fine zero-adjacent resolution.
+Zero-disable notches and integer parameters are explicit. Typed invalid or
+out-of-slider-range text is not silently clamped; domain Apply validation is
+still authoritative, including coupled limits such as amplitude plus offset.
+Seeds are formatted as full integers. Programmatic readback does not emit the
+user-edit event. Manual scope V/div and position edits update display only,
+disable auto range and preserve the run/captured samples. Generator parameter
+knobs update a labelled pending preview; Apply is required to change the source.
+Physical loading/noise/ADC edits also require Apply, rather than covertly changing
+the circuit while a slider is dragged.
+
+### Returns, selection and movement
+
+The conventional scope still has common returns. The revised confirmation
+explicitly says Yes joins nodes and does not isolate CH2; No cancels attachment.
+No hidden isolation, earth bond or multiple-independent-ground solver support is
+claimed. Differential/isolated measurement would require a separate real model.
+
+Jumper selection no longer calls BringIntoView on the large inspector. A small
+bounded overlay shows identity/endpoints/resistance with Edit/Delete/Dismiss.
+Only Edit opens the dedicated narrower wire inspector. Deselect/delete hide the
+overlay; selecting a wire does not replace an already-open scope panel.
+
+Keyboard camera navigation uses an input-priority 16 ms timer, normalized diagonal
+input, elapsed-time scaling and short exponential velocity smoothing. OS key
+repeat no longer gates motion. Focus loss/deactivation/close stop movement and
+long UI stalls cannot accumulate a camera jump. Ctrl+arrow retains discrete part
+nudges. The four existing board-position toolbar arrows remain discrete 10 mm
+assembly edits, not camera controls; their full geometry-rebuild performance has
+not been claimed fixed by the keyboard-camera change.
+
+### Authored coverage and remaining limits
+
+BenchRollingClockTests is registered through BenchScopeInstrumentTests. It covers
+source clock selection/no retuning, Roll anchoring/no trigger hold/persistence,
+and the real physical two-channel PSU+sine circuit after a coarse maximum-step
+request. BenchInstrumentUiTests is a newly registered Windows external case for
+slider text/events, log/signed/zero/integer travel, resource keys and template
+instantiation. It runs on an STA thread when needed, without opening a workbench.
+No authored case was executed by the agent. The extra external registration
+changes the external case inventory; old owner skip counts remain old evidence.
+
+No build, CI, executable test or static_checks.py was run. Source-only parsing,
+XML/name/handler/resource inspection and member/assignment/whitespace scans are
+not compilation or runtime/visual evidence. Windows interaction/appearance and
+performance remain owner-side verification. Independent isolated-input scope
+hardware/solver domains and the requested 10,000 useful production-line delivery
+floor remain incomplete. No padding or generated production-line claim is made.

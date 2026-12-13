@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _runtimeBusy,_runtimePaused,_runtimeStepSource;
         private int _runtimeEpoch,_runtimeBatch=16;
         private double _runtimeRate,_runtimeRequested,_runtimeLastWall;
+        private string _runtimeClockDetail="";
         private void InitializeRuntimeTransport()
         {
             _runtimeTimer=new DispatcherTimer(DispatcherPriority.Background) {Interval=TimeSpan.FromMilliseconds(100)};
@@ -57,6 +58,9 @@ namespace Enf.OcsFFT.App.Views
                 double duration=RuntimeSeconds(RuntimeDurationBox.Text,RuntimeDurationUnit.SelectedIndex);
                 double rate=RuntimeNumber(RuntimeRateBox.Text),ambient=RuntimeNumber(RuntimeAmbientBox.Text);
                 if(step<=0||duration<=0||rate<=0||ambient<=-273.15||ambient>2000) throw new ArgumentException("Positive step, duration, pacing and ambient above absolute zero (up to 2000 °C) are required.");
+                var clock=BenchClockSelection.Resolve(step,_generator,_dcSupply,_scope,_resistorThermalBindings);
+                step=clock.InternalStepSeconds;
+                _runtimeClockDetail=clock.Description;
                 if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds==step
                     &&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
@@ -83,8 +87,8 @@ namespace Enf.OcsFFT.App.Views
                 foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
                 {
                     double required=Math.Ceiling(10*_scope.Settings.SecondsPerDivision/step)+2;
-                    if(required>20001) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
-                    capacity=Math.Max(capacity,(int)required);
+                    if(required>20001&&_scope.Settings.Mode!=ScopeTriggerMode.Roll) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
+                    capacity=Math.Max(capacity,(int)Math.Min(20001,required));
                 }
                 LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
                 var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
@@ -100,7 +104,7 @@ namespace Enf.OcsFFT.App.Views
                     session.Play(); _runtimeRate=rate; _runtimeRequested=0; _runtimeLastWall=0;
                     if(_runtimePaused) { session.Pause(); RuntimeClockText.Text="PAUSED · initialized at t = 0 s"; return; }
                     _runtimeWall.Restart(); _runtimeTimer.Start();
-                    RuntimeClockText.Text="RUNNING · t = 0 s · DC initialized · 0 V reference: "+_groundNet;
+                    RuntimeClockText.Text="RUNNING · t = 0 s · DC initialized · "+_runtimeClockDetail;
                 }
                 finally { _runtimeBusy=false; }
             }
@@ -140,7 +144,8 @@ namespace Enf.OcsFFT.App.Views
                 if(_runtimePaused) session.Pause();
                 RuntimeClockText.Text=session.State.ToString().ToUpperInvariant()+" · t = "+session.Time.ToString("G9",CultureInfo.InvariantCulture)+" s"
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"
-                    +(_runtimeRequested-session.Time>session.StepSeconds*_runtimeBatch?" · CPU limited (no skipped steps)":"");
+                    +(_runtimeRequested-session.Time>session.StepSeconds*_runtimeBatch?" · CPU limited (no skipped steps)":"")
+                    +" · "+_runtimeClockDetail;
                 if(session.State==SimulationRunState.Faulted) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Error,"runtime.fault","time="+session.Time+" steps="+session.AcceptedSteps+" detail="+session.FailureDetail); _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.complete","time="+session.Time+" steps="+session.AcceptedSteps); _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }

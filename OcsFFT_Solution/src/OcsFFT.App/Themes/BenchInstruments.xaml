@@ -1,0 +1,152 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Bench.Background" Color="#101A26" />
+    <SolidColorBrush x:Key="Bench.Surface" Color="#182838" />
+    <SolidColorBrush x:Key="Bench.Input" Color="#0C1621" />
+    <SolidColorBrush x:Key="Bench.Border" Color="#355269" />
+    <SolidColorBrush x:Key="Bench.Ink" Color="#E2EDF5" />
+    <SolidColorBrush x:Key="Bench.Muted" Color="#9DB5C9" />
+    <SolidColorBrush x:Key="Bench.Accent" Color="#55D9D0" />
+    <Style x:Key="BenchPanel" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Bench.Background}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Bench.Border}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="16" /><Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource Bench.Ink}" />
+    </Style>
+    <Style x:Key="BenchButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="Background" Value="{StaticResource Bench.Surface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Bench.Border}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="12,7" /><Setter Property="Margin" Value="0,3,6,3" />
+        <Setter Property="MinHeight" Value="34" /><Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#244357" /><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Bench.Accent}" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Bench.Accent}" /></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#305B6B" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.4" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchEntry" TargetType="TextBox">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="Background" Value="{StaticResource Bench.Input}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Bench.Border}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CaretBrush" Value="{StaticResource Bench.Accent}" /><Setter Property="SelectionBrush" Value="#356779" />
+        <Setter Property="Padding" Value="7,5" /><Setter Property="MinHeight" Value="30" /><Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+            <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
+                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Bench.Accent}" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchComboItem" TargetType="ComboBoxItem">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="Background" Value="{StaticResource Bench.Input}" />
+        <Setter Property="Padding" Value="10,7" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Surface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter /></Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Surface" Property="Background" Value="#284A5D" /></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#24565F" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchCombo" TargetType="ComboBox">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="Background" Value="{StaticResource Bench.Input}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Bench.Border}" /><Setter Property="MinHeight" Value="32" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource BenchComboItem}" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+            <Grid>
+                <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" ClickMode="Press">
+                    <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="Surface" Background="#0C1621" BorderBrush="#355269" BorderThickness="1" CornerRadius="5"><TextBlock Text="⌄" Foreground="#55D9D0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0" /></Border>
+                        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#55D9D0" /></Trigger></ControlTemplate.Triggers>
+                    </ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,5,27,5" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                    <Border Background="{StaticResource Bench.Input}" BorderBrush="{StaticResource Bench.Border}" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="320">
+                        <ScrollViewer CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" /></ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchTab" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Muted}" /><Setter Property="Padding" Value="12,8" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+            <Border x:Name="Surface" Background="Transparent" CornerRadius="6,6,0,0" Padding="{TemplateBinding Padding}" BorderThickness="0,0,0,2" BorderBrush="Transparent"><ContentPresenter ContentSource="Header" /></Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource Bench.Accent}" /><Setter TargetName="Surface" Property="Background" Value="{StaticResource Bench.Surface}" /><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Bench.Accent}" /></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#21394B" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Bench.Accent}" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchTabs" TargetType="TabControl">
+        <Setter Property="Background" Value="{StaticResource Bench.Background}" /><Setter Property="BorderBrush" Value="{StaticResource Bench.Border}" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
+            <Grid KeyboardNavigation.TabNavigation="Local">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" Background="{StaticResource Bench.Background}" />
+                <Border Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0"><ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" /></Border>
+            </Grid>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchThumb" TargetType="Thumb">
+        <Setter Property="Width" Value="16" /><Setter Property="Height" Value="22" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border x:Name="Grip" Background="#55D9D0" CornerRadius="5" BorderBrush="#B9FFF6" BorderThickness="1" />
+            <ControlTemplate.Triggers><Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="#D0FFF8" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchTrackButton" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="BenchSlider" TargetType="Slider">
+        <Setter Property="MinHeight" Value="30" /><Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+            <Grid Margin="2,0">
+                <Border Height="5" Background="#355269" CornerRadius="2" VerticalAlignment="Center" />
+                <Track x:Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                    <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource BenchTrackButton}" /></Track.DecreaseRepeatButton>
+                    <Track.Thumb><Thumb Style="{StaticResource BenchThumb}" /></Track.Thumb>
+                    <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource BenchTrackButton}" /></Track.IncreaseRepeatButton>
+                </Track>
+            </Grid>
+            <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchCheck" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="MinHeight" Value="28" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="25" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border x:Name="Box" Width="17" Height="17" Background="{StaticResource Bench.Input}" BorderBrush="{StaticResource Bench.Border}" BorderThickness="1" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock x:Name="Mark" Text="✓" Foreground="#10242A" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                </Border><ContentPresenter Grid.Column="1" RecognizesAccessKey="True" VerticalAlignment="Center" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{StaticResource Bench.Accent}" /><Setter TargetName="Mark" Property="Visibility" Value="Visible" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="White" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="BenchExpander" TargetType="Expander">
+        <Setter Property="Foreground" Value="{StaticResource Bench.Ink}" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+            <StackPanel>
+                <ToggleButton Foreground="{TemplateBinding Foreground}" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Content="{TemplateBinding Header}" HorizontalContentAlignment="Left">
+                    <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="Surface" Background="#182838" CornerRadius="5" Padding="9,7"><DockPanel><TextBlock Text="＋" Foreground="#55D9D0" Margin="0,0,8,0" /><ContentPresenter /></DockPanel></Border>
+                        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#244357" /></Trigger></ControlTemplate.Triggers>
+                    </ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name="Body" ContentSource="Content" Visibility="Collapsed" />
+            </StackPanel>
+            <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+</ResourceDictionary>

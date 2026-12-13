@@ -1,3 +1,30 @@
+# Current checkpoint — Roll, instrument sliders/palette and source clock selection
+
+Owner prior-patch evidence: 5685 passed / 0 failed; Circuit Laboratory 80/369
+core, 289 core + 7 external skipped. Owner sees DC voltage and about 2 Vpp on
+second generator-fed scope channel. New patch not executed by agent.
+
+New scopes default to appended enum Roll=3; saved modes retain values/meaning.
+Roll button changes acquisition without resetting the circuit, anchors newest
+sample at zero and does not seek/claim a trigger. Strict source/receiver sampling
+is preserved via BenchClockSelection auto-refinement of live maximum timestep.
+No source retuning, skipped physics or independent wall-clock simulation claim.
+
+Shared dark instrument templates, exact-text/log/signed-log/zero/integer sliders,
+manual display-only live knobs, generator pending preview and tabbed editor.
+Compact wire overlay replaces automatic inspector BringIntoView; explicit Edit
+opens narrow inspector. Keyboard camera movement now has a timed smooth loop;
+board toolbar arrows still perform discrete assembly moves/full scene rebuild.
+Scope common-return warning explicitly distinguishes joining from isolation.
+
+BenchRollingClockTests authored/registered under existing core scope case;
+BenchInstrumentUiTests authored as an additional Windows external registration.
+No build, CI, executable tests or static_checks.py by agent. Source-only checks
+are not runtime evidence. Isolated domains and 10k useful production-line floor
+remain incomplete. Details: latest BENCH_REFERENCE_AND_PANEL_TRIAGE.md section.
+
+## Previous checkpoint
+
 # Current checkpoint — live scope volts, coarse-clock pacing and control layout
 
 Owner result before patch: 5663 passed / 0 failed; Circuit Laboratory 80/369

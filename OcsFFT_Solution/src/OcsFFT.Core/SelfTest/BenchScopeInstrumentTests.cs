@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             BenchReferenceTests.Run();
+            BenchRollingClockTests.Run();
             ScopeLiveDisplayTests.Run();
             ScopeSampleKernelTests.Run();
             StaleFrontEndIndexRefuses();

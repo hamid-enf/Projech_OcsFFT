@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
     public enum ScopeCoupling { DC, AC, GND }
-    public enum ScopeTriggerMode { Auto, Normal, Single }
+    public enum ScopeTriggerMode { Auto, Normal, Single, Roll }
     public enum ScopeTriggerSlope { Rising, Falling }
     public sealed class ScopeChannelSettings
     {
@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly ScopeProbeChannel[] _channels={new ScopeProbeChannel(1),new ScopeProbeChannel(2),new ScopeProbeChannel(3),new ScopeProbeChannel(4)};
         public BenchOscilloscope() { foreach(var c in _channels) c.SetInvalidation(Invalidate); }
         public IReadOnlyList<ScopeProbeChannel> Channels { get { return Array.AsReadOnly(_channels); } }
-        public ScopeAcquisitionSettings Settings { get; private set; }=new ScopeAcquisitionSettings(.0005,.00001,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Auto,.2,false);
+        public ScopeAcquisitionSettings Settings { get; private set; }=new ScopeAcquisitionSettings(.0005,.00001,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Roll,.2,false);
         public Enf.OcsFFT.Core.Lab.Solver.ScopeFrame LastFrame { get; private set; }
         public bool HasTips { get { foreach(var c in _channels) if(c.Tip.HasValue||c.Ground.HasValue) return true; return false; } }
         public bool HasReturn { get { if(Settings.BondCommonToGround) return true; foreach(var c in _channels) if(c.Ground.HasValue) return true; return false; } }

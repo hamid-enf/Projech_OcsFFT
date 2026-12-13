@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.App.Views
             element.Width=double.NaN; element.HorizontalAlignment=HorizontalAlignment.Stretch;
             element.VerticalAlignment=VerticalAlignment.Stretch;
             WorkspaceDockTitle.Text=title.ToUpperInvariant(); _workspaceDockVisible=true;
-            if(element==ScopePanel)
+            if(element==ScopePanel||element==GeneratorEditorPanel)
             {
                 _workspaceDockWide=true;
                 RightDockHost.Width=Math.Max(430,Math.Min(700,LabViewport.ActualWidth-80));
@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation();
             if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Close(); return; }
             RightDockHost.Child=null; RightDockHost.Visibility=Visibility.Collapsed;
-            var window=new Window {Owner=this,Title=WorkspaceDockTitle.Text+" · Circuit Laboratory",Width=WorkspaceDockContent.Content==ScopePanel?760:540,Height=800,
+            var window=new Window {Owner=this,Title=WorkspaceDockTitle.Text+" · Circuit Laboratory",Width=WorkspaceDockContent.Content==ScopePanel||WorkspaceDockContent.Content==GeneratorEditorPanel?760:540,Height=800,
                 MinWidth=400,MinHeight=340,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=WorkspaceDockFrame};
             _floatingWorkspaceDock=window;
             window.Closed+=(s,args)=>

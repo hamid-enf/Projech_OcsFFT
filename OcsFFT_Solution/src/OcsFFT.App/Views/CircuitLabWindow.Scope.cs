@@ -25,6 +25,34 @@ namespace Enf.OcsFFT.App.Views
         private void OnCloseScope(object sender,RoutedEventArgs e) { LabLogOperation(); ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(ScopePositionBox!=null&&_scope!=null) { ShowScopeChannel(); RenderScopeFrame(); } }
+        private void OnScopeDisplayKnobEdited(object sender,RoutedEventArgs e)
+        {
+            if(!_built||_scope==null) return;
+            var channel=_scope.Channel(ScopeChannelNumber);
+            if(ScopeFollowDisplayCheck.IsChecked==true)
+            {
+                if(sender==ScopeVoltsBox) ScopePositionBox.Text=G(channel.Settings.PositionVolts);
+                else ScopeVoltsBox.Text=G(channel.Settings.VoltsPerDivision);
+            }
+            try
+            {
+                double division=RuntimeNumber(ScopeVoltsBox.Text),position=RuntimeNumber(ScopePositionBox.Text);
+                channel.Configure(channel.Settings.WithDisplay(division,position));
+                ScopeFollowDisplayCheck.IsChecked=false;
+                RenderScopeFrame(); _scene.RefreshScopeDisplay();
+            }
+            catch(ArgumentException) { ScopeStatusText.Text="Display edit pending: enter valid V/div and position. Circuit clock is unchanged."; }
+        }
+        private void OnChooseScopeRoll(object sender,RoutedEventArgs e)
+        {
+            LabLogOperation();
+            var settings=_scope.Settings;
+            _scope.Configure(new ScopeAcquisitionSettings(settings.SecondsPerDivision,settings.StepSeconds,settings.TriggerChannel,
+                settings.TriggerLevelVolts,settings.Slope,ScopeTriggerMode.Roll,settings.PretriggerFraction,settings.BondCommonToGround));
+            ShowScopeSettings();
+            ScopeStatusText.Text="ROLL · no edge trigger; next accepted samples update the display. Circuit clock and generator phase unchanged.";
+            _scene.RefreshScopeDisplay();
+        }
         private void OnScopeDisplayOptionsChanged(object sender,RoutedEventArgs e)
         {
             if(_scope==null||ScopeMiniChart==null||ScopeFollowDisplayCheck==null||ScopeFollowTimeCheck==null||ScopeMeasurements==null) return;
@@ -114,7 +142,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeMeasurements.Text="";
             ScopeEmptyHint.Text=frame==null?"Connect a tip and a return, then Play or Acquire.":frame.Status;
             ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
-            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","probe voltage (V)",AxisTickStyle.Time,AxisTickStyle.Plain);
+            ScopeMiniChart.SetAxisStyle(_scope.Settings.Mode==ScopeTriggerMode.Roll?"time before newest sample (s)":"time relative to trigger (s)","probe voltage (V)",AxisTickStyle.Time,AxisTickStyle.Plain);
             ScopeMiniChart.SetAxisAutoRange(false,false);
             double window=10*_scope.Settings.SecondsPerDivision;
             ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
@@ -133,7 +161,7 @@ namespace Enf.OcsFFT.App.Views
                 double pad=Math.Max(.004,(high-low)*.125); low-=pad; high+=pad;
             }
             ScopeMiniChart.SetYRange(low,high);
-            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","probe voltage (V) · shared scale",AxisTickStyle.Time,AxisTickStyle.Plain);
+            ScopeMiniChart.SetAxisStyle(_scope.Settings.Mode==ScopeTriggerMode.Roll?"time before newest sample (s)":"time relative to trigger (s)","probe voltage (V) · shared scale",AxisTickStyle.Time,AxisTickStyle.Plain);
             foreach(var trace in frame.Traces)
             {
                 double[] values=trace.Samples; bool clipped=false;
@@ -260,7 +288,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if(!valid) { SelectionLine.Text="Occupied scope destination; choose a free hole on the strip."; return; }
             if(!_scopeTipIsSignal&&_scope.WouldJoinReturns(hole,_scopeTipChannel,_breadboards)
-                &&MessageBox.Show(this,"All scope ground clips are common. This connection can short the new node to another clip or the reference bond. Intentionally connect them?",
+                &&MessageBox.Show(this,"This conventional scope has electrically COMMON return clips. Yes physically joins this return to the other scope returns; it does NOT isolate CH2. For an isolated circuit, choose No and do not attach this shared return. A separate differential/isolated-input instrument would be required. Intentionally join these nodes?",
                     "Scope common-ground connection",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
             var c=_scope.Channel(_scopeTipChannel); var previous=_scopeTipIsSignal?c.Tip:c.Ground;
             c.Attach(_scopeTipIsSignal,hole);

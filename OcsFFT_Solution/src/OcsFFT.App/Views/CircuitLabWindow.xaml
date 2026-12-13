@@ -7,6 +7,8 @@
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
     <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../Themes/BenchInstruments.xaml" /></ResourceDictionary.MergedDictionaries>
         <Style x:Key="LabCard" TargetType="{x:Type Border}">
             <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
@@ -26,6 +28,7 @@
             <Setter Property="FontSize" Value="11" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid Margin="12">
@@ -63,7 +66,7 @@
                     <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
                     <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
                     <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
-                    <TextBlock Text="Integration step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
+                    <TextBlock Text="Maximum step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <CheckBox x:Name="RuntimeRecordMode" Content="Timed record" IsChecked="False" VerticalAlignment="Center" ToolTip="Unchecked: continuous Play with bounded rolling history. Checked: stop after record duration." Margin="8,0,4,0" />
                     <TextBlock Text=" Record duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
@@ -738,7 +741,19 @@
                                     PreviewMouseUp="OnWorkbenchMouseUp"
                                     MouseWheel="OnWorkbenchMouseWheel"
                                     LostMouseCapture="OnWorkbenchLostMouseCapture"
-                                    KeyDown="OnWorkbenchKeyDown" />
+                                    KeyDown="OnWorkbenchKeyDown" LostKeyboardFocus="OnWorkbenchNavigationFocusLost" />
+
+                        <Border x:Name="CompactWireSelection" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                MaxWidth="350" Margin="12,52,12,0" Padding="12,8" CornerRadius="10" Background="#F0162635" BorderBrush="#3B6579" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="CompactWireSelectionText" TextWrapping="Wrap" Foreground="#DCE8F1" FontSize="12" />
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button Content="Edit wire…" Click="OnEditSelectedWire" Padding="10,4" Margin="0,0,5,0" />
+                                    <Button Content="Delete" Click="OnCompactDeleteWire" Padding="10,4" Margin="0,0,5,0" />
+                                    <Button Content="✕" Click="OnDismissWireSelection" Padding="8,4" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
 
                         <TextBlock x:Name="CableRoutingNote" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Foreground="#FFD38B" Background="#DD19232F" Padding="8,4" Visibility="Collapsed" />
 
@@ -766,33 +781,32 @@
                         <ScrollViewer x:Name="ScopePanel" Visibility="Collapsed" Width="610" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
                                       MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <ScrollViewer.Resources>
-                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                    <Setter Property="MinHeight" Value="34" /><Setter Property="Padding" Value="12,5" />
-                                    <Setter Property="Margin" Value="0,3,6,3" />
-                                </Style>
-                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                    <Setter Property="MinHeight" Value="30" /><Setter Property="VerticalContentAlignment" Value="Center" />
-                                </Style>
-                                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-                                    <Setter Property="MinHeight" Value="30" /><Setter Property="VerticalContentAlignment" Value="Center" />
-                                </Style>
-                                <Style TargetType="TabItem"><Setter Property="Padding" Value="10,7" /></Style>
+                                <Style x:Key="LabSectionTitle" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontSize" Value="13" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
+                                <Style x:Key="LabHint" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Bench.Muted}" /><Setter Property="FontSize" Value="11" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource BenchButton}" />
+                                <Style TargetType="TextBox" BasedOn="{StaticResource BenchEntry}" />
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource BenchCombo}" />
+                                <Style TargetType="TabItem" BasedOn="{StaticResource BenchTab}" />
+                                <Style TargetType="Slider" BasedOn="{StaticResource BenchSlider}" />
+                                <Style TargetType="CheckBox" BasedOn="{StaticResource BenchCheck}" />
+                                <Style TargetType="Expander" BasedOn="{StaticResource BenchExpander}" />
                             </ScrollViewer.Resources>
-                            <Border Style="{StaticResource LabCard}"><StackPanel>
+                            <Border Style="{StaticResource BenchPanel}"><StackPanel>
                                 <DockPanel Margin="0,0,0,8">
                                     <Button DockPanel.Dock="Right" Content="✕" ToolTip="Close oscilloscope controls" Width="38" Click="OnCloseScope" />
                                     <StackPanel><TextBlock Text="OSCILLOSCOPE" FontSize="19" FontWeight="SemiBold" Foreground="#E5EEF6" />
                                     <TextBlock Text="LIVE CIRCUIT · 4 CHANNELS" Foreground="#79D6B3" FontSize="10" Margin="0,3" /></StackPanel>
                                 </DockPanel>
                                 <WrapPanel>
-                                    <Button Content="▶ Run" Click="OnRuntimePlay" ToolTip="Run using the global integration step and pacing; no settings are silently applied" />
+                                    <Button Content="▶ Run" Click="OnRuntimePlay" ToolTip="Run using the global maximum step and pacing; no editor settings are silently applied" />
+                                    <Button Content="Roll" Click="OnChooseScopeRoll" ToolTip="Switch acquisition to untriggered rolling without resetting the circuit clock" />
                                     <Button Content="Ⅱ Pause" Click="OnRuntimePause" /><Button Content="■ Reset" Click="OnRuntimeStop" />
                                     <Button x:Name="ScopeHoldButton" Content="Hold frame" Click="OnHoldScope" />
                                     <Button Content="Fit" Click="OnAutoScaleScope" ToolTip="Fit captured voltages including the zero reference" />
                                 </WrapPanel>
                                 <WrapPanel Margin="0,5">
                                     <CheckBox x:Name="ScopeFollowDisplayCheck" Checked="OnScopeDisplayOptionsChanged" Unchecked="OnScopeDisplayOptionsChanged" Content="Auto range · include 0 V" IsChecked="True" Margin="0,3,12,3" />
-                                    <CheckBox x:Name="ScopeFollowTimeCheck" Content="Live time window" IsChecked="True" Margin="0,3" ToolTip="Auto mode only: use real buffered samples during warm-up and widen for coarse steps. Does not change integration or receiver sampling guards." />
+                                    <CheckBox x:Name="ScopeFollowTimeCheck" Content="Live time window" IsChecked="True" Margin="0,3" ToolTip="Auto preview: use real buffered samples during warm-up and widen for coarse steps. Does not change integration or receiver sampling guards." />
                                 </WrapPanel>
                                 <TextBlock x:Name="ScopeStatusText" Text="SIMULATED · NO ACQUISITION" Foreground="#79D6B3" TextWrapping="Wrap" Margin="0,4,0,6" />
                                 <Grid Height="280" Margin="0,8"><controls:NativeScopeChart x:Name="ScopeMiniChart" />
@@ -801,10 +815,10 @@
                                 </Grid>
                                 <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,8" />
 
-                                <TabControl Margin="0,8,0,0" Background="#101E2B" BorderBrush="#30495C">
+                                <TabControl Style="{StaticResource BenchTabs}" Margin="0,8,0,0">
                                     <TabItem Header="Channel"><StackPanel Margin="10">
                                         <TextBlock Text="VERTICAL / SELECTED INPUT" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
-                                        <UniformGrid Columns="3" Margin="0,0,0,6">
+                                        <UniformGrid Columns="2" Margin="0,0,0,6">
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Channel" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
                                                 <ComboBox x:Name="ScopeChannelCombo" SelectedIndex="0" SelectionChanged="OnScopeChannelChanged"><ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" /><ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" /></ComboBox>
                                             </StackPanel>
@@ -814,8 +828,8 @@
                                             <StackPanel Margin="0,0,0,8"><TextBlock Text="Probe" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
                                                 <ComboBox x:Name="ScopeProbeCombo" SelectedIndex="1" SelectionChanged="OnScopeProbeDefaults"><ComboBoxItem Content="×1" /><ComboBoxItem Content="×10" /></ComboBox>
                                             </StackPanel>
-                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual V / division" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><TextBox x:Name="ScopeVoltsBox" Text="1" /></StackPanel>
-                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual position (V)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><TextBox x:Name="ScopePositionBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual V / division" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeVoltsBox" ValueEdited="OnScopeDisplayKnobEdited" Text="1"  Minimum=".001" Maximum="100" Unit="V/div" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,0"><TextBlock Text="Manual position (V)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopePositionBox" IsSymmetricLogarithmic="True" ValueEdited="OnScopeDisplayKnobEdited" Text="0"  Minimum="-1000" Maximum="1000" Unit="V" IsLogarithmic="False" AllowZero="False" IsInteger="False" /></StackPanel>
                                             <CheckBox x:Name="ScopeEnabledCheck" Content="Trace enabled" IsChecked="True" VerticalAlignment="Center" Margin="0,16,0,0" />
                                         </UniformGrid>
                                         <TextBlock Text="V/div and position define the manual viewport. Auto range keeps zero and the signal visible. All chart traces share the labelled voltage axis." Style="{StaticResource LabHint}" Margin="0,6" />
@@ -830,19 +844,17 @@
                                     </StackPanel></TabItem>
                                     <TabItem Header="Time / trigger"><StackPanel Margin="10">
                                         <TextBlock Text="ACQUISITION" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
-                                <WrapPanel Margin="0,5">
-                                    <TextBlock Text="Time/div (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeTimeBox" Text="0.0005" Width="85" Margin="0,0,8,0" />
-                                    <TextBlock Text="Acquire step (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeStepBox" Text="0.00001" Width="85" />
-                                </WrapPanel>
-                                <WrapPanel Margin="0,5">
-                                    <TextBlock Text="Trigger " VerticalAlignment="Center" /><ComboBox x:Name="ScopeTriggerChannelCombo" SelectedIndex="0" Width="65"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox>
-                                    <ComboBox x:Name="ScopeTriggerModeCombo" SelectedIndex="0" Width="80" Margin="5,0"><ComboBoxItem Content="Auto" /><ComboBoxItem Content="Normal" /><ComboBoxItem Content="Single" /></ComboBox>
-                                    <ComboBox x:Name="ScopeSlopeCombo" SelectedIndex="0" Width="80"><ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" /></ComboBox>
-                                    <TextBlock Text=" Level (V) " VerticalAlignment="Center" /><TextBox x:Name="ScopeLevelBox" Text="0" Width="65" />
-                                    <TextBlock Text=" Pre (%) " VerticalAlignment="Center" /><TextBox x:Name="ScopePreBox" Text="20" Width="45" />
-                                </WrapPanel>
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Time / division (s)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeTimeBox" Text="0.0005" Margin="0,0,8,0"  Minimum="1e-7" Maximum="1" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Acquire maximum step (s)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeStepBox" Text="0.00001"  Minimum="1e-9" Maximum="0.1" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Acquisition mode" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeTriggerModeCombo" SelectedIndex="3" Margin="5,0"><ComboBoxItem Content="Auto" /><ComboBoxItem Content="Normal" /><ComboBoxItem Content="Single" /><ComboBoxItem Content="Roll" /></ComboBox></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Trigger channel · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeTriggerChannelCombo" SelectedIndex="0"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Trigger slope · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeSlopeCombo" SelectedIndex="0"><ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" /></ComboBox></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Trigger level (V) · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeLevelBox" IsSymmetricLogarithmic="True" Text="0"  Minimum="-1000" Maximum="1000" Unit="V" IsLogarithmic="False" AllowZero="False" IsInteger="False" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Pretrigger (%) · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopePreBox" Text="20"  Minimum="0" Maximum="90" Unit="%" IsLogarithmic="False" AllowZero="False" IsInteger="False" /></StackPanel>
+                                        </UniformGrid>
 
-                                        <TextBlock Text="Run uses the global clock step. Acquire starts a new run using Acquire step and the requested timebase. A one-second step at pace 0.001 needs 1,000 wall seconds per step; pacing is not the integration step." Style="{StaticResource LabHint}" Margin="0,7" />
+                                        <TextBlock Text="Run uses the global clock step. Acquire starts a new run using Acquire step and the requested timebase. Roll streams the latest accepted samples without an edge trigger. Source/receiver timing can refine the maximum step automatically; frequency and phase are never changed to fit it." Style="{StaticResource LabHint}" Margin="0,7" />
                                     </StackPanel></TabItem>
                                     <TabItem Header="Measure"><StackPanel Margin="10">
                                 <StackPanel>
@@ -855,14 +867,14 @@
                                     </StackPanel></TabItem>
                                     <TabItem Header="Receiver"><StackPanel Margin="10">
                                 <StackPanel>
-                                    <TextBlock Text="Input-referred resistance (Ω) — actual circuit load" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeInputResistanceBox" Text="10000000" />
-                                    <TextBlock Text="Input-referred capacitance (F; 0 removes C)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeInputCapacitanceBox" Text="15e-12" />
-                                    <TextBlock Text="Receiver one-pole −3 dB bandwidth (Hz; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeBandwidthBox" Text="0" />
-                                    <TextBlock Text="Receiver input-referred noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeReceiverNoiseBox" Text="0" />
-                                    <TextBlock Text="Noise knot rate (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeReceiverRateBox" Text="10000" />
-                                    <TextBlock Text="Noise seed (uint)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeReceiverSeedBox" Text="1" />
-                                    <TextBlock Text="ADC resolution (0: disabled; 2–24 bits)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeAdcBitsBox" Text="0" />
-                                    <TextBlock Text="ADC input-referred ± rail (V; independent of V/div)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="ScopeAdcRangeBox" Text="10" />
+                                    <TextBlock Text="Input-referred resistance (Ω) — actual circuit load" Style="{StaticResource LabHint}" /><controls:InstrumentValueEditor x:Name="ScopeInputResistanceBox" Text="10000000"  Minimum="1" Maximum="1e12" Unit="Ω" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                    <TextBlock Text="Input-referred capacitance (F; 0 removes C)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeInputCapacitanceBox" Text="15e-12"  Minimum="1e-15" Maximum="1e-3" Unit="F" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                    <TextBlock Text="Receiver one-pole −3 dB bandwidth (Hz; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeBandwidthBox" Text="0"  Minimum="1" Maximum="1e8" Unit="Hz" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                    <TextBlock Text="Receiver input-referred noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeReceiverNoiseBox" Text="0"  Minimum="1e-9" Maximum="1" Unit="V RMS" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                    <TextBlock Text="Noise knot rate (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeReceiverRateBox" Text="10000"  Minimum=".001" Maximum="100000" Unit="Hz" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                    <TextBlock Text="Noise seed (uint)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeReceiverSeedBox" Text="1"  Minimum="0" Maximum="4294967295" Unit="seed" IsLogarithmic="False" AllowZero="False" IsInteger="True" />
+                                    <TextBlock Text="ADC resolution (0: disabled; 2–24 bits)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeAdcBitsBox" Text="0"  Minimum="2" Maximum="24" Unit="bits" IsLogarithmic="False" AllowZero="True" IsInteger="True" />
+                                    <TextBlock Text="ADC input-referred ± rail (V; independent of V/div)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="ScopeAdcRangeBox" Text="10"  Minimum=".001" Maximum="1000" Unit="V" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
                                     <TextBlock Text="R/C load the circuit even with trace hidden. One-pole signal filtering, then receiver noise and clipping/quantization act before trigger/statistics; they do not inject a source into the circuit. Noise uses interpolated uniform knots, not calibrated thermal noise. Selecting ×1/×10 resets R/C fields to their generic input-referred defaults. Bandwidth is a user-defined one-pole receiver approximation, not calibrated probe compensation or a brick-wall anti-alias filter. Each record starts at equilibrium with its first input sample; use pre-roll for settling. Require at least 20 samples per bandwidth period. ADC gain error is not modelled." Style="{StaticResource LabHint}" Margin="0,7" />
                                 </StackPanel>
 
@@ -874,55 +886,77 @@
                                 </WrapPanel>
                             </StackPanel></Border>
                         </ScrollViewer>
-                        <ScrollViewer x:Name="GeneratorEditorPanel" Visibility="Collapsed" Width="330" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+                        <ScrollViewer x:Name="GeneratorEditorPanel" Visibility="Collapsed" Width="610" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
                                       MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <Border Style="{StaticResource LabCard}"><StackPanel>
-                                <DockPanel><Button DockPanel.Dock="Right" Content="✕" Width="30" Click="OnCloseGeneratorEditor" /><TextBlock Text="WAVEFORM GENERATOR" Style="{StaticResource LabSectionTitle}" /></DockPanel>
-                                <TextBlock Text="Four independently driven floating outputs. Settings below belong to the selected + / − pair." Style="{StaticResource LabHint}" Margin="0,4,0,8" />
+                            <ScrollViewer.Resources>
+                                <Style x:Key="LabSectionTitle" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Bench.Ink}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontSize" Value="13" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
+                                <Style x:Key="LabHint" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Bench.Muted}" /><Setter Property="FontSize" Value="11" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource BenchButton}" />
+                                <Style TargetType="TextBox" BasedOn="{StaticResource BenchEntry}" />
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource BenchCombo}" />
+                                <Style TargetType="TabItem" BasedOn="{StaticResource BenchTab}" />
+                                <Style TargetType="Slider" BasedOn="{StaticResource BenchSlider}" />
+                                <Style TargetType="CheckBox" BasedOn="{StaticResource BenchCheck}" />
+                                <Style TargetType="Expander" BasedOn="{StaticResource BenchExpander}" />
+                            </ScrollViewer.Resources>
+                            <Border Style="{StaticResource BenchPanel}"><StackPanel>
+                                <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Content="✕" Width="38" Click="OnCloseGeneratorEditor" />
+                                    <StackPanel><TextBlock Text="SIGNAL GENERATOR" FontSize="19" FontWeight="SemiBold" /><TextBlock Text="4 FLOATING OUTPUT PAIRS · ABSOLUTE SIMULATION TIME" Foreground="#55D9D0" FontSize="10" Margin="0,4" /></StackPanel>
+                                </DockPanel>
+                                <WrapPanel><Button Content="Apply + run" Click="OnApplyAndRunGenerator" /><Button Content="Ⅱ Pause" Click="OnRuntimePause" /><Button Content="All outputs off" Click="OnAllGeneratorOff" /></WrapPanel>
                                 <ComboBox x:Name="GeneratorChannelCombo" SelectedIndex="0" SelectionChanged="OnGeneratorChannelChanged">
                                     <ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" /><ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" />
                                 </ComboBox>
+                                <CheckBox x:Name="GeneratorEnabledCheck" Content="Selected output enabled · Apply commits" Margin="0,8" />
                                 <TextBlock Text="SOURCE PREVIEW · NOT A MEASUREMENT" Style="{StaticResource LabHint}" Margin="0,6,0,3" />
                                 <Viewbox Height="80" Stretch="Fill"><Canvas Width="280" Height="80" Background="#0B151F"><Polyline x:Name="GeneratorPreview" Stroke="#79D6B3" StrokeThickness="1.5" /></Canvas></Viewbox>
+                                <TabControl Style="{StaticResource BenchTabs}" Margin="0,10,0,0">
+                                    <TabItem Header="Output"><StackPanel Margin="10">
                                 <TextBlock Text="Waveform" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorWaveCombo" SelectedIndex="0"><ComboBoxItem Content="Sine" /><ComboBoxItem Content="Square (finite edges)" /><ComboBoxItem Content="Triangle" /><ComboBoxItem Content="Ramp" /><ComboBoxItem Content="Pulse (finite edges)" /><ComboBoxItem Content="DC (offset only)" /><ComboBoxItem Content="Arbitrary (periodic table)" /></ComboBox>
                                 <TextBlock Text="Mode" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorModeCombo" SelectedIndex="0"><ComboBoxItem Content="Continuous" /><ComboBoxItem Content="Burst · triggered by Run" /><ComboBoxItem Content="Linear sweep · one shot" /><ComboBoxItem Content="Log sweep · one shot" /><ComboBoxItem Content="AM · sine modulator" /><ComboBoxItem Content="FM · sine modulator" /></ComboBox>
-                                <TextBlock Text="Frequency / sweep start (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorFrequencyBox" Text="1000" />
-                                <TextBlock Text="Amplitude (Vpp, NOT Vrms or peak)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorAmplitudeBox" Text="2" />
-                                <TextBlock Text="DC offset (V)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorOffsetBox" Text="0" />
-                                <TextBlock Text="Start phase (degrees)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorPhaseBox" Text="0" />
+                                <TextBlock Text="Frequency / sweep start (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorFrequencyBox" ValueEdited="OnPreviewGeneratorEdits" Text="1000"  Minimum=".001" Maximum="1e7" Unit="Hz" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Amplitude (Vpp, NOT Vrms or peak)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorAmplitudeBox" ValueEdited="OnPreviewGeneratorEdits" Text="2"  Minimum="0" Maximum="20" Unit="Vpp" IsLogarithmic="False" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="DC offset (V)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorOffsetBox" IsSymmetricLogarithmic="True" ValueEdited="OnPreviewGeneratorEdits" Text="0"  Minimum="-10" Maximum="10" Unit="V" IsLogarithmic="False" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Start phase (degrees)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorPhaseBox" ValueEdited="OnPreviewGeneratorEdits" Text="0"  Minimum="0" Maximum="360" Unit="°" IsLogarithmic="False" AllowZero="False" IsInteger="False" />
                                 <TextBlock Text="Amplitude display convention" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorLoadCombo" SelectedIndex="0"><ComboBoxItem Content="High-Z · open circuit" /><ComboBoxItem Content="Into matched 50 Ω · source doubles" /></ComboBox>
-                                <TextBlock Text="Actual source resistance (Ω; default 50)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorResistanceBox" Text="50" />
-                                <Expander Header="Output capacitance / reproducible noise" Margin="0,6"><StackPanel>
-                                    <TextBlock Text="Terminal output capacitance (F; also present when OFF)" Style="{StaticResource LabHint}" /><TextBox x:Name="GeneratorCapacitanceBox" Text="0" />
-                                    <TextBlock Text="Open-circuit additive noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseBox" Text="0" />
-                                    <TextBlock Text="Noise knot rate (Hz; timestep must resolve it)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseRateBox" Text="10000" />
-                                    <TextBlock Text="Noise seed (same seed gives correlated channels)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseSeedBox" Text="1" />
-                                    <TextBlock Text="Interpolated pseudorandom voltage knots, not Gaussian/Johnson noise or a hard bandwidth limit. Noise is source-side and passes through Rout/Cout and the actual load. Noise RMS is open-circuit and is not doubled by the 50 Ω display convention. No rail-clipping or vendor noise calibration is implied." Style="{StaticResource LabHint}" Margin="0,7" />
-                                </StackPanel></Expander>
-                                <CheckBox x:Name="GeneratorEnabledCheck" Content="Output enabled" Margin="0,8,0,3" />
-                                <CheckBox x:Name="GeneratorBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
-                                <Expander Header="Pulse / modulation / sweep / arbitrary" Margin="0,4"><StackPanel>
-                                <TextBlock Text="Pulse/square duty (%)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDutyBox" Text="50" />
-                                <TextBlock Text="Rise/fall duration (% of period)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorEdgeBox" Text="1" />
-                                <TextBlock Text="Sweep stop frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorSweepEndBox" Text="10000" />
-                                <TextBlock Text="Sweep duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorSweepTimeBox" Text="0.01" />
-                                <TextBlock Text="AM/FM modulation frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorModFrequencyBox" Text="100" />
-                                <TextBlock Text="AM depth (0–1)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDepthBox" Text="0.5" />
-                                <TextBlock Text="FM deviation (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDeviationBox" Text="100" />
-                                <TextBlock Text="Burst cycle count" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorBurstBox" Text="5" />
-                                <TextBlock Text="Periodic arbitrary samples (−1..1; comma-separated)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorArbitraryBox" Text="-1,1" />
-                                </StackPanel></Expander>
-                                <Button Content="Apply selected channel" Click="OnApplyGenerator" MinHeight="32" Margin="0,5" />
+                                <TextBlock Text="Actual source resistance (Ω; default 50)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorResistanceBox" Text="50"  Minimum="1" Maximum="1000" Unit="Ω" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
                                 <WrapPanel><Button Content="Attach +" Tag="p" Click="OnArmGeneratorTip" Margin="0,3,5,3" /><Button Content="Attach −" Tag="n" Click="OnArmGeneratorTip" Margin="0,3" /><Button Content="Unplug +" Tag="p" Click="OnUnplugGeneratorTip" Margin="5,3" /><Button Content="Unplug −" Tag="n" Click="OnUnplugGeneratorTip" Margin="0,3" /></WrapPanel>
                                 <TextBlock x:Name="GeneratorTipNote" Style="{StaticResource LabHint}" Margin="0,5" />
-                                <Button Content="ALL GENERATOR OUTPUTS OFF" Click="OnAllGeneratorOff" MinHeight="30" />
-                                <Separator Margin="0,8" /><TextBlock Text="CIRCUIT RESPONSE · TIME DOMAIN" Style="{StaticResource LabSectionTitle}" />
-                                <TextBlock Text="Run duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDurationBox" Text="0.005" />
-                                <TextBlock Text="Timestep (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorStepBox" Text="0.00001" />
+                                <CheckBox x:Name="GeneratorBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Modulation"><StackPanel Margin="10">
+                                <StackPanel>
+                                <TextBlock Text="Pulse/square duty (%)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorDutyBox" ValueEdited="OnPreviewGeneratorEdits" Text="50"  Minimum="1" Maximum="99" Unit="%" IsLogarithmic="False" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Rise/fall duration (% of period)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorEdgeBox" ValueEdited="OnPreviewGeneratorEdits" Text="1"  Minimum=".1" Maximum="25" Unit="%" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Sweep stop frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorSweepEndBox" Text="10000"  Minimum=".001" Maximum="1e7" Unit="Hz" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Sweep duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorSweepTimeBox" Text="0.01"  Minimum="1e-9" Maximum="1e6" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="AM/FM modulation frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorModFrequencyBox" ValueEdited="OnPreviewGeneratorEdits" Text="100"  Minimum=".001" Maximum="1e6" Unit="Hz" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="AM depth (0–1)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorDepthBox" ValueEdited="OnPreviewGeneratorEdits" Text="0.5"  Minimum="0" Maximum="1" Unit="depth" IsLogarithmic="False" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="FM deviation (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorDeviationBox" ValueEdited="OnPreviewGeneratorEdits" Text="100"  Minimum=".001" Maximum="1e6" Unit="Hz" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                <TextBlock Text="Burst cycle count" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorBurstBox" Text="5"  Minimum="1" Maximum="1000000" Unit="cycles" IsLogarithmic="True" AllowZero="False" IsInteger="True" />
+                                <TextBlock Text="Periodic arbitrary samples (−1..1; comma-separated)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorArbitraryBox" Text="-1,1" />
+                                </StackPanel>
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Electrical"><StackPanel Margin="10">
+                                <StackPanel>
+                                    <TextBlock Text="Terminal output capacitance (F; also present when OFF)" Style="{StaticResource LabHint}" /><controls:InstrumentValueEditor x:Name="GeneratorCapacitanceBox" Text="0"  Minimum="1e-15" Maximum="1e-3" Unit="F" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                    <TextBlock Text="Open-circuit additive noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorNoiseBox" Text="0"  Minimum="1e-9" Maximum="1" Unit="V RMS" IsLogarithmic="True" AllowZero="True" IsInteger="False" />
+                                    <TextBlock Text="Noise knot rate (Hz; timestep must resolve it)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorNoiseRateBox" Text="10000"  Minimum=".001" Maximum="100000" Unit="Hz" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                    <TextBlock Text="Noise seed (same seed gives correlated channels)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorNoiseSeedBox" Text="1"  Minimum="0" Maximum="4294967295" Unit="seed" IsLogarithmic="False" AllowZero="False" IsInteger="True" />
+                                    <TextBlock Text="Interpolated pseudorandom voltage knots, not Gaussian/Johnson noise or a hard bandwidth limit. Noise is source-side and passes through Rout/Cout and the actual load. Noise RMS is open-circuit and is not doubled by the 50 Ω display convention. No rail-clipping or vendor noise calibration is implied." Style="{StaticResource LabHint}" Margin="0,7" />
+                                </StackPanel>
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Clock"><StackPanel Margin="10">
+                                        <TextBlock Text="Generator frequency/phase belong to the source, not to the UI step. Run automatically refines internal integration to resolve enabled waveforms. It never stretches a waveform to make a coarse timestep look valid. CPU limits slow simulated time; they do not skip physics." Style="{StaticResource LabHint}" Margin="0,0,0,8" />
+                                <TextBlock Text="Run duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorDurationBox" Text="0.005"  Minimum="1e-6" Maximum="1000" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
+                                <TextBlock Text="Maximum requested integration step (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><controls:InstrumentValueEditor x:Name="GeneratorStepBox" Text="0.00001"  Minimum="1e-9" Maximum="1" Unit="s max" IsLogarithmic="True" AllowZero="False" IsInteger="False" />
                                 <Button Content="Choose safe source sampling" Click="OnAutoGeneratorTiming" Margin="0,6,0,3" MinHeight="28" />
-                                <Button Content="Run / trigger all enabled channels" Click="OnRunGenerator" MinHeight="34" Margin="0,3" />
+
                                 <TextBlock x:Name="GeneratorRunNote" Text="Run plots the connected circuit response, not this preview. Select a part to plot its voltage; otherwise the four output voltages are plotted." Style="{StaticResource LabHint}" Margin="0,7" />
                                 <TextBlock Text="Ideal waveforms up to 10 MHz for mathematical preview. Circuit runs limited to ≤100 kHz, with timestep/size guards; no distributed RF model, jitter, DAC quantization or calibrated source bandwidth. AM/FM: sine carrier only. Sweeps stop at final frequency; bursts return to offset. No external trigger/FSK/PM/PWM model. Optional source noise and output capacitance are real solver inputs. PSU and generator run together on the shared clock with quasi-static CV/CC protection, not hardware control-loop dynamics." Style="{StaticResource LabHint}" />
+                                    </StackPanel></TabItem>
+                                </TabControl>
+                                <Button Content="Apply selected output (no run)" Click="OnApplyGenerator" Margin="0,10,0,0" />
                             </StackPanel></Border>
                         </ScrollViewer>
                         <ScrollViewer x:Name="SupplyEditorPanel" Visibility="Collapsed" Width="330"

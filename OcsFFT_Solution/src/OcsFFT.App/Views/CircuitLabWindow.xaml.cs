@@ -159,6 +159,7 @@ namespace Enf.OcsFFT.App.Views
             _built = true;
             BuildProbe();
             InitializeRuntimeTransport();
+            InitializeWorkbenchNavigation();
         }
 
         /// <summary>
