@@ -110,6 +110,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
                 var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings,RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard,initialState);
+                _runtimeClockDetail+=" · "+plan.FiniteSourceClock.Describe();
                 _runtimeClockDetail+=" · record needs at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" steps"
                     +" · raw history <= "+plan.HistorySpanAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" s at initial ceiling";
                 if(plan.MinimumStepsAtCeiling>1e8) StatusLine.Text="Long numerical run: at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" accepted steps. No real-time completion promised; choose shorter physical record or slower playback.";

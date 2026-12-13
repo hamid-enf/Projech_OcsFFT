@@ -109,19 +109,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             return IdealSourceVolts(timeSeconds)+SimulationNoise.Volts(timeSeconds,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed);
         }
-        private double IdealSourceVolts(double timeSeconds)
+        /// <summary>Exact mathematical left side of the finite burst boundary.
+        /// This is not an epsilon-time sample and never advances source state.</summary>
+        internal double SourceVoltsAtBurstEndLeft()
+        {
+            if(Mode!=GeneratorMode.Burst) throw new InvalidOperationException("Only a finite burst has this left-side endpoint convention.");
+            double age=BurstCycles/FrequencyHz;
+            return IdealSourceVolts(age,true)+SimulationNoise.Volts(age,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed);
+        }
+        private double IdealSourceVolts(double timeSeconds,bool burstEndLeft=false)
         {
             if(double.IsNaN(timeSeconds)||double.IsInfinity(timeSeconds)||timeSeconds<0) throw new ArgumentOutOfRangeException(nameof(timeSeconds));
             double scale=LoadDisplay==GeneratorLoadDisplay.Into50Ohm?2:1;
             if(Waveform==GeneratorWaveform.DC) return scale*OffsetVolts;
-            if(Mode==GeneratorMode.Burst&&timeSeconds>=BurstCycles/FrequencyHz) return scale*OffsetVolts;
-            double cycles=Cycles(timeSeconds)+PhaseDegrees/360;
+            if(Mode==GeneratorMode.Burst&&!burstEndLeft&&timeSeconds>=BurstCycles/FrequencyHz) return scale*OffsetVolts;
+            double cycles=(burstEndLeft?BurstCycles:Cycles(timeSeconds))+PhaseDegrees/360;
             double p=GeneratorPhaseMath.ReducedCycles(cycles,"carrier/sweep/FM integrated"), wave;
             switch(Waveform)
             {
                 case GeneratorWaveform.Sine: wave=Math.Sin(2*Math.PI*p); break;
                 case GeneratorWaveform.Triangle: wave=1-4*Math.Abs(p-.5); break;
-                case GeneratorWaveform.Ramp: wave=2*p-1; break;
+                case GeneratorWaveform.Ramp:
+                    // At a coincident periodic wrap the mathematical left
+                    // limit is +1, not the ordinary right-continuous -1.
+                    wave=burstEndLeft&&p==0?1:2*p-1;
+                    break;
                 case GeneratorWaveform.Square:
                 case GeneratorWaveform.Pulse:
                     double duty=DutyPercent/100, edge=EdgePercent/100;

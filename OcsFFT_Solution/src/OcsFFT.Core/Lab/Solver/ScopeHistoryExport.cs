@@ -67,6 +67,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 latestSourceTimeline=frame.SourceTimeline,
                 scheduledEvents=frame.ScheduledEvents,
                 positionedOrdinaryEvents=new ScopeCapturedEventTimeline(frame),
+                positionedGeneratorBoundaries=new ScopeCapturedGeneratorBoundaries(frame),
+                generatorBoundaryEvidence=GeneratorBoundaryReport.ReceiptMetadata(frame.GeneratorBoundaries),
                 acquisition=frame.Acquisition,
                 channelSettings=frame.ChannelSettings,
                 cursorMeasurementsAvailable=false,
@@ -88,6 +90,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 AnalysisFiles=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(new Dictionary<string,string>
                 {
                     {"accepted-physical-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents)},
+                    {"accepted-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(frame.GeneratorBoundaries)},
                     {"history-range-bands.csv",ScopeHistoryBandExport.BandsCsv(history)},
                     {"history-display-projection.csv",ScopeHistoryBandExport.ProjectionCsv(frame)}
                 })

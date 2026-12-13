@@ -82,7 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             lock(_generatorEditLock) { _pendingGenerator=copy; _pendingGeneratorStep=maximum; }
         }
-        public void QueueAllGeneratorOutputsOff() { Interlocked.Exchange(ref _generatorOffRequested,1); }
+        public void QueueAllGeneratorOutputsOff() { if(_generator!=null) Interlocked.Exchange(ref _generatorOffRequested,1); }
         public SignalGenerator GeneratorSnapshot() { return _generator?.Clone(); }
         /// <summary>Thread-safe front-panel command, applied at the next
         /// accepted electrical step, never by resetting capacitor history.</summary>
@@ -207,6 +207,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 bool found=_primitivePositions.TryGetValue(d.Key,out position)&&_elements[position].Kind==ElementKind.VoltageSource;
                 if(!found||d.Value==null) throw new ArgumentException("Missing driven voltage source: "+d.Key);
             }
+            if(_sourceTimeline!=null) foreach(var channel in _sourceTimeline.Channels)
+            {
+                int position;
+                var owner=GeneratorNetwork.SourceOwner(channel.Key);
+                if(!_primitivePositions.TryGetValue(owner,out position)||_elements[position].Kind!=ElementKind.VoltageSource||!_drives.ContainsKey(owner))
+                    throw new ArgumentException("Source timeline has no matching compiled driven voltage primitive: "+owner);
+            }
             try
             {
                 var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,0));
@@ -252,7 +259,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double scheduled=UsesErrorControl||edit!=null?Time+candidateStep:_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds;
             double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled);
             foreach(var change in _scheduledChanges) if(change.TimeSeconds>Time) { next=Math.Min(next,change.TimeSeconds); break; }
-            return next;
+            return ClipToGeneratorBoundary(next,edit);
         }
         public int Advance(int budget,CancellationToken cancellation=default(CancellationToken),double? acceptedTimeLimit=null)
         {
@@ -273,7 +280,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 try
                 {
                     bool generatorSwitchOff=Volatile.Read(ref _generatorOffRequested)!=0;
-                    var candidateDrives=_drives; GeneratorTimeline candidateTimeline=null;
+                    var candidateDrives=_drives; GeneratorTimeline candidateTimeline=_sourceTimeline;
+                    long candidateTimelineRevision=edit==null?_generatorTimelineRevision:checked(_generatorTimelineRevision+1);
                     if(edit!=null)
                     {
                         candidateTimeline=new GeneratorTimeline(edit);
@@ -294,7 +302,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             candidateDrives.Remove(change.Owner);
                         }
                     }
-                    var live=AtTemperature(TransientSolver.AtTime(candidateElements,candidateDrives,next));
+                    var live=AtTemperature(ElementsAtIntervalEnd(candidateElements,candidateDrives,next,candidateTimeline,_generatorOutputsOff||generatorSwitchOff));
                     if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(live);
                     var candidateSupply=_supply==null?null:_supply.Clone();
                     bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
@@ -317,7 +325,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {
                         double middle=Time+h*.5;
                         if(middle<=Time||middle>=next) throw new InvalidOperationException("Adaptive trial exhausted representable physical time.");
-                        var halfLive=AtTemperature(TransientSolver.AtTime(candidateElements,candidateDrives,middle));
+                        var halfLive=AtTemperature(ElementsAtIntervalEnd(candidateElements,candidateDrives,middle,candidateTimeline,_generatorOutputsOff||generatorSwitchOff));
                         if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(halfLive);
                         var halfSupply=_supply?.Clone();
                         if(switchOff&&halfSupply!=null) foreach(var channel in halfSupply.Channels) channel.Configure(channel.Settings.WithEnabled(false));
@@ -389,8 +397,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var nextBranchStates=PrepareBranchStates(next,live,sys,x,volts,currents);
                     var nextInstantaneousBalance=new TransientInstantaneousBalance(nextBranchStates);
                     var nextStepWork=nextBranchStates.Count==0?null:new TransientStepWork(_branchStates,nextBranchStates,Method,
-                        dueChanges.Count>0||edit!=null||switchOff||generatorSwitchOff);
+                        dueChanges.Count>0||edit!=null||switchOff||generatorSwitchOff
+                        ||StartsAtGeneratorBoundary(candidateTimeline,edit!=null,_generatorOutputsOff||generatorSwitchOff));
                     var nextWorkLedger=nextStepWork==null?null:new TransientWorkLedger(_workLedger,nextStepWork);
+                    var boundaryCommit=PrepareGeneratorBoundaryCommit(candidateTimeline,candidateTimelineRevision,next,
+                        edit!=null||generatorSwitchOff,_generatorOutputsOff||generatorSwitchOff);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
@@ -424,6 +435,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         // interval; no multiplication of a variable dt by ticks.
                         _stepOrigin=next; _stepOriginTicks=_ticks+1;
                     }
+                    CommitGeneratorBoundaries(boundaryCommit);
                     _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates; _instantaneousBalance=nextInstantaneousBalance; _lastStepWork=nextStepWork; _workLedger=nextWorkLedger;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
@@ -588,6 +600,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             result.WorkLedger=_workLedger;
             result.ScopeHistory=_scopeHistory?.Snapshot();
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
+            result.GeneratorBoundaryReceipts=_generatorBoundaryReceipts.ToArray();
+            result.GeneratorOutputsOff=_generatorOutputsOff;
+            result.GeneratorTimelineRevision=_generatorTimelineRevision;
             result.PendingScheduledChanges=_scheduledChanges.Count;
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
             return result;

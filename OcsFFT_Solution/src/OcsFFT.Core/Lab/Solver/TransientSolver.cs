@@ -40,6 +40,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double LastErrorRatio;
         public TransientEventReceipt[] ScheduledEventReceipts=Array.Empty<TransientEventReceipt>();
         public int PendingScheduledChanges;
+        public bool GeneratorOutputsOff;
+        public long GeneratorTimelineRevision;
+        public GeneratorBoundaryReceipt[] GeneratorBoundaryReceipts=Array.Empty<GeneratorBoundaryReceipt>();
         public TransientInstantaneousBalance InstantaneousBalance;
         public TransientStepWork LastStepWork;
         public TransientWorkLedger WorkLedger;

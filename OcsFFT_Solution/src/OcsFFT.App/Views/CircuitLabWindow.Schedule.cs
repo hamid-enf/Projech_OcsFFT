@@ -12,6 +12,8 @@ namespace Enf.OcsFFT.App.Views
         private IReadOnlyList<TransientScheduleEntry> _runtimeScheduleRows=Array.Empty<TransientScheduleEntry>();
         private IReadOnlyList<TransientEventReceipt> _runtimeScheduleReceipts=Array.Empty<TransientEventReceipt>();
         private bool _refreshingRuntimeSchedule;
+        private IReadOnlyList<GeneratorBoundaryReceipt> _runtimeGeneratorBoundaryReceipts=Array.Empty<GeneratorBoundaryReceipt>();
+        private IReadOnlyList<GeneratorFiniteBoundary> _runtimeGeneratorBoundaryPending=Array.Empty<GeneratorFiniteBoundary>();
 
         private TransientSession RequireRuntimeScheduleOwner()
         {
@@ -48,6 +50,9 @@ namespace Enf.OcsFFT.App.Views
                     RuntimeEventTargetHint.Text="No active compiled trajectory. Start and Pause to list existing editable laws.";
                     RuntimeScheduleStatus.Text="No session schedule. Reset/recompile discards the old session's pending commands.";
                     RuntimeAppliedEvents.Text="";
+                    _runtimeGeneratorBoundaryReceipts=Array.Empty<GeneratorBoundaryReceipt>();
+                    _runtimeGeneratorBoundaryPending=Array.Empty<GeneratorFiniteBoundary>();
+                    RuntimeGeneratorBoundariesText.Text="No source timeline in an active trajectory.";
                     return;
                 }
                 if(editable)
@@ -61,6 +66,8 @@ namespace Enf.OcsFFT.App.Views
                     RuntimeEventTargetCombo.SelectedIndex=selection;
                     _runtimeScheduleRows=TransientScheduleDocument.FromChanges(_runtimeSession.ScheduledChangesSnapshot()).Entries;
                     _runtimeScheduleReceipts=_runtimeSession.ScheduledReceiptsSnapshot();
+                    _runtimeGeneratorBoundaryReceipts=_runtimeSession.GeneratorBoundaryReceiptsSnapshot();
+                    _runtimeGeneratorBoundaryPending=_runtimeSession.PendingGeneratorBoundariesSnapshot();
                     RuntimePendingEvents.ItemsSource=_runtimeScheduleRows;
                     RuntimeScheduleStatus.Text="EDITABLE · accepted t = "+_runtimeSession.Time.ToString("G9",CultureInfo.InvariantCulture)
                         +" s · "+_runtimeScheduleRows.Count+" pending · "+_runtimeSession.ReservedScheduledChangeIds+" reserved IDs. C/L history is preserved.";
@@ -68,12 +75,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    if(_runtimeLastPublished!=null) _runtimeScheduleReceipts=_runtimeLastPublished.ScheduledEventReceipts;
+                    if(_runtimeLastPublished!=null)
+                    {
+                        _runtimeScheduleReceipts=_runtimeLastPublished.ScheduledEventReceipts;
+                        _runtimeGeneratorBoundaryReceipts=_runtimeLastPublished.GeneratorBoundaryReceipts;
+                    }
                     string pending=_runtimeLastPublished==null?"unknown":_runtimeLastPublished.PendingScheduledChanges.ToString(CultureInfo.InvariantCulture);
                     RuntimeScheduleStatus.Text=(_runtimeBusy?"WORKER OWNS TRAJECTORY":"READ ONLY · "+_runtimeSession.State)
                         +" · latest published pending count "+pending+". The list is the last paused editor snapshot; Pause + Refresh for current pending rows.";
                 }
                 RuntimeAppliedEvents.Text=TransientScheduleReport.AppliedText(_runtimeScheduleReceipts,6);
+                RuntimeGeneratorBoundariesText.Text=(editable?"":"Future list below is the LAST PAUSED snapshot, not a worker-owned live queue.\n")
+                    +GeneratorBoundaryReport.PendingText(_runtimeGeneratorBoundaryPending,4)+"\n"
+                    +GeneratorBoundaryReport.AcceptedText(_runtimeGeneratorBoundaryReceipts,4);
             }
             finally { _refreshingRuntimeSchedule=false; }
         }

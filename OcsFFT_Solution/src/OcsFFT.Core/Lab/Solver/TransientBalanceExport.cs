@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 instantaneous=balance,
                 lastAcceptedInterval=run.LastStepWork,
                 acceptedEndpointQuadratureLedger=run.WorkLedger,
+                generatorBoundaryEvidence=GeneratorBoundaryReport.ReceiptMetadata(run.GeneratorBoundaryReceipts),
                 legacyIntegratedDiagnostic=new
                 {
                     suppliedJoules=Finite(run.EnergySupplied),
@@ -75,7 +76,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 {"accepted-branches.csv",branches.ToString()},
                 {"accepted-nodes.csv",nodes.ToString()},
-                {"balance.json",metadata}
+                {"balance.json",metadata},
+                {"accepted-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(run.GeneratorBoundaryReceipts)}
             };
             if(run.LastStepWork!=null) files.Add("last-accepted-branch-work.csv",StepCsv(run.LastStepWork));
             if(run.WorkLedger!=null) files.Add("accepted-work-ledger.csv",TransientWorkLedgerExport.CreateCsv(run.WorkLedger));

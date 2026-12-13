@@ -26,7 +26,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public BenchClockSelection Clock { get; private set; }
         public GeneratorTimeline SourceTimeline { get; private set; }
         public int HistoryCapacity { get { return _capacity; } }
-        public double MinimumStepsAtCeiling { get { return Math.Ceiling(_duration/_step); } }
+        public GeneratorBoundaryClockPlan FiniteSourceClock { get; private set; }
+        public double MinimumStepsAtCeiling { get { return FiniteSourceClock.MinimumIntervalsAtCeiling??double.PositiveInfinity; } }
         public double HistorySpanAtCeiling { get { return (_capacity-1)*_step; } }
         private BenchTransientPlan() { }
         /// <summary>Live transport treats the requested interval as a maximum,
@@ -106,6 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(scope!=null) foreach(var c in scope.Channels) if(c.Tip.HasValue&&!allowPartialScopeHistory
                 &&Math.Ceiling(10*scope.Settings.SecondsPerDivision/step)+2>plan._capacity)
                 throw new ArgumentException("Scope display window does not fit the validated history budget; reduce time/div or simplify the network.");
+            plan.FiniteSourceClock=new GeneratorBoundaryClockPlan(plan.SourceTimeline,0,duration,step);
             return plan;
         }
         public TransientSession StartSession(bool continuous=false)
@@ -115,7 +117,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public TransientResult Run(out DcPowerSupply finalSupply)
         {
             finalSupply=null;
-            double count=Math.Ceiling(_duration/_step);
+            double count=MinimumStepsAtCeiling;
             if(!double.IsFinite(count)||count<1||count>20000||count+1>_capacity||count*_work>2e8)
                 return new TransientResult {FailureDetail="Batch acquisition exceeds full-record sample or dense/active-set work budget. Shorten the record or use shared-clock Play; do not undersample."};
             var session=StartSession(); session.Play();

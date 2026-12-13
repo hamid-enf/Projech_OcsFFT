@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using Enf.OcsFFT.Core.Lab.Solver;
+using Enf.OcsFFT.App.Lab;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -76,6 +77,27 @@ namespace Enf.OcsFFT.App.Views
                 if(dialog.ShowDialog(this)!=true) return "Receipt export canceled.";
                 WriteRuntimeScheduleFile(dialog.FileName,csv);
                 return "Exported "+receipts.Count+" accepted-law receipts. Boundary and first new-law sample are separate physical timestamps; ordinary events are not a complete source-edit replay.";
+            });
+        }
+
+        private void OnExportRuntimeGeneratorBoundaries(object sender,RoutedEventArgs e)
+        {
+            LabLogOperation();
+            RunRuntimeScheduleAction(()=>
+            {
+                var run=_runtimeLastPublished;
+                if(!_runtimeBusy&&_runtimeSession!=null) run=_runtimeSession.Snapshot();
+                double horizon=RuntimeSeconds(RuntimeSourceLookAheadBox.Text,RuntimeSourceLookAheadUnit.SelectedIndex);
+                var files=GeneratorBoundaryArchive.Create(run,horizon);
+                var dialog=new Microsoft.Win32.SaveFileDialog
+                {
+                    Title="Export accepted finite source boundaries and hypothetical latest-law clock look-ahead",
+                    Filter="Source boundary report (*.zip)|*.zip",
+                    DefaultExt=".zip",AddExtension=true,FileName="generator-boundary-evidence.zip"
+                };
+                if(dialog.ShowDialog(this)!=true) return "Source boundary report export canceled.";
+                LabTextArchive.Write(dialog.FileName,files);
+                return "Exported finite source boundary receipts and latest-law look-ahead from the same accepted snapshot. Future geometry is not accepted samples, receiver response or complete source-edit replay.";
             });
         }
 

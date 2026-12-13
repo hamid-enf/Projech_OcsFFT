@@ -85,6 +85,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {"raw-transitions.csv",transitions.ToString()},
                 {"raw-cycles.csv",cycles.ToString()},
                 {"accepted-physical-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents)},
+                    {"accepted-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(frame.GeneratorBoundaries)},
                 {"raw-analysis.json",Serialize(new
                     {
                         format="Circuit Laboratory raw receiver analysis",
@@ -92,6 +93,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         simulated=true,
                         frame.IsStatic,
                         positionedOrdinaryEvents=new ScopeCapturedEventTimeline(frame),
+                positionedGeneratorBoundaries=new ScopeCapturedGeneratorBoundaries(frame),
+                generatorBoundaryEvidence=GeneratorBoundaryReport.ReceiptMetadata(frame.GeneratorBoundaries),
                         timeBasis="Same relative physical seconds as waveform.csv, not wall time.",
                         interpolation="Piecewise-linear raw receiver samples. Complete hysteretic excursions only. Incomplete boundary cycles are excluded.",
                         limits="Record-relative thresholds are observed extrema, not inferred logic rails. Frequency is withheld for too few, coarse or nonstationary complete cycles. This cannot prove absence of aliasing or analogue accuracy. Standard deviation is observed population spread, not calibrated uncertainty. Nonrepresentable numeric results are null/empty.",

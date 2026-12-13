@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _scopeStepReferenceEventId=null;
+            _scopeStepReferenceSourceBoundaryId=null;
             ScopeStepReferenceBox.Text=frame.TimeSpan[0].ToString("R",CultureInfo.InvariantCulture);
             ScopeCapturedEventHint.Text="Manual reference set to this captured start; no absolute event binding. Hold the frame if the reference must remain fixed.";
             RenderScopeRawAnalysis(frame);

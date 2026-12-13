@@ -2375,3 +2375,50 @@ not establish a working/calibrated GHz probe. Added unexecuted analytic raw
 receiver fixture for nanosecond Roll framing and refusal of an under-sampled
 picosecond display. This is geometry evidence to be run, not a circuit-model or
 hardware bandwidth claim.
+
+### Finite autonomous source boundaries and pinned raw neighborhoods
+
+Continued from 98896e4. Known burst ends and one-shot sweep hold starts now split
+the accepted physical solver interval, independently of playback. The endpoint
+uses the mathematical left source law, including a ramp's coincident periodic
+wrap (no epsilon-time surrogate). Full and adaptive half-step endpoint paths use
+the same convention. Accepted-only immutable receipts separately distinguish a
+reached boundary, a strictly later unchanged-law sample and a law superseded
+before that sample. Rejected/cancelled attempts do not consume boundary clocks.
+Output-off leakage replacement skips evaluating disabled generator delegates.
+A matching compiled driven voltage primitive is required for timeline channels.
+This is not a general discontinuity/impulse/switch-loss or periodic edge solver.
+
+Receipts are captured in ScopeFrame, positioned against raw/history physical
+coverage, included in ordinary/raw/history/query/balance report sidecars and shown
+in the mixed captured-event selector. Raw step binding requires both the reached
+boundary and its acknowledged later sample within retained raw coverage; pending
+and superseded laws cannot masquerade as acknowledged right-side response.
+Source open-circuit values are never inferred receiver initial/target levels.
+Initial/paused source clock plans group simultaneous channel boundaries and
+report floating lower-bound interval geometry, not adaptive work/performance.
+Runtime ZIP export uses one accepted snapshot and labels latest-law look-ahead as
+hypothetical (not accepted future samples or complete edit replay).
+
+Added pinned raw receiver neighborhoods around selected ordinary/source receipts.
+Only original samples inside the requested window enter side statistics; no
+synthetic boundary/request endpoints are inserted. Nearest full-record witnesses
+outside that window are explicitly labelled. Left-inclusive and strictly-later
+moments exclude the central gap. Side-duration coverage, sparse/unavailable sides,
+missing retained time and competing stored law receipts are reported separately.
+Context is not a topology/causality/isolation proof; periodic/nonlinear/protection
+transitions and unrecorded edits remain outside the finite inventory. Export
+holds the inspected immutable frame instead of silently following live UI fields;
+trajectory reset clears the pin. Archive includes original selected receiver
+samples, witnesses, receipts, stored law context and coverage, not circuit replay.
+
+Registered GeneratorFiniteBoundaryTests with source-only fixtures for burst/sweep,
+coincident channels, left/right acceptance, completed-at-boundary records,
+cancellation, pre-later source edits, disabled delegate non-evaluation, capacitor
+continuation, raw coverage and neighborhood/archive semantics. These tests were
+WRITTEN, NOT RUN. No build, executable tests, CI or static_checks.py was run.
+Source-only final scans: 30 changed C# paths tree-sitter parse clean; member scan
+passed; definite-assignment scan over 1,411 C# paths found no out-after-&& hazards;
+XAML XML/duplicate-name/handler-presence and git whitespace scans passed. These
+checks do not prove type correctness, Windows UI behavior, numerical accuracy,
+performance, balanced project readiness or manufacturer calibration.

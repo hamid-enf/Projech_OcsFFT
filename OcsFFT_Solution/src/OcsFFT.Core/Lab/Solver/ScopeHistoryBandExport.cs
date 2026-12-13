@@ -133,11 +133,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 capturedHistoryEndSeconds=frame.HistoryWindow.EndSeconds,
                 capturedHistoryResolution=frame.HistoryWindow.Resolution,
                 acceptedEvents=new ScopeCapturedEventTimeline(frame),
+                acceptedGeneratorBoundaries=new ScopeCapturedGeneratorBoundaries(frame),
+                generatorBoundaryEvidence=GeneratorBoundaryReport.ReceiptMetadata(frame.GeneratorBoundaries),
                 completeEditReplayIncluded=false,
                 rawWaveformIncluded=false,
                 note="Pinned capture provenance, not the current live instrument state. Latest source settings are not an edit replay. Events do not establish a causal relationship to any receiver waveform."
             },new JsonSerializerOptions {WriteIndented=true}));
             files.Add("history-query-captured-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents));
+            files.Add("history-query-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(frame.GeneratorBoundaries));
             files.Add("history-query-retained-witnesses.csv",WitnessesCsv(query));
             files.Add("history-query-requested-range-bounds.csv",BoundsCsv(query));
             return new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(files);

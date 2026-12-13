@@ -48,7 +48,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 triggerAbsoluteSeconds:window.EndSeconds,inputTopology:scope.InputTopology,
                 sourceTimeline:run.SourceTimeline,fidelity:run.Fidelity,
                 scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,historyWindow:window,
-                maximumIntegrationStepSeconds:double.IsFinite(run.MaximumStepSeconds)&&run.MaximumStepSeconds>0?run.MaximumStepSeconds:(double?)null);
+                maximumIntegrationStepSeconds:double.IsFinite(run.MaximumStepSeconds)&&run.MaximumStepSeconds>0?run.MaximumStepSeconds:(double?)null,
+                generatorBoundaries:run.GeneratorBoundaryReceipts);
         }
     }
 }
