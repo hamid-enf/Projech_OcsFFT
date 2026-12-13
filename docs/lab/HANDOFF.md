@@ -2432,3 +2432,58 @@ stored acknowledgement sample from coverage alone. No executable validation.
 Conservative production-added C# proxy for this continuation was 1,005 before
 these small follow-up changes (tests/docs/XAML/comments/blanks/imports/brace-only
 lines excluded); line count is not a correctness/readiness measurement.
+
+### Explicit-target raw receiver decay, sensitivity and declared passive reference
+
+Continued from 1838350. Added a pinned conditional receiver-decay tool, its raw
+analysis UI and a bounded-archive writer path using the existing LabTextArchive.
+Primary fit uses original samples inside an explicit captured-relative window;
+request endpoints are never interpolated. User supplies the final RECEIVER
+voltage and positive absolute error floor. The last sample/source open-circuit
+voltage is never substituted for that target. Any target crossing/touch, declared
+floor violation, insufficient samples, nondecaying slope or unrepresentable error/
+model produces a disclosed refusal instead of deleting unfavorable samples.
+Refused valid-model requests can be exported, not just favorable fits.
+
+Regression is centered/scaled weighted least squares of log absolute error.
+Original irregular samples get normalized trapezoidal nodal time support; this
+is a discrete supported objective, not an exact continuous-time fit. Positive
+decay tau, log/receiver residuals, selected-span/tau and maximum-step/tau are
+observations, not confidence, calibrated error or automatic RC/RL identification.
+Exponential underflow/overflow and fitted-error loss when adding the target are
+refused. Missing retained time, request-edge sample gaps and excluded original
+sample counts are separately exposed. Captured coupling, probe, filtering and
+other settings remain provenance; none is silently inverted or removed.
+
+Additional evidence: time-half, drop-first/drop-last and optional explicit ±target
+probes; adjacent original-sample conditional log ratios; chronological residual
+sign/sample-run/cumulative-support and equal-time display-block summaries. No
+statistical independence/significance/white-noise model or automatic acceptance
+threshold is claimed. Display blocks assign whole primary nodal weights by sample
+timestamp, not clipped partial continuous moments. Probe failures and empty
+blocks remain visible. Finite stored ordinary/source law context is positioned
+against the actual fit span; absence of rows is NOT causal isolation or complete
+source-edit replay. Post-selected-event UI window starts at its acknowledged
+later-law sample and explicitly does not infer receiver connectivity/final level.
+
+Optional independent declared ideal reference supports an RC Thevenin source
+with optional SHUNT load and a one-inductor SERIES RL loop. Resistances and C/L
+are user-entered SI assumptions; tau=(Rs parallel Rload)*C or L/(Rs+Rload).
+No hidden generator/probe/winding parasitics, topology inference, value extraction,
+manufacturer calibration or agreement tolerance is inserted. Stable parallel
+resistance avoids direct-product overflow; unrepresentable ideal tau is withheld.
+
+Pinned ZIP sidecars include original sample residuals, fit/refusal metadata,
+sensitivity, adjacent intervals, residual blocks and finite stored law context/
+receipts. UI export ignores later acquisition/editor changes; trajectory reset
+clears the pin. New ScopeExponentialFitTests are registered and WRITTEN ONLY,
+including analytic uniform/irregular rising/falling records, target/floor/overflow/
+sparse refusals, pinned archives, declared passive references and accepted RC/RL
+solver trajectories compared with their backward-Euler DISCRETE tau, not falsely
+required to equal the continuous pole exactly. No executable tests, build, CI or
+static_checks.py run. Source scans only: 13 changed C# paths parse clean; member
+scan passed; definite-assignment scan 1,422 C# paths no out-after-&& hazards;
+XAML XML/unique names/handler-presence and whitespace scans passed. Conservative
+production added-C# proxy exceeded 1,000 excluding tests/docs/XAML/comments/blanks/
+imports/brace-only lines. None of this proves compilation, numerical/UI behavior,
+performance, balanced project readiness or full original scope completion.

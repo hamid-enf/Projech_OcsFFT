@@ -941,6 +941,37 @@
                                 </StackPanel>
 
                                     </StackPanel></TabItem>
+                                    <TabItem Header="Conditional decay"><StackPanel Margin="10">
+                                        <TextBlock Text="EXPLICIT-TARGET RECEIVER DECAY · not automatic RC/RL identification" Style="{StaticResource LabSectionTitle}" />
+                                        <TextBlock Text="Fits decreasing log |receiver − explicit final target| at original retained raw sample times. The final target is never taken from the source or last sample. Specify a window with no target crossing and all errors above your declared floor. Receiver coupling, filtering, loading and numerical errors remain present." Style="{StaticResource LabHint}" Margin="0,7" />
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Window start, captured relative s" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialStartBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Window end, captured relative s" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialEndBox" Text="0.001" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Explicit final RECEIVER level (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialTargetBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Declared minimum absolute error (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialFloorBox" Text="0.000001" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Target sensitivity ±V (0 disables)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialTargetPerturbationBox" Text="0" /></StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="Optional independent ideal passive reference · values are NOT extracted from the circuit" Style="{StaticResource LabHint}" Margin="0,8,0,4" />
+                                        <ComboBox x:Name="ScopeExponentialPassiveMode" SelectedIndex="0" Margin="0,0,0,7">
+                                            <ComboBoxItem Content="No passive reference comparison" />
+                                            <ComboBoxItem Content="RC: C to return, Rs drive, optional shunt Rload · storage in F" />
+                                            <ComboBoxItem Content="RL: series L, Rs and optional series Rload · storage in H" />
+                                        </ComboBox>
+                                        <UniformGrid Columns="3">
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Declared Rs (ohm)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialReferenceRsBox" Text="1000" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Rload (ohm); blank = absent" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialReferenceLoadBox" Text="" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Storage (F for RC, H for RL)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeExponentialReferenceStorageBox" Text="0.000001" /></StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="RC reference: tau=(Rs parallel Rload)·C; absent load gives Rs·C. RL reference: tau=L/(Rs+Rload); absent load gives L/Rs. Requires constant excitation and a one-state ideal network. No generator/probe/winding/parasitic terms are added automatically; agreement is not a calibration or topology proof." Style="{StaticResource LabHint}" Margin="0,4" />
+                                        <WrapPanel Margin="0,5">
+                                            <Button Content="Use latest raw span" Click="OnUseExponentialRawSpan" Margin="0,0,5,0" />
+                                            <Button Content="Use after selected captured event" Click="OnUseExponentialAfterEvent" Margin="0,0,5,0" />
+                                            <Button Content="Fit selected CH and pin" Click="OnFitScopeExponential" Margin="0,0,5,0" />
+                                            <Button Content="Export pinned decay (.zip)" Click="OnExportScopeExponential" />
+                                        </WrapPanel>
+                                        <TextBlock Text="Floor is an explicit analysis assumption, NOT a measured noise floor. No samples within the window are silently dropped. Time-support weighting avoids making dense adaptive samples count as more physical time. Sensitivity probes and local two-point decay constants are diagnostics, not confidence bounds or model acceptance thresholds. Export remains tied to the pinned capture and request." Style="{StaticResource LabHint}" Margin="0,7" />
+                                        <TextBlock x:Name="ScopeExponentialReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                                    </StackPanel></TabItem>
                                     <TabItem Header="Raw analysis"><StackPanel Margin="10">
                                         <TextBlock Text="READ-ONLY RECEIVER ANALYSIS · selected channel" Style="{StaticResource LabSectionTitle}" />
                                         <Button Content="Analyze captured raw CH" Click="OnAnalyzeScopeRaw" HorizontalAlignment="Left" Margin="0,7" />

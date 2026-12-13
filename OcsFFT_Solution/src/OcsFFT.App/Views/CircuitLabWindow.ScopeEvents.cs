@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.App.Views
         {
             ClearHistoryQuery();
             ClearScopeBoundaryNeighborhood();
+            ClearScopeExponentialCapture();
             _scopeStepReferenceEventId=null;
             _scopeStepReferenceSourceBoundaryId=null;
             if(ScopeCapturedEventCombo!=null) ScopeCapturedEventCombo.ItemsSource=null;
