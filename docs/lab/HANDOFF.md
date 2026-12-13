@@ -3443,3 +3443,8 @@ Post-checkpoint source review also found that the generic impedance chart caught
 argument errors but not explicit model-boundary refusals. It now displays those
 refusals instead of allowing an out-of-band roll/winding request to escape the
 UI handler. No automatic frequency clamp or fabricated samples were introduced.
+
+Post-checkpoint source review: the flat MLCC stack is now seated on a small
+explicit insulating standoff above the existing carrier's actual top plane,
+not suspended at an arbitrary positive package height. Added source fixtures for
+that rigid-axis/origin relation. No display or executable geometry test run.

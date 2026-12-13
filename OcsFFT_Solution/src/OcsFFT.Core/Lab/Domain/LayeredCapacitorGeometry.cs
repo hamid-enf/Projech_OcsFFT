@@ -29,7 +29,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double EdgeReserve => Math.Min(Footprint.BodyLengthM*.03,HalfLength*.15);
         public double DielectricVolume => Model.ActiveArea*Model.Gaps*Model["dielectricThickness"].Typ;
         public double ElectrodeVolume => Model.ActiveArea*(Model.Gaps+1)*Model["electrodeThickness"].Typ;
-        public double CarrierHeight => Footprint.BodyHeightM*.25;
+        public double CarrierStandOff => Footprint.LeadDiameterM*.08;
+        public double CarrierHeight => -Footprint.BodyHeightM*.3+CarrierStandOff+Model.StackThickness*.5;
         private LayeredCapacitorGeometry(LayeredCapacitorModel model,PartFootprint footprint)
         {
             Model=model??throw new ArgumentNullException(nameof(model));

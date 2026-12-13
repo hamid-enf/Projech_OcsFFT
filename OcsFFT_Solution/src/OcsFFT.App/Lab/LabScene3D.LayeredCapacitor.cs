@@ -23,7 +23,14 @@ namespace Enf.OcsFFT.App.Lab
         }
         private static MeshGeometry3D LayeredPackageBody(Placement pose,LayeredCapacitorGeometry geometry)
         {
-            if(geometry.Model.IsCarrier) return SmdCarrierBase(pose,geometry.Footprint);
+            if(geometry.Model.IsCarrier)
+            {
+                var board=SmdCarrierBase(pose,geometry.Footprint);
+                double standOff=geometry.CarrierStandOff;
+                AppendMesh(board,LocalPackageBox(pose,0,0,-geometry.Footprint.BodyHeightM*.3+standOff*.5,
+                    2*(geometry.HalfLength+geometry.EdgeReserve),2*geometry.HalfWidth,standOff));
+                return board;
+            }
             // Open envelope support is intentionally not another active plate.
             var f=geometry.Footprint;
             return LocalPackageBox(pose,0,0,-f.BodyHeightM*.46,f.BodyLengthM*.9,f.BodyWidthM*.9,f.BodyHeightM*.08);

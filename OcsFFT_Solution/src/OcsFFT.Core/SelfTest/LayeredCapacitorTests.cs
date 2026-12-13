@@ -83,6 +83,13 @@ namespace Enf.OcsFFT.Core
             Close(second,1,1e-14,"second collector carries total normalized current");
             Close(weights,(4.0*model.Gaps-2)/(model.Gaps*(double)model.Gaps),1e-14,"outer/interior collector weights close sheet dissipation");
             Close(geometry.Layers.Last().High,model.StackThickness*.5,1e-15,"actual cumulative inventory closes retained stack envelope");
+            if(model.IsCarrier)
+            {
+                var bottom=geometry.ToPackage(0,-model.StackThickness*.5,0);
+                Close(bottom.Z,-template.Footprint.BodyHeightM*.3+geometry.CarrierStandOff,1e-18,"flat MLCC inventory is seated above the actual carrier top, not floating at an arbitrary package center");
+                var edge=geometry.ToPackage(0,0,geometry.HalfWidth);
+                Close(edge.Y,geometry.HalfWidth,0,"carrier rigid orientation maps active width to board width");
+            }
             var curve=LayeredCapacitorCharacteristic.Create(template,value,25,1,.1,.001,17);
             var law=value.Passive.NonlinearStorage;
             foreach(var row in curve.VoltagePoints)
