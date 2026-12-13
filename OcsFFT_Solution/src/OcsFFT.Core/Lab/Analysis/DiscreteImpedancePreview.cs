@@ -44,6 +44,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 value.SourceDefinition.RequireUnmodifiedNetwork(value);
                 return new DiscreteImpedancePoint(frequencyHz,PassiveNetworkFrequencyPoint.Evaluate(value.SourceDefinition.Network,frequencyHz).Ohms);
             }
+            value.Passive.FilmRoll?.ValidatePrimary(value.Primary);
+            value.Passive.FilmRoll?.CheckFrequency(frequencyHz);
             value.Passive.Winding?.ValidatePrimary(value.Primary);
             value.Passive.Winding?.CheckFrequency(frequencyHz);
             value.Passive.Tuning?.ValidatePrimary(value.Primary);
@@ -113,7 +115,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(template==null||template.IsSource||template.IsDiode)
                 throw new ArgumentException("Choose an R/C/L technology for a linear two-terminal impedance preview.");
-            var value=new PartValue(template.NewValue().Primary,passive:PassiveModel.Estimated(template,template.Definition.Value=="resistor.jumper.ideal"));
+            var value=template.NewValue();
             var point=AtFrequency(value,frequencyHz);
             var text=new StringBuilder();
             text.AppendLine("DECLARED GENERIC EQUIVALENT — ANALYTIC IMPEDANCE PREVIEW");

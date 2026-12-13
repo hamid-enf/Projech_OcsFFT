@@ -439,6 +439,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            var filmRoll=footprint==null?null:ConfiguredFilmRoll(c,footprint);
+            if(filmRoll!=null) mesh=FilmPackageBody(place,filmRoll);
             var physicalWinding=footprint==null?null:ConfiguredPhysicalWinding(c,footprint);
             if(physicalWinding!=null) mesh=PhysicalWindingBody(place,physicalWinding);
             var tuningGeometry=footprint==null?null:ConfiguredTuningGeometry(c,footprint);

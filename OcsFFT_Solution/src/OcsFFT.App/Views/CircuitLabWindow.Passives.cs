@@ -31,6 +31,14 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
                 return null;
             }
+            if(FilmRollModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+                { StatusLine.Text="Pause before changing physical foil/film geometry."; return null; }
+                var film=new FilmRollEditorWindow(template,initial) {Owner=this};
+                film.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return film.ShowDialog()==true?film.ConfiguredValue:null;
+            }
             if(WoundInductorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
             {
                 var winding=new WoundInductorEditorWindow(template,initial,_ambientCelsius) {Owner=this};

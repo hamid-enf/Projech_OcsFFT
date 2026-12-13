@@ -195,6 +195,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);
             if(IsSource) return new PartValue(null,primary);
             var passive=profile?.CreatePassive();
+            if(passive?.FilmRoll!=null) { passive.FilmRoll.ValidatePackage(Footprint); primary=passive.FilmRoll.Primary(); }
             if(passive?.Winding!=null) { passive.Winding.ValidatePackage(Footprint); primary=passive.Winding.Primary(); }
             if(passive?.Tuning!=null) { passive.Tuning.ValidatePackage(Footprint); primary=passive.Tuning.Primary(); }
             return new PartValue(primary,passive:passive);

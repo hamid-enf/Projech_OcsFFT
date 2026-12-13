@@ -202,6 +202,7 @@
                             <Button Content="Magnetic assembly accepted endpoint…" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
                             <Button Content="Native passive accepted branch endpoint…" Click="OnShowNativePassiveEndpoint" Margin="0,6,0,0" />
                             <Button Content="Photodiode / accepted electrical endpoint…" Click="OnShowPhotodiodeEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Foil/film roll / accepted electrical endpoint…" Click="OnShowFilmRollEndpoint" Margin="0,6,0,0" />
                             <Button Content="Physical winding / accepted electrical endpoint…" Click="OnShowPhysicalWindingEndpoint" Margin="0,6,0,0" />
                             <Button Content="Static tuning / accepted electrical endpoint…" Click="OnShowMechanicalTuningEndpoint" Margin="0,6,0,0" />
                             <Button Content="Configure selected passive model…" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />

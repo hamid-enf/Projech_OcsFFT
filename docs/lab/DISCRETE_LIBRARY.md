@@ -626,3 +626,57 @@ Ideal / series-R ablation deliberately drops geometry ownership for the
 counterfactual; other analysis copies retain it. These four laws do not imply
 physical extraction for bobbins, laminated chokes, SMD assemblies, multiwinding
 cores or the separately modeled adjustable slug.
+
+## Physical two-foil film rolls (schema 38, source-only)
+
+Six generic/educational PET/PP box, axial and radial definitions now retain
+explicit integer turns, mandrel radius, active width, film and foil thickness,
+relative permittivity, foil resistivity, total termination resistance and an
+explicit low-frequency use ceiling. New defaults derive their main C and ESR
+from these settings instead of independently assuming 100 nF and a family ESR.
+Existing saved fixed equivalents remain fixed equivalents; loading never fits
+invented geometry. Explicit editor conversion must be reviewed before acceptance.
+
+The shared geometry supplies two continuous Archimedean foil spirals, separate
+outer-end tabs and N / N-1 dielectric interfaces. Both drawing and scene use
+retained SI dimensions; the box shows an illustrative cutaway shell. Omitted
+display sectors do not remove electrical area. Package clearance rejects an
+oversized roll rather than rescaling the enclosure. Thin foil transitions connect
+to external routing without drawing a thick contact through neighboring layers.
+Generic body dimensions are not manufacturer mechanical drawings.
+
+Storage uses epsilon0 * epsilonR * activeWidth * interfaceLength / filmThickness,
+where the two integrated spiral interfaces overlap N and N-1 turns. It is a
+local parallel-field approximation, not a spatial Maxwell solution. Thickness /
+minimum radius and pitch / minimum circumference are limited to .02. ESR uses
+(RfoilA + RfoilB)/3 + explicit total termination resistance under one-end,
+uniform distributed charging. The declared frequency ceiling must not exceed
+.01/(2*pi*RfoilSum*C). Input frequency intervals intersect into the derived C
+and ESR bands; the existing primitive AC parameter guard enforces those bands.
+The analytic preview also checks the explicit roll boundary. Transient edges
+are not automatically band-limited or qualified by this approximation.
+
+The physical editor includes a shared-section drawing, independent imposed
+voltage/charge/energy/field-proxy rows, conditional capacitive AC loss rows,
+neighboring integer designs and centered local C/ESR design sensitivities with
+CSV exports. Sensitivities hold all other settings fixed and reject illegal
+perturbations; they are not manufacturing tolerances or confidence intervals.
+The selected-component right dock opens an accepted electrical endpoint view;
+main and series currents remain independent, and undetermined initial main
+current/power stays unavailable. Accepted timestamp, branch identity/orientation,
+C/ESR, energy, Ohm's law and series I-squared-R are checked before publication.
+Compatibility is not proof that historical inputs remained unchanged.
+
+Family comparison explicitly retains geometry-owned primary values rather than
+fabricating a geometry to match a requested common nominal. Rows expose whether
+normalization was actually applied. Separate equivalent lead inductance,
+absorption and leakage remain separate; their currents are not silently folded
+into imposed main-capacitance loss rows.
+
+No manufacturer winding calibration, dielectric dispersion/loss spectrum,
+end-spray/metallized film extraction, temperature-dependent foil resistance,
+self-heating, edge-field breakdown, mains safety, ripple/pulse rating or lifetime
+qualification is established. This checkpoint is not completion of all physical
+capacitor/inductor/diode families. FilmRollTests and updated library/presentation
+fixtures are authored and registered, not executed. No build, executable test,
+CI or tools/static_checks.py was run; source scans are not runtime evidence.

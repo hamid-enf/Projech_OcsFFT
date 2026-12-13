@@ -570,6 +570,7 @@ namespace Enf.OcsFFT.Core
             RunCase("coupled magnetic matrices, dynamics and complete multi-lead seating", MagneticAssemblyTests.Run);
             RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
             RunCase("physical winding geometry, reference L/DCR and accepted electrical evidence", WoundInductorTests.Run);
+            RunCase("physical two-foil film geometry, local field and uniform charging limits", FilmRollTests.Run);
             RunCase("stationary spectral photodiode geometry, collection, photovoltaic map and accepted endpoint", PhotodiodeIlluminationTests.Run);
             RunCase("static mechanical tuning, field geometry, conductor loss and electrical evidence", MechanicalTuningTests.Run);
             RunCase("literal native RLC topology, byte receipts, private nodes and RMS power", DiscretePassiveNetworkTests.Run);

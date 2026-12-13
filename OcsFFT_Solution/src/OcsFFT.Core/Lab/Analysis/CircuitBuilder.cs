@@ -143,6 +143,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
 
                 value.Junction?.Illumination?.ValidatePackage(part.Definition.Value,known?.Footprint);
+                if(value.Passive?.FilmRoll!=null)
+                {
+                    value.Passive.FilmRoll.ValidateDefinition(part.Definition.Value);
+                    value.Passive.FilmRoll.ValidatePackage(known?.Footprint);
+                    value.Passive.FilmRoll.ValidatePrimary(value.Primary);
+                }
                 if(value.Passive?.Winding!=null)
                 {
                     value.Passive.Winding.ValidateDefinition(part.Definition.Value);

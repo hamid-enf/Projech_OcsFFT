@@ -22,12 +22,15 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(missing,"unimplemented/unavailable specifications remain visible rather than guessed");
             }
             var cap=PartLibrary.Find(new ComponentDefinitionId("capacitor.film.polypropylene.generic"));
+            double priorDefault=cap.Default.Typ;
             var comparison=DiscreteFamilyComparison.AtFrequency(DiscreteFamily.Capacitor,1000,1e-7,cap.Definition.Value);
             SelfTestHost.Check(comparison.UsesCommonPrimary&&comparison.Rows.Count>1,"family comparison can hold primary constant while inspecting explicit parasitics");
             int selected=0;
             foreach(var row in comparison.Rows) if(row.IsSelected) selected++;
             SelfTestHost.Check(selected==1,"family comparison identifies exact selected definition");
-            SelfTestHost.Check(cap.Default.Typ==1e-7,"comparison does not modify source template defaults");
+            SelfTestHost.Check(cap.Default.Typ==priorDefault,"comparison does not modify source template defaults");
+            foreach(var row in comparison.Rows)
+                if(row.GeometryOwned) SelfTestHost.Check(!row.CommonPrimaryApplied,"physical geometry is not refitted to fabricate a common primary in family comparison");
             SelfTestHost.CheckThrows<ArgumentException>(()=>DiscreteFamilyComparison.AtFrequency(DiscreteFamily.Diode,1000,1e-9),"diodes cannot be normalized as linear passives");
             var diode=PartLibrary.Find(new ComponentDefinitionId("diode.rectifier.generic"));
             var preview=DiscreteJunctionPreview.Sample(diode,diode.NewValue(),0,1,300,17);

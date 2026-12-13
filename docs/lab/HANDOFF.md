@@ -3383,3 +3383,26 @@ ambient-L dependence; removing series DCR or making all ideal deliberately drops
 physical winding ownership, rather than creating inconsistent geometry-owned
 zero resistance. Imposed-ambient conductor tests are authored for 25 C and 50 C
 accepted endpoint inventories, but remain unexecuted source fixtures.
+
+## 2026-12-06 — physical foil/film continuation (schema 38)
+
+Added six explicit educational/generic PET/PP physical roll configurations:
+shared two-foil spiral geometry, package-fit guards and cutaway scene/drawing,
+geometry-owned C and uniform one-end charging ESR, conservative RC use ceiling,
+strict nested persistence without legacy refitting, review editor with voltage,
+AC, integer-design and local-sensitivity CSVs, card integration and selected
+right-dock accepted electrical endpoint inspection. Main/ESR currents remain
+independent and undetermined main power is unavailable, not fabricated zero.
+Family comparison now identifies geometry-owned rows instead of overriding their
+primary and falsely claiming a common-nominal physical comparison.
+
+Authored/registered FilmRollTests (geometry, material/RC boundaries, derivatives,
+save/load, rejected duplicate/unknown fields, legacy preservation, synthetic
+accepted endpoint identity/time/energy/current cases); updated existing default
+and comparison expectations. No build, executable tests, CI or static_checks.py.
+Source parser/member scans only; no Windows display or solver runtime proof.
+See DISCRETE_LIBRARY.md schema38 section for exact approximation boundaries.
+
+This remains a capacity checkpoint, not readiness or all-family completion.
+Manufacturer datasheet/mechanical qualification and remaining non-roll family
+physical extraction still need work; no new manufacturer-calibrated claim.

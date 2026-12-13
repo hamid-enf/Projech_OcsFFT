@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(value?.Passive==null)
                     continue;
                 var model=value.Passive;
+                if(model.FilmRoll!=null) held.Add(e.Owner+": film roll geometry/C/ESR held fixed; no independent material/manufacturing tolerance is invented.");
                 if(model.Winding!=null) held.Add(e.Owner+": physical winding held fixed; no independent nominal/DCR variation or manufacturing tolerance is invented.");
                 if(model.Tuning!=null) held.Add(e.Owner+": static mechanical geometry/position held fixed; no independent nominal or geometry tolerance is invented.");
                 if(model.Ideal)
@@ -163,7 +164,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var old=original.NonlinearStorage;
                 storage=new NonlinearStorageModel(old.Kind,Pick(owner,"storage/knee",old.Knee,assignments),Pick(owner,"storage/floor",old.ResidualFraction,assignments),Pick(owner,"storage/maximum",old.MaximumAbsoluteState,assignments));
             }
-            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary,original.Tuning,original.Winding);
+            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary,original.Tuning,original.Winding,original.FilmRoll);
         }
         public AcUncertaintyCircuit Instantiate(IReadOnlyDictionary<string,double> assignments)
         {

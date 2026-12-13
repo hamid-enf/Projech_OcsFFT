@@ -21,6 +21,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public string ImpedancePhase { get; }
         public string Status { get; }
         public bool IsSelected { get; }
+        public bool CommonPrimaryApplied { get; }
+        public bool GeometryOwned { get; }
         internal DiscreteFamilyComparisonRow(PartTemplate template,double frequency,double? commonPrimary,string selected)
         {
             Definition=template.Definition.Value;
@@ -29,8 +31,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Pitch=N(template.Footprint.PinPitchM*1000)+" mm";
             IsSelected=Definition==selected;
             var value=template.NewValue();
-            if(commonPrimary.HasValue)
+            GeometryOwned=value.Passive?.FilmRoll!=null||value.Passive?.Tuning!=null||value.Passive?.Winding!=null;
+            if(commonPrimary.HasValue&&!GeometryOwned)
             {
+                CommonPrimaryApplied=true;
                 var primary=ParameterSpec.Exact(value.Primary.Name,value.Primary.Unit,commonPrimary.Value,
                     new Provenance(SourceKind.UserDefined,"Explicit common primary for library comparison only; circuit is unchanged"));
                 value=new PartValue(primary,value.Source,value.SeriesResistance,value.Passive,magnetic:value.Magnetic);
@@ -67,11 +71,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 var point=DiscreteImpedancePreview.AtFrequency(value,frequency);
                 ImpedanceMagnitude=point.OpenCircuit?"باز":point.ShortCircuit?"صفر":N(point.MagnitudeOhms.Value);
                 ImpedancePhase=point.PhaseDegrees.HasValue?N(point.PhaseDegrees.Value):"تعریف‌نشده";
-                Status=commonPrimary.HasValue?"مقدار اصلی مشترک؛ پارازیت‌های هر پروفایل دست‌نخورده‌اند.":"مقادیر اسمی پیش‌فرض هر پروفایل؛ مقایسه صرفاً اثر فناوری نیست.";
+                Status=GeometryOwned&&commonPrimary.HasValue?"Geometry-owned primary retained; the requested common primary was not fitted into a different physical winding. ":commonPrimary.HasValue?"مقدار اصلی مشترک؛ پارازیت‌های هر پروفایل دست‌نخورده‌اند.":"مقادیر اسمی پیش‌فرض هر پروفایل؛ مقایسه صرفاً اثر فناوری نیست.";
             }
-            catch(ArgumentException ex)
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
-                ImpedanceMagnitude="—"; ImpedancePhase="—"; Status=ex.Message;
+                ImpedanceMagnitude="—"; ImpedancePhase="—"; Status=(GeometryOwned&&commonPrimary.HasValue?"Geometry-owned primary retained; common-primary normalization not applied. ":"")+ex.Message;
             }
         }
         private static string N(double value)
@@ -99,7 +103,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var template in DiscretePartSelection.Models(family))
                 rows.Add(new DiscreteFamilyComparisonRow(template,frequency,primary,selected));
             Rows=new ReadOnlyCollection<DiscreteFamilyComparisonRow>(rows);
-            Disclaimer="این جدول از پارامترهای ذخیره‌شدهٔ مدل‌های آموزشی محاسبه شده است، نه دیتاشیت سازنده. یک فرکانس نمونه، اعتبار فرکانسی، شکست، اشباع یا عمر قطعه را تعیین نمی‌کند. هیچ قطعه یا مقدار مدار با این مقایسه تغییر نمی‌کند.";
+            Disclaimer="ردیف‌هایی که مقدار اصلی آن‌ها از هندسه محاسبه می‌شود، برای رسیدن به مقدار مشترک تغییر داده نمی‌شوند. این جدول از پارامترهای ذخیره‌شدهٔ مدل‌های آموزشی محاسبه شده است، نه دیتاشیت سازنده. یک فرکانس نمونه، اعتبار فرکانسی، شکست، اشباع یا عمر قطعه را تعیین نمی‌کند. هیچ قطعه یا مقدار مدار با این مقایسه تغییر نمی‌کند.";
         }
         public static DiscreteFamilyComparison AtFrequency(DiscreteFamily family,double frequency,double? commonPrimary=null,string selectedDefinition=null)
         {

@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Primary(template,value);
             OpticalCollection(template,value);
             PhysicalWinding(template,value);
+            PhysicalFilmRoll(template,value);
             if(value.Junction?.Rgb!=null) Rgb(value);
             else if(template.IsDiode) Junction(value,family);
             if(value.Junction?.Pin!=null)
