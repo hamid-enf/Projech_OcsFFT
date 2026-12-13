@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
             return radius;
         }
         private void OnCableGeometrySummary(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
@@ -40,11 +40,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(ArgumentException ex)
             {
+                LabLogException(ex);
                 ResultBox.Text="Cable profile refused: "+ex.Message;
             }
         }
         private async void OnPreviewCableBends(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_cableShapeBusy||_authoredBendBusy)
                 return;
             var workspace=_scene.CableGeometrySnapshot;
@@ -85,6 +86,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(!_cableGeometryClosed&&version==_scene.CableGeometryVersion)
                     ResultBox.Text="Cable preview refused: "+ex.Message;
             }
@@ -94,13 +96,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnClearCableGeometryPreview(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             _cableShapeCancellation?.Cancel();
             _scene.ClearCableGeometryPreview();
             _cableShapeCsv=null;
         }
         private void OnExportCableGeometry(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_cableShapeCsv==null||_cableShapeCsvVersion!=_scene.CableGeometryVersion)
             {
                 ResultBox.Text="Generate a cable bend preview before exporting its candidate points.";
@@ -122,6 +124,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Cable geometry export failed: "+ex.Message;
             }
         }

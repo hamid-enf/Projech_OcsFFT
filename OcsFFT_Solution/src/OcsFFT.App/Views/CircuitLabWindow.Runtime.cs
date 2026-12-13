@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void InvalidateRuntime(string reason)
         {
+            LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.invalidate","epoch="+_runtimeEpoch+" reason="+reason);
             _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null; _lastAcPowerCsv=null; _lastTwoPortCsv=null; _lastCrossNoiseCsv=null; _lastTwoPortSweep=null; _lastReferenceComparisonCsv=null; _lastDiffusionNoiseCsv=null; _lastLoadedTwoPortCsv=null; _lastRebiasedTerminationCsv=null; _lastDiodeThermalCsv=null; _lastOperatingMap=null; _lastMixedNoiseMap=null; _lastThermalModulation=null; _lastDiodeCharge=null; _lastJunctionNoise=null; _lastJunctionNoiseCsv=null; _lastDiodeChargeCsv=null; _lastDiodeThermalNoiseCsv=null;
             _bandPlotWindow?.Close(); _bandPlotWindow=null;
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
@@ -47,7 +48,7 @@ namespace Enf.OcsFFT.App.Views
         private static double RuntimeSeconds(string text,int index)
         { return RuntimeNumber(text)*Math.Pow(10,-3*Math.Max(0,index)); }
         private async void OnRuntimePlay(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_runtimeBusy) { RuntimeClockText.Text="Waiting for the current accepted-step boundary…"; return; }
             try
             {
@@ -84,6 +85,7 @@ namespace Enf.OcsFFT.App.Views
                     if(required>20001) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
                     capacity=Math.Max(capacity,(int)required);
                 }
+                LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
                 var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
@@ -102,15 +104,15 @@ namespace Enf.OcsFFT.App.Views
                 finally { _runtimeBusy=false; }
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { InvalidateRuntime("Start refused"); RuntimeClockText.Text="REFUSED · "+ex.Message; ResultBox.Text=ex.Message; }
+            { LabLogException(ex); InvalidateRuntime("Start refused"); RuntimeClockText.Text="REFUSED · "+ex.Message; ResultBox.Text=ex.Message; }
         }
         private void OnRuntimePause(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             _runtimePaused=true; _runtimeTimer?.Stop(); _runtimeWall.Stop(); _runtimeCancellation?.Cancel();
             if(!_runtimeBusy) _runtimeSession?.Pause();
             RuntimeClockText.Text=_runtimeBusy?"PAUSING · waiting for accepted-step boundary":"PAUSED · t = "+(_runtimeSession==null?"0":_runtimeSession.Time.ToString("G9",CultureInfo.InvariantCulture))+" s";
         }
-        private void OnRuntimeStop(object sender,RoutedEventArgs e) { InvalidateRuntime("Reset to t = 0"); }
+        private void OnRuntimeStop(object sender,RoutedEventArgs e) { LabLogOperation(); InvalidateRuntime("Reset to t = 0"); }
         private async void OnRuntimeTick(object sender,EventArgs e)
         {
             if(_runtimeBusy||_runtimePaused||_runtimeSession==null) return;
@@ -129,8 +131,8 @@ namespace Enf.OcsFFT.App.Views
                 RuntimeClockText.Text=session.State.ToString().ToUpperInvariant()+" · t = "+session.Time.ToString("G9",CultureInfo.InvariantCulture)+" s"
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"
                     +(_runtimeRequested-session.Time>session.StepSeconds*_runtimeBatch?" · CPU limited (no skipped steps)":"");
-                if(session.State==SimulationRunState.Faulted) { _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
-                if(session.State==SimulationRunState.Completed) { _runtimeTimer.Stop(); _runtimeWall.Stop(); }
+                if(session.State==SimulationRunState.Faulted) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Error,"runtime.fault","time="+session.Time+" steps="+session.AcceptedSteps+" detail="+session.FailureDetail); _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
+                if(session.State==SimulationRunState.Completed) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.complete","time="+session.Time+" steps="+session.AcceptedSteps); _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }
                 var generated=session.GeneratorSnapshot();
                 if(generated!=null) { _generator=generated; _scene.Generator=generated; _scene.RefreshGeneratorDisplays(); }
@@ -160,7 +162,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { InvalidateRuntime("Solver fault"); ResultBox.Text=ex.Message; RuntimeClockText.Text="FAULT · "+ex.Message; }
+            { LabLogException(ex); InvalidateRuntime("Solver fault"); ResultBox.Text=ex.Message; RuntimeClockText.Text="FAULT · "+ex.Message; }
             finally { _runtimeBusy=false; }
         }
     }

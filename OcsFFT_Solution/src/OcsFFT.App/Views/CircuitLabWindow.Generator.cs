@@ -19,8 +19,8 @@ namespace Enf.OcsFFT.App.Views
         private bool _generatorTipPositive;
         private int GeneratorChannelNumber { get { return Math.Max(0,GeneratorChannelCombo.SelectedIndex)+1; } }
         private void OnOpenGeneratorEditor(object sender,RoutedEventArgs e)
-        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel();  ShowWorkspaceDock("Function generator",GeneratorEditorPanel); }
-        private void OnCloseGeneratorEditor(object sender,RoutedEventArgs e) { GeneratorEditorPanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
+        { LabLogOperation(); HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel();  ShowWorkspaceDock("Function generator",GeneratorEditorPanel); }
+        private void OnCloseGeneratorEditor(object sender,RoutedEventArgs e) { LabLogOperation(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnGeneratorChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(GeneratorResistanceBox!=null&&_generator!=null) ShowGeneratorChannel(); }
         private static string G(double value) { return value.ToString("G9",CultureInfo.InvariantCulture); }
@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.App.Views
                 SupplyNumber(GeneratorNoiseRateBox.Text),seed);
         }
         private void OnApplyGenerator(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 var settings=ReadGeneratorSettings();
@@ -67,7 +67,7 @@ namespace Enf.OcsFFT.App.Views
                 _generator.Channel(GeneratorChannelNumber).Configure(settings);
                 GeneratorChanged("CH "+GeneratorChannelNumber+" generator settings applied. Run restarts all channels at a common t=0.");
             }
-            catch(ArgumentException ex) { GeneratorRunNote.Text=ex.Message; StatusLine.Text=ex.Message; }
+            catch(ArgumentException ex) { LabLogException(ex); GeneratorRunNote.Text=ex.Message; StatusLine.Text=ex.Message; }
         }
         private void GeneratorChanged(string message)
         {
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.App.Views
             GeneratorRunNote.Text=message; StatusLine.Text=message;
         }
         private void OnAllGeneratorOff(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             foreach(var c in _generator.Channels) c.Configure(c.Settings.WithEnabled(false));
             if(_runtimeSession!=null&&(_runtimeSession.State==SimulationRunState.Running||_runtimeSession.State==SimulationRunState.Paused))
             {
@@ -98,9 +98,9 @@ namespace Enf.OcsFFT.App.Views
             InstrumentAttachText.Text="GEN CH "+number+(positive?" +":" −")+": click a free hole on any board, or drag the tip there. Esc cancels without unplugging.";
             SelectionLine.Text=InstrumentAttachText.Text; InstrumentAttachBanner.Visibility=Visibility.Visible; LabViewport.Focus();
         }
-        private void OnArmGeneratorTip(object sender,RoutedEventArgs e) { ArmGeneratorTip(GeneratorChannelNumber,((Button)sender).Tag as string=="p"); }
+        private void OnArmGeneratorTip(object sender,RoutedEventArgs e) { LabLogOperation(); ArmGeneratorTip(GeneratorChannelNumber,((Button)sender).Tag as string=="p"); }
         private void OnUnplugGeneratorTip(object sender,RoutedEventArgs e)
-        { CancelGeneratorAttachment(); _generator.Channel(GeneratorChannelNumber).Attach(((Button)sender).Tag as string=="p",null); GeneratorChanged("Generator tip unplugged."); }
+        { LabLogOperation(); CancelGeneratorAttachment(); _generator.Channel(GeneratorChannelNumber).Attach(((Button)sender).Tag as string=="p",null); GeneratorChanged("Generator tip unplugged."); }
         private void SelectGeneratorHit(string identity)
         {
             _selectedBenchInstrument="$generator";
@@ -140,10 +140,10 @@ namespace Enf.OcsFFT.App.Views
             var channel=_generator.Channel(_generatorTipChannel); var previous=_generatorTipPositive?channel.Positive:channel.Negative;
             channel.Attach(_generatorTipPositive,hole);
             try { GeneratorChanged("Generator tip attached to "+hole); CancelGeneratorAttachment(); }
-            catch(InvalidOperationException ex) { channel.Attach(_generatorTipPositive,previous); GeneratorChanged("Attachment rolled back: "+ex.Message); }
+            catch(InvalidOperationException ex) { LabLogException(ex); channel.Attach(_generatorTipPositive,previous); GeneratorChanged("Attachment rolled back: "+ex.Message); }
         }
         private void OnAutoGeneratorTiming(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             double step=double.PositiveInfinity,frequency=double.PositiveInfinity;
             foreach(var c in _generator.Channels) if(c.Connected&&c.Settings.Enabled)
             { step=Math.Min(step,c.Settings.MaximumStepSeconds()); frequency=Math.Min(frequency,c.Settings.FrequencyHz); }
@@ -152,7 +152,7 @@ namespace Enf.OcsFFT.App.Views
             GeneratorRunNote.Text="Sampling suggestion covers five cycles of the slowest enabled carrier. Sweep/burst duration may need a longer window. Size guards still apply; this is not an integration-error guarantee.";
         }
         private void OnRunGenerator(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             RuntimeStepBox.Text=GeneratorStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
             RuntimeDurationBox.Text=GeneratorDurationBox.Text; RuntimeDurationUnit.SelectedIndex=0;
             GeneratorRunNote.Text="Running on the workbench clock. Pause/Stop and elapsed time are in the top transport; this button no longer starts an independent batch.";

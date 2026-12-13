@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.App.Views
             _authoredBendCsv=null;
         }
         private async void OnPrepareAuthoredWireBends(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_authoredBendBusy||_cableShapeBusy||_cableGeometryClosed)
                 return;
             WireRoute route;
@@ -81,6 +81,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(!_cableGeometryClosed&&version==_scene.CableGeometryVersion)
                     ResultBox.Text="Authored route bends refused: "+ex.Message;
             }
@@ -90,7 +91,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnApplyAuthoredWireBends(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_authoredBendPlan==null||_authoredBendVersion!=_scene.CableGeometryVersion)
             {
                 ResultBox.Text="Prepare a current selected-route bend candidate first.";
@@ -118,11 +119,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Authored route application refused: "+ex.Message;
             }
         }
-        private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(false);
-        private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(true);
+        private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e)= LabLogOperation();>StepAuthoredGeometry(false);
+        private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e)= LabLogOperation();>StepAuthoredGeometry(true);
         private async void StepAuthoredGeometry(bool redo)
         {
             if(_authoredBendBusy||_cableShapeBusy||_cableGeometryClosed)
@@ -162,6 +164,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Route geometry undo/redo refused: "+ex.Message;
             }
             catch(OperationCanceledException)
@@ -189,11 +192,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Route map edit succeeded but scene refresh failed: "+ex.Message+". Undo remains available; do not assume a failed edit.";
             }
         }
         private void OnExportAuthoredWireBends(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_authoredBendCsv==null||_authoredBendPlan==null||_authoredBendVersion!=_scene.CableGeometryVersion)
             {
                 ResultBox.Text="Prepare a current authored bend candidate before exporting its before/after points.";
@@ -212,6 +216,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Authored bend export failed: "+ex.Message;
             }
         }

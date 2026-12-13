@@ -1082,6 +1082,7 @@
                             <Button Content="▤" Tag="library" ToolTip="Component library" Height="46" Click="OnOpenWorkspaceDock" />
                             <Button Content="⚙" Tag="inspect" ToolTip="Properties and physical models" Height="46" Click="OnOpenWorkspaceDock" />
                             <Button Content="∿" Tag="analysis" ToolTip="Analysis output (on demand)" Height="46" Click="OnOpenWorkspaceDock" />
+                            <Button Content="LOG" Tag="diagnostics" ToolTip="Local diagnostic log and error stacks" Height="42" Click="OnOpenWorkspaceDock" />
                             <Button Content="≡" Tag="report" ToolTip="Simulation report" Height="46" Click="OnOpenWorkspaceDock" />
                             <Separator Margin="5,8" />
                             <Button Content="DC" Tag="supply" ToolTip="DC supply" Height="42" Click="OnOpenWorkspaceDock" />
@@ -1111,6 +1112,19 @@
             </Border>
 
 
+        </Grid>
+
+        <Grid x:Name="LabDiagnosticsHost" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <WrapPanel Margin="6">
+                <TextBlock Text="Minimum level" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox x:Name="LabDiagnosticLevel" SelectedIndex="1" Width="100" SelectionChanged="OnLabDiagnosticLevelChanged">
+                    <ComboBoxItem Content="Debug" /><ComboBoxItem Content="Info" /><ComboBoxItem Content="Warning" /><ComboBoxItem Content="Error" />
+                </ComboBox>
+                <Button x:Name="LabDiagnosticExport" Content="Export recent log" Margin="6,0" Click="OnLabDiagnosticExport" />
+            </WrapPanel>
+            <TextBlock Grid.Row="1" Margin="6" TextWrapping="Wrap" Text="Automatic local session log; no upload. Logs may contain report excerpts, object IDs, paths and exception stacks. Review before sharing. Disk limit 8 MiB/session; recent-memory export is bounded. File path is shown below." />
+            <TextBox x:Name="LabDiagnosticOutput" Grid.Row="2" Margin="6" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="11" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
         </Grid>
 
         <!-- Analysis result dock: the existing OcsFFT chart is reused -->

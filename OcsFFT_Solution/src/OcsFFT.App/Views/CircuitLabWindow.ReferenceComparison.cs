@@ -10,7 +10,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastReferenceComparisonCsv;
         private async void OnCompareTwoPortReference(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy)
                 return;
             if(_lastTwoPortSweep==null)
@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="Reference comparison refused/failed: "+ex.Message;
             }
@@ -76,7 +77,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportReferenceComparison(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastReferenceComparisonCsv==null)
             {
                 ResultBox.Text="Complete a current-sweep reference comparison before export.";
@@ -95,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Comparison export failed: "+ex.Message;
             }
         }

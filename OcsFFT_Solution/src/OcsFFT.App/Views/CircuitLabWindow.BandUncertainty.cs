@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private AcBandUncertaintyReport _lastBandReport;
         private AcBandPlotWindow _bandPlotWindow;
         private void OnShowBandCurves(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastBandReport==null)
             {
                 ResultBox.Text="Run a current-circuit band campaign before opening curves.";
@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
             window.Show();
         }
         private async void OnRunBandUncertainty(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy)
                 return;
             if(_passiveCompilationFailure.Length>0)
@@ -113,6 +113,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="Band uncertainty refused: "+ex.Message;
             }
@@ -122,7 +123,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportBandUncertainty(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastBandUncertaintyCsv==null)
             {
                 ResultBox.Text="Run a current-circuit band campaign before exporting.";
@@ -141,6 +142,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Band uncertainty export failed: "+ex.Message;
             }
         }

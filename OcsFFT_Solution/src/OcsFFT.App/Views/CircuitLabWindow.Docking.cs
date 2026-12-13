@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.App.Views
             if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Title=title+" · Circuit Laboratory"; _floatingWorkspaceDock.Show(); _floatingWorkspaceDock.Activate(); }
         }
         private void OnOpenWorkspaceDock(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             string id=((Button)sender).Tag as string;
             if(id=="scope") { OnOpenScope(sender,e); return; }
             if(id=="generator") { OnOpenGeneratorEditor(sender,e); return; }
@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.App.Views
             if(id=="studio") { OnToggleWorkbenchAppearance(sender,e); return; }
             ScopePanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Collapsed;
             GeneratorEditorPanel.Visibility=Visibility.Collapsed; HideStudioPanel();
+            if(id=="diagnostics") { _labDiagnosticVersion=-1; RefreshLabDiagnostics(); ShowWorkspaceDock("Diagnostic log",LabDiagnosticsHost); return; }
             if(id=="analysis"||id=="report")
             {
                 var plot=(FrameworkElement)AnalysisResultsHost.Children[0]; var report=(FrameworkElement)AnalysisResultsHost.Children[1];
@@ -55,21 +56,21 @@ namespace Enf.OcsFFT.App.Views
             ShowWorkspaceDock(id=="library"?"Component library":"Properties / physical models",InspectorTools);
         }
         private void OnHideWorkspaceDock(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             _workspaceDockVisible=false;
             var content=WorkspaceDockContent.Content as FrameworkElement; if(content!=null) content.Visibility=Visibility.Collapsed;
             if(_floatingWorkspaceDock!=null) _floatingWorkspaceDock.Close();
             RightDockHost.Visibility=Visibility.Collapsed;
         }
         private void OnMaximizeWorkspaceDock(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_floatingWorkspaceDock!=null)
             { _floatingWorkspaceDock.WindowState=_floatingWorkspaceDock.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized; return; }
             _workspaceDockWide=!_workspaceDockWide;
             RightDockHost.Width=_workspaceDockWide?Math.Max(430,Math.Min(780,LabViewport.ActualWidth-80)):430;
         }
         private void OnFloatWorkspaceDock(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Close(); return; }
             RightDockHost.Child=null; RightDockHost.Visibility=Visibility.Collapsed;
             var window=new Window {Owner=this,Title=WorkspaceDockTitle.Text+" · Circuit Laboratory",Width=540,Height=720,

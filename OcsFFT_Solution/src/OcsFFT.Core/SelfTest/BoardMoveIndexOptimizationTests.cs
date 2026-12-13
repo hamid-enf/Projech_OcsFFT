@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core
                 for(int i=0;same&&i<routes.Routes.Count;i++)
                 {
                     var x=routes.Routes[i]; var y=oldRoutes.Routes[i];
-                    same&=x.StartPin==y.StartPin&&x.EndPin==y.EndPin&&x.ControlPoints.Count==y.ControlPoints.Count;
+                    same&=x.StartPin.Equals(y.StartPin)&&x.EndPin.Equals(y.EndPin)&&x.ControlPoints.Count==y.ControlPoints.Count;
                     for(int j=0;same&&j<x.ControlPoints.Count;j++)
                         same&=x.ControlPoints[j].X==y.ControlPoints[j].X&&x.ControlPoints[j].Y==y.ControlPoints[j].Y&&x.ControlPoints[j].Z==y.ControlPoints[j].Z;
                 }

@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastAcPowerCsv;
         private async void OnAcPowerAudit(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy)
                 return;
             if(_passiveCompilationFailure.Length>0)
@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="AC power audit refused: "+ex.Message;
             }
@@ -76,7 +77,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportAcPower(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastAcPowerCsv==null)
             {
                 ResultBox.Text="Run the AC power audit for the current circuit before export.";
@@ -95,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="AC power export failed: "+ex.Message;
             }
         }

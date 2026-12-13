@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
             return new Dictionary<ComponentInstanceId,AcExcitation>{{new ComponentInstanceId(id),excitation}};
         }
         private void OnUseSelectedAcSource(object sender,System.Windows.RoutedEventArgs e)
-        {
+        { LabLogOperation();
             foreach(var element in _unexpandedElements) if(element.Owner==_lastPicked&&(element.Kind==ElementKind.VoltageSource||element.Kind==ElementKind.CurrentSource))
             { AcSourceIdBox.Text=element.Owner.Value; return; }
             ResultBox.Text="Select an independent voltage/current source first, or enter its exact component ID. The AC value is separate from its configured DC value.";

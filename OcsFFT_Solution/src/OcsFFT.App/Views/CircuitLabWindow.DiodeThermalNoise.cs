@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastDiodeThermalNoiseCsv;
         private async void OnDiodeThermalNoise(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             if (_passiveCompilationFailure.Length > 0)
@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (epoch == _runtimeEpoch)
                     ResultBox.Text = "Thermal noise comparison refused: " + ex.Message;
             }
@@ -115,7 +116,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportDiodeThermalNoise(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastDiodeThermalNoiseCsv == null)
             {
                 ResultBox.Text = "Run a current accepted thermal noise comparison before export.";
@@ -135,6 +136,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal noise comparison export failed: " + ex.Message;
             }
         }

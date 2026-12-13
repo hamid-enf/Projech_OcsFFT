@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.App.Views
             return wire;
         }
         private void OnReadJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -89,11 +89,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Jumper readback refused: " + ex.Message;
             }
         }
         private void OnPrepareJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             InvalidateJumperGeometryPreparation();
             try
             {
@@ -125,6 +126,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 _scene.ClearCableGeometryPreview();
                 ResultBox.Text = "Jumper candidate refused: " + ex.Message;
             }
@@ -145,7 +147,7 @@ namespace Enf.OcsFFT.App.Views
                 ". Session history is not saved in the project. Reopen clears history; saved jumper bends/contacts persist normally.";
         }
         private void OnApplyJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             bool committed = false;
             try
             {
@@ -167,15 +169,16 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = (committed ? "Jumper model edit was applied; subsequent view/runtime refresh failed: " : "Jumper edit not applied: ") + ex.Message;
             }
         }
         private void OnUndoJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             StepJumperGeometry(false);
         }
         private void OnRedoJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             StepJumperGeometry(true);
         }
         private async void StepJumperGeometry(bool redo)
@@ -183,13 +186,13 @@ namespace Enf.OcsFFT.App.Views
             await ReplayCheckedJumperHistory(redo);
         }
         private void OnClearJumperGeometryPreview(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             InvalidateJumperGeometryPreparation();
             _scene.ClearCableGeometryPreview();
             JumperGeometryStatus.Text = "Prepared candidate discarded. Saved jumper and electrical contacts unchanged.";
         }
         private void OnLoadJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Load saved-jumper geometry draft",
@@ -207,11 +210,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Jumper draft import refused: " + ex.Message;
             }
         }
         private void OnSaveJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 string text = JumperGeometryText.Format(JumperGeometryText.Parse(JumperGeometryRequestBox.Text));
@@ -228,11 +232,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Jumper draft save refused: " + ex.Message;
             }
         }
         private void OnExportJumperGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 if (_preparedJumperProfile == null || _jumperEditSceneVersion != _scene.CableGeometryVersion || _jumperEditEpoch != _runtimeEpoch)
@@ -251,6 +256,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Jumper geometry export refused: " + ex.Message;
             }
         }

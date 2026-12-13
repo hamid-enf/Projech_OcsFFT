@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private void OnConfigureSelectedPassive(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var component=_graph.Component(_lastPicked); PartValue value;
             var template=component==null?null:PartLibrary.Find(component.Definition);
             if(template==null||template.IsSource||template.IsDiode||!_values.TryGet(_lastPicked,out value))
@@ -99,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
                             .Append(law.Energy(value,x).ToString("G5",CultureInfo.InvariantCulture)).AppendLine(" J");
                     storageTable.Text=table.ToString();
                 }
-                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { storageTable.Text=ex.Message; }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); storageTable.Text=ex.Message; }
             };
             Action enableStorage=()=> { storageEnabled.IsEnabled=ideal.IsChecked!=true; storageFields.IsEnabled=storageEnabled.IsChecked==true&&ideal.IsChecked!=true; };
             storageEnabled.Checked+=(s,e)=>enableStorage(); storageEnabled.Unchecked+=(s,e)=>enableStorage();
@@ -198,7 +198,7 @@ namespace Enf.OcsFFT.App.Views
                     if(temperature!=null) temperature.AtAmbient(primary,_ambientCelsius); // Refuse invalid ambient before accepting editor.
                     result=new PartValue(primary,null,null,model); dialog.DialogResult=true;
                 }
-                catch(ArgumentException ex) { error.Text=ex.Message; }
+                catch(ArgumentException ex) { LabLogException(ex); error.Text=ex.Message; }
             };
             if(dialog.ShowDialog()!=true) return null;
             template=selected; return result;

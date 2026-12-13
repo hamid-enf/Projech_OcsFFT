@@ -9,11 +9,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private MixedNoiseMapReport _lastMixedNoiseMap;
         private async void OnMixedNoiseMap(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e, operatingMap: true, noiseMap: true);
         }
         private void OnShowMixedNoiseMap(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastMixedNoiseMap == null)
             {
                 ResultBox.Text = "Run a complete current mixed thermal/noise map before opening the source/transfer readback.";
@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Mixed-noise viewer refused inconsistent retained result: " + ex.Message;
             }
         }
@@ -35,7 +36,7 @@ namespace Enf.OcsFFT.App.Views
                 InvalidateRuntime("Mixed-noise settings edited; pending/current result invalidated");
         }
         private void OnLoadMixedNoiseSettings(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -57,11 +58,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Mixed-noise settings load refused: " + ex.Message;
             }
         }
         private void OnSaveMixedNoiseSettings(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             try
@@ -82,6 +84,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Mixed-noise settings save refused: " + ex.Message;
             }
         }

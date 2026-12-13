@@ -30,20 +30,21 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 CancelJumperRetarget();
                 ResultBox.Text = "Jumper retarget refused: " + ex.Message;
             }
         }
         private void OnRetargetJumperStart(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             BeginJumperRetarget(true);
         }
         private void OnRetargetJumperEnd(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             BeginJumperRetarget(false);
         }
         private void OnCancelJumperRetarget(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CancelJumperRetarget();
         }
         private void CancelJumperRetarget()
@@ -99,6 +100,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 CancelJumperRetarget();
                 ResultBox.Text = "Jumper contact pick refused without mutation: " + ex.Message;
             }

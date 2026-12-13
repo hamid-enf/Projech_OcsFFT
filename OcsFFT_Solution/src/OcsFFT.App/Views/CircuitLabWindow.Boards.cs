@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyBoardGeometry(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             BreadboardInstance board;
             if (!TryGetActiveBreadboard(out board)) return;
             BreadboardDefinition old = board.Definition;
@@ -110,6 +110,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 board.SetDefinition(old);
                 board.Rename(oldName);
                 RebuildElements();

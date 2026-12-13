@@ -9,11 +9,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private ThermalModulationReport _lastThermalModulation;
         private async void OnThermalModulation(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e, modulation: true);
         }
         private void OnShowThermalModulation(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastThermalModulation == null)
             {
                 ResultBox.Text = "Run a complete current thermal modulation analysis before opening the harmonic readback.";
@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal modulation viewer refused inconsistent result: " + ex.Message;
             }
         }
@@ -35,7 +36,7 @@ namespace Enf.OcsFFT.App.Views
                 InvalidateRuntime("Thermal modulation request edited");
         }
         private void OnLoadThermalModulationRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -57,11 +58,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal modulation request load refused: " + ex.Message;
             }
         }
         private void OnSaveThermalModulationRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             try
@@ -82,6 +84,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal modulation request save refused: " + ex.Message;
             }
         }

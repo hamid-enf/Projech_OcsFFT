@@ -9,11 +9,11 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private void OnJumperCommandHelp(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             ResultBox.Text = JumperBendCommand.Help;
         }
         private void OnStageJumperCommand(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -39,11 +39,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Draft command refused: " + ex.Message + "\n" + JumperBendCommand.Help;
             }
         }
         private void OnListJumperDraftVertices(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 var source = SelectedGeometryJumper();
@@ -56,6 +57,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Draft vertex listing refused: " + ex.Message;
             }
         }

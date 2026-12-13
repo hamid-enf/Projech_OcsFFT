@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
         private CancellationTokenSource _auditCancellation;
         private string _lastAuditText;
         private async void OnCircuitAcAudit(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Audit refused: "+_passiveCompilationFailure; return; }
             if(RejectGeneratorAc()||RejectSupplyDynamicAnalysis()) return;
@@ -39,22 +39,22 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text=_lastAuditText;
             }
             catch(OperationCanceledException) { if(epoch==_runtimeEpoch) ResultBox.Text="Audit cancelled; no partial report published."; }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Audit refused: "+ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); if(epoch==_runtimeEpoch) ResultBox.Text="Audit refused: "+ex.Message; }
             finally { _passiveEffectBusy=false; }
         }
         private void OnCableClearanceReport(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             ResultBox.Text=_scene.CableClearanceReport;
         }
-        private void OnCancelCircuitAudit(object sender,RoutedEventArgs e) { _auditCancellation?.Cancel(); }
+        private void OnCancelCircuitAudit(object sender,RoutedEventArgs e) { LabLogOperation(); _auditCancellation?.Cancel(); }
         private void OnExportCircuitAudit(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastAuditText==null) { ResultBox.Text="Compute an audit for the current circuit before exporting."; return; }
             var dialog=new Microsoft.Win32.SaveFileDialog {Title="Export circuit AC audit",Filter="Text report (*.txt)|*.txt",DefaultExt=".txt",AddExtension=true,FileName="circuit-ac-audit.txt"};
             if(dialog.ShowDialog(this)!=true) return;
             try { System.IO.File.WriteAllText(dialog.FileName,_lastAuditText,System.Text.Encoding.UTF8); }
-            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException) { ResultBox.Text="Audit export failed: "+ex.Message; }
+            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException) { LabLogException(ex); ResultBox.Text="Audit export failed: "+ex.Message; }
         }
     }
 }

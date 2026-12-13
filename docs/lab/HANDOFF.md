@@ -1,3 +1,23 @@
+# Current checkpoint — owner build triage and lab diagnostic output
+
+Optimization work paused at owner's request. Repaired reported CS0019 in
+BoardMoveIndexOptimizationTests: PinId endpoint comparisons use Equals.
+Added LOG dock with severity filter and recent-log export; automatic local
+per-window session files under LocalAppData/OcsFFT/Logs/CircuitLab. Bounded
+thread-safe memory, per-session disk cap, UTC/sequence/build metadata, caught
+exception handler/line/stack, report summaries, UI actions, compilation and
+runtime lifecycle/fault events. Observe dispatcher failures without marking
+handled. No network upload; review paths/report excerpts before sharing.
+
+Details and manual workflow: DIAGNOSTIC_LOGGING.md. Added registered memory-only
+logger tests, NOT executed. Source syntax/XML/member/assignment/whitespace checks
+only; no build, CI, executable tests or static_checks.py. The reported compiler
+repair and new logger still require owner Windows build/runtime verification.
+Optimization queue remains 51 source-touched / 49 pending / 0 measured acceptances.
+No optimization completion or runtime correctness claim.
+
+## Previous checkpoint
+
 # Current continuation checkpoint — physical coupling neighborhood
 
 Fixed queue: 51/100 source-touched, 49 pending, zero measured acceptances.

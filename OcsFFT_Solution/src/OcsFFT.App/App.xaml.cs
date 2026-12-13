@@ -225,6 +225,9 @@ namespace Enf.OcsFFT.App
             // registration hook was MISSING; it has existed since R213 —
             // this line is the proof.
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Lab diagnostics bounded session log", "Circuit Laboratory",
+                LabDiagnosticLogTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Lab primitive mesh optimization parity", "Circuit Laboratory",
                 Enf.OcsFFT.App.Lab.LabScene3D.CheckPrimitiveOptimizationParity);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(

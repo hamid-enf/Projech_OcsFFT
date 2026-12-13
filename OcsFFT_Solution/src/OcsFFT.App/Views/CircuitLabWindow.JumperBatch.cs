@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.App.Views
             _scene.ClearCableGeometryPreview();
         }
         private void OnReadJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -50,11 +50,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Batch readback refused: " + ex.Message;
             }
         }
         private void OnCaptureJumperBatchPolylines(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -86,11 +87,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Batch polyline capture refused without model mutation: " + ex.Message;
             }
         }
         private void OnPrepareJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             InvalidateJumperBatchPreparation();
             try
             {
@@ -120,12 +122,13 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 _scene.ClearCableGeometryPreview();
                 ResultBox.Text = "Batch preparation refused without mutation: " + ex.Message;
             }
         }
         private async void OnCheckJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_jumperClearanceBusy)
                 return;
             int version = _scene.CableGeometryVersion, epoch = _runtimeEpoch;
@@ -162,6 +165,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (version == _scene.CableGeometryVersion && epoch == _runtimeEpoch && (generation < 0 || generation == _jumperClearanceGeneration))
                     ResultBox.Text = "Batch clearance refused: " + ex.Message;
             }
@@ -179,7 +183,7 @@ namespace Enf.OcsFFT.App.Views
                 ". Electrical runtime invalidated. Single and batch histories share the model but refuse stale intervening state.";
         }
         private void OnApplyJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             bool committed = false;
             try
             {
@@ -195,15 +199,16 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = (committed ? "Batch model was applied; subsequent view/runtime refresh failed: " : "Batch refused without mutation: ") + ex.Message;
             }
         }
         private async void OnUndoJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await ReplayJumperBatch(false);
         }
         private async void OnRedoJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await ReplayJumperBatch(true);
         }
         private async Task ReplayJumperBatch(bool redo)
@@ -248,13 +253,14 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (committed || version == _scene.CableGeometryVersion && epoch == _runtimeEpoch && (generation < 0 || generation == _jumperClearanceGeneration))
                     ResultBox.Text = (committed ? "Batch history replay succeeded; subsequent refresh failed: " : "Batch history refused without mutation: ") + ex.Message;
             }
             finally { _jumperClearanceBusy = false; }
         }
         private void OnLoadJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Load atomic jumper batch draft", Filter = "Text (*.txt)|*.txt|All files (*.*)|*.*" };
             if (dialog.ShowDialog(this) != true)
                 return;
@@ -267,11 +273,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Batch import refused: " + ex.Message;
             }
         }
         private void OnSaveJumperBatch(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 string text = JumperBatchText.Format(JumperBatchText.Parse(JumperBatchRequestBox.Text));
@@ -285,11 +292,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Batch save refused: " + ex.Message;
             }
         }
         private void OnExportJumperBatchClearance(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 if (_checkedJumperBatch == null || _jumperBatchVersion != _scene.CableGeometryVersion || _jumperBatchEpoch != _runtimeEpoch)
@@ -304,6 +312,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Batch clearance export refused: " + ex.Message;
             }
         }

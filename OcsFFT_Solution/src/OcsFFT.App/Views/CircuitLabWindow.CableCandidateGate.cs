@@ -7,7 +7,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private void OnCableCaptureInventory(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 var snapshot=_scene.CableGeometrySnapshot?.CandidateSnapshot();
@@ -18,11 +18,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Cable inventory refused: "+ex.Message;
             }
         }
         private void OnExportCableCaptureInventory(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 var snapshot=_scene.CableGeometrySnapshot?.CandidateSnapshot();
@@ -43,11 +44,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Cable capture export failed/refused: "+ex.Message;
             }
         }
         private void OnExplainAuthoredClearanceGate(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             if(_checkedAuthoredBends==null)
             {

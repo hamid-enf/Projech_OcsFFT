@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<WireRoutePoint> _jumperBends = new List<WireRoutePoint>();
 
         private void OnChooseJumperRole(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             string role = (sender as Button)?.Tag as string;
             _jumperRole = role == "Ground" ? JumperRole.Ground
                 : role == "PositiveSupply" ? JumperRole.PositiveSupply : JumperRole.Signal;
@@ -115,6 +115,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 _breadboards.RemoveJumper(id);
                 RebuildElements();
                 StatusLine.Text = "Jumper not created: " + ex.Message;
@@ -139,7 +140,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyJumperSettings(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 double resistance = ReadBoardNumber(JumperResistanceBox.Text, "Wire resistance");
@@ -166,7 +167,7 @@ namespace Enf.OcsFFT.App.Views
                 _newJumperResistance = parameter; _newJumperConductor=conductor; _displayedJumperConductor=conductor;
                 JumperSettingsNote.Text = "Applied to the selected jumper (if any) and future jumpers. Board contact resistances are additional. Explicit conductor length is independent of rendered bends.";
             }
-            catch (ArgumentException ex) { JumperSettingsNote.Text = "Not applied: " + ex.Message; }
+            catch (ArgumentException ex) { LabLogException(ex); JumperSettingsNote.Text = "Not applied: " + ex.Message; }
         }
 
         private void ShowJumperConductor(JumperConductorModel model)
@@ -178,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
             JumperResistivityBox.Text=format(model.Resistivity25.Typ); JumperAlphaBox.Text=format(model.TemperatureCoefficient.Typ); JumperInductanceBox.Text=format(model.Inductance.Typ);
         }
         private void OnJumperConductorPreset(object sender,RoutedEventArgs e)
-        { ShowJumperConductor(JumperConductorModel.Estimate(((Button)sender).Tag as string=="al")); JumperSettingsNote.Text="Generic estimated material loaded; Apply to change the selected / future jumper. Cut length and metal diameter are explicit inputs."; }
+        { LabLogOperation(); ShowJumperConductor(JumperConductorModel.Estimate(((Button)sender).Tag as string=="al")); JumperSettingsNote.Text="Generic estimated material loaded; Apply to change the selected / future jumper. Cut length and metal diameter are explicit inputs."; }
         private JumperConductorModel ReadJumperConductor()
         {
             if(JumperConductorCheck.IsChecked!=true) return null;

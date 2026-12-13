@@ -15,11 +15,11 @@ namespace Enf.OcsFFT.App.Views
         private Point? _supplyTipDown;
         private bool _supplyTipDragging;
         private void OnOpenSupplyEditor(object sender,RoutedEventArgs e)
-        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel();  ShowWorkspaceDock("DC supply",SupplyEditorPanel); }
+        { LabLogOperation(); HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel();  ShowWorkspaceDock("DC supply",SupplyEditorPanel); }
         private void OnCloseSupplyEditor(object sender,RoutedEventArgs e)
-        { SupplyEditorPanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
+        { LabLogOperation(); SupplyEditorPanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnSelectSupplyChannel(object sender,RoutedEventArgs e)
-        { SupplyChannelCombo.SelectedIndex=int.Parse((string)((Button)sender).Tag,CultureInfo.InvariantCulture)-1; }
+        { LabLogOperation(); SupplyChannelCombo.SelectedIndex=int.Parse((string)((Button)sender).Tag,CultureInfo.InvariantCulture)-1; }
         private void CancelSupplyAttachment()
         {
             _supplyTipChannel=0; _supplyTipDown=null; _supplyTipDragging=false;
@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.App.Views
             return value;
         }
         private void OnApplySupplyChannel(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 if(!uint.TryParse(SupplyNoiseSeedBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out uint noiseSeed))
@@ -77,12 +77,12 @@ namespace Enf.OcsFFT.App.Views
                 _dcSupply.Channel(SupplyChannelNumber).Configure(settings);
                 SupplyChanged("CH "+SupplyChannelNumber+" settings applied. Run DC to update measurements.");
             }
-            catch(ArgumentException ex) { StatusLine.Text=ex.Message; }
+            catch(ArgumentException ex) { LabLogException(ex); StatusLine.Text=ex.Message; }
         }
         private void OnResetSupplyTrip(object sender,RoutedEventArgs e)
-        { _dcSupply.Channel(SupplyChannelNumber).ResetProtection(); SupplyChanged("Protection reset; persistent faults will trip again on the next DC run."); }
+        { LabLogOperation(); _dcSupply.Channel(SupplyChannelNumber).ResetProtection(); SupplyChanged("Protection reset; persistent faults will trip again on the next DC run."); }
         private void OnAllSupplyOff(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             foreach(var c in _dcSupply.Channels)
             {
                 var s=c.Settings;
@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.App.Views
             StatusLine.Text=message;
         }
         private void OnArmSupplyTip(object sender,RoutedEventArgs e)
-        { ArmSupplyTip(SupplyChannelNumber,(sender as Button)?.Tag as string=="p"); }
+        { LabLogOperation(); ArmSupplyTip(SupplyChannelNumber,(sender as Button)?.Tag as string=="p"); }
         private void ArmSupplyTip(int channel,bool positive)
         {
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs());
@@ -120,7 +120,7 @@ namespace Enf.OcsFFT.App.Views
             LabViewport.Focus();
         }
         private void OnUnplugSupplyTip(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CancelSupplyAttachment();
             _dcSupply.Channel(SupplyChannelNumber).Attach((sender as Button)?.Tag as string=="p",null);
             SupplyChanged("Supply tip unplugged.");
@@ -164,7 +164,7 @@ namespace Enf.OcsFFT.App.Views
             c.Attach(_supplyTipPositive,hole);
             try { SupplyChanged("CH "+c.Number+" tip attached to "+hole+". Run DC for CV/CC and protection readback."); CancelSupplyAttachment(); }
             catch(InvalidOperationException ex)
-            { c.Attach(_supplyTipPositive,previous); SupplyChanged("Tip attachment rolled back: "+ex.Message); }
+            { LabLogException(ex); c.Attach(_supplyTipPositive,previous); SupplyChanged("Tip attachment rolled back: "+ex.Message); }
         }
         private void PreviewSupplyAttachment(Point point)
         {

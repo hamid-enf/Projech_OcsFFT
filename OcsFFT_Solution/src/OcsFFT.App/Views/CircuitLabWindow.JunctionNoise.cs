@@ -20,7 +20,7 @@ namespace Enf.OcsFFT.App.Views
                 InvalidateRuntime("Junction charge/noise request changed");
         }
         private void OnLoadJunctionNoiseRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -40,11 +40,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction noise import refused: " + ex.Message;
             }
         }
         private void OnSaveJunctionNoiseRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 string text = JunctionNoiseText.Format(JunctionNoiseText.Parse(JunctionNoiseRequestBox.Text));
@@ -61,11 +62,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction noise request save refused: " + ex.Message;
             }
         }
         private async void OnJunctionNoise(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             if (_passiveCompilationFailure.Length > 0)
@@ -127,6 +129,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (epoch == _runtimeEpoch)
                     ResultBox.Text = "Junction noise refused: " + ex.Message;
             }
@@ -136,7 +139,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportJunctionNoise(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastJunctionNoise == null || _lastJunctionNoiseCsv == null)
             {
                 ResultBox.Text = "Run a current-circuit junction-noise analysis before export.";
@@ -159,11 +162,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction noise export refused: " + ex.Message;
             }
         }
         private void OnViewJunctionNoise(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastJunctionNoise == null)
             {
                 ResultBox.Text = "Run a complete current-circuit junction-noise analysis first.";
@@ -176,6 +180,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction noise view refused: " + ex.Message;
             }
         }

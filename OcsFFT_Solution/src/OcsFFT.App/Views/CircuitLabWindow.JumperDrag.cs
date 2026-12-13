@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 CancelJumperBendDrag(false);
                 ResultBox.Text = "Jumper bend drag refused: " + ex.Message;
             }
@@ -110,6 +111,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 CancelJumperBendDrag(true);
                 ResultBox.Text = "Jumper bend preview cancelled: " + ex.Message;
             }

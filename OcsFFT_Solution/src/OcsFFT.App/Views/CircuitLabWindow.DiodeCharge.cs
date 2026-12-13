@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.App.Views
             InvalidateRuntime("Explicit diode charge request changed");
         }
         private void OnLoadDiodeChargeRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -43,11 +43,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Charge request import refused: " + ex.Message;
             }
         }
         private void OnSaveDiodeChargeRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 var request = DiodeChargeAcText.Parse(DiodeChargeRequestBox.Text);
@@ -65,11 +66,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Charge request save refused: " + ex.Message;
             }
         }
         private async void OnDiodeChargeAc(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             if (_passiveCompilationFailure.Length > 0)
@@ -136,6 +138,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (epoch == _runtimeEpoch)
                     ResultBox.Text = "Junction charge AC refused: " + ex.Message;
             }
@@ -145,7 +148,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportDiodeChargeAc(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastDiodeCharge == null || _lastDiodeChargeCsv == null)
             {
                 ResultBox.Text = "Run a current-circuit junction charge analysis before export.";
@@ -168,11 +171,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction charge export refused: " + ex.Message;
             }
         }
         private void OnViewDiodeChargeAc(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastDiodeCharge == null)
             {
                 ResultBox.Text = "Run a current junction-charge AC response first.";
@@ -186,6 +190,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Junction charge view refused: " + ex.Message;
             }
         }

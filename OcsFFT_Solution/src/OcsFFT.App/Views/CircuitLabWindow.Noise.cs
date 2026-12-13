@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastNoiseCsv;
         private async void OnCircuitNoiseSpectrum(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Noise spectrum refused: "+_passiveCompilationFailure; return; }
             if(RejectGeneratorAc()||RejectSupplyDynamicAnalysis()) return;
@@ -60,16 +60,16 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text=text.ToString();
             }
             catch(OperationCanceledException) { if(epoch==_runtimeEpoch) ResultBox.Text="Noise spectrum cancelled; no partial result exported."; }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Noise spectrum refused: "+ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); if(epoch==_runtimeEpoch) ResultBox.Text="Noise spectrum refused: "+ex.Message; }
             finally { _passiveEffectBusy=false; }
         }
         private void OnExportNoiseSpectrum(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastNoiseCsv==null) { ResultBox.Text="Compute the noise spectrum before exporting."; return; }
             var dialog=new Microsoft.Win32.SaveFileDialog {Title="Export resistor-noise spectrum",Filter="CSV (*.csv)|*.csv",DefaultExt=".csv",AddExtension=true,FileName="resistor-noise-spectrum.csv"};
             if(dialog.ShowDialog(this)!=true) return;
             try { System.IO.File.WriteAllText(dialog.FileName,_lastNoiseCsv,Encoding.UTF8); }
-            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException) { ResultBox.Text="Noise export failed: "+ex.Message; }
+            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException) { LabLogException(ex); ResultBox.Text="Noise export failed: "+ex.Message; }
         }
     }
 }

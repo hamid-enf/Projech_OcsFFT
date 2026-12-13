@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private async void OnElectrothermalOperatingPoint(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Electrothermal DC refused: "+_passiveCompilationFailure; return; }
             if(RejectGeneratorAc()||RejectSupplyDynamicAnalysis()) return;
@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.App.Views
                 _lastAuditText=text.ToString(); ResultBox.Text=_lastAuditText;
             }
             catch(OperationCanceledException) { if(epoch==_runtimeEpoch) ResultBox.Text="Electrothermal DC cancelled; no state changed."; }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Electrothermal DC refused: "+ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); if(epoch==_runtimeEpoch) ResultBox.Text="Electrothermal DC refused: "+ex.Message; }
             finally { _passiveEffectBusy=false; }
         }
     }

@@ -17,12 +17,12 @@ namespace Enf.OcsFFT.App.Views
         private bool _scopeTipIsSignal;
         private int ScopeChannelNumber { get { return Math.Max(0,ScopeChannelCombo.SelectedIndex)+1; } }
         private void OnOpenScope(object sender,RoutedEventArgs e)
-        { HideStudioPanel();
+        { LabLogOperation(); HideStudioPanel();
             CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
             SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Collapsed;
             ScopePanel.Visibility=Visibility.Visible; ScopePanel.ScrollToTop(); ShowScopeSettings(); RenderScopeFrame();
          ShowWorkspaceDock("Oscilloscope",ScopePanel); }
-        private void OnCloseScope(object sender,RoutedEventArgs e) { ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
+        private void OnCloseScope(object sender,RoutedEventArgs e) { LabLogOperation(); ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(ScopePositionBox!=null&&_scope!=null) { ShowScopeChannel(); RefreshScopeCursors(); } }
         private void ShowScopeSettings()
@@ -74,12 +74,12 @@ namespace Enf.OcsFFT.App.Views
                 RebuildElements(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); return true;
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { ScopeStatusText.Text=ex.Message; StatusLine.Text=ex.Message; return false; }
+            { LabLogException(ex); ScopeStatusText.Text=ex.Message; StatusLine.Text=ex.Message; return false; }
         }
         private void OnApplyScope(object sender,RoutedEventArgs e)
-        { if(ApplyScopeSettings()) ScopeStatusText.Text="Settings applied. Connected probes load every analysis even with their trace hidden. Acquire a fresh frame."; }
+        { LabLogOperation(); if(ApplyScopeSettings()) ScopeStatusText.Text="Settings applied. Connected probes load every analysis even with their trace hidden. Acquire a fresh frame."; }
         private void OnAcquireScope(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(!ApplyScopeSettings()) return;
             _scope.SetHold(false);
             RuntimeStepBox.Text=ScopeStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
@@ -88,11 +88,11 @@ namespace Enf.OcsFFT.App.Views
             OnRuntimePlay(sender,e);
         }
         private void OnHoldScope(object sender,RoutedEventArgs e)
-        { if(_scope.LastFrame==null||!_scope.LastFrame.Ok) { ScopeStatusText.Text="Acquire a valid frame before holding it."; return; } _scope.SetHold(!_scope.Hold); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+        { LabLogOperation(); if(_scope.LastFrame==null||!_scope.LastFrame.Ok) { ScopeStatusText.Text="Acquire a valid frame before holding it."; return; } _scope.SetHold(!_scope.Hold); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
         private void OnAutoScaleScope(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try { _scope.FitCapturedVoltages(); ShowScopeChannel(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { ScopeStatusText.Text=ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); ScopeStatusText.Text=ex.Message; }
         }
         private static Color ScopeColour(int channel)
         { return channel==1?Color.FromRgb(241,181,63):channel==2?Color.FromRgb(75,196,224):channel==3?Color.FromRgb(187,140,239):Color.FromRgb(105,212,149); }
@@ -125,9 +125,9 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeMeasurements.Text=text.ToString(); RefreshScopeCursors();
         }
-        private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { RefreshScopeCursors(); }
+        private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
         private void OnScopeCursorSpan(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var frame=_scope.LastFrame;
             if(frame==null||!frame.Ok) { ScopeCursorReadout.Text="Acquire a valid frame first."; return; }
             var time=frame.TimeSpan; ScopeCursorABox.Text=time[0].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
@@ -144,10 +144,10 @@ namespace Enf.OcsFFT.App.Views
                     +" · secant "+(double.IsFinite(m.SecantVoltsPerSecond)?G(m.SecantVoltsPerSecond)+" V/s":"undefined")
                     +"\nWindow Vpp "+G(m.PeakToPeakVolts)+" V · mean "+G(m.MeanVolts)+" V · RMS "+G(m.RmsVolts)+" V · AC RMS "+G(m.AcRmsVolts)+" V · integral "+G(m.IntegralVoltSeconds)+" V*s";
             }
-            catch(ArgumentException ex) { ScopeCursorReadout.Text=ex.Message; }
+            catch(ArgumentException ex) { LabLogException(ex); ScopeCursorReadout.Text=ex.Message; }
         }
         private void OnExportScopeCapture(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             string temporary=null;
             try
             {
@@ -167,7 +167,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeCursorReadout.Text="Exported captured receiver samples, cursor-window measurements and captured settings. Simulated data, not a hardware calibration.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
-            { ScopeCursorReadout.Text="Export refused: "+ex.Message; }
+            { LabLogException(ex); ScopeCursorReadout.Text="Export refused: "+ex.Message; }
             finally { if(temporary!=null) { try { System.IO.File.Delete(temporary); } catch(System.IO.IOException) { } catch(UnauthorizedAccessException) { } } }
         }
         private void PublishScopeTransient(TransientResult run,bool latest=false)
@@ -186,9 +186,9 @@ namespace Enf.OcsFFT.App.Views
             InstrumentAttachText.Text="SCOPE CH "+channel+(signal?" TIP":" COMMON GROUND")+": click a free hole or drag here. All ground clips share one common; Esc cancels.";
             InstrumentAttachBanner.Visibility=Visibility.Visible; SelectionLine.Text=InstrumentAttachText.Text; LabViewport.Focus();
         }
-        private void OnArmScopeTip(object sender,RoutedEventArgs e) { ArmScopeTip(ScopeChannelNumber,((Button)sender).Tag as string=="p"); }
+        private void OnArmScopeTip(object sender,RoutedEventArgs e) { LabLogOperation(); ArmScopeTip(ScopeChannelNumber,((Button)sender).Tag as string=="p"); }
         private void OnUnplugScopeTip(object sender,RoutedEventArgs e)
-        { CancelScopeAttachment(); _scope.Channel(ScopeChannelNumber).Attach(((Button)sender).Tag as string=="p",null); ScopeContactChanged("Scope contact unplugged."); }
+        { LabLogOperation(); CancelScopeAttachment(); _scope.Channel(ScopeChannelNumber).Attach(((Button)sender).Tag as string=="p",null); ScopeContactChanged("Scope contact unplugged."); }
         private void ScopeContactChanged(string message)
         {
             ClearChart(); RebuildElements(); ShowScopeChannel(); RenderScopeFrame();
@@ -237,7 +237,7 @@ namespace Enf.OcsFFT.App.Views
             var c=_scope.Channel(_scopeTipChannel); var previous=_scopeTipIsSignal?c.Tip:c.Ground;
             c.Attach(_scopeTipIsSignal,hole);
             try { ScopeContactChanged("Scope contact attached to "+hole); CancelScopeAttachment(); }
-            catch(InvalidOperationException ex) { c.Attach(_scopeTipIsSignal,previous); ScopeContactChanged("Scope attachment rolled back: "+ex.Message); }
+            catch(InvalidOperationException ex) { LabLogException(ex); c.Attach(_scopeTipIsSignal,previous); ScopeContactChanged("Scope attachment rolled back: "+ex.Message); }
         }
     }
 }

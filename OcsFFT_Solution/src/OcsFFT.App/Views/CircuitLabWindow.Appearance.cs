@@ -79,7 +79,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnToggleWorkbenchAppearance(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             bool open = WorkbenchAppearancePanel.Visibility != Visibility.Visible;
             if(open)
             {
@@ -139,7 +139,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyCustomDeskColors(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             Color ignored;
             string top;
             string edge;
@@ -172,7 +172,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnResetCustomDeskColors(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CircuitLabAppearanceSettings settings = CurrentWorkbenchAppearanceSettings;
             settings.CustomDeskTopHex = "";
             settings.CustomDeskEdgeHex = "";
@@ -189,7 +189,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyCustomWorkbenchBackground(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             string top;
             string bottom;
             Color ignored;
@@ -214,7 +214,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnResetCustomWorkbenchBackground(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CircuitLabAppearanceSettings settings = CurrentWorkbenchAppearanceSettings;
             settings.CustomBackgroundTopHex = "";
             settings.CustomBackgroundBottomHex = "";
@@ -276,6 +276,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
+                LabLogException(ex);
                     StatusLine.Text = successMessage
                         + " Applied for this session, but could not be saved: " + ex.Message;
                     return;

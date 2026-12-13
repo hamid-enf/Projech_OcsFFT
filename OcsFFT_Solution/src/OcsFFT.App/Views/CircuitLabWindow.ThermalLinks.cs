@@ -6,7 +6,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private void OnLoadThermalLinks(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -29,11 +29,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal-link request load refused: " + ex.Message;
             }
         }
         private void OnSaveThermalLinks(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             try
@@ -55,6 +56,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Thermal-link request save refused: " + ex.Message;
             }
         }

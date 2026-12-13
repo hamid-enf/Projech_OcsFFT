@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastTwoPortCsv;
         private void OnUseMeasuredPort1(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_measuredNet.IsEmpty||_groundNet.IsEmpty)
             {
                 ResultBox.Text="Select measured/reference nets before filling port 1.";
@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Views
             TwoPort1NegativeBox.Text=_groundNet.Value;
         }
         private async void OnRunTwoPort(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy)
                 return;
             if(_passiveCompilationFailure.Length>0)
@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="Two-port refused: "+ex.Message;
             }
@@ -86,7 +87,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportTwoPort(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastTwoPortCsv==null)
             {
                 ResultBox.Text="Run a two-port analysis for the current circuit before exporting.";
@@ -105,6 +106,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Two-port export failed: "+ex.Message;
             }
         }

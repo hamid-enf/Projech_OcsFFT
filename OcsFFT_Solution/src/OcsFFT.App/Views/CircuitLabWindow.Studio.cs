@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.App.Views
             if(e.PropertyName=="ClientAreaAnimation") Dispatcher.InvokeAsync(new Action(UpdateStudioMotion));
         }
         private void OnApplyStudioLighting(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var settings=CurrentWorkbenchAppearanceSettings;
             settings.StudioLightingId=StudioLightingCombo.SelectedIndex==1?"warm":StudioLightingCombo.SelectedIndex==2?"night":StudioLightingCombo.SelectedIndex==3?"gallery":"precision";
             settings.StudioExposure=StudioExposureSlider.Value; settings.StudioAccent=StudioAccentSlider.Value;

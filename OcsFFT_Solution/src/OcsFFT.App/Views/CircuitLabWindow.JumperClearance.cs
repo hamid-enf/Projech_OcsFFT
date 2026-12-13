@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Views
             _checkedJumperBatch = null;
         }
         private void OnCancelJumperClearance(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CancelJumperClearanceCheck();
             JumperGeometryStatus.Text = "Pending clearance cancelled/invalidated. No geometry or history changed. Prepare/check again before applying.";
         }
@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.App.Views
                 version == _scene.CableGeometryVersion && epoch == _runtimeEpoch;
         }
         private async void OnCheckJumperClearance(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_jumperClearanceBusy)
                 return;
             long generation = -1;
@@ -96,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (version == _scene.CableGeometryVersion && epoch == _runtimeEpoch &&
                     (generation < 0 || generation == _jumperClearanceGeneration))
                     ResultBox.Text = "Jumper clearance refused: " + ex.Message;
@@ -147,6 +148,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (committed || version == _scene.CableGeometryVersion && epoch == _runtimeEpoch &&
                     (generation < 0 || generation == _jumperClearanceGeneration))
                     ResultBox.Text = (committed ? "History model replay succeeded; subsequent view refresh failed: " :
@@ -158,7 +160,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnFreezeCapturedJumperPolyline(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -178,11 +180,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Exact captured polyline refused: " + ex.Message;
             }
         }
         private void OnCopyCapturedJumperAnchors(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             try
             {
                 PrepareJumperInteraction();
@@ -200,6 +203,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Captured jumper anchor copy refused: " + ex.Message;
             }
         }

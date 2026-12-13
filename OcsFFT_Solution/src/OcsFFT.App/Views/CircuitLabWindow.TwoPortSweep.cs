@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private AcTwoPortSweepReport _lastTwoPortSweep;
         private async void OnRunTwoPortSweep(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy)
                 return;
             if(_passiveCompilationFailure.Length>0)
@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="Two-port sweep refused: "+ex.Message;
             }
@@ -76,7 +77,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnInspectTouchstone(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var dialog=new Microsoft.Win32.OpenFileDialog
             {
                 Title="Inspect strict Touchstone 2 Hz/S/RI two-port subset",
@@ -103,11 +104,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Touchstone inspection refused/failed: "+ex.Message;
             }
         }
-        private void OnExportTwoPortSweepCsv(object sender,RoutedEventArgs e)=>ExportTwoPortSweep(false);
-        private void OnExportTouchstone(object sender,RoutedEventArgs e)=>ExportTwoPortSweep(true);
+        private void OnExportTwoPortSweepCsv(object sender,RoutedEventArgs e)= LabLogOperation();>ExportTwoPortSweep(false);
+        private void OnExportTouchstone(object sender,RoutedEventArgs e)= LabLogOperation();>ExportTwoPortSweep(true);
         private void ExportTwoPortSweep(bool standard)
         {
             if(_lastTwoPortSweep==null)
@@ -132,6 +134,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Two-port sweep export refused/failed: "+ex.Message;
             }
         }

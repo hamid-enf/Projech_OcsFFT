@@ -13,19 +13,19 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastDiodeThermalCsv;
         private async void OnDiodeThermal(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(false, e);
         }
         private async void OnMixedDiodeThermal(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e);
         }
         private async void OnMixedThermalDynamics(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e, true);
         }
         private async void OnThermalPulseEvolution(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e, false, true);
         }
         private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false, bool noiseMap = false, bool modulation = false)
@@ -175,6 +175,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (epoch == _runtimeEpoch)
                     ResultBox.Text = "Diode electrothermal analysis refused: " + ex.Message;
             }
@@ -184,7 +185,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportDiodeThermal(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastDiodeThermalCsv == null)
             {
                 ResultBox.Text = "Run a current diode electrothermal analysis before export.";
@@ -204,6 +205,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Diode electrothermal export failed: " + ex.Message;
             }
         }

@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastRebiasedTerminationCsv;
         private async void OnRebiasedTermination(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             if (_passiveCompilationFailure.Length > 0)
@@ -93,6 +93,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if (epoch == _runtimeEpoch)
                     ResultBox.Text = "Terminated rebias refused: " + ex.Message;
             }
@@ -102,7 +103,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportRebiasedTermination(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastRebiasedTerminationCsv == null)
             {
                 ResultBox.Text = "Run a current terminated common-bias analysis before export.";
@@ -122,6 +123,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Terminated rebias export failed: " + ex.Message;
             }
         }

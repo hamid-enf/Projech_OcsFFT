@@ -13,11 +13,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private string _lastDiffusionNoiseCsv;
         private async void OnDiffusionNoise(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiffusionNoise(false,e);
         }
         private async void OnRefineDiffusionNoise(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiffusionNoise(true,e);
         }
         private async Task RunDiffusionNoise(bool refine,RoutedEventArgs e)
@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 if(epoch==_runtimeEpoch)
                     ResultBox.Text="Diffusion noise refused: "+ex.Message;
             }
@@ -113,7 +114,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private void OnExportDiffusionNoise(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_lastDiffusionNoiseCsv==null)
             {
                 ResultBox.Text="Run a current-circuit diffusion-noise spectrum before export.";
@@ -132,6 +133,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text="Diffusion-noise export failed: "+ex.Message;
             }
         }

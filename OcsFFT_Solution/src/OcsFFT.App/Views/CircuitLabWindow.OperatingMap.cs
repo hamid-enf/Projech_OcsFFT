@@ -9,11 +9,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private ElectrothermalMapReport _lastOperatingMap;
         private async void OnElectrothermalOperatingMap(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             await RunDiodeThermal(true, e, operatingMap: true);
         }
         private void OnShowElectrothermalOperatingMap(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastOperatingMap == null)
             {
                 ResultBox.Text = "Run a current complete mixed electrothermal operating map before opening the sampled grid.";
@@ -26,11 +26,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Operating-map viewer refused inconsistent result: " + ex.Message;
             }
         }
         private void OnLoadOperatingMapRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -52,11 +53,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Operating-map request load refused: " + ex.Message;
             }
         }
         private void OnSaveOperatingMapRequest(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_passiveEffectBusy)
                 return;
             try
@@ -78,6 +80,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "Operating-map request save refused: " + ex.Message;
             }
         }

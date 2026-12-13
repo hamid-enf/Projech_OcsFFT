@@ -490,17 +490,17 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnDeleteSelected(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             DeleteSelectedComponent();
         }
 
         private void OnInsertSelectedPin(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             InsertSelectedPinIntoBreadboard();
         }
 
         private void OnDisconnectSelectedPin(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             DisconnectSelectedPin();
         }
 
@@ -571,7 +571,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnAddBreadboard(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_breadboards == null)
                 _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
 
@@ -621,6 +621,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 _breadboards.Remove(id);
                 _activeBoardId = previous;
                 RefreshBreadboardChoices(previous);
@@ -711,7 +712,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyWireAppearance(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             WireRoute route;
             if (!TryGetSelectedWireRoute(out route))
             {
@@ -754,12 +755,13 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (ArgumentOutOfRangeException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = "Wire appearance refused: " + ex.Message;
             }
         }
 
         private void OnToggleWireBendEditMode(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             WireRoute route;
             if (!TryGetSelectedWireRoute(out route))
             {
@@ -844,6 +846,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (ArgumentException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = "Bend point refused: " + ex.Message;
             }
         }
@@ -867,7 +870,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnClearWireBends(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             WireRoute route;
             if (!TryGetSelectedWireRoute(out route))
             {
@@ -882,7 +885,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnDeleteWireRoute(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             WireRoute route;
             if (!TryGetSelectedWireRoute(out route))
             {
@@ -906,7 +909,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnToggleWireTool(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
             _wireToolMode = !_wireToolMode;
             if (_wireToolMode && _wireBendEditMode)
@@ -1045,27 +1048,27 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnMoveBoardLeft(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             MoveActiveBreadboard(-0.010, 0.0, 0.0);
         }
 
         private void OnMoveBoardRight(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             MoveActiveBreadboard(0.010, 0.0, 0.0);
         }
 
         private void OnMoveBoardUp(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             MoveActiveBreadboard(0.0, 0.010, 0.0);
         }
 
         private void OnMoveBoardDown(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             MoveActiveBreadboard(0.0, -0.010, 0.0);
         }
 
         private void OnRotateBoard(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             MoveActiveBreadboard(0.0, 0.0, Math.PI / 2.0);
         }
 
@@ -1100,6 +1103,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 board.SetPlacement(previousBoard);
                 _placements=previousPlacements;
                 _wireRoutes=previousRoutes;
@@ -1500,6 +1504,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     catch (InvalidOperationException ex)
                     {
+                LabLogException(ex);
                         SelectionLine.Text = "The wire route was saved, but the scene could not be rebuilt: " + ex.Message;
                     }
                 }
@@ -1720,6 +1725,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = ex.Message;
             }
 
@@ -1819,6 +1825,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = ex.Message;
             }
         }
@@ -1846,7 +1853,7 @@ namespace Enf.OcsFFT.App.Views
             StatusLine.Text="Automatic cable geometry: "+_scene.AutomaticCableMode+". Saved manual bends and electrical connections unchanged.";
         }
         private void OnCameraFit(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             _scene.FitWorkbench(_breadboards, _placements);
             LabViewport.Focus();
         }

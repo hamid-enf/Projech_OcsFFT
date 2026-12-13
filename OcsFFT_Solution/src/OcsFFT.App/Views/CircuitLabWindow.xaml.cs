@@ -132,6 +132,7 @@ namespace Enf.OcsFFT.App.Views
         public CircuitLabWindow()
         {
             InitializeComponent();
+            InitializeLabDiagnostics();
 
             _scene = new LabScene3D(LabViewport);
             InitializeCableGeometryPreview();
@@ -334,6 +335,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = ex.Message;
             }
 
@@ -346,7 +348,7 @@ namespace Enf.OcsFFT.App.Views
         // =================================================================
 
         private void OnRunOperatingPoint(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="report"},e);
@@ -363,7 +365,7 @@ namespace Enf.OcsFFT.App.Views
             if(op.Ok)
             {
                 try { NonlinearStorageSolver.Validate(op.System,op.X,dcElements,_storageBindings); _dcSupply=dcSupply; _scene.DcSupply=_dcSupply; }
-                catch(InvalidOperationException ex) { op.Ok=false; op.FailureDetail=ex.Message; }
+                catch(InvalidOperationException ex) { LabLogException(ex); op.Ok=false; op.FailureDetail=ex.Message; }
             }
             if(!op.Ok) _dcSupply.InvalidateReadbacks();
             RefreshSupplyReadback();
@@ -391,7 +393,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnRunAcFrequency(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
@@ -415,12 +417,12 @@ namespace Enf.OcsFFT.App.Views
             List<LabElement> acElements;
             IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations;
             try { acElements=AcElementsWithMaterialBias(); excitations=AcExcitations(); }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { ResultBox.Text="AC bias refused: "+ex.Message; return; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); ResultBox.Text="AC bias refused: "+ex.Message; return; }
             AcPoint? point;
             try { point = AcAnalysis.AtFrequency(acElements, _solverGraph??_graph,
                 frequency, _measuredNet, _groundNet, out failure, out detail,excitations); }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { ResultBox.Text="AC analysis refused: "+ex.Message; return; }
+            { LabLogException(ex); ResultBox.Text="AC analysis refused: "+ex.Message; return; }
             if (!point.HasValue)
             {
                 ResultBox.Text = "AC analysis failed.\n\n" + detail;
@@ -435,7 +437,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
@@ -470,6 +472,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
+                LabLogException(ex);
                 ResultBox.Text = "AC sweep refused.\n\n" + ex.Message;
                 return;
             }
@@ -633,7 +636,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnRunTransient(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             _runtimeStepSource=true;
             OnRuntimePlay(sender,e);
         }
@@ -701,6 +704,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = ex.Message;
                 return;
             }
@@ -800,7 +804,7 @@ namespace Enf.OcsFFT.App.Views
         /// layout did not, so a saved board came back stacked at the origin.
         /// </summary>
         private void OnSave(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var project = new LabProject
             {
                 Title = "Circuit Laboratory",
@@ -845,16 +849,18 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (System.IO.IOException ex)
             {
+                LabLogException(ex);
                 ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
             }
             catch (UnauthorizedAccessException ex)
             {
+                LabLogException(ex);
                 ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
             }
         }
 
         private void OnOpen(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json"
@@ -868,6 +874,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (System.IO.IOException ex)
             {
+                LabLogException(ex);
                 ResultBox.Text = "The project could not be read.\n\n" + ex.Message;
                 return;
             }
@@ -983,6 +990,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 StatusLine.Text = ex.Message;
                 return;
             }
@@ -1053,6 +1061,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RebuildElements()
         {
+            LabLog(LabLogLevel.Info,"compile.begin","nets="+_graph.Nets.Count+" components="+_graph.Components.Count+" seats="+_breadboardSeats.Count+" ambientC="+_ambientCelsius);
             InvalidateRuntime("Circuit/settings changed");
             _scope.Invalidate();
             if(ScopeStatusText!=null) RenderScopeFrame();
@@ -1081,10 +1090,13 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(ArgumentException ex)
             {
+                LabLogException(ex);
                 _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear(); _unexpandedElements.Clear();
                 ResultBox.Text="Network model compilation refused: "+ex.Message;
             }
             _scene.Generator=_generator;
+            LabLog(_passiveCompilationFailure.Length>0?LabLogLevel.Warning:LabLogLevel.Info,"compile.end",
+                "elements="+_elements.Count+" diodes="+_diodes.Count+" rejectedSeats="+physicalReport.RejectedSeats+" failure="+_passiveCompilationFailure);
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
             {
@@ -1175,7 +1187,7 @@ namespace Enf.OcsFFT.App.Views
         /// appears that cannot be solved, or solves but cannot be seen.
         /// </summary>
         private void OnPlacePart(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             PartTemplate template = PaletteCombo == null
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
@@ -1228,6 +1240,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (InvalidOperationException ex)
             {
+                LabLogException(ex);
                 ResultBox.Text = ex.Message;
                 return;
             }
@@ -1325,7 +1338,7 @@ namespace Enf.OcsFFT.App.Views
         /// file is about.
         /// </summary>
         private void OnApplyValue(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastPicked.IsEmpty)
             {
                 ValueTierLine.Text = "Select a part in the scene first.";
@@ -1400,7 +1413,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyDiodeParameters(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if (_lastPicked.IsEmpty)
             {
                 DiodeModelNote.Text = "Select a diode or LED first.";
@@ -1498,7 +1511,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyBreadboardProfile(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             double contactResistance;
             double copperResistance;
             int railBreak;
@@ -1547,6 +1560,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (ArgumentException ex)
             {
+                LabLogException(ex);
                 BreadboardProfileNote.Text = "Profile rejected: " + ex.Message;
                 return;
             }
@@ -1566,7 +1580,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnApplyEnvironment(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             double temperature;
             if (!double.TryParse(AmbientTemperatureBox.Text, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out temperature)
@@ -1588,7 +1602,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnWireToChosen(object sender, RoutedEventArgs e)
-        {
+        { LabLogOperation();
             string chosen = NetChoiceCombo == null ? null : NetChoiceCombo.SelectedItem as string;
             if (string.IsNullOrEmpty(chosen))
             {
@@ -1652,13 +1666,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)
-            => _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0);
+            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0);
 
         private void OnCameraTop(object sender, RoutedEventArgs e)
-            => _scene.SetCamera(LabScene3D.LabCameraPreset.Top, 0.0);
+            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Top, 0.0);
 
         private void OnCameraFront(object sender, RoutedEventArgs e)
-            => _scene.SetCamera(LabScene3D.LabCameraPreset.Front, 0.0);
+            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Front, 0.0);
 
         private void OnProbeModeChanged(object sender, SelectionChangedEventArgs e)
         {

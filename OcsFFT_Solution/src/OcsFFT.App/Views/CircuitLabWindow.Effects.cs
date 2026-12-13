@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private bool _passiveEffectBusy;
         private async void OnPassiveEffectReport(object sender,RoutedEventArgs e)
-        {
+        { LabLogOperation();
             if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Effect report refused: "+_passiveCompilationFailure; return; }
             if(RejectGeneratorAc()||RejectSupplyDynamicAnalysis()) return;
@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.App.Views
                     .AppendLine("Diode AC includes terminal conductance only, not junction/diffusion capacitance or recovery. Blank source ID uses legacy 1 V on every voltage source; otherwise only the named source is driven. Nominal tolerance is not sampled. No thermal evolution, hysteresis, calibrated material law, global omission ledger or manufacturer validation is inferred. Wire/board/instrument effects are held fixed, not ranked.");
                 ResultBox.Text=text.ToString();
             }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Effect report refused: "+ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); if(epoch==_runtimeEpoch) ResultBox.Text="Effect report refused: "+ex.Message; }
             finally { _passiveEffectBusy=false; }
         }
     }
