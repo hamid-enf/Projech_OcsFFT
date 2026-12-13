@@ -68,6 +68,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Diffusion charge requires explicit exactly-zero internal Rs across all bounds; use external resistance.");
             if(junction?.Pin!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
                 throw new ArgumentException("PIN charge control owns explicit contact/bulk resistance; hidden diode Rs must be exactly zero.");
+            if(passive?.Oxide!=null)
+            {
+                if(sourceDefinition!=null) throw new ArgumentException("Oxide construction cannot replace a source-bound equivalent silently.");
+                passive.Oxide.ValidatePrimary(primary);
+            }
             if(passive?.Layered!=null)
             {
                 if(sourceDefinition!=null) throw new ArgumentException("Layered geometry cannot silently replace a source-bound equivalent.");
@@ -102,6 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             var list = new List<ParameterSpec>(3);
             if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.NonlinearStorage!=null) list.AddRange(Passive.NonlinearStorage.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
+            if(Passive?.Oxide!=null) list.AddRange(Passive.Oxide.Parameters);
             if(Passive?.Layered!=null) list.AddRange(Passive.Layered.Parameters);
             if(Passive?.FilmRoll!=null) list.AddRange(Passive.FilmRoll.Parameters);
             if(Passive?.Winding!=null) list.AddRange(Passive.Winding.Parameters);

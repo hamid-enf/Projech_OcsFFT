@@ -22,6 +22,7 @@ namespace Enf.OcsFFT.App.Views
             SetEvidenceAction(MagneticEvidenceAction,selected&&value.Magnetic!=null);
             SetEvidenceAction(NativeEvidenceAction,selected&&value.SourceDefinition?.Network!=null);
             SetEvidenceAction(OpticalEvidenceAction,junction?.Illumination!=null);
+            SetEvidenceAction(OxideEvidenceAction,passive?.Oxide!=null);
             SetEvidenceAction(LayeredEvidenceAction,passive?.Layered!=null);
             SetEvidenceAction(FilmEvidenceAction,passive?.FilmRoll!=null);
             SetEvidenceAction(WindingEvidenceAction,passive?.Winding!=null);

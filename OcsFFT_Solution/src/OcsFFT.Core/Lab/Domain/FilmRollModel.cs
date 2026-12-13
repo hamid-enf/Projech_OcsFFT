@@ -159,7 +159,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PassiveModel BindPassive(PassiveModel source,PartFootprint footprint)
         {
-            if(source==null||source.Kind!=ElementKind.Capacitor||source.Ideal||source.Tuning!=null||source.Winding!=null||source.Layered!=null||source.NonlinearStorage!=null||source.Temperature!=null)
+            if(source==null||source.Oxide!=null||source.Kind!=ElementKind.Capacitor||source.Ideal||source.Tuning!=null||source.Winding!=null||source.Layered!=null||source.NonlinearStorage!=null||source.Temperature!=null)
                 throw new ArgumentException("Film roll requires a nonideal, linear-film capacitor without another geometry/nonlinear owner.");
             source.FilmRoll?.ValidateDefinition(Definition);
             ValidatePackage(footprint);

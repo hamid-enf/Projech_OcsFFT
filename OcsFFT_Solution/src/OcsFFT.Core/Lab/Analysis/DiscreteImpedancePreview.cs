@@ -44,6 +44,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 value.SourceDefinition.RequireUnmodifiedNetwork(value);
                 return new DiscreteImpedancePoint(frequencyHz,PassiveNetworkFrequencyPoint.Evaluate(value.SourceDefinition.Network,frequencyHz).Ohms);
             }
+            value.Passive.Oxide?.ValidatePrimary(value.Primary);
+            value.Passive.Oxide?.CheckFrequency(frequencyHz);
             value.Passive.Layered?.ValidatePrimary(value.Primary);
             value.Passive.Layered?.CheckFrequency(frequencyHz);
             value.Passive.FilmRoll?.ValidatePrimary(value.Primary);

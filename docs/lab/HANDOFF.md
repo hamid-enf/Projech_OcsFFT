@@ -1,3 +1,33 @@
+# Latest source-only checkpoint — effective oxide storage (schema 40)
+
+Seven aluminium-electrolytic/tantalum identities now retain explicit effective
+oxide construction: integrated anode roll or porous pellet envelope/surface,
+oxide thickness/permittivity/resistivity, conducting-phase transport parameters,
+collector/contact loss and declared low-frequency use ceiling. Shared geometry
+supplies cutaway scene/drawing, carrier/axial/radial orientation and separated
+contact routing. C, ESR and internal oxide leakage are construction-owned; the
+actual leakage primitive is compiled across main C behind ESR/lead branches.
+
+Added strict nested persistence (legacy fixed equivalents not auto-fitted),
+reviewed physical editor, imposed field/AC-loss CSVs, independent design changes,
+isolated-main-C/oxide-R relaxation table and accepted main/ESR/leakage endpoint
+inspection with reverse-polarity warnings, not reverse safety/damage claims.
+Relevant right-dock dispatch retains the minimal top transport and wire behavior.
+Source inspection: 33 changed/new C# syntax trees parsed without syntax errors;
+XAML and event names checked; 844 changed-file assignment expressions inspected
+with no readonly-field finding. Member-access scan: 17 repository-wide findings,
+none in changed files. More than 1000 useful production additions, excluding
+tests/docs/comments/blanks/brace-only lines.
+OxideCapacitorTests authored/registered; no build, executable tests, CI or
+static_checks.py. Source scans are not compilation/solver/WPF runtime proof.
+
+Effective surface enhancement/density and transport inputs remain educational,
+not manufacturer etch/pore calibration. Heating, aging, formation, breakdown,
+safe-voltage/ripple ratings and all-family qualification remain incomplete.
+See DISCRETE_LIBRARY.md schema40 section for exact approximation boundaries.
+
+---
+
 # Latest source-only checkpoint — layered ceramic/mica construction (schema 39)
 
 Eight generic/educational ceramic-disc, mica-stack and MLCC-carrier definitions

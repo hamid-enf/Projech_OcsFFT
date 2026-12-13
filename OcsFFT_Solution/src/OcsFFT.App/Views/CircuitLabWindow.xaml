@@ -202,6 +202,7 @@
                             <Button Content="Magnetic assembly accepted endpoint…" x:Name="MagneticEvidenceAction" Visibility="Collapsed" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
                             <Button Content="Native passive accepted branch endpoint…" x:Name="NativeEvidenceAction" Visibility="Collapsed" Click="OnShowNativePassiveEndpoint" Margin="0,6,0,0" />
                             <Button Content="Photodiode / accepted electrical endpoint…" x:Name="OpticalEvidenceAction" Visibility="Collapsed" Click="OnShowPhotodiodeEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Oxide construction / accepted electrical endpoint…" x:Name="OxideEvidenceAction" Visibility="Collapsed" Click="OnShowOxideCapacitorEndpoint" Margin="0,6,0,0" />
                             <Button Content="Layered dielectric / accepted electrical endpoint…" x:Name="LayeredEvidenceAction" Visibility="Collapsed" Click="OnShowLayeredCapacitorEndpoint" Margin="0,6,0,0" />
                             <Button Content="Foil/film roll / accepted electrical endpoint…" x:Name="FilmEvidenceAction" Visibility="Collapsed" Click="OnShowFilmRollEndpoint" Margin="0,6,0,0" />
                             <Button Content="Physical winding / accepted electrical endpoint…" x:Name="WindingEvidenceAction" Visibility="Collapsed" Click="OnShowPhysicalWindingEndpoint" Margin="0,6,0,0" />

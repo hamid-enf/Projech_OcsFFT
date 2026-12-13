@@ -128,6 +128,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             if(template.Footprint.Style==FootprintStyle.MagneticAssembly) { AddMagneticAssembly(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.RgbLedRadial) { AddRgbPackageFinish(component,template,pose); return true; }
+            if(AddOxideCapacitorFinish(component,template,pose)) return true;
             if(AddLayeredCapacitorFinish(component,template,pose)) return true;
             if(template.Footprint.IsSmdCarrier) { AddSmdCarrierFinish(component,template,pose); return true; }
             if(PartValues!=null&&PartValues.TryGet(component.Id,out var value)&&value.Junction?.SymmetricBreakdown==true)

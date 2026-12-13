@@ -765,3 +765,67 @@ No build, executable tests, CI or tools/static_checks.py run by the agent.
 Source parser/member scans are not compilation, solver or Windows display proof.
 Remaining non-layered families and manufacturer qualification are not declared
 complete by this checkpoint.
+
+## Effective oxide construction (schema 40, source-only)
+
+Seven existing identities now support explicit effective oxide construction:
+radial generic aluminium electrolytic, axial aluminium electrolytic, snap-in can,
+SMD aluminium-can carrier, tantalum bead, molded tantalum carrier and polymer
+tantalum carrier. New instances derive C/ESR/internal leakage from retained
+construction/material settings. Existing fixed equivalents are preserved on
+load; an explicit reviewed editor conversion is required to replace them.
+
+Aluminium construction retains two separate complete foil spirals, actual foil
+and conducting separator thicknesses, mandrel radius, active width, integer turns
+and supplied anode area enhancement. C uses both anode faces times integrated
+foil arclength/width/enhancement. The return is assumed nonlimiting in storage,
+not treated as a second equal series oxide capacitor. Tantalum uses a retained
+pellet envelope and supplied effective surface density; visible pore/channel
+markers do not count toward active area. These are homogenized approximations,
+not manufacturer etch reconstruction or spatial pore/electrochemistry extraction.
+
+C=epsilon0*epsilonR*effectiveArea/oxideThickness. Internal oxide leakage uses
+R=rhoOxide*oxideThickness/effectiveArea. The actual compiler puts this resistor
+behind series ESR/inductance across the internal main field. Effective conducting
+phase resistance uses rho*tortuosity*transportLength/(conductingFraction*transport
+crossSection); aluminium adds a one-end uniformly charged anode collector estimate
+Rstrip/3. Contact/return resistance is an explicit total. Polymer and conventional
+tantalum examples differ through retained conducting-phase inputs, not just color.
+Oxide coating-volume, package fit and uniform transport RC guards refuse invalid
+configurations. Declared/input frequency intervals propagate to C/ESR/leakage;
+the default low-frequency ceiling is an approximation interval, not bandwidth
+qualification. No transient spectral qualification is inferred from a step run.
+
+Shared SI construction drives a cutaway scene and drawing, axial/radial/carrier
+orientation, separated foil endpoints and contact routing. Foil contacts remain
+thin until clear of the active axial face before external thick leads begin.
+Both anode oxide faces are represented; conducting separators leave those oxide
+coatings space. Pellet anode and return-coat contacts remain distinct. Body/cell
+orientation and terminal pitch retain the existing insertion/seating contract.
+
+The physical editor reviews effective geometry/material inputs and independent
+lead/shunt-capacitance/absorption branches. It exposes imposed voltage, charge,
+field energy, oxide-field proxy, internal leakage, conditional AC losses and
+independent one-setting design perturbations with CSV exports. AC capacitive and
+internal leakage currents combine in quadrature; independent absorption and
+terminal-shunt currents are not smuggled into the preview. An additional isolated
+main-C/oxide-R analytic relaxation table uses tau=epsilon0*epsilonR*rhoOxide;
+its voltage/energy decay explicitly excludes external loads, ESR redistribution
+and absorption, and is not a connected-network energy balance or life prediction.
+
+Accepted endpoint inspection separately checks main, series and internal leakage
+branch identity/orientation/time, geometry-owned C/ESR/leakage, internal topology,
+field energy, V=IR and dissipation. Main and ESR currents remain independent;
+undetermined main current/power remains unavailable. Reverse voltage is flagged
+as an observed model-limit warning, not validated reverse operation, formation or
+simulated damage. Compatibility with current inputs is not proof of their prior
+trajectory or of integrated connected-network energy closure.
+
+No temperature dependence, self-heating, electrolyte drying/depletion, formation,
+surge/breakdown, reverse safety, ripple/current rating, lifetime, manufacturer
+calibration or certified mechanical drawing is established. Supercapacitors and
+remaining physical inductor/diode extraction are not declared complete here.
+OxideCapacitorTests authored/registered for owner execution, including geometry,
+C/R/leakage relations, transport/material guards, strict persistence, conditional
+relaxation and synthetic accepted endpoint cases. No executable tests, builds,
+CI or tools/static_checks.py run; source scans are not runtime evidence.

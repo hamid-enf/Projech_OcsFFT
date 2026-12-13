@@ -439,6 +439,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            var oxide=footprint==null?null:ConfiguredOxideCapacitor(c,footprint);
+            if(oxide!=null) mesh=OxidePackageBody(place,oxide);
             var layered=footprint==null?null:ConfiguredLayeredCapacitor(c,footprint);
             if(layered!=null) mesh=LayeredPackageBody(place,layered);
             var filmRoll=footprint==null?null:ConfiguredFilmRoll(c,footprint);

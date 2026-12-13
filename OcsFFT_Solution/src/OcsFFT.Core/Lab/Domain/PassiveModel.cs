@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public WoundInductorModel Winding { get; }
         public FilmRollModel FilmRoll { get; }
         public LayeredCapacitorModel Layered { get; }
+        public OxideCapacitorModel Oxide { get; }
         public ResistorThermalModel Thermal { get; }
         public PassiveTemperatureModel Temperature { get; }
         public NonlinearStorageModel NonlinearStorage { get; }
@@ -23,7 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null,LayeredCapacitorModel layered=null)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null,LayeredCapacitorModel layered=null,OxideCapacitorModel oxide=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -43,6 +44,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(layered!=null&&(ideal||kind!=ElementKind.Capacitor||tuning!=null||winding!=null||filmRoll!=null))
                 throw new ArgumentException("Layered capacitor needs one compatible physical geometry owner.");
             layered?.RequireMaterial(temperature,nonlinearStorage);
+            if(oxide!=null&&(ideal||kind!=ElementKind.Capacitor||layered!=null||filmRoll!=null||tuning!=null||winding!=null||temperature!=null||nonlinearStorage!=null||!leakageAcrossPrimary))
+                throw new ArgumentException("Oxide construction owns linear reference C/ESR and internal leakage without a second geometry/material law.");
+            Oxide=oxide;
             Layered=layered;
             FilmRoll=filmRoll;
             Winding=winding;
@@ -65,6 +69,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             filmRoll?.RequireResistance(this["seriesR"]);
             layered?.RequireResistance(this["seriesR"]);
+            oxide?.RequireResistance(this["seriesR"]);
+            oxide?.RequireLeakage(this["parallelR"]);
             winding?.RequireResistance(this["seriesR"]);
             if(tuning?.Law==MechanicalTuningKind.InsertedCoreInductor)
                 tuning.RequireWindingResistance(this["seriesR"]);

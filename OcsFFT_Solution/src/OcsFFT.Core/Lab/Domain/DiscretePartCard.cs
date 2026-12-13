@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             PhysicalWinding(template,value);
             PhysicalFilmRoll(template,value);
             PhysicalLayeredCapacitor(template,value);
+            PhysicalOxideCapacitor(template,value);
             if(value.Junction?.Rgb!=null) Rgb(value);
             else if(template.IsDiode) Junction(value,family);
             if(value.Junction?.Pin!=null)
