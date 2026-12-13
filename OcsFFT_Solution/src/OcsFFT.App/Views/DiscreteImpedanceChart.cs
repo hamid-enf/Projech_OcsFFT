@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.App.Views
                 _status.Text="۶۵ نقطه از مدار معادل اسمی؛ روی یک نقطه کلیک کنید. بدون درون‌یابی، بایاس یا محاسبهٔ حرارتی.";
                 Draw();
             }
-            catch(ArgumentException ex) { _status.Text=ex.Message; }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { _status.Text=ex.Message; }
         }
         private void Draw()
         {

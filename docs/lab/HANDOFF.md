@@ -3406,3 +3406,8 @@ See DISCRETE_LIBRARY.md schema38 section for exact approximation boundaries.
 This remains a capacity checkpoint, not readiness or all-family completion.
 Manufacturer datasheet/mechanical qualification and remaining non-roll family
 physical extraction still need work; no new manufacturer-calibrated claim.
+
+Post-checkpoint source review also found that the generic impedance chart caught
+argument errors but not explicit model-boundary refusals. It now displays those
+refusals instead of allowing an out-of-band roll/winding request to escape the
+UI handler. No automatic frequency clamp or fabricated samples were introduced.
