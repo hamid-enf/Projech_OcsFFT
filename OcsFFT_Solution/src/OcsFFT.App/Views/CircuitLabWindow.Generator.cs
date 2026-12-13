@@ -74,13 +74,23 @@ namespace Enf.OcsFFT.App.Views
             {
                 var settings=ReadGeneratorSettings();
                 if(settings.BondNegative&&_graph.Ground==null) throw new ArgumentException("Create a circuit ground before bonding an output.");
+                if(_runtimeSession!=null&&(_runtimeSession.State==SimulationRunState.Running||_runtimeSession.State==SimulationRunState.Paused))
+                {
+                    var candidate=_generator.Clone(); candidate.Channel(GeneratorChannelNumber).Configure(settings);
+                    _runtimeSession.QueueGeneratorEdit(candidate);
+                    GeneratorRunNote.Text="Queued for the next accepted physical step · clock and storage preserved · source law uses absolute physical time.";
+                    StatusLine.Text=GeneratorRunNote.Text;
+                    return;
+                }
                 _generator.Channel(GeneratorChannelNumber).Configure(settings);
-                GeneratorChanged("CH "+GeneratorChannelNumber+" generator settings applied. Run restarts all channels at a common t=0.");
+                GeneratorChanged("CH "+GeneratorChannelNumber+" settings applied to stopped circuit.");
             }
             catch(ArgumentException ex) { LabLogException(ex); GeneratorRunNote.Text=ex.Message; StatusLine.Text=ex.Message; }
         }
         private void OnApplyAndRunGenerator(object sender,RoutedEventArgs e)
         {
+            if(_runtimeSession!=null&&(_runtimeSession.State==SimulationRunState.Running||_runtimeSession.State==SimulationRunState.Paused))
+            { OnApplyGenerator(sender,e); return; }
             LabLogOperation();
             try
             {
@@ -113,10 +123,10 @@ namespace Enf.OcsFFT.App.Views
         { _generatorTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }
         private void ArmGeneratorTip(int number,bool positive)
         {
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
             CancelSupplyAttachment();
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs()); CancelWireToolPath(); _wireBendEditMode=false;
-            GeneratorEditorPanel.Visibility=Visibility.Collapsed;
+            if(WorkspaceDockPin.IsChecked!=true) GeneratorEditorPanel.Visibility=Visibility.Collapsed;
             CancelScopeAttachment();
             _generatorTipChannel=number; _generatorTipPositive=positive;
             InstrumentAttachText.Text="GEN CH "+number+(positive?" +":" −")+": click a free hole on any board, or drag the tip there. Esc cancels without unplugging.";
@@ -180,7 +190,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void OnRunGenerator(object sender,RoutedEventArgs e)
         { LabLogOperation();
-            RuntimeStepBox.Text=GeneratorStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
+            RuntimeEngineStepBox.Text=GeneratorStepBox.Text; RuntimeEngineStepUnit.SelectedIndex=0;
             RuntimeDurationBox.Text=GeneratorDurationBox.Text; RuntimeDurationUnit.SelectedIndex=0;
             GeneratorRunNote.Text="Running on the workbench clock. Pause/Stop and elapsed time are in the top transport; this button no longer starts an independent batch.";
             OnRuntimePlay(sender,e);

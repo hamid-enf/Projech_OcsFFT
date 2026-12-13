@@ -1715,3 +1715,56 @@ out/definite-assignment source scans completed across 1323 files; whitespace
 check passed. Owner results above are the latest runtime evidence, not a pass
 claim for these changes. The overall 10,000-useful-line floor and broader exit
 conditions remain unmet.
+
+## Owner evidence and playback-clock architecture checkpoint
+
+Owner reported 5727 passed / 0 failed for Circuit Laboratory (80/369 core cases
+ran, 289 core + 7 external skipped). This evidence precedes this checkpoint.
+
+Contract changes:
+- Toolbar Playback interval and intervals/wall-second now determine requested
+  playback speed. Example: 1 microsecond x 1 interval/wall-second requests one
+  physical microsecond per wall second. Displayed accepted clock uses the chosen
+  unit. It is NOT the integration interval.
+- Separate Engine max field defaults to 1 ns. Source/receiver/thermal constraints
+  can refine it. This is an integration ceiling, not an accuracy guarantee or an
+  RF validity extension. Existing 100 kHz lumped-breadboard source guard remains.
+  One second at 1 ns costs one billion accepted solves; real-time completion is
+  NOT promised. A finer engine can greatly reduce the retained scope time span.
+- Worker uses up to 20 ms per dispatch, with an approximate 33 ms presentation
+  cadence, rather than one tiny batch every 100 ms. It still executes every
+  physical integration step. Target, accepted time, backlog, actual step are
+  distinct; the display never advances to an unsolved target.
+- Roll negative x coordinates mean history before newest accepted sample (zero),
+  not a backward-running physical clock. Partial-history status is explicit.
+- Generator waveform/frequency/amplitude Apply on a running/paused session queues
+  a source-law snapshot for the next accepted step. C/L/thermal state and time
+  survive; a refined clock starts a new time-grid segment without resetting time.
+  Cancellation retains the pending command. Law evaluation uses absolute physical
+  time; no phase-continuity synthesis is claimed for arbitrary frequency edits.
+  Connections, enable state, output resistance/capacitance and bonds cannot change
+  in this live-edit path; they are explicitly refused without stopping the run.
+  Dedicated all-outputs-off commands remain available. Apply+run delegates to the
+  live path when a session already exists. Export labels latest-law provenance
+  rather than claiming a full source-edit event replay.
+- Generator Apply is available at the top of its panel and in the fixed dock
+  header, so it need not be reached by scrolling to the bottom.
+- Pin prevents selection/background-click auto-hide. It pins the CURRENT dock;
+  it does not implement multiple simultaneous dock contents. Explicit minimize
+  still works. Arming leads does not blank the pinned editor.
+- Shared-return confirmation is shorter, retains default Cancel/No, and still
+  warns before a physical join. Isolated-pair attachment instructions no longer
+  incorrectly describe all returns as shared.
+
+Registered BenchPlaybackClockTests exercises unit/rate separation, invalid
+intervals, a queued square-wave change, cancellation, history/clock retention,
+refused topology edits and worker target bounds. NOT executed by the agent.
+Source syntax/XML parse and member/definite-assignment scans only; 1325 C# files.
+No build, CI, executable test, or static_checks.py was run.
+
+Remaining architectural work is substantial: measured throughput and UI evidence,
+long-window multi-resolution scope retention without aliasing, source-edit event
+replay, more extensive live-edit/phase tests, simultaneous pinned instruments,
+linear factorization reuse/validated acceleration, physical error-controlled
+integration and the original full scope/production-line floor. This checkpoint
+is NOT a claim of a real-time billion-step engine or completion of both exits.

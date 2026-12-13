@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.App.Views
         private ScrollViewer _wireEditorHost;
         private void ShowInstrumentLeadSelection(string identity)
         {
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
             _selectedJumperId=null;
             InlineWireEditor.Visibility=Visibility.Collapsed;
             CompactWireSelection.Visibility=Visibility.Collapsed;
@@ -17,14 +17,14 @@ namespace Enf.OcsFFT.App.Views
         private void DismissWorkbenchPanels()
         {
             CancelScopeAttachment(); CancelGeneratorAttachment(); CancelSupplyAttachment();
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
-            HideStudioPanel();
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) HideStudioPanel();
             InlineWireEditor.Visibility=Visibility.Collapsed;
             CompactWireSelection.Visibility=Visibility.Collapsed;
             _selectedJumperId=null; _selectedBenchInstrument=null;
             _lastPicked=default(Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId);
             _lastPin=default(Enf.OcsFFT.Core.Lab.Domain.PinId);
-            SelectionLine.Text="No selection · panels minimized. Select an instrument body to reopen its controls.";
+            SelectionLine.Text=WorkspaceDockPin.IsChecked==true?"No selection · pinned panel retained.":"No selection · panels minimized. Select an instrument body to reopen its controls.";
             LabViewport.Focus();
         }
         private void OnEditSelectedWire(object sender,RoutedEventArgs e)

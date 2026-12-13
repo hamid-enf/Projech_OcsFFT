@@ -106,13 +106,13 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation(); ArmSupplyTip(SupplyChannelNumber,(sender as Button)?.Tag as string=="p"); }
         private void ArmSupplyTip(int channel,bool positive)
         {
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs());
             CancelWireToolPath(); _wireBendEditMode=false;
             if(WireBendEditButton!=null)
             { WireBendEditButton.Content="Edit path bends"; WireBendEditButton.Background=SystemColors.ControlBrush; }
             CancelGeneratorAttachment();
-            SupplyEditorPanel.Visibility=Visibility.Collapsed;
+            if(WorkspaceDockPin.IsChecked!=true) SupplyEditorPanel.Visibility=Visibility.Collapsed;
             CancelScopeAttachment();
             _supplyTipChannel=channel; _supplyTipPositive=positive;
             SelectionLine.Text="CH "+channel+(positive?" +":" −")+": click a free hole on any breadboard. Esc cancels; existing tip stays connected until a valid new hole is accepted.";

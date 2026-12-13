@@ -127,7 +127,7 @@ namespace Enf.OcsFFT.App.Views
         {
             // Wire selection never needs a side panel, including a panel left
             // open by a previously selected instrument.
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
             CompactWireSelection.Visibility=Visibility.Collapsed;
             InlineWireEditor.Visibility=Visibility.Collapsed;
             foreach (BreadboardJumper wire in _breadboards.Jumpers)

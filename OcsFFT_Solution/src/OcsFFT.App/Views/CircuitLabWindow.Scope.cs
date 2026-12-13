@@ -125,7 +125,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation();
             if(!ApplyScopeSettings()) return;
             _scope.SetHold(false);
-            RuntimeStepBox.Text=ScopeStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
+            RuntimeEngineStepBox.Text=ScopeStepBox.Text; RuntimeEngineStepUnit.SelectedIndex=0;
             RuntimeDurationBox.Text=(20*_scope.Settings.SecondsPerDivision).ToString("G9",CultureInfo.InvariantCulture); RuntimeDurationUnit.SelectedIndex=0;
             ScopeStatusText.Text="Acquiring the shared clock trajectory; connected channels load the same circuit.";
             OnRuntimePlay(sender,e);
@@ -244,11 +244,11 @@ namespace Enf.OcsFFT.App.Views
         { _scopeTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }
         private void ArmScopeTip(int channel,bool signal)
         {
-            OnHideWorkspaceDock(this,new RoutedEventArgs());
+            if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());
             CancelSupplyAttachment(); CancelGeneratorAttachment();
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs()); CancelWireToolPath(); _wireBendEditMode=false;
-            ScopePanel.Visibility=Visibility.Collapsed; _scopeTipChannel=channel; _scopeTipIsSignal=signal;
-            InstrumentAttachText.Text="SCOPE CH "+channel+(signal?" TIP":" COMMON GROUND")+": click a free hole or drag here. All ground clips share one common; Esc cancels.";
+            if(WorkspaceDockPin.IsChecked!=true) ScopePanel.Visibility=Visibility.Collapsed; _scopeTipChannel=channel; _scopeTipIsSignal=signal;
+            InstrumentAttachText.Text="SCOPE CH "+channel+(signal?" TIP":(_scope.InputTopology==ScopeInputTopology.SharedCommon?" SHARED RETURN":" ISOLATED PAIR RETURN"))+": click a free hole or drag here. Esc cancels.";
             InstrumentAttachBanner.Visibility=Visibility.Visible; SelectionLine.Text=InstrumentAttachText.Text; LabViewport.Focus();
         }
         private void OnArmScopeTip(object sender,RoutedEventArgs e) { LabLogOperation(); ArmScopeTip(ScopeChannelNumber,((Button)sender).Tag as string=="p"); }
@@ -300,8 +300,8 @@ namespace Enf.OcsFFT.App.Views
             }
             if(!valid) { SelectionLine.Text="Occupied scope destination; choose a free hole on the strip."; return; }
             if(!_scopeTipIsSignal&&_scope.WouldJoinReturns(hole,_scopeTipChannel,_breadboards)
-                &&MessageBox.Show(this,"This conventional scope has electrically COMMON return clips. Yes physically joins this return to the other scope returns; it does NOT isolate CH2. For an isolated circuit, choose No and do not attach this shared return. A separate differential/isolated-input instrument would be required. Intentionally join these nodes?",
-                    "Scope common-ground connection",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                &&MessageBox.Show(this,"CH "+_scopeTipChannel+" return will be electrically connected to the other return clips. Different circuit nodes may be shorted. Connect anyway?\n\nFor independent returns, cancel and select the ideal isolated-pair instrument.",
+                    "Connect shared return?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
             var c=_scope.Channel(_scopeTipChannel); var previous=_scopeTipIsSignal?c.Tip:c.Ground;
             c.Attach(_scopeTipIsSignal,hole);
             try { ScopeContactChanged("Scope contact attached to "+hole); CancelScopeAttachment(); }

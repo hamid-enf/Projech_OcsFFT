@@ -66,12 +66,15 @@
                     <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
                     <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
                     <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
-                    <TextBlock Text="Maximum step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="1" Width="65" />
+                    <TextBlock Text="Playback interval " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="1" Width="65" />
                     <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="0" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <CheckBox x:Name="RuntimeRecordMode" Content="Timed record" IsChecked="False" VerticalAlignment="Center" ToolTip="Unchecked: continuous Play with bounded rolling history. Checked: stop after record duration." Margin="8,0,4,0" />
                     <TextBlock Text=" Record duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeDurationUnit" SelectedIndex="1" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
-                    <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Requested pacing only; numerical timestep is independent. CPU limits can slow simulation, never skip physics steps." />
+                    <TextBlock Text="  Engine max " VerticalAlignment="Center" />
+                    <TextBox x:Name="RuntimeEngineStepBox" Text="1" Width="60" ToolTip="Independent internal integration ceiling. 1 ns does not imply real-time execution or calibrated GHz circuit physics." />
+                    <ComboBox x:Name="RuntimeEngineStepUnit" SelectedIndex="3" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
+                    <TextBlock Text="  Intervals / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Playback interval × this rate = requested physical seconds per wall second. Internal engine step is independent; slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · initial state: DC equilibrium" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
@@ -360,7 +363,7 @@
                                     MinHeight="30" Margin="0,0,0,8"
                                     Click="OnDisconnectSelectedPin" />
                             <Separator Margin="0,0,0,8" />
-                            <TextBlock Text="Or assign a terminal to an existing logical net:" 
+                            <TextBlock Text="Or assign a terminal to an existing logical net:"
                                        Style="{StaticResource LabHint}" Margin="0,0,0,6" />
                             <ComboBox x:Name="NetChoiceCombo" Margin="0,0,0,8" />
                             <Button Content="Assign selected pin to net" MinHeight="32"
@@ -909,6 +912,7 @@
                                 <Style TargetType="Expander" BasedOn="{StaticResource BenchExpander}" />
                             </ScrollViewer.Resources>
                             <Border Style="{StaticResource BenchPanel}"><StackPanel>
+                                <Button Content="Apply selected output · keep running" Click="OnApplyGenerator" Margin="0,0,0,10" ToolTip="Waveform edits are queued at an accepted step. Topology changes require a stopped run." />
                                 <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Content="✕" Width="38" Click="OnCloseGeneratorEditor" />
                                     <StackPanel><TextBlock Text="SIGNAL GENERATOR" FontSize="19" FontWeight="SemiBold" /><TextBlock Text="4 FLOATING OUTPUT PAIRS · ABSOLUTE SIMULATION TIME" Foreground="#55D9D0" FontSize="10" Margin="0,4" /></StackPanel>
                                 </DockPanel>
@@ -965,7 +969,7 @@
                                 <TextBlock Text="Ideal waveforms up to 10 MHz for mathematical preview. Circuit runs limited to ≤100 kHz, with timestep/size guards; no distributed RF model, jitter, DAC quantization or calibrated source bandwidth. AM/FM: sine carrier only. Sweeps stop at final frequency; bursts return to offset. No external trigger/FSK/PM/PWM model. Optional source noise and output capacitance are real solver inputs. PSU and generator run together on the shared clock with quasi-static CV/CC protection, not hardware control-loop dynamics." Style="{StaticResource LabHint}" />
                                     </StackPanel></TabItem>
                                 </TabControl>
-                                <Button Content="Apply selected output (no run)" Click="OnApplyGenerator" Margin="0,10,0,0" />
+
                             </StackPanel></Border>
                         </ScrollViewer>
                         <ScrollViewer x:Name="SupplyEditorPanel" Visibility="Collapsed" Width="330"
@@ -1198,6 +1202,10 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                 <DockPanel Margin="10,8">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="Apply output" Click="OnApplyGenerator" Padding="10,3" Margin="0,0,8,0" ToolTip="Apply selected generator output without scrolling">
+                                            <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsVisible, ElementName=GeneratorEditorPanel}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                                        </Button>
+                                        <CheckBox x:Name="WorkspaceDockPin" Content="Pin" ToolTip="Keep this panel open when selecting wires or empty space" VerticalAlignment="Center" Margin="0,0,8,0" />
                                         <Button Content="↗" ToolTip="Float / dock panel" Click="OnFloatWorkspaceDock" Width="28" />
                                         <Button Content="□" ToolTip="Expand / restore panel" Click="OnMaximizeWorkspaceDock" Width="28" Margin="3,0" />
                                         <Button Content="—" ToolTip="Auto-hide panel" Click="OnHideWorkspaceDock" Width="28" />

@@ -20,10 +20,12 @@ namespace Enf.OcsFFT.App.Views
         private bool _runtimeBusy,_runtimePaused,_runtimeStepSource;
         private int _runtimeEpoch,_runtimeBatch=16;
         private double _runtimeRate,_runtimeRequested,_runtimeLastWall;
+        private double _runtimeDisplayUnit=1;
+        private string _runtimeDisplaySymbol="s";
         private string _runtimeClockDetail="";
         private void InitializeRuntimeTransport()
         {
-            _runtimeTimer=new DispatcherTimer(DispatcherPriority.Background) {Interval=TimeSpan.FromMilliseconds(100)};
+            _runtimeTimer=new DispatcherTimer(DispatcherPriority.Background) {Interval=TimeSpan.FromMilliseconds(33)};
             _runtimeTimer.Tick+=OnRuntimeTick;
             Closed+=(s,e)=> { InvalidateRuntime("Window closed"); if(_floatingWorkspaceDock!=null) _floatingWorkspaceDock.Close(); };
         }
@@ -54,14 +56,19 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 bool continuous=RuntimeRecordMode.IsChecked!=true;
-                double step=RuntimeSeconds(RuntimeStepBox.Text,RuntimeStepUnit.SelectedIndex);
+                double presentationInterval=RuntimeSeconds(RuntimeStepBox.Text,RuntimeStepUnit.SelectedIndex);
+                _runtimeDisplayUnit=Math.Pow(10,-3*Math.Max(0,RuntimeStepUnit.SelectedIndex));
+                _runtimeDisplaySymbol=new[]{"s","ms","µs","ns","ps","fs"}[Math.Max(0,Math.Min(5,RuntimeStepUnit.SelectedIndex))];
+                double step=RuntimeSeconds(RuntimeEngineStepBox.Text,RuntimeEngineStepUnit.SelectedIndex);
                 double duration=RuntimeSeconds(RuntimeDurationBox.Text,RuntimeDurationUnit.SelectedIndex);
                 double rate=RuntimeNumber(RuntimeRateBox.Text),ambient=RuntimeNumber(RuntimeAmbientBox.Text);
                 if(step<=0||duration<=0||rate<=0||ambient<=-273.15||ambient>2000) throw new ArgumentException("Positive step, duration, pacing and ambient above absolute zero (up to 2000 °C) are required.");
+                var playback=new BenchPlaybackClock(presentationInterval,rate);
+                rate=playback.PhysicalSecondsPerWallSecond;
                 var clock=BenchClockSelection.Resolve(step,_generator,_dcSupply,_scope,_resistorThermalBindings);
                 step=clock.InternalStepSeconds;
                 _runtimeClockDetail=clock.Description;
-                if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds==step
+                if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds<=step
                     &&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
@@ -140,13 +147,15 @@ namespace Enf.OcsFFT.App.Views
             _runtimeBusy=true;
             try
             {
-                var run=await Task.Run(()=> { session.Advance(count,token); return session.Snapshot(); });
+                double target=_runtimeRequested;
+                var run=await Task.Run(()=> { BenchWorkerSlice.AdvanceUntil(session,target,.020,token); return session.Snapshot(); });
                 if(epoch!=_runtimeEpoch) return;
                 if(_runtimePaused) session.Pause();
-                RuntimeClockText.Text=session.State.ToString().ToUpperInvariant()+" · t = "+session.Time.ToString("G9",CultureInfo.InvariantCulture)+" s"
+                RuntimeClockText.Text=session.State.ToString().ToUpperInvariant()+" · t = "+BenchPlaybackClock.FormatTime(session.Time,_runtimeDisplayUnit,_runtimeDisplaySymbol)
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"
-                    +(_runtimeRequested-session.Time>session.StepSeconds*_runtimeBatch?" · CPU limited (no skipped steps)":"")
-                    +" · "+_runtimeClockDetail;
+                    +" · behind "+BenchPlaybackClock.FormatTime(Math.Max(0,_runtimeRequested-session.Time),_runtimeDisplayUnit,_runtimeDisplaySymbol)
+                    +(_runtimeRequested-session.Time>Math.Max(session.StepSeconds*2,_runtimeRate*.1)?" · slower than requested playback; physics steps NOT skipped":"")
+                    +" · actual engine step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)+" s · "+_runtimeClockDetail;
                 if(session.State==SimulationRunState.Faulted) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Error,"runtime.fault","time="+session.Time+" steps="+session.AcceptedSteps+" detail="+session.FailureDetail); _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.complete","time="+session.Time+" steps="+session.AcceptedSteps); _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }

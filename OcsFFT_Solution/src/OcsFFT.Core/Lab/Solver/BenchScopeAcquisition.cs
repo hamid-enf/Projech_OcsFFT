@@ -262,6 +262,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
                 :"SIMULATED · AUTO / no edge · frame held";
             if(rolling) status+=" · LIVE window "+window.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s · "+time.Length+" accepted samples";
+            if(rolling&&window<nominalWindow*(1-1e-8)) status+=" · PARTIAL HISTORY: requested "+nominalWindow.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s; no older samples invented";
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
                 if(c.Settings.ReceiverBandwidthHz>0) status+=" · CH"+c.Number+" one-pole BW "+c.Settings.ReceiverBandwidthHz.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" Hz";

@@ -20,7 +20,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly Dictionary<ComponentInstanceId,Queue<double>> _records=new Dictionary<ComponentInstanceId,Queue<double>>();
         private readonly int _capacity;
         private readonly BenchOscilloscope _scope;
-        private readonly GeneratorTimeline _sourceTimeline;
+        private GeneratorTimeline _sourceTimeline;
+        private readonly object _generatorEditLock=new object();
+        private SignalGenerator _pendingGenerator;
+        private double _pendingGeneratorStep;
+        private double _stepOrigin;
+        private long _stepOriginTicks;
         private Dictionary<int,ScopeReceiverState> _receiverStates=new Dictionary<int,ScopeReceiverState>();
         private readonly Dictionary<int,Queue<double>> _receiverRecords=new Dictionary<int,Queue<double>>();
         private long _ticks;
@@ -35,6 +40,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private int _supplyOffRequested,_generatorOffRequested;
         private bool _generatorOutputsOff;
         private SignalGenerator _generator;
+        /// <summary>Only constitutive source-law edits are live. Topology and
+        /// storage changes require recompilation; refusing them preserves the
+        /// accepted trajectory. The physical clock and C/L histories never reset.</summary>
+        public void QueueGeneratorEdit(SignalGenerator candidate)
+        {
+            if(candidate==null||_generator==null) throw new ArgumentException("No generator is attached to this session.");
+            var copy=candidate.Clone(); double maximum=StepSeconds;
+            foreach(var channel in copy.Channels)
+            {
+                var old=_generator.Channel(channel.Number); var a=old.Settings; var b=channel.Settings;
+                if(!Nullable.Equals(old.Positive,channel.Positive)||!Nullable.Equals(old.Negative,channel.Negative)
+                    ||a.Enabled!=b.Enabled||a.BondNegative!=b.BondNegative||a.OutputResistance!=b.OutputResistance||a.OutputCapacitanceFarads!=b.OutputCapacitanceFarads)
+                    throw new ArgumentException("Live Apply preserves connections, enable state, output impedance, capacitance and bonds. Stop before changing those settings.");
+                if(channel.Connected&&b.Enabled)
+                {
+                    if(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)>100000)
+                        throw new ArgumentException("Live breadboard source is limited to 100 kHz; nanosecond steps do not supply RF model validity.");
+                    maximum=Math.Min(maximum,b.MaximumStepSeconds());
+                    foreach(var element in _elements) if(element!=null) { element.CheckRange(b.MinimumFrequencyHz); element.CheckRange(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
+                    foreach(var binding in _storage) { binding.Model.CheckFrequency(b.MinimumFrequencyHz); binding.Model.CheckFrequency(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
+                }
+            }
+            lock(_generatorEditLock) { _pendingGenerator=copy; _pendingGeneratorStep=maximum; }
+        }
         public void QueueAllGeneratorOutputsOff() { Interlocked.Exchange(ref _generatorOffRequested,1); }
         public SignalGenerator GeneratorSnapshot() { return _generator?.Clone(); }
         /// <summary>Thread-safe front-panel command, applied at the next
@@ -51,7 +80,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public string FailureDetail { get; private set; }="";
         public CircuitReferenceDomains ReferenceDomains { get; private set; }
         public double Time { get; private set; }
-        public double StepSeconds { get; }
+        public double StepSeconds { get; private set; }
         public double EndSeconds { get; }
         public bool IsContinuous { get; }
         public IntegrationMethod Method { get; }
@@ -152,13 +181,23 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int advanced=0;
             while(advanced<budget&&State==SimulationRunState.Running&&!cancellation.IsCancellationRequested)
             {
-                double scheduled=(_ticks+1)*StepSeconds;
+                SignalGenerator edit; double candidateStep;
+                lock(_generatorEditLock) { edit=_pendingGenerator; candidateStep=edit==null?StepSeconds:_pendingGeneratorStep; }
+                double scheduled=edit==null?_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds:Time+candidateStep;
                 double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled),h=next-Time;
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
                 {
                     bool generatorSwitchOff=Volatile.Read(ref _generatorOffRequested)!=0;
-                    var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,next));
+                    var candidateDrives=_drives; GeneratorTimeline candidateTimeline=null;
+                    if(edit!=null)
+                    {
+                        candidateTimeline=new GeneratorTimeline(edit);
+                        candidateDrives=new Dictionary<ComponentInstanceId,Func<double,double>>(_drives);
+                        foreach(var channel in edit.Channels) if(channel.Connected&&channel.Settings.Enabled)
+                            candidateDrives[GeneratorNetwork.SourceOwner(channel.Number)]=candidateTimeline.Drive(channel.Number);
+                    }
+                    var live=AtTemperature(TransientSolver.AtTime(_elements,candidateDrives,next));
                     if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(live);
                     var candidateSupply=_supply==null?null:_supply.Clone();
                     bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
@@ -201,6 +240,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
+                    if(edit!=null)
+                    {
+                        _generator=edit; _sourceTimeline=candidateTimeline; _generatorOutputsOff=false;
+                        _drives.Clear(); foreach(var pair in candidateDrives) _drives.Add(pair.Key,pair.Value);
+                        StepSeconds=candidateStep; _stepOrigin=Time; _stepOriginTicks=_ticks;
+                        lock(_generatorEditLock) { if(ReferenceEquals(edit,_pendingGenerator)) _pendingGenerator=null; }
+                    }
                     _temperatures=nextTemperatures; _receiverStates=nextReceivers;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
