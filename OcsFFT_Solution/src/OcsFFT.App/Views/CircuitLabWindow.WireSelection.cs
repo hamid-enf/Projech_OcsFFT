@@ -24,6 +24,7 @@ namespace Enf.OcsFFT.App.Views
             _selectedJumperId=null; _selectedBenchInstrument=null;
             _lastPicked=default(Enf.OcsFFT.Core.Lab.Domain.ComponentInstanceId);
             _lastPin=default(Enf.OcsFFT.Core.Lab.Domain.PinId);
+            RefreshElectricalSelectionReadout();
             SelectionLine.Text=WorkspaceDockPin.IsChecked==true?"No selection · pinned panel retained.":"No selection · panels minimized. Select an instrument body to reopen its controls.";
             LabViewport.Focus();
         }

@@ -334,6 +334,7 @@ namespace Enf.OcsFFT.App.Views
         private void SelectScopeHit(string identity)
         {
             _selectedBenchInstrument="$scope";
+            SetElectricalInstrumentSelection(identity);
             var parts=identity.Split(':');
             if(parts.Length==1||parts.Length==3&&parts[1]=="edit") OnOpenScope(this,new RoutedEventArgs());
             else ShowInstrumentLeadSelection(identity);

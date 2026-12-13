@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.App.Dialogs
         {
             InitializeComponent();
             _config = config;
+            InitializeElectricalGraphicsPreferences();
             _hardware = HardwareCapabilities.Detect();
 
             _suppress = true;
@@ -183,6 +184,7 @@ namespace Enf.OcsFFT.App.Dialogs
         private void OnOk(object sender, RoutedEventArgs e)
         {
             if (_suppress) return;
+            if(!ValidateElectricalGraphicsPreferences()) return;
 
             // Repair-not-reject: bad numbers fall back to the previous value.
             _config.EnfBoard.DataTransport = DataTransportCombo.SelectedIndex == 1
@@ -210,6 +212,7 @@ namespace Enf.OcsFFT.App.Dialogs
             _config.Appearance.Theme = newTheme;
             _config.Appearance.FontSize = ParseDouble(FontBox.Text, _config.Appearance.FontSize, 8, 40);
             _config.Appearance.TouchMode = TouchCheck.IsChecked == true;
+            ApplyElectricalGraphicsPreferences();
 
             _config.Performance.Tier = SelectedTier();
             _config.Performance.SoftwareRender = SoftwareRenderCheck.IsChecked == true;

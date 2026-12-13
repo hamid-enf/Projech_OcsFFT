@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private void UpdatePartObservations(TransientResult run)
         {
+            PublishElectricalVisualFrame(run);
             var messages=new StringBuilder();
             foreach(var diode in _diodes)
             {
@@ -31,6 +32,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void UpdatePartObservations(OperatingPointResult op)
         {
+            ResetElectricalVisualFrame("DC operating point has no accepted transient animation clock");
             if(op==null||!op.Ok) { PartOperatingText.Text=""; return; }
             var messages=new StringBuilder();
             foreach(var diode in _diodes)

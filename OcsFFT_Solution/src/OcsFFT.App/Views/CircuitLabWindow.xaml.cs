@@ -140,9 +140,11 @@ namespace Enf.OcsFFT.App.Views
                 _cableShapeCancellation?.Cancel(); _cableShapeCsv=null;
                 InvalidateAuthoredBendPreparation();
                 CableRoutingNote.Text=count+" raised-route fallback(s) · "+_scene.CableClearanceWarnings+" cable-envelope proximity witness(es)"+(_scene.CableClearanceIncomplete?" · CHECK INCOMPLETE":"")+". Open Cable clearance report for locations; geometry warnings do not establish an electrical short or electrical safety.";
+                RefreshElectricalSelectionReadout();
                 CableRoutingNote.Visibility=count>0||_scene.CableClearanceWarnings>0||_scene.CableClearanceIncomplete?Visibility.Visible:Visibility.Collapsed;
             };
             InitializeWorkbenchAppearance();
+            InitializeElectricalVisualPreferences();
             _scene.FitWorkbench();
 
             foreach (ProbeLoadingMode m in Enum.GetValues(typeof(ProbeLoadingMode)))
@@ -1056,6 +1058,7 @@ namespace Enf.OcsFFT.App.Views
         /// come from the document, and anything that had to fall back is
         /// said out loud rather than substituted in silence.
         /// </summary>
+        private List<PassiveTerminalBinding> _passiveTerminalBindings=new List<PassiveTerminalBinding>();
         private List<NonlinearStorageBinding> _storageBindings=new List<NonlinearStorageBinding>();
         private List<ResistorThermalBinding> _resistorThermalBindings=new List<ResistorThermalBinding>();
         private CircuitGraph _solverGraph;
@@ -1079,7 +1082,7 @@ namespace Enf.OcsFFT.App.Views
 
             _lastOperatingPointReferenceReport=null;
             var physicalReport=new BreadboardPhysicalNetworkReport();
-            _passiveCompilationFailure=""; _resistorThermalBindings.Clear(); _storageBindings.Clear();
+            _passiveCompilationFailure=""; _resistorThermalBindings.Clear(); _storageBindings.Clear(); _passiveTerminalBindings.Clear();
             try
             {
                 _elements=CircuitBuilder.Build(_graph,_values,out report,273.15+_ambientCelsius);
@@ -1094,13 +1097,13 @@ namespace Enf.OcsFFT.App.Views
                 BenchScopeNetwork.AddElements(referencedGraph,_elements,_scope);
                 _unexpandedElements=new List<LabElement>(_elements);
                 var passiveNetwork=PassiveNetwork.Compile(referencedGraph,_elements,_values,_ambientCelsius);
-                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings; _storageBindings=passiveNetwork.StorageBindings;
+                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings; _storageBindings=passiveNetwork.StorageBindings; _passiveTerminalBindings=passiveNetwork.TerminalBindings;
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
                 LabLogException(ex);
                 _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear(); _unexpandedElements.Clear();
-                _diodes.Clear(); _resistorThermalBindings.Clear(); _storageBindings.Clear();
+                _diodes.Clear(); _resistorThermalBindings.Clear(); _storageBindings.Clear(); _passiveTerminalBindings.Clear();
                 ResultBox.Text="Network model compilation refused: "+ex.Message;
             }
             ResolveMeasurementNets();
@@ -1286,6 +1289,7 @@ namespace Enf.OcsFFT.App.Views
         /// tier the model can actually claim.</summary>
         private void ShowValue(ComponentInstanceId id)
         {
+            RefreshElectricalSelectionReadout();
             if (ValuePartLine == null) return;
             ComponentInstance part = _graph == null ? null : _graph.Component(id);
             if (part == null)

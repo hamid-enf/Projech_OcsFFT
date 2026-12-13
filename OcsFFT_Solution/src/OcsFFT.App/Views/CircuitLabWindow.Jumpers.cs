@@ -125,6 +125,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ShowJumperSettings(string id)
         {
+            RefreshElectricalSelectionReadout();
             // Wire selection never needs a side panel, including a panel left
             // open by a previously selected instrument.
             if(WorkspaceDockPin.IsChecked!=true) OnHideWorkspaceDock(this,new RoutedEventArgs());

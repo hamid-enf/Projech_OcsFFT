@@ -81,6 +81,8 @@
                     <ComboBox x:Name="RuntimeEngineStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Explicit playback speed in physical seconds per wall second. Time display units do not change this rate. Slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
+                    <TextBlock x:Name="ElectricalSelectedReadout" Text="No accepted electrical graphics frame for selection." Foreground="#FFE294" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <TextBlock x:Name="ElectricalVisualLegend" Text="Electrical overlays off · enable globally in Studio / preferences." Foreground="#BBD8E8" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <Button Content="Accepted balance (.zip)" Click="OnExportRuntimeBalance" Margin="8,0" />
                     <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
@@ -1219,6 +1221,23 @@
                                         <TextBlock Text="No camera drift or flashing. Motion pauses when hidden and follows Windows animation preferences." Foreground="#8FAABF" FontSize="10" TextWrapping="Wrap" Margin="0,4" />
                                         <Button Content="Apply studio lighting" Click="OnApplyStudioLighting" MinHeight="30" Margin="0,6,0,0" />
                                         <TextBlock x:Name="StudioMotionStatus" Foreground="#90BCC6" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource LabCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="ELECTRICAL GRAPHICS · GLOBAL PREFERENCE" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
+                                        <CheckBox x:Name="ElectricalVisualsCheck" Content="Enable voltage / current overlays globally" Checked="OnElectricalVisualMasterChanged" Unchecked="OnElectricalVisualMasterChanged" Foreground="{DynamicResource Brush.Text}" Margin="0,8,0,4" />
+                                        <CheckBox x:Name="ElectricalMotionCheck" Content="Move symbolic arrows with accepted time (off = static directions)" Foreground="{DynamicResource Brush.Text}" Margin="0,3" />
+                                        <CheckBox x:Name="ElectricalCurrentCheck" Content="Conventional-current direction arrows" Foreground="{DynamicResource Brush.Text}" Margin="0,3" />
+                                        <CheckBox x:Name="ElectricalVoltageCheck" Content="Signed terminal-voltage bars" Foreground="{DynamicResource Brush.Text}" Margin="0,3" />
+                                        <TextBlock Text="Visual magnitude references · not ratings or solver tolerances" Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" Margin="0,6,0,3" />
+                                        <WrapPanel><TextBlock Text="V reference " Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center" /><TextBox x:Name="ElectricalVoltageReferenceBox" Text="5" Width="80" /><TextBlock Text="  I reference (A) " Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center" /><TextBox x:Name="ElectricalCurrentReferenceBox" Text="0.02" Width="80" /></WrapPanel>
+                                        <Button Content="Apply global V/I mapping" Click="OnApplyElectricalVisualPreferences" Margin="0,6,0,0" />
+                                        <Button Content="Inspect selected part / wire / lead V/I…" Click="OnInspectSelectedElectricalVisual" Margin="0,4,0,0" />
+                                        <Button Content="Inspect accepted electrical graphics…" Click="OnInspectElectricalVisualFrame" Margin="0,4,0,0" />
+                                        <Button Content="Export pinned electrical graphics (.zip)" Click="OnExportElectricalVisualFrame" Margin="0,4,0,0" />
+                                        <TextBlock x:Name="ElectricalVisualSettingsStatus" Foreground="#90BCC6" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        <TextBlock Text="Accepted-time symbols only: arrows are not electron velocity or wave propagation. Warm upward bar = positive A−B; cyan downward = negative. Pause freezes; reset clears. Windows reduced motion uses static directions. Off by default; independent of decorative lighting." Foreground="{DynamicResource Brush.Text}" Opacity="0.75" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
                                     </StackPanel>
                                 </Border>
                                 <TextBlock Text="DESK / ESD MAT · 20 FINISHES"

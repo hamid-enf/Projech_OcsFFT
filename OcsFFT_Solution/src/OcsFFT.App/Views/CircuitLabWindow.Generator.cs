@@ -138,6 +138,7 @@ namespace Enf.OcsFFT.App.Views
         private void SelectGeneratorHit(string identity)
         {
             _selectedBenchInstrument="$generator";
+            SetElectricalInstrumentSelection(identity);
             var parts=identity.Split(':');
             if(parts.Length==1||parts.Length==3&&parts[1]=="edit") OnOpenGeneratorEditor(this,new RoutedEventArgs());
             else ShowInstrumentLeadSelection(identity);

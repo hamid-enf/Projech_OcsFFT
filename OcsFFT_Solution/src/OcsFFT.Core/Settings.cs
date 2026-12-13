@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Settings.cs
 // ---------------------------------------------------------------------------
 // The full application configuration tree and its (repairing) JSON
@@ -215,11 +215,19 @@ namespace Enf.OcsFFT.Core
         public double StudioAccent=.45;
         public bool StudioMotion=true;
         public bool StudioDetails=true;
+        public bool ElectricalVisualsEnabled=false;
+        public bool ElectricalMotionEnabled=true;
+        public bool ElectricalCurrentVisible=true;
+        public bool ElectricalVoltageVisible=true;
+        public double ElectricalVoltageReference=5;
+        public double ElectricalCurrentReference=.02;
         public void RepairStudio()
         {
             if(StudioLightingId!="precision"&&StudioLightingId!="warm"&&StudioLightingId!="night"&&StudioLightingId!="gallery") StudioLightingId="precision";
             StudioExposure=FiniteStudio(StudioExposure,.65,1.45,1);
             StudioAccent=FiniteStudio(StudioAccent,0,1,.45);
+            ElectricalVoltageReference=FiniteStudio(ElectricalVoltageReference,1e-9,1e9,5);
+            ElectricalCurrentReference=FiniteStudio(ElectricalCurrentReference,1e-12,1e6,.02);
         }
         private static double FiniteStudio(double value,double min,double max,double fallback)
         { return double.IsNaN(value)||double.IsInfinity(value)?fallback:Math.Max(min,Math.Min(max,value)); }
@@ -244,6 +252,12 @@ namespace Enf.OcsFFT.Core
                 { "studio_accent", StudioAccent },
                 { "studio_motion", StudioMotion },
                 { "studio_details", StudioDetails },
+                { "electrical_visuals_enabled", ElectricalVisualsEnabled },
+                { "electrical_motion_enabled", ElectricalMotionEnabled },
+                { "electrical_current_visible", ElectricalCurrentVisible },
+                { "electrical_voltage_visible", ElectricalVoltageVisible },
+                { "electrical_voltage_reference", ElectricalVoltageReference },
+                { "electrical_current_reference", ElectricalCurrentReference },
                 { "surface_preset_id", SurfacePresetId ?? "carbon-esd" },
                 { "background_preset_id", BackgroundPresetId ?? "midnight-studio" },
                 { "use_custom_surface_palette", UseCustomSurfacePalette },
@@ -268,6 +282,12 @@ namespace Enf.OcsFFT.Core
             settings.StudioAccent=Dicts.AsDouble(dict,"studio_accent",.45);
             settings.StudioMotion=Dicts.AsBool(dict,"studio_motion",true);
             settings.StudioDetails=Dicts.AsBool(dict,"studio_details",true);
+            settings.ElectricalVisualsEnabled=Dicts.AsBool(dict,"electrical_visuals_enabled",false);
+            settings.ElectricalMotionEnabled=Dicts.AsBool(dict,"electrical_motion_enabled",true);
+            settings.ElectricalCurrentVisible=Dicts.AsBool(dict,"electrical_current_visible",true);
+            settings.ElectricalVoltageVisible=Dicts.AsBool(dict,"electrical_voltage_visible",true);
+            settings.ElectricalVoltageReference=Dicts.AsDouble(dict,"electrical_voltage_reference",5);
+            settings.ElectricalCurrentReference=Dicts.AsDouble(dict,"electrical_current_reference",.02);
             settings.RepairStudio();
             settings.SurfacePresetId = Dicts.AsString(dict, "surface_preset_id", "carbon-esd");
             settings.BackgroundPresetId = Dicts.AsString(dict, "background_preset_id", "midnight-studio");

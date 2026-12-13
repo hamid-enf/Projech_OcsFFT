@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.App.Lab
         private void AddScopeLead(Point3D start,Point3D a,Point3D b,Point3D end,double radius,Material material,string identity)
         {
             var path=identity.EndsWith(":p",StringComparison.Ordinal)?InstrumentCable(start,a,end,radius):RouteCable(start,end,radius);
+            _electricalJumperPaths[identity]=path.ToArray();
             SupplyMesh(CreateTubePath(path,radius,8),material,identity+":cable");
         }
         private static void ScopeScreenText(DrawingContext dc,string text,double size,Brush ink,Point origin)

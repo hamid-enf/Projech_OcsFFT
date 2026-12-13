@@ -229,6 +229,7 @@ namespace Enf.OcsFFT.App.Lab
             if (placements == null) throw new ArgumentNullException(nameof(placements));
 
             ClearInsertionFeedback();
+            BeginElectricalGeometry(placements);
             _scene.Children.Clear();
             _ledBodies.Clear();
             _pickables.Clear();
@@ -268,6 +269,7 @@ namespace Enf.OcsFFT.App.Lab
             // The graph defines connectivity; WireRouteMap defines how explicit
             // jumper wires are drawn. Untouched nets retain their auto route.
             AddCircuitWires(graph, placements, _activeWireRoutes);
+            EndElectricalGeometry();
             CableRoutesUpdated?.Invoke(ElevatedCableFallbacks);
         }
 

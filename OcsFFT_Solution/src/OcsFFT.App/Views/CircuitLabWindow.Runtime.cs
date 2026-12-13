@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.App.Views
             if(RuntimeBalanceText!=null) RuntimeBalanceText.Text="No accepted balance snapshot; initial capacitor currents may be undetermined.";
             if(PartOperatingText!=null) PartOperatingText.Text="";
             _scene?.ResetLedObservations();
+            ResetElectricalVisualFrame(reason);
             if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
             if(ThermalReadbackText!=null) ThermalReadbackText.Text="Thermal state reset; Play starts components at ambient.";
             if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new trajectory using the selected storage initial state";

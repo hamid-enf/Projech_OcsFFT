@@ -149,6 +149,7 @@ namespace Enf.OcsFFT.App.Lab
                     var control1=InstrumentPoint(new Point3D(sx,.043,.012),"$supply");
                     var above=new Point3D(tip.X,tip.Y,tip.Z+.006);
                     var path=InstrumentCable(start,control1,above,.00065);
+                    if(hole.HasValue) _electricalJumperPaths[identity]=path.ToArray();
                     SupplyMesh(CreateTubePath(path,.00065,8),insulator,identity+":cable");
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.004),.0018,.0018,.006,insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.00055,.00055,.002,metal,identity);

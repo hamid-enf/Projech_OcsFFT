@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public CircuitGraph Graph { get; }=new CircuitGraph();
         public List<LabElement> Elements { get; }=new List<LabElement>();
+        public List<PassiveTerminalBinding> TerminalBindings { get; }=new List<PassiveTerminalBinding>();
         public List<NonlinearStorageBinding> StorageBindings { get; }=new List<NonlinearStorageBinding>();
         public List<ResistorThermalBinding> ThermalBindings { get; }=new List<ResistorThermalBinding>();
         private const string Prefix="$passive.";
@@ -42,6 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(model.Kind!=e.Kind||e.Primary==null||e.Source!=null||e.SeriesResistance!=null)
                     throw new ArgumentException("Passive model conflicts with primitive: "+e.Owner);
                 if(model.Ideal) { network.Elements.Add(e); continue; }
+                int firstPrimitive=network.Elements.Count;
                 var a=e.NetA; var b=e.NetB; var start=a;
                 if(model["seriesR"].Typ>0)
                 {
@@ -73,6 +75,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     network.Add(e.Owner,"daR",ElementKind.Resistor,start,node,model["absorptionR"]);
                     network.Add(e.Owner,"daC",ElementKind.Capacitor,node,b,model["absorptionC"]);
                 }
+                var owned=new List<ComponentInstanceId>();
+                for(int index=firstPrimitive;index<network.Elements.Count;index++) owned.Add(network.Elements[index].Owner);
+                network.TerminalBindings.Add(new PassiveTerminalBinding(e.Owner,a,b,owned));
                 // Zero-ampere readout branch: records terminal voltage under
                 // the user component ID with exactly zero electrical loading.
                 var read=ParameterSpec.Exact("Iread","A",0,new Provenance(SourceKind.UserDefined,"Exact zero-current voltage readout; no physical parasitic"));

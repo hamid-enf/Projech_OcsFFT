@@ -146,6 +146,24 @@
             </TabItem>
 
             <!-- ===================== Performance ===================== -->
+            <TabItem Header="Lab graphics">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16" MaxWidth="640" HorizontalAlignment="Left">
+                        <TextBlock Text="Circuit Laboratory · global electrical graphics" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <CheckBox x:Name="LabElectricalGraphicsCheck" Content="Enable voltage / current overlays globally" Margin="0,14,0,6" />
+                        <CheckBox x:Name="LabElectricalMotionCheck" Content="Move arrows with accepted physical time" Margin="0,4" />
+                        <CheckBox x:Name="LabElectricalCurrentCheck" Content="Show conventional-current direction arrows" Margin="0,4" />
+                        <CheckBox x:Name="LabElectricalVoltageCheck" Content="Show signed terminal-voltage bars" Margin="0,4" />
+                        <TextBlock Text="Visual magnitude reference (volts)" Margin="0,14,0,4" />
+                        <TextBox x:Name="LabElectricalVoltageBox" Width="160" HorizontalAlignment="Left" />
+                        <TextBlock Text="Visual magnitude reference (amperes)" Margin="0,10,0,4" />
+                        <TextBox x:Name="LabElectricalCurrentBox" Width="160" HorizontalAlignment="Left" />
+                        <TextBlock x:Name="LabElectricalSettingsHint" TextWrapping="Wrap" Margin="0,14,0,0" />
+                        <TextBlock Text="Yellow = signed conventional current, not electron velocity. Warm upward / cyan downward bars = positive / negative A−B, not electric field or earth voltage. Missing current has no arrow and is not assumed zero. Pause freezes; reset clears. Windows reduced motion uses static directions." TextWrapping="Wrap" Margin="0,12,0,0" Opacity="0.8" />
+                        <TextBlock Text="Changes apply on OK to open laboratory windows and persist with application settings. Cancel leaves these preferences untouched. The same controls are also available under the lab's Studio / preferences." TextWrapping="Wrap" Margin="0,12,0,0" Opacity="0.8" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="Performance">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="2">

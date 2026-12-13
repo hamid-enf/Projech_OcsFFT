@@ -2678,3 +2678,85 @@ their own settings. Added unexecuted named-mode roundtrip and invalid-mode
 fixtures. Follow-up parser covered the three changed C# files with no syntax
 errors; definite-assignment again covered 1,444 paths without findings; whitespace
 check clean. Still no build, executable test or UI validation.
+
+## Accepted V/I graphics foundation and global preferences (source only)
+
+Owner asked to continue balanced combined-test development and start electrical
+current/voltage animation with a global enable/disable preference. Added a Lab
+graphics tab to the main Settings dialog and equivalent Studio/preferences
+controls inside Circuit Laboratory. Master switch defaults OFF (legacy configs
+remain off); separate motion/static-direction, current and voltage controls and
+explicit visual magnitude references persist in application configuration, not
+project electrical fields. Main settings OK notifies open labs; Cancel does not
+apply these fields. In-lab changes notify open labs and use the existing config
+save path. Windows reduced motion uses static directions. Ambient studio
+lighting/motion remains independent and cannot turn electrical evidence on.
+
+Electrical frames read original accepted TransientBranchState inventory and its
+matching physical endpoint/balance. No renderer solver, wall timer, interpolated
+waveform or propagation/electron-velocity claim. Positive current is conventional
+A→B (declared pin 1→2), jumper start→end, or instrument terminal→board endpoint.
+Warm upward voltage bars mean positive A−B; cyan downward bars mean negative.
+Magnitude geometry is compressed by |value|/(reference+|value|). Arrow phase is
+accepted-time modulo a declared symbolic period (2.5 scope seconds/div, four
+cycles per ten divisions), not source frequency or transported charge. Sparse
+publications can alias/strobe; these graphics cannot measure waveform frequency.
+Pause/completion freeze endpoints; reset/model edits clear markers. A runtime
+fault can publish the explicitly identified last accepted state, never its failed
+trial. DC operating-point display clears transient overlays rather than borrowing
+an unrelated transient clock. Numerical/plot/physical/playback clocks unchanged.
+
+Nonideal passives now receive compiler-authored terminal ownership bindings.
+Their current sums physical primitives at terminal A with scaled diagnostic
+arithmetic, excluding the exact zero-current voltage readout. Missing binding
+withholds current instead of showing fake zero. Terminal B and A+B residual are
+qualified diagnostics, not acceptance tolerances. Initial undetermined storage
+current remains nullable. Jumper voltage is its R plus optional series L drop,
+excluding endpoint contacts. Instrument arrows/drop bars use actual accepted
+finite lead-resistance branches (including disabled-display load/return current),
+not source setpoints or fabricated current on ideal wires. Individual strip and
+ideal logical-wire currents are deliberately not invented. Bound: 256 targets,
+with missing/omitted and zero/unknown/sign inventories explicitly separated.
+
+Scene uses a non-pickable, separately cleared model group, cached actual rendered
+jumper/instrument routes and component-axis hover paths. Bounded immutable
+arc-length paths preserve original endpoints and reject invalid/collapsed routes;
+markers follow routed segments instead of cutting through straight chords.
+Visual transforms do not edit contacts, routing, physics or hit identities. Top
+selection readout pairs original accepted V/I and signed terminal power with its
+orientation/time; wire selection does not force the right dock open. Rendered
+mapping/visible-marker/unavailable-geometry counts remain separate.
+
+Added bounded graphics-publication ledger: monotonic original endpoints,
+explicit same-endpoint visual remaps, refusal of changed electrical values at the
+same time or backwards time without reset, retained receipt drops and qualified
+sign changes BETWEEN publications only (not all solver steps or zero crossings).
+The graphics ZIP pins an immutable frame before file selection: CSV/JSON/text,
+visual mapping/limitations, publication receipts, optional selected-target
+readback and actual renderer route endpoints/marker positions/directions when
+that same frame is retained. Hidden/reset renderer geometry is explicitly
+unavailable rather than reconstructed. Owner-check bundle transport context also
+includes graphics preferences and graphics provenance; separate raw scope and
+accepted-physics exporters remain distinct.
+
+Registered BenchElectricalVisualTests: signed/unknown/zero quantities, detached
+frames, stale-clock rejection, compiler-owned parallel input currents vs zero
+readout, missing binding, publication remaps/conflicts/backwards/bounds, routed
+arc-length/endpoint immutability, global config roundtrip/repair and export
+qualification. All tests WRITTEN ONLY. No build, CI, executable tests,
+static_checks.py or Windows UI interaction performed. No graphics-performance,
+rendering, numerical accuracy, full lab readiness or combined-owner-pass claim.
+
+Source-only checks at this delivery: 31 changed C# files parsed with zero syntax
+errors. Both touched XAML files parsed as XML with no duplicate names or missing
+Click/Checked/Unchecked/SelectionChanged handlers. Definite-assignment source
+scan covered 1,454 C# paths with no out-after-short-circuit hazards. Explicit
+member scan covered 1,450 non-bin/obj sources, 16 global findings; two occur on
+existing ScopeMeasurements.Text accesses in the now-touched Scope partial
+(XAML TextBlock/type-name collision already documented above), none on new
+files or added accesses. Whitespace check clean. Conservative production-added
+C# proxy 1,043 excludes tests/docs/imports/comments/blanks/brace-only lines and
+moves; not a compilation/runtime or readiness claim. Numeric selection now also
+pairs attached instrument leads and avoids retaining a selected part's numbers
+when an instrument body is selected. Global OFF/hidden/reset renderer counters
+and geometry availability are explicit, not stale successful rendering evidence.

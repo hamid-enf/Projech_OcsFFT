@@ -866,6 +866,7 @@ namespace Enf.OcsFFT.App
             var dialog = new Dialogs.SettingsDialog(_config) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
+                Views.CircuitLabWindow.NotifyElectricalVisualPreferencesChanged();
                 ApplyTheme(_config.Appearance.Theme);   // re-merges the string table
                 Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
                 Terminal.SetFont(_config.Appearance.TerminalFontFamily, _config.Appearance.TerminalFontSize);

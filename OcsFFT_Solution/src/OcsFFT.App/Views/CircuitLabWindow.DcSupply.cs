@@ -129,6 +129,7 @@ namespace Enf.OcsFFT.App.Views
         private void SelectSupplyHit(string identity)
         {
             _selectedBenchInstrument="$supply";
+            SetElectricalInstrumentSelection(identity);
 
             var parts=identity.Split(':');
             if(parts.Length==1||parts.Length==3&&parts[1]=="edit") OnOpenSupplyEditor(this,new RoutedEventArgs());

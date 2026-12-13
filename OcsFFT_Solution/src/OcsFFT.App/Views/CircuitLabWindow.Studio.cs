@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.App.Views
                 Timeline.SetDesiredFrameRate(lift,20); second.BeginAnimation(TranslateTransform.YProperty,lift);
             }
             _scene.SetStudioMotion(active);
+            RefreshElectricalVisualPolicy();
             StudioMotionStatus.Text=active?"AMBIENT · subtle visual motion only":"STILL · precise workspace / reduced motion";
         }
         private void ApplyStudioBackdrop(WorkbenchBackgroundPreset background)

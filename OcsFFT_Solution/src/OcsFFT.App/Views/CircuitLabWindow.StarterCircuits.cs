@@ -370,6 +370,7 @@ namespace Enf.OcsFFT.App.Views
             }
             text.AppendLine();
             text.AppendLine(LaunchInspectionText());
+            text.AppendLine(ElectricalVisualContextText());
             return text.ToString();
         }
     }

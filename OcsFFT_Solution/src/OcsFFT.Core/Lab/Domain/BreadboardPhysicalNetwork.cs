@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / BreadboardPhysicalNetwork.cs
 // ---------------------------------------------------------------------
 // Physical breadboard contacts are NOT ideal graph merges.
@@ -461,6 +461,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         internal const string CopperNetPrefix = "$pbb.copper.";
         private const string ContactOwnerPrefix = "$pbb.contact.";
         private const string StripOwnerPrefix = "$pbb.strip.";
+        public static ComponentInstanceId InstrumentLeadOwner(NetId terminal)
+        {
+            if(terminal.IsEmpty) throw new ArgumentException("An instrument lead needs its compiled terminal identity.");
+            return new ComponentInstanceId("$pbb.instrument.contact."+terminal.Value+".lead");
+        }
 
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
             BreadboardElectricalProfile profile, out BreadboardPhysicalNetworkReport report)
@@ -679,7 +684,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         EnsureSyntheticOwnerAvailable(graph,owner);
                         NetId contact=new NetId(terminal.Value+".lead");
                         EnsureCopperNet(graph,contact); usedCopperNets.Add(contact);
-                        elements.Add(new LabElement(new ComponentInstanceId(owner.Value+".lead"),ElementKind.Resistor,terminal,contact,
+                        elements.Add(new LabElement(InstrumentLeadOwner(terminal),ElementKind.Resistor,terminal,contact,
                             ParameterSpec.Symmetric("Rlead","ohm",0.02,100,new Provenance(SourceKind.Estimated,
                                 "virtual bench test lead","generic 0.02 ohm per lead estimate, not hardware calibration",100))));
                         elements.Add(new LabElement(owner,ElementKind.Resistor,contact,node,
