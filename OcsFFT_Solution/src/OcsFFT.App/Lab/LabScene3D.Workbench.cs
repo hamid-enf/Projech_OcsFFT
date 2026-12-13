@@ -207,7 +207,7 @@ namespace Enf.OcsFFT.App.Lab
             // Horizontal lead stubs belong only to axial packages. Radial and
             // module footprints have their leads exiting the package underside;
             // AddPin() draws those vertical legs from the physical body bottom.
-            if (footprint.Style == FootprintStyle.Axial || footprint.Style == FootprintStyle.AxialBox)
+            if (footprint.AxialLeads)
             {
                 double halfPitch = footprint.PinPitchM * 0.5;
                 double bodyHalf = footprint.BodyLengthM * 0.5;

@@ -245,7 +245,7 @@ namespace Enf.OcsFFT.App.Views
             if(component==null) return null;
             var template=PartLibrary.Resolve(component,_values);
             if(template==null||template.IsSource) return null;
-            return new DiscreteElectricalCue(template,selected.Item);
+            return new DiscreteElectricalCue(template,selected.Item,_values.TryGet(component.Id,out var value)?value.Junction:null);
         }
         private void OnInspectSelectedElectricalVisual(object sender,RoutedEventArgs e)
         {

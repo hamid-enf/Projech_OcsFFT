@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         }
         public bool HasOriginalElectricalValues(PartValue value)
         {
-            if(value?.Primary==null||value.Primary.Min!=_minimum||value.Primary.Typ!=_nominal||value.Primary.Max!=_maximum)
+            if(value?.Primary==null||value.Junction!=null||value.Primary.Min!=_minimum||value.Primary.Typ!=_nominal||value.Primary.Max!=_maximum)
                 return false;
             var template=PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
             if(value.Primary.Unit!=template.Unit) return false;

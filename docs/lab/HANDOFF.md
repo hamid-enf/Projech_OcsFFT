@@ -3033,3 +3033,21 @@ Owner clarified this phase is resistor, capacitor, inductor, diode/LED families 
 - Replaced raw English prose pane with Persian rich cards, colored evidence/availability badges, searchable property tables, explicit terminal order, geometry, primary bounds, provenance, actual active thermal/storage parameters and missing-rating warnings. Added nominal impedance dots, actual implemented junction-law dots, explicit family-parameter comparison and a topology diagram. Inputs invalidate old previews. All previews explicitly remain outside accepted circuit results/animation. Junction continuation points are colored/exported; existing reverse-validity refusal is honored. No new manufacturer qualification claim.
 - New source fixtures registered, not run: DiscretePresentationTests and DiscretePackageGeometryTests. No build, executable tests, CI or tools/static_checks.py. Source scans:18 changed/new C# syntax trees clean, XAML parsed as XML, definite-assignment scan1544 files no modeled short-circuit-out hazard, member scan17 total findings/0 changed-file findings, whitespace clean. Added production-line proxy1007 excludes self-test files/docs/comments/usings/blanks/braces-only lines (not a build/runtime proof).
 - IMPORTANT incomplete acceptance: This change does NOT implement all requested new capacitor/inductor families, SMD placement/adapters, coupled/common-mode multiwinding physics, breakdown/recovery/junction-capacitance/photodiode/varactor/PIN models, or the fifty datasheet-qualified sample diode ordering numbers. No part names were registered with fabricated manufacturer coefficients. Do not call the owner's full new library task complete, and do not request integrated owner testing as if that condition were met.
+
+### 2026-12-06: extended educational family/conduction checkpoint
+
+- Added reverse soft-knee, symmetric clamp and explicit optical DC-drive models,
+  attributed schema-28 persistence and a right-dock conduction editor.
+- Added extended leaded geometries and explicit SMD-on-carrier assemblies, not
+  silently leaded bare SMD parts. Added nonlinear storage/ambient defaults for
+  selected educational families.
+- Added electrical-power sweep/export and fixtures for extended Jacobians,
+  symmetry, electrical power partition, optical sign and carrier declarations.
+  Fixtures are registered for owner execution, not executed here.
+- Source-only inspection: changed C# parsed without tree-sitter syntax errors;
+  XAML XML parsed; definite-assignment scanner clean; member scanner had no
+  changed-file findings (17 repository-wide). These do not prove compilation,
+  visual correctness, persistence round trips or numerical runtime behavior.
+- Missing commercial qualification, specialized charge/recovery and multiport
+  families are explicitly recorded in DISCRETE_LIBRARY.md. This is not a
+  completion/readiness claim.

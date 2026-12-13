@@ -127,8 +127,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Diode missing from operating-map temperature snapshot.");
                 double t = temperatures[index[diode.Owner]];
                 var model = diode.Model;
+            if(model.Extension!=null) throw new ArgumentException("This thermal analysis has forward-PN derivative/heat assumptions; extended junction requires a separate thermal model.");
                 var heated = new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
-                    t, model.ReferenceTemperatureKelvin);
+                    t, model.ReferenceTemperatureKelvin,model.Extension);
                 double saturation = heated.SaturationCurrentAt(t);
                 if (!double.IsFinite(saturation) || saturation <= 0)
                     throw new ArgumentException("Map diode temperature scaling exceeds numerical support.");

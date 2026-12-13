@@ -80,7 +80,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 string unit=key=="tcr"?"1/K":key.EndsWith("R",StringComparison.Ordinal)?"ohm":key.EndsWith("L",StringComparison.Ordinal)?"H":"F";
                 parameters.Add(key,ParameterSpec.Exact(key,unit,ideal?0:_coefficients[i],provenance));
             }
-            return new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters);
+            return new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters,
+                temperature:ideal?null:DiscreteStorageDefaults.Temperature(DefinitionId),nonlinearStorage:ideal?null:DiscreteStorageDefaults.Nonlinear(DefinitionId,Kind));
         }
 
         internal PartTemplate CreateTemplate()
@@ -88,8 +89,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var provenance=new Provenance(SourceKind.Estimated,"Circuit Laboratory "+Technology+" educational starting value; not a manufacturer ordering code",null,100);
             string symbol=Family==DiscreteFamily.Resistor?"R":Family==DiscreteFamily.Capacitor?"C":Family==DiscreteFamily.Inductor?"L":"D";
             string unit=IsDiode?"A":Family==DiscreteFamily.Resistor?"ohm":Family==DiscreteFamily.Capacitor?"F":"H";
-            string first=IsDiode?"anode":Polarized?"positive":"1";
-            string second=IsDiode?"cathode":Polarized?"negative":"2";
+            bool symmetric=DefinitionId=="diode.tvs.bidirectional.educational";
+            string first=IsDiode&&!symmetric?"anode":Polarized?"positive":"1";
+            string second=IsDiode&&!symmetric?"cathode":Polarized?"negative":"2";
             var pins=new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
             var primary=IsDiode?ParameterSpec.Exact("Is",unit,Nominal,provenance):ParameterSpec.Symmetric(symbol,unit,Nominal,TolerancePct,provenance);
             return new PartTemplate(new ComponentDefinitionId(DefinitionId),Technology+" · GENERIC",symbol,unit,primary,false,Kind,symbol,pins,

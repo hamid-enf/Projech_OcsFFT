@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 27;
+        public const int CurrentSchemaVersion = 28;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -198,7 +198,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             foreach(var component in Graph.Components)
             {
-                if(!Values.TryGet(component.Id,out var value)||value.SourceDefinition==null) continue;
+                if(!Values.TryGet(component.Id,out var value)) continue;
+                if(value.Junction!=null&&PartLibrary.Find(component.Definition)?.IsDiode!=true)
+                    throw new ArgumentException("Junction extension belongs to a supported diode definition only: "+component.Id);
+                if(value.SourceDefinition==null) continue;
                 value.SourceDefinition.RequireBase(component.Definition);
                 var basis=PartLibrary.Find(component.Definition);
                 if(component.Pins.Count!=2||basis==null||basis.Pins.Count!=2)
@@ -450,6 +453,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     firstField = AppendParameter(sb, "primary", v.Primary, firstField);
                     firstField = AppendParameter(sb, "source", v.Source, firstField);
                     firstField=AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    if(v.Junction!=null)
+                    {
+                        if(!firstField) sb.Append(",");
+                        sb.Append(" \"junctionExtension\":{");
+                        sb.Append("\"basis\":").Append(Quote(v.Junction.Basis));
+                        sb.Append(",\"symmetricBreakdown\":").Append(v.Junction.SymmetricBreakdown?"true":"false");
+                        foreach(var parameter in v.Junction.Parameters) AppendParameter(sb,parameter.Name,parameter,false);
+                        sb.Append("}"); firstField=false;
+                    }
                     if(v.SourceDefinition!=null)
                     {
                         if(!firstField) sb.Append(",");
@@ -946,7 +958,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -975,6 +987,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool empty = at < text.Length && text[at] == '}';
             string insertion = "\n  \"" + name + "\": " + literal + (empty ? "" : ",");
             return text.Substring(0, brace + 1) + insertion + text.Substring(brace + 1);
+        }
+
+        private static JunctionExtension ReadJunction(JsonElement value,string owner)
+        {
+            if(!value.TryGetProperty("junctionExtension",out var row)) return null;
+            var allowed=new HashSet<string>(new[]{"basis","symmetricBreakdown","BV","IBV","VbrSlope","BVtemp","Iphoto","Vmin","Vmax"},StringComparer.Ordinal);
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            if(row.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Junction extension must be an object: "+owner);
+            foreach(var field in row.EnumerateObject())
+                if(!allowed.Contains(field.Name)||!seen.Add(field.Name)) throw new ArgumentException("Unknown/duplicate junction field: "+field.Name);
+            if(seen.Count!=allowed.Count) throw new ArgumentException("Incomplete explicit junction extension: "+owner);
+            return new JunctionExtension(ReadParameter(row,"BV",owner),ReadParameter(row,"IBV",owner),ReadParameter(row,"VbrSlope",owner),
+                ReadParameter(row,"BVtemp",owner),ReadParameter(row,"Iphoto",owner),ReadParameter(row,"Vmin",owner),ReadParameter(row,"Vmax",owner),ReadString(row,"basis"),row.GetProperty("symmetricBreakdown").GetBoolean());
         }
 
         private static LabProject ReadBody(JsonElement root, ProjectLoadResult result)
@@ -1285,7 +1310,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             + "a source parameter, so it describes no part.");
                     project.Values.Set(new ComponentInstanceId(entry.Name),
                         new PartValue(primary, source, series,ReadPassive(entry.Value,entry.Name),
-                            entry.Value.TryGetProperty("discreteSource",out var discreteSource)?Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition.Parse(discreteSource.GetRawText()):null));
+                            entry.Value.TryGetProperty("discreteSource",out var discreteSource)?Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition.Parse(discreteSource.GetRawText()):null,
+                            ReadJunction(entry.Value,entry.Name)));
                 }
             }
 

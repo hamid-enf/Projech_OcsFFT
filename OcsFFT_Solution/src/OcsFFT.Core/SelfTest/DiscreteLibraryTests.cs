@@ -28,14 +28,18 @@ namespace Enf.OcsFFT.Core
                 if(!template.IsDiode)
                 {
                     SelfTestHost.Check(value.Passive!=null&&value.Passive.Technology.Contains(profile.Technology),"new physical subtype carries its own explicit equivalent into placement");
-                    var z=DiscreteImpedancePreview.AtFrequency(value,1000);
-                    SelfTestHost.Check(z.OpenCircuit||z.MagnitudeOhms.HasValue,"nominal equivalent has explicit finite/open impedance representation");
+                    if(value.Passive.NonlinearStorage==null&&value.Passive.Temperature==null)
+                    {
+                        var z=DiscreteImpedancePreview.AtFrequency(value,1000);
+                        SelfTestHost.Check(z.OpenCircuit||z.MagnitudeOhms.HasValue,"nominal equivalent has explicit finite/open impedance representation");
+                    }
+                    else SelfTestHost.CheckThrows<ArgumentException>(()=>DiscreteImpedancePreview.AtFrequency(value,1000),"nonlinear/temperature models are not silently linearized in nominal preview");
                     var ideal=profile.CreatePassive(true);
                     foreach(var coefficient in ideal.Parameters) SelfTestHost.Check(coefficient.Typ==0,"explicit ideal subtype disables every parasitic coefficient");
                 }
                 else
                 {
-                    SelfTestHost.Check(value.Source.Typ>0&&value.SeriesResistance.Typ>=0&&template.Pins[1].Name=="cathode","each diode/LED subtype retains forward model and pin-2 cathode identity");
+                    SelfTestHost.Check(value.Source.Typ>0&&value.SeriesResistance.Typ>=0&&(value.Junction?.SymmetricBreakdown==true?template.Pins[1].Name=="2":template.Pins[1].Name=="cathode"),"each diode/LED subtype retains forward model and pin-2 cathode identity");
                 }
             }
             SelfTestHost.Check(DiscretePartSelection.Models(DiscreteFamily.Capacitor).Count>=5,"capacitor family includes ceramic, film, bead and can choices");

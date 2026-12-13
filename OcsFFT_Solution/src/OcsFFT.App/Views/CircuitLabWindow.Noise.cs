@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
                 var graph=new CircuitGraph(); foreach(var net in _graph.Nets) graph.AddNet(net.Id,net.IsGround);
                 var primitives=new List<LabElement>(_unexpandedElements); var diodes=new List<DiodeElement>(_diodes);
                 if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded) primitives.AddRange(_probe.LoadElements(reference));
-                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition)); }
+                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition,v.Junction)); }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Integrating output resistor-noise PSD over the AC sweep band; DC bias held fixed, all signal phasors suppressed…";
                 var spectrum=await Task.Run(()=>

@@ -50,6 +50,8 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             BaseDefinition=Text(root,"baseDefinition",120);
             var template=PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
             if(template==null||template.IsSource) throw new ArgumentException("Source part must name an existing supported discrete solver definition.");
+            if(DiscreteJunctionDefaults.For(BaseDefinition)!=null)
+                throw new ArgumentException("Source-definition schema 1 cannot encode an extended junction law. A forward-only extraction must not masquerade as a sourced Zener/TVS/photodiode.");
             Family=DiscretePartSelection.FamilyOf(template);
             Technology=Text(root,"technology",160);
             Conditions=Text(root,"conditions",1000);
@@ -73,6 +75,8 @@ namespace Enf.OcsFFT.Core.Lab.Parts
                 throw new ArgumentException("Supported axial round-body renderer requires equal declared width and height.");
             if(Footprint.LeadDiameterM>=Math.Min(Footprint.BodyWidthM,Footprint.BodyHeightM))
                 throw new ArgumentException("Declared leads must fit within the supported nominal body cross-section.");
+            if(Footprint.IsSmdCarrier)
+                throw new ArgumentException("Source-definition schema 1 cannot conflate a bare commercial SMD package with an educational carrier assembly.");
             if(style==FootprintStyle.Module)
                 throw new ArgumentException("Equipment/module geometry is not a supported discrete source package.");
             if((style==FootprintStyle.RadialDisc||style==FootprintStyle.RadialCan||style==FootprintStyle.LedRadial||style==FootprintStyle.RadialDrum||style==FootprintStyle.Toroid)
@@ -80,7 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
                 throw new ArgumentException("Supported rotational body renderer requires equal declared body length/width; ellipsoidal replacement is not inferred.");
             if(style==FootprintStyle.RadialDisc&&Footprint.BodyHeightM!=Footprint.BodyLengthM)
                 throw new ArgumentException("A supported upright disc requires diameter = body length = body height.");
-            if(style!=FootprintStyle.Axial&&style!=FootprintStyle.AxialBox&&Footprint.PinPitchM>Footprint.BodyLengthM)
+            if(!Footprint.AxialLeads&&Footprint.PinPitchM>Footprint.BodyLengthM)
                 throw new ArgumentException("This radial renderer does not implement bent/formed leads outside the body envelope. Choose a supported package, not a fabricated pitch.");
             var electrical=root.GetProperty("electrical");
             Exact(electrical,"minimum","nominal","maximum","unit","emission","seriesResistance","passiveCoefficients","leakageAcrossPrimary");

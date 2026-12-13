@@ -88,6 +88,24 @@ namespace Enf.OcsFFT.App.Lab
             if(profile==null) return fallback;
             switch(profile.BodyFinish)
             {
+                case "blue": return Color.FromRgb(45,87,211);
+                case "yellow": return Color.FromRgb(216,196,39);
+                case "white": return Color.FromRgb(210,224,226);
+                case "infrared": return Color.FromRgb(53,26,34);
+                case "uv": return Color.FromRgb(91,43,140);
+                case "air-coil": return Color.FromRgb(184,109,48);
+                case "ferrite": return Color.FromRgb(47,51,55);
+                case "powder": return Color.FromRgb(188,146,42);
+                case "laminated": return Color.FromRgb(95,103,111);
+                case "slug": return Color.FromRgb(225,221,193);
+                case "mica": return Color.FromRgb(118,65,40);
+                case "supercap": return Color.FromRgb(39,76,67);
+                case "trimmer": return Color.FromRgb(215,213,183);
+                case "air-variable": return Color.FromRgb(162,173,183);
+                case "photo": return Color.FromRgb(42,46,54);
+                case "tvs": return Color.FromRgb(34,37,42);
+                case "electrolytic": return Color.FromRgb(48,65,84);
+                case "ceramic-class2": return Color.FromRgb(166,106,47);
                 case "cement": return Color.FromRgb(218,215,202);
                 case "wound": return Color.FromRgb(82,117,94);
                 case "film": return Color.FromRgb(155,69,42);
@@ -104,6 +122,16 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
+            if(template.Footprint.IsSmdCarrier) { AddSmdCarrierFinish(component,template,pose); return true; }
+            if(PartValues!=null&&PartValues.TryGet(component.Id,out var value)&&value.Junction?.SymmetricBreakdown==true)
+            {
+                foreach(int sign in new[]{-1,1})
+                    AddDynamicCylinder(template.Footprint.BodyWidthM*.53,.0004,24,
+                        AlongComponentAxis(pose,sign*template.Footprint.BodyLengthM*.28,0),pose.RotationRadians,
+                        MakeMaterial(Color.FromRgb(202,205,209),null,15));
+                return true;
+            }
+            if(AddExtendedPackageFinish(component,template,pose)) return true;
             var style=template.Footprint.Style;
             var f=template.Footprint;
             if(style==FootprintStyle.RadialDrum)

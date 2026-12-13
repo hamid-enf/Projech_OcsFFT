@@ -66,3 +66,48 @@ Original model/PDF/CAD bytes remain excluded cache research files, not committed
 `DiscreteLibraryTests` are authored and registered for the owner's combined run: family identity/defaults, generic-versus-ordering-code boundary, nominal/ideal equivalents, constrained synthetic source refusal, actual inner-shunt compilation, schema/provenance roundtrip, and original endpoint polarity/unknown-current cues. These fixtures were not executed. No build, CI, executable tests or `tools/static_checks.py` was run.
 
 Outstanding: primary per-number datasheet acquisition and extraction for R/C/L/diode families; documented model validity and physical tolerance envelopes; manufacturer-qualified per-number physical/electrical binding; supported reverse/switching diode physics where needed; Windows layout/mechanical interaction and integrated owner execution. No whole-lab balance/readiness or manufacturer-calibration claim follows from this delivery.
+
+## Extended conduction and educational assemblies (2026-12-06 checkpoint)
+
+This checkpoint adds educational family rows, not qualified commercial ordering
+codes. Schema 28 stores every junction-extension ParameterSpec, including its
+provenance/value/frequency validity, explicit terminal interval and symmetric
+clamp flag. Schema 27 documents remain migratable without invented extensions.
+
+The optional conduction extension supports a monotone reverse exponential knee,
+an explicit linear knee temperature coefficient, and externally imposed DC
+photocurrent calculated from owner-provided incident W and responsivity A/W.
+The symmetric TVS option replaces the forward PN law; it is not two paralleled
+rectifiers. Analytic derivatives include series resistance. Beyond exponent 40
+the reverse law uses explicit C1 linear continuation; the preview/export records
+this numerical continuation rather than calling it measured avalanche behavior.
+Accepted Newton/transient endpoints and biased AC respect terminal model bounds.
+
+Junction operating sweeps partition Vterminal*I into I²Rs and Vjunction*I.
+The latter is electrical power, NOT an optical/thermal heat ledger. Optical
+energy, photon spectra and self-heating are not solved. Forward-only charge,
+noise and thermal-derivative paths refuse unsupported extensions rather than
+reusing incompatible Shockley-only derivatives. Extension coefficient frequency
+bands are carried into biased-AC tangent resistors. Uncertainty does not silently
+vary unsupported extension coefficients.
+
+New package geometry includes air solenoids, ferrite rods, bobbins, laminated
+cores, axial cans, coin cans, air-variable plates, ceramic trimmers and a dark
+photodiode window. Ceramic bias and selected core saturation defaults use the
+existing reversible Q(V)/flux(I) and energy integrals, not C(V)*V or L(I)*I.
+Those numerical curves are educational estimates, not dielectric-grade or core
+material certification. Variable components are edited electrically; their
+mechanical angle does not silently control the electrical value.
+
+Surface-mount examples in this checkpoint are explicitly **complete generic
+SMD-on-leaded-carrier assemblies**. Their visible board, traces, pads and two
+bottom pins explain breadboard insertion. Dimensions describe the assembly,
+not a standardized bare SMD package. Source-definition schema 1 rejects using
+one as a manufacturer-qualified bare commercial package. These assemblies do
+not satisfy the remaining request for independent bare SMD mounting/routing.
+
+Still unfinished: manufacturer-datasheet qualification of the requested part
+numbers, bare SMD insertion infrastructure, multiwinding/coupled/common-mode
+inductors, RGB multijunction LEDs, specialized varactor/PIN charge laws and
+reverse recovery. Neither catalog size nor a new silhouette establishes those
+capabilities. No builds or executable tests have been run by the agent.

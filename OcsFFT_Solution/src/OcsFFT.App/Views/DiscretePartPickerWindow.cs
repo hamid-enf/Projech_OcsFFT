@@ -185,12 +185,13 @@ namespace Enf.OcsFFT.App.Views
             _preview.Children.Clear();
             if(template==null) return;
             var f=template.Footprint;
+            bool symmetric=template.NewValue().Junction?.SymmetricBreakdown==true;
             double available=_preview.ActualWidth;
             if(!double.IsFinite(available)||available<440) available=650;
             double scale=Math.Min(16000,Math.Min((available-130)/Math.Max(f.PinPitchM,f.BodyLengthM),115/f.BodyHeightM));
             double cx=available*.5,cy=85;
             double w=f.BodyLengthM*scale,h=f.BodyHeightM*scale,pitch=f.PinPitchM*scale;
-            bool axial=f.Style==FootprintStyle.Axial||f.Style==FootprintStyle.AxialBox;
+            bool axial=f.AxialLeads;
             if(axial)
                 PreviewLine(cx-pitch/2,cy,cx+pitch/2,cy,Brushes.Silver,Math.Max(1,f.LeadDiameterM*scale));
             else
@@ -216,12 +217,12 @@ namespace Enf.OcsFFT.App.Views
                 Canvas.SetTop(hole,cy-h*.15);
                 _preview.Children.Add(hole);
             }
-            if(template.IsDiode&&f.Style==FootprintStyle.Axial)
+            if(template.IsDiode&&!symmetric&&f.Style==FootprintStyle.Axial)
                 PreviewLine(cx+w*.28,cy-h*.45,cx+w*.28,cy+h*.45,Brushes.LightGray,Math.Max(2,w*.06));
             if(profile?.Polarized==true&&!template.IsDiode)
                 PreviewLabel(cx-w*.35,cy-h*.35,"+",Brushes.Black);
-            PreviewLabel(cx-pitch/2-14,164,template.IsDiode?"1 A":profile?.Polarized==true?"1 +":"1",Brushes.Gainsboro);
-            PreviewLabel(cx+pitch/2-12,164,template.IsDiode?"2 K":profile?.Polarized==true?"2 −":"2",Brushes.Gainsboro);
+            PreviewLabel(cx-pitch/2-14,164,template.IsDiode&&!symmetric?"1 A":profile?.Polarized==true?"1 +":"1",Brushes.Gainsboro);
+            PreviewLabel(cx+pitch/2-12,164,template.IsDiode&&!symmetric?"2 K":profile?.Polarized==true?"2 −":"2",Brushes.Gainsboro);
             PreviewLabel(10,190,"Generic illustration · declared body "+Mm(f.BodyLengthM)+" × "+Mm(f.BodyWidthM)+" × "+Mm(f.BodyHeightM)+" mm; pitch "+Mm(f.PinPitchM)+" mm",Brushes.LightSteelBlue);
         }
         private static Brush PreviewColour(PartTemplate template,DiscreteLibraryProfile profile)

@@ -26,6 +26,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _nodes = nodes;
             _elements = new List<LabElement>(physical.Elements).ToArray();
             _diodes = new List<DiodeElement>(diodes).ToArray();
+            foreach(var diode in _diodes) if(diode.Model.Extension!=null)
+                throw new ArgumentException("Optically driven junctions require an optical-energy thermal ledger; mixed heat model refused.");
             var nodeIndex = new Dictionary<ComponentInstanceId, int>(nodes.Count);
             for (int i = 0; i < nodes.Count; i++)
                 nodeIndex.Add(nodes[i].Component, i);
@@ -81,7 +83,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var model = diode.Model;
                 diodes.Add(new DiodeElement(diode.Owner, diode.Anode, diode.Cathode,
                     new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
-                        temperature[_diodeNodeRows[i]], model.ReferenceTemperatureKelvin)));
+                        temperature[_diodeNodeRows[i]], model.ReferenceTemperatureKelvin,model.Extension)));
             }
             var solved = BiasedAcCircuit.Create(_physical.Graph, elements, diodes, _physical.StorageBindings, true);
             residual = solved.BiasResidual;

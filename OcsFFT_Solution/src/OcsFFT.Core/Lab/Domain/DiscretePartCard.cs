@@ -55,8 +55,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             EvidenceTitle=SourceBound?(Modified?"اطلاعات منبع با مدل الکتریکی ویرایش‌شده":"اطلاعات منبع، اظهارشده توسط کاربر"):"مدل آموزشی عمومی؛ بدون شمارهٔ سازنده";
             Summary=profile?.Description??"مدل پارامتریک دوپایه با مقادیر قابل تنظیم؛ محدودهٔ اعتبار باید جداگانه بررسی شود.";
             bool polarized=profile?.Polarized==true||template.Definition.Value=="capacitor.electrolytic.generic";
-            Polarity=template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
-            ModelContract=template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
+            Polarity=value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
+            ModelContract=value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
             Identity(template,value);
             Geometry(template);
             Terminals(template);
@@ -106,7 +106,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 rows.Add(Row("پایهٔ "+pin.Number.ToString(CultureInfo.InvariantCulture),pin.Name,"",pin.Type.ToString(),DiscretePropertyState.Declared));
             }
             rows.Add(Row("تعداد ترمینال",template.Pins.Count.ToString(CultureInfo.InvariantCulture),"","توپولوژی چندسیم‌پیچه با ظاهر یک قطعهٔ دوپایه جایگزین نمی‌شود.",DiscretePropertyState.Declared));
-            rows.Add(Row("نوع اتصال فیزیکی","پایه‌دار؛ نیازمند جفت سوراخ سازگار","","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
+            rows.Add(Row("نوع اتصال فیزیکی",template.Footprint.IsSmdCarrier?"قطعهٔ سطحی روی مبدل پایه‌دارِ صریح":"پایه‌دار؛ نیازمند جفت سوراخ سازگار","","قطعات سطحی به‌طور خودکار به قطعات پایه‌دار تبدیل نمی‌شوند.",DiscretePropertyState.Declared));
             Section("ترمینال‌های واقعی مدل",rows);
         }
         private void Geometry(PartTemplate template)
@@ -146,7 +146,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             else rows.Add(Missing("ضریب ایده‌آلی","در این مقدار ذخیره‌شده موجود نیست."));
             if(value.SeriesResistance!=null) rows.Add(Row("مقاومت سری",N(value.SeriesResistance.Typ),"ohm","افت مقاومتی مسیر مستقیم"));
             else rows.Add(Missing("مقاومت سری","مقدار صریح موجود نیست؛ قرارداد حل‌گر را بررسی کنید."));
-            rows.Add(Missing("ولتاژ شکست معکوس","این مدل مستقیم، شکست زنر یا محدودسازی گذرا را پیاده نمی‌کند."));
+            if(value.Junction==null)
+                rows.Add(Missing("ولتاژ شکست معکوس","این مدل مستقیم، شکست زنر یا محدودسازی گذرا را پیاده نمی‌کند."));
+            else
+            {
+                foreach(var parameter in value.Junction.Parameters)
+                    rows.Add(Row(parameter.Name,N(parameter.Typ),parameter.Unit,value.Junction.Basis));
+                rows.Add(Row("قانون هدایت توسعه‌یافته",value.Junction.HasBreakdown?"شکست نرم معکوس فعال":"بدون شکست معکوس","",value.Junction.Describe()));
+            }
             rows.Add(Missing("زمان بازیابی معکوس","از نام دیود سریع یا شاتکی استنتاج نمی‌شود."));
             rows.Add(Missing("ظرفیت پیوندی","این مدل انتخاب‌شده شامل قانون ظرفیت پیوند نیست."));
             rows.Add(Missing("شارژ پیوند","انیمیشن جریان به معنای مدل ذخیرهٔ بار نیست."));

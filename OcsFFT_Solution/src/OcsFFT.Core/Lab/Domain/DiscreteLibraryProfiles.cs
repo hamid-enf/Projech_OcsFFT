@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
-    public static class DiscreteLibraryProfiles
+    public static partial class DiscreteLibraryProfiles
     {
         private const string PassiveLimits="Editable lumped approximation only. No verified frequency/temperature/power envelope, damage prediction or manufacturer calibration. Thermal/nonlinear laws remain explicit separate choices.";
         private const string DiodeLimits="Forward Shockley junction with series resistance only. No reverse breakdown/avalanche, charge-storage/recovery, junction capacitance, self-heating feedback or calibrated leakage-temperature law. Not a Zener model.";
@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         // Every row is deliberately a generic technology, not a renamed
         // commercial part. Coefficient order is PassiveModel.Keys.
-        private static readonly DiscreteLibraryProfile[] Rows=
+        private static readonly DiscreteLibraryProfile[] BaseRows=
         {
             new DiscreteLibraryProfile("resistor.wirewound.generic",DiscreteFamily.Resistor,"Wirewound axial resistor",
                 "Wound resistive element with explicit series inductance and terminal capacitance.",PassiveLimits,
@@ -56,6 +56,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Smaller amber radial lens and forward electrical junction; no optical calibration.",DiodeLimits+" "+LedLimits,
                 Package("LED-AMBER-3",FootprintStyle.LedRadial,3,3,5,2.54,.45),1e-19,0,new double[7],"amber",true,2,10)
         };
+        private static readonly DiscreteLibraryProfile[] Rows=CombineProfiles();
+        private static DiscreteLibraryProfile[] CombineProfiles()
+        {
+            var rows=new List<DiscreteLibraryProfile>(BaseRows);
+            rows.AddRange(AdditionalProfiles());
+            return rows.ToArray();
+        }
         public static IReadOnlyList<DiscreteLibraryProfile> All { get; }=Array.AsReadOnly(Rows);
         public static DiscreteLibraryProfile Find(string definition)
         {

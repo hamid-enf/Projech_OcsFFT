@@ -404,6 +404,25 @@ namespace Enf.OcsFFT.App.Lab
                         colour=Color.FromRgb(65,100,65);
                         break;
 
+                    case FootprintStyle.AirSolenoid:
+                    case FootprintStyle.FerriteRod:
+                    case FootprintStyle.Bobbin:
+                    case FootprintStyle.LaminatedChoke:
+                    case FootprintStyle.CoinCan:
+                    case FootprintStyle.AirVariable:
+                    case FootprintStyle.CeramicTrimmer:
+                    case FootprintStyle.AxialCan:
+                    case FootprintStyle.PhotodiodeWindow:
+                        mesh=ExtendedPackageBody(place,footprint);
+                        colour=Color.FromRgb(73,85,98);
+                        break;
+                    case FootprintStyle.SmdChipCarrier:
+                    case FootprintStyle.SmdCanCarrier:
+                    case FootprintStyle.SmdMoldedCarrier:
+                    case FootprintStyle.SmdShieldedCarrier:
+                        mesh=SmdCarrierBase(place,footprint);
+                        colour=Color.FromRgb(34,89,65);
+                        break;
                     case FootprintStyle.Module:
                     default:
                         mesh = Box(CentreOf(place), footprint.BodyLengthM,
@@ -413,7 +432,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
-            colour=DiscreteBodyColour(c.Definition.Value,colour);
+            colour=footprint?.IsSmdCarrier==true?Color.FromRgb(34,89,65):DiscreteBodyColour(c.Definition.Value,colour);
             var material = new DiffuseMaterial(new SolidColorBrush(colour));
             var model = new GeometryModel3D
             {
@@ -461,7 +480,7 @@ namespace Enf.OcsFFT.App.Lab
             // contact plane. The horizontal lead and vertical drop overlap at
             // place.Z, so no visible or electrical-looking gap is left.
             double leadExitZ = CentreOf(place).Z;
-            if (template != null && template.Footprint.Style != FootprintStyle.Axial && template.Footprint.Style != FootprintStyle.AxialBox)
+            if (template != null && !template.Footprint.AxialLeads)
                 leadExitZ -= template.Footprint.BodyHeightM * 0.5;
             if(template!=null) leadExitZ=RoundedDiscreteLeadExit(place,template.Footprint,along,leadExitZ);
 

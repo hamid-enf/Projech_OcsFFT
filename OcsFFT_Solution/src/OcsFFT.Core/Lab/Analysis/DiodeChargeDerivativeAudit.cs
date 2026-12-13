@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             DiodeChargeSpecification specification, double step)
         {
             var model = diode.Model;
+            if(model.Extension!=null) throw new ArgumentException("Forward-only charge/noise bias cannot represent an extended avalanche or optical junction.");
             double series = model.SeriesResistance?.Typ ?? 0;
             double junction = readback.Voltage - series * readback.Current;
             model.CheckValidity(junction);

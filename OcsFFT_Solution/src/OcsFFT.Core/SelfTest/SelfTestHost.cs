@@ -563,6 +563,7 @@ namespace Enf.OcsFFT.Core
             RunCase("static DC graphics, exact checkpoint differences and presentation inventory", BenchElectricalCheckpointTests.Run);
             RunCase("original electrical publication dots, symbolic marker cadence and explicit cursors", BenchElectricalHistoryTests.Run);
             RunCase("explicit signed V/I limits on pinned original publications and coverage refusals", BenchObservationTests.Run);
+            RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
             RunCase("discrete technology families, supported source capacitor topology and polarity cues", DiscreteLibraryTests.Run);
             RunCase("source-bound exact discrete identities, atomic shelf and model comparisons", DiscreteSourceTests.Run);
             RunCase("rich discrete cards, family comparison and explicit junction-law previews", DiscretePresentationTests.Run);

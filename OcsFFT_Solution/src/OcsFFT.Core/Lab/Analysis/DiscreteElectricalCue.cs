@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public string Detail { get; }
         public string Summary { get; }
 
-        public DiscreteElectricalCue(PartTemplate template,BenchElectricalVisualItem item)
+        public DiscreteElectricalCue(PartTemplate template,BenchElectricalVisualItem item,JunctionExtension extension=null)
         {
             if(template==null||item==null||item.TargetKind!=BenchVisualTargetKind.Component)
                 throw new ArgumentException("A supported discrete template and explicit component endpoint are required.");
@@ -51,7 +51,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             else if(Family==DiscreteFamily.Diode)
             {
-                Detail="Anode/cathode forward-junction model only. Current direction and voltage polarity are independent numeric observations. Reverse breakdown, reverse recovery and junction charge are not inferred from the body family.";
+                Detail=extension!=null?extension.Describe():"Anode/cathode forward-junction model only. Current direction and voltage polarity are independent numeric observations. Reverse breakdown, reverse recovery and junction charge are not inferred from the body family.";
             }
             else
             {

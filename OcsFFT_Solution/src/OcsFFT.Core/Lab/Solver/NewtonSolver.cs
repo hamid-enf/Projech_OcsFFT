@@ -208,7 +208,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 result.Status = NewtonStatus.Converged;
                 result.Stage = "newton";
                 result.X = x;
-                return result;
+                return ValidateExtendedSolution(sys,diodes,result);
             }
 
             // ---- Gmin stepping: add a small conductance from every node to
@@ -245,7 +245,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 result.Status = NewtonStatus.ConvergedWithGmin;
                 result.Stage = "gmin-stepping";
                 result.X = x;
-                return result;
+                return ValidateExtendedSolution(sys,diodes,result);
             }
 
             // ---- source stepping: ramp the independent sources from zero.
@@ -264,7 +264,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 result.Status = NewtonStatus.ConvergedWithSourceStepping;
                 result.Stage = "source-stepping";
                 result.X = xRamp;
-                return result;
+                return ValidateExtendedSolution(sys,diodes,result);
             }
 
             // ---- give up honestly, naming the worst unknown.
@@ -287,6 +287,24 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 + ". Common causes: a diode with no series resistance driven from an ideal"
                 + " voltage source, a floating node, or a circuit with two stable states"
                 + " that needs an initial condition.";
+            return result;
+        }
+
+        private static NewtonResult ValidateExtendedSolution(MnaSystem system,IList<DiodeElement> diodes,NewtonResult result)
+        {
+            if(diodes==null) return result;
+            foreach(var diode in diodes)
+            {
+                if(diode.Model.Extension==null) continue;
+                try { diode.Model.Extension.CheckVoltage(diode.VoltageAcross(result.X,system)); }
+                catch(InvalidOperationException ex)
+                {
+                    result.Status=NewtonStatus.Failed;
+                    result.Stage="junction-model-validity";
+                    result.FailureDetail=diode.Owner+": "+ex.Message;
+                    break;
+                }
+            }
             return result;
         }
 
@@ -460,6 +478,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 DiodeElement de = diodes[d];
                 int a,k; workspace.Rows(sys,de,d,out a,out k);
                 if (a < 0 && k < 0) continue;
+                if(de.Model.Extension?.SymmetricBreakdown==true) continue;
 
                 double vOld = (a>=0?x[a]:0.0) - (k>=0?x[k]:0.0);
                 double dv = (a >= 0 ? dx[a] : 0.0) - (k >= 0 ? dx[k] : 0.0);

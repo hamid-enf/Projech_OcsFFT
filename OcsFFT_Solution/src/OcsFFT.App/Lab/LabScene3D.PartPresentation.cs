@@ -23,6 +23,8 @@ namespace Enf.OcsFFT.App.Lab
             if(!double.IsFinite(level)) level=0;
             level=Math.Clamp(level,0,1);
             var component=_activeGraph?.Component(owner);
+            var profile=DiscreteLibraryProfiles.Find(component?.Definition.Value);
+            if(profile?.BodyFinish=="infrared"||profile?.BodyFinish=="uv") level=0;
             Color colour=DiscreteBodyColour(component?.Definition.Value,Color.FromRgb(185,53,47));
             var material=new MaterialGroup();
             material.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb((byte)(colour.R*.55),(byte)(colour.G*.55),(byte)(colour.B*.55)))));

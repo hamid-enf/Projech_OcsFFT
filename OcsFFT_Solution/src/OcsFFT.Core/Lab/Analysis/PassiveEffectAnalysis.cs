@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 try
                 {
                     var changed=new ValueMap();
-                    foreach(var id in values.Ids) { PartValue current; if(values.TryGet(id,out current)) changed.Set(id,id==selected?new PartValue(value.Primary,null,null,variant.Value,value.SourceDefinition):current); }
+                    foreach(var id in values.Ids) { PartValue current; if(values.TryGet(id,out current)) changed.Set(id,id==selected?new PartValue(value.Primary,null,null,variant.Value,value.SourceDefinition,value.Junction):current); }
                     var network=PassiveNetwork.Compile(graph,primitives,changed,ambient);
                     row.WithoutEffect=AcAnalysis.AtFrequency(new List<LabElement>(BiasedAcCircuit.Create(network.Graph,network.Elements,diodes,network.StorageBindings).Elements),network.Graph,frequency,measured,reference,out failure,out detail,excitations);
                     if(!row.WithoutEffect.HasValue) row.Failure=detail;

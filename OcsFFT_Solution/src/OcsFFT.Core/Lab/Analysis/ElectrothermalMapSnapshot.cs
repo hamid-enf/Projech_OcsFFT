@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var model = diode.Model;
                 diodeCopy.Add(new DiodeElement(diode.Owner, diode.Anode, diode.Cathode,
                     new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
-                        model.TemperatureKelvin, model.ReferenceTemperatureKelvin)));
+                        model.TemperatureKelvin, model.ReferenceTemperatureKelvin,model.Extension)));
             }
             var valueCopy = new ValueMap();
             foreach (var id in values.Ids)

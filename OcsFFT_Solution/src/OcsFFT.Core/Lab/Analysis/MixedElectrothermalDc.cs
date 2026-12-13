@@ -66,8 +66,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private static DiodeElement Heated(DiodeElement diode, double temperature)
         {
             var model = diode.Model;
+            if(model.Extension!=null) throw new ArgumentException("This thermal analysis has forward-PN derivative/heat assumptions; extended junction requires a separate thermal model.");
+            if(model.Extension?.HasOpticalDrive==true) throw new ArgumentException("Optically driven junction heat requires an explicit optical-energy ledger; terminal V×I is not the heat input.");
             var updated = new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance,
-                temperature, model.ReferenceTemperatureKelvin);
+                temperature, model.ReferenceTemperatureKelvin,model.Extension);
             double saturation = updated.SaturationCurrentAt(temperature);
             if (!double.IsFinite(saturation) || saturation <= 0)
                 throw new ArgumentException("Mixed thermal diode temperature scaling is outside finite support: " + diode.Owner);

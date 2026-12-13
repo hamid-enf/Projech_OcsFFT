@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             var model = diode.Model;
             return new DiodeElement(diode.Owner, diode.Anode, diode.Cathode,
-                new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance, kelvin, model.ReferenceTemperatureKelvin));
+                new DiodeModel(model.SaturationCurrent, model.Emission, model.SeriesResistance, kelvin, model.ReferenceTemperatureKelvin,model.Extension));
         }
         private static bool Close(double a, double b)
         {

@@ -70,12 +70,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double current=diode.Model.Current(voltage,out g);
                 if(!double.IsFinite(voltage)||!double.IsFinite(current)||!double.IsFinite(g)||g<0)
                     throw new ArgumentException("Nonfinite/nonpassive diode tangent: "+diode.Owner);
-                diode.Model.CheckValidity(voltage-current*(diode.Model.SeriesResistance?.Typ??0));
+                diode.Model.CheckValidity(diode.Model.Extension==null?voltage-current*(diode.Model.SeriesResistance?.Typ??0):voltage);
+                var coefficients=new List<ParameterSpec> {diode.Model.SaturationCurrent,diode.Model.Emission,diode.Model.SeriesResistance};
+                if(diode.Model.Extension!=null)
+                {
+                    diode.Model.Extension.CheckFrequency(0);
+                    coefficients.AddRange(diode.Model.Extension.Parameters);
+                }
                 readbacks.Add(new DiodeBiasReadback(diode,voltage,current,g));
                 // Zero derivative is a true open circuit, never an invented gmin.
                 if(g==0)
                 {
-                    foreach(var coefficient in new[]{diode.Model.SaturationCurrent,diode.Model.Emission,diode.Model.SeriesResistance})
+                    foreach(var coefficient in coefficients)
                         if(coefficient?.FrequencyValidity!=null) throw new ArgumentException("Zero diode tangent with a declared frequency band cannot be represented by an open primitive: "+diode.Owner);
                     continue;
                 }
@@ -83,7 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!double.IsFinite(resistance)||resistance<=0) throw new ArgumentException("Diode tangent resistance is outside finite numerical support: "+diode.Owner);
                 var p=ParameterSpec.Exact("r_diff","ohm",resistance,diode.Model.SaturationCurrent.Provenance);
                 bool band=false; double lower=0,upper=double.MaxValue;
-                foreach(var coefficient in new[]{diode.Model.SaturationCurrent,diode.Model.Emission,diode.Model.SeriesResistance})
+                foreach(var coefficient in coefficients)
                     if(coefficient?.FrequencyValidity!=null)
                     { band=true; lower=Math.Max(lower,coefficient.FrequencyValidity.Min??0); upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue); }
                 if(lower>upper) throw new ArgumentException("Diode coefficient frequency bands do not overlap: "+diode.Owner);

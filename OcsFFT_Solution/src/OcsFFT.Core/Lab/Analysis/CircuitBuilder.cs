@@ -144,7 +144,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     try
                     {
                         var model = new DiodeModel(value.Primary, value.Source,
-                            value.SeriesResistance, temperatureKelvin);
+                            value.SeriesResistance, temperatureKelvin,extension:value.Junction);
                         report.Diodes.Add(new DiodeElement(part.Id, a, b, model));
                     }
                     catch (ArgumentException ex)

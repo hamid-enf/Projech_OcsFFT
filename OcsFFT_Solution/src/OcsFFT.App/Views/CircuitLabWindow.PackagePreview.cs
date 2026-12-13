@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.App.Views
             double width=footprint.BodyLengthM*scale,height=footprint.BodyHeightM*scale,pitch=footprint.PinPitchM*scale;
             double leadBottom=Math.Min(availableHeight-22,12+height+18);
             bool can=footprint.Style==FootprintStyle.RadialCan,disc=footprint.Style==FootprintStyle.RadialDisc;
-            bool radial=footprint.Style!=FootprintStyle.Axial&&footprint.Style!=FootprintStyle.AxialBox; double left=centre-width/2,top=12;
+            bool radial=!footprint.AxialLeads; double left=centre-width/2,top=12;
             if(radial)
             {
                 foreach(int sign in new[]{-1,1}) canvas.Children.Add(new Line {X1=centre+sign*pitch/2,X2=centre+sign*pitch/2,

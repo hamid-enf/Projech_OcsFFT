@@ -1328,7 +1328,7 @@ namespace Enf.OcsFFT.App.Views
                 DiodeEmissionBox.Text = value.Source == null ? "" : FormatValue(value.Source.Typ);
                 DiodeSeriesResistanceBox.Text = value.SeriesResistance == null
                     ? "" : FormatValue(value.SeriesResistance.Typ);
-                DiodeModelNote.Text = "Shockley level-1 · Is, n and Rs are modelled; "
+                DiodeModelNote.Text = value.Junction!=null?value.Junction.Describe():"Shockley level-1 · Is, n and Rs are modelled; "
                     + "reverse breakdown, junction charge and recovery are not included.";
             }
 
@@ -1425,9 +1425,9 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             var updated = ParameterSpec.Exact(current.Name, current.Unit, entered, provenance);
             if (isDiode)
-                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance,sourceDefinition:value.SourceDefinition));
+                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance,sourceDefinition:value.SourceDefinition,junction:value.Junction));
             else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
-                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition));
+                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction));
             else
                 _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
 
@@ -1486,7 +1486,7 @@ namespace Enf.OcsFFT.App.Views
             var updatedSeriesResistance = ParameterSpec.Exact("Rs", "ohm",
                 seriesResistance, provenance);
             _values.Set(_lastPicked,
-                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance,sourceDefinition:value.SourceDefinition));
+                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance,sourceDefinition:value.SourceDefinition,junction:value.Junction));
 
             RebuildElements();
             ShowValue(_lastPicked);

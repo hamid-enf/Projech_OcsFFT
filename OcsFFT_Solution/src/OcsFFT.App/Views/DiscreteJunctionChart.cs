@@ -40,10 +40,13 @@ namespace Enf.OcsFFT.App.Views
             Input(inputs,"K",_temperature);
             var calculate=new Button {Content="رسم پیوند",Margin=new Thickness(3)};
             inputs.Children.Add(calculate); inputs.Children.Add(_export);
+            var ledger=new Button {Content="تراز توان الکتریکی",Margin=new Thickness(3)};
+            inputs.Children.Add(ledger);
+            ledger.Click+=(s,e)=>ShowPowerLedger();
             root.Children.Add(inputs); root.Children.Add(_canvas); root.Children.Add(_status);
             root.Children.Add(new TextBlock
             {
-                Text="نقاط زرد: ادامهٔ خطیِ محدودشدهٔ قانون عددی؛ نه منحنی واقعی سازنده.\nشکست معکوس، بازیابی، ظرفیت پیوندی و مشخصات نوری از این نمودار به دست نمی‌آیند.",
+                Text="نقاط زرد: ادامهٔ خطیِ محدودشدهٔ قانون عددی؛ نه منحنی واقعی سازنده.\nشکست معکوس فقط با مدل صریح آن فعال است؛ بازیابی، ظرفیت پیوندی و طیف نور از این نمودار به دست نمی‌آیند.",
                 Foreground=Brushes.Goldenrod,TextWrapping=TextWrapping.Wrap,FlowDirection=FlowDirection.RightToLeft,Margin=new Thickness(5)
             });
             Content=root;
@@ -64,6 +67,8 @@ namespace Enf.OcsFFT.App.Views
         {
             _template=template;
             _value=value??template?.NewValue();
+            var extension=_value?.Junction;
+            _minimum.Text=(extension?.HasBreakdown==true?Math.Max(extension.MinimumVoltage.Typ,-extension.BreakdownVoltage.Typ*1.2):0).ToString("G9",CultureInfo.InvariantCulture);
             _maximum.Text=template?.Definition.Value.StartsWith("led.",StringComparison.Ordinal)==true?"2.5":"1";
             Invalidate();
         }
@@ -91,6 +96,57 @@ namespace Enf.OcsFFT.App.Views
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is OverflowException)
             {
                 _status.Text=ex.Message;
+            }
+        }
+        private void ShowPowerLedger()
+        {
+            try
+            {
+                if(_template?.IsDiode!=true) throw new ArgumentException("ابتدا یک دیود انتخاب کنید.");
+                var sweep=JunctionOperatingSweep.Create(_value,Number(_minimum),Number(_maximum),Number(_temperature));
+                var report=new TextBox
+                {
+                    Text=sweep.Describe(),IsReadOnly=true,TextWrapping=TextWrapping.Wrap,
+                    VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(10),
+                    FontFamily=new FontFamily("Consolas"),FlowDirection=FlowDirection.LeftToRight
+                };
+                var root=new DockPanel();
+                var actions=new WrapPanel {Margin=new Thickness(7)};
+                var save=new Button {Content="ذخیرهٔ جدول توان",Margin=new Thickness(4)};
+                var close=new Button {Content="بستن",Margin=new Thickness(4),IsCancel=true};
+                actions.Children.Add(save); actions.Children.Add(close);
+                DockPanel.SetDock(actions,Dock.Bottom); root.Children.Add(actions); root.Children.Add(report);
+                var window=new Window
+                {
+                    Title="تراز توان مدل پیوند؛ نه محاسبهٔ دمای قطعه",Owner=Window.GetWindow(this),
+                    Width=760,Height=570,MinWidth=500,MinHeight=350,Content=root,
+                    WindowStartupLocation=WindowStartupLocation.CenterOwner
+                };
+                close.Click+=(s,e)=>window.Close();
+                save.Click+=(s,e)=>SavePowerLedger(window,sweep);
+                window.ShowDialog();
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is OverflowException)
+            {
+                _status.Text=ex.Message;
+            }
+        }
+        private void SavePowerLedger(Window owner,JunctionOperatingSweep sweep)
+        {
+            var dialog=new SaveFileDialog
+            {
+                Title="ذخیرهٔ نمونه‌های توان الکتریکی",Filter="CSV table (*.csv)|*.csv",
+                FileName="junction-electrical-power.csv",AddExtension=true,DefaultExt=".csv"
+            };
+            if(dialog.ShowDialog(owner)!=true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName,sweep.ToCsv(),new UTF8Encoding(true));
+                _status.Text="جدول توان الکتریکی ذخیره شد؛ این جدول برآورد گرمایش یا تأیید توان نامی نیست.";
+            }
+            catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||ex is ArgumentException)
+            {
+                _status.Text="ذخیرهٔ جدول انجام نشد: "+ex.Message;
             }
         }
         private void Draw()
@@ -122,7 +178,7 @@ namespace Enf.OcsFFT.App.Views
                 double x=left+(right-left)*(point.TerminalVoltage-_preview.MinimumVoltage)/(_preview.MaximumVoltage-_preview.MinimumVoltage);
                 double y=bottom-(bottom-top)*(point.CurrentAmps-min)/(max-min);
                 var position=new Point(x,y); _positions.Add(position);
-                var dot=new Ellipse {Width=4,Height=4,Fill=point.UsesLinearContinuation?Brushes.Goldenrod:Brushes.Turquoise,IsHitTestVisible=false};
+                var dot=new Ellipse {Width=4,Height=4,Fill=(point.UsesLinearContinuation||point.UsesBreakdownContinuation)?Brushes.Goldenrod:Brushes.Turquoise,IsHitTestVisible=false};
                 Canvas.SetLeft(dot,x-2); Canvas.SetTop(dot,y-2); _canvas.Children.Add(dot);
             }
         }
@@ -144,7 +200,7 @@ namespace Enf.OcsFFT.App.Views
             if(selected<0) return;
             var point=_preview.Points[selected];
             _status.Text="V terminal = "+N(point.TerminalVoltage)+" V; V junction = "+N(point.JunctionVoltage)+" V; I = "+N(point.CurrentAmps)
-                +" A; dI/dV = "+N(point.DifferentialConductance)+" S; "+(point.UsesLinearContinuation?"LINEAR CONTINUATION":"junction law");
+                +" A; dI/dV = "+N(point.DifferentialConductance)+" S; "+(point.UsesLinearContinuation||point.UsesBreakdownContinuation?"NUMERIC CONTINUATION":"explicit junction law");
         }
         private void Export()
         {

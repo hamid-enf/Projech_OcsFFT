@@ -59,7 +59,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 text.Append("Emission n: ").AppendLine(N(template.DiodeEmission.Typ));
                 text.Append("Series Rs: ").Append(N(template.DiodeSeriesResistance?.Typ??0)).AppendLine(" ohm");
                 text.AppendLine("Positive current: anode pin 1 to cathode pin 2. Cathode band/flat are orientation cues, not reverse-breakdown or optical simulation.");
-                text.AppendLine("No Zener/TVS/avalanche part is offered as supported by this forward-junction template. Recovery and capacitance require a separately implemented supported model; a family label cannot enable them.");
+                var extension=DiscreteJunctionDefaults.For(template.Definition.Value);
+                if(extension==null) text.AppendLine("This template has no reverse-breakdown, optical drive or charge model.");
+                else text.AppendLine(extension.Describe());
+                text.AppendLine("Recovery and junction capacitance require separate implemented models; no ordering code or family label enables them implicitly.");
             }
             else
             {

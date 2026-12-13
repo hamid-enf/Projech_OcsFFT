@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(diode==null||bias==null||diode.Owner!=bias.Component)
                 throw new ArgumentException("Diode noise requires matching solved bias identity.");
             var model=diode.Model;
+            if(model.Extension!=null) throw new ArgumentException("Diffusion noise does not model avalanche multiplication or optical shot noise; extended junction refused.");
             if(model.Emission.Typ!=1)
                 throw new ArgumentException("Diffusion shot-noise model requires ideality n exactly 1; recombination n != 1 is not silently assigned a Fano factor: "+diode.Owner);
             double rs=model.SeriesResistance?.Typ??0;

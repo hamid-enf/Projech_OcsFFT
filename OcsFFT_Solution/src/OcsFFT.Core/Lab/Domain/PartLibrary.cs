@@ -35,7 +35,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         RadialBox = 6,
         RadialBead = 7,
         RadialDrum = 8,
-        Toroid = 9
+        Toroid = 9,
+        AirSolenoid = 10,
+        FerriteRod = 11,
+        Bobbin = 12,
+        LaminatedChoke = 13,
+        CoinCan = 14,
+        AirVariable = 15,
+        CeramicTrimmer = 16,
+        AxialCan = 17,
+        PhotodiodeWindow = 18,
+        SmdChipCarrier = 19,
+        SmdCanCarrier = 20,
+        SmdMoldedCarrier = 21,
+        SmdShieldedCarrier = 22
     }
 
     /// <summary>
@@ -46,6 +59,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public sealed class PartFootprint
     {
         public string PackageId { get; private set; }
+        public bool IsSmdCarrier
+        {
+            get { return Style==FootprintStyle.SmdChipCarrier||Style==FootprintStyle.SmdCanCarrier
+                ||Style==FootprintStyle.SmdMoldedCarrier||Style==FootprintStyle.SmdShieldedCarrier; }
+        }
+        public bool AxialLeads { get { return IsAxialStyle(Style); } }
+        public static bool IsAxialStyle(FootprintStyle style)
+        {
+            return style==FootprintStyle.Axial||style==FootprintStyle.AxialBox||style==FootprintStyle.AirSolenoid
+                ||style==FootprintStyle.FerriteRod||style==FootprintStyle.AxialCan;
+        }
         public FootprintStyle Style { get; private set; }
         public double BodyLengthM { get; private set; }
         public double BodyWidthM { get; private set; }
@@ -69,7 +93,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Unknown physical package style; no generic replacement.",nameof(style));
             if(leadDiameterM>=pinPitchM)
                 throw new ArgumentException("Declared leads overlap at the placement pitch.");
-            if((style==FootprintStyle.Axial||style==FootprintStyle.AxialBox)&&pinPitchM<=bodyLengthM)
+            if(IsAxialStyle(style)&&pinPitchM<=bodyLengthM)
                 throw new ArgumentException("Axial placement pitch must leave room for the body and lead stubs.");
             PackageId = packageId;
             Style = style;
@@ -162,7 +186,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             ParameterSpec primary = Copy(Default);
             if (IsDiode)
-                return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance));
+                return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance),junction:DiscreteJunctionDefaults.For(Definition.Value));
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);
             return IsSource ? new PartValue(null, primary) : new PartValue(primary,passive:profile==null?null:profile.CreatePassive());
         }

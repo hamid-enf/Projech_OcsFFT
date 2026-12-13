@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     /// A pn junction. Immutable values, analytic derivative, validity range on
     /// temperature and on forward voltage.
     /// </summary>
-    public sealed class DiodeModel
+    public sealed partial class DiodeModel
     {
         /// <summary>Boltzmann constant, J/K (exact by the 2019 SI).</summary>
         public const double Boltzmann = 1.380649e-23;
@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public DiodeModel(ParameterSpec saturationCurrent, ParameterSpec emission,
                           ParameterSpec seriesResistance, double temperatureKelvin,
-                          double referenceTemperatureKelvin = 300.0)
+                          double referenceTemperatureKelvin = 300.0,JunctionExtension extension=null)
         {
             if (saturationCurrent == null)
                 throw new ArgumentNullException(nameof(saturationCurrent));
@@ -90,6 +90,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if (seriesResistance != null && seriesResistance.Typ < 0.0)
                 throw new ArgumentException("diode series resistance cannot be negative");
 
+            Extension=extension;
+            Extension?.CheckTemperature(temperatureKelvin,referenceTemperatureKelvin);
             SaturationCurrent = saturationCurrent;
             Emission = actualEmission;
             SeriesResistance = seriesResistance;
@@ -139,6 +141,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </summary>
         public double Current(double terminalVoltage, out double conductance)
         {
+            if(Extension!=null) return ExtendedCurrent(terminalVoltage,out conductance);
             double rs = SeriesResistance == null ? 0.0 : SeriesResistance.Typ;
             if (rs == 0.0)
                 return JunctionCurrent(terminalVoltage, out conductance);
@@ -221,7 +224,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
 
         /// <summary>Shockley junction current with SPICE-style vcrit continuation.</summary>
-        private double JunctionCurrent(double junctionVoltage, out double conductance)
+        private double ForwardJunctionCurrent(double junctionVoltage, out double conductance)
         {
             double nvt = Nvt;
             double isat = SaturationCurrentAt(TemperatureKelvin);
@@ -270,6 +273,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// junction voltage against its validity window if one is set.</summary>
         public void CheckValidity(double forwardVoltage)
         {
+            if(Extension!=null) { Extension.CheckVoltage(forwardVoltage); return; }
             if (forwardVoltage <= -5.0 * Nvt)
                 throw new InvalidOperationException(
                     "the Shockley model is not valid in reverse breakdown (v = "

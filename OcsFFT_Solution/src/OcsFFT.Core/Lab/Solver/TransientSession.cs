@@ -546,6 +546,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var diode in _diodes)
             {
                 double voltage=diode.VoltageAcross(x,system),conductance;
+                diode.Model.Extension?.CheckVoltage(voltage);
                 double current=diode.Model.Current(voltage,out conductance);
                 states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,current,0,false,true));
             }

@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
             root.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
             root.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
             root.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
-            var heading=new TextBlock {Text="FORWARD ELECTRICAL MODEL ONLY · pin 1 anode, pin 2 cathode. Body/lens is a generic physical illustration, not a manufacturer ordering code. Reverse avalanche, switching recovery, charge and calibrated optical output are not inferred.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4,4,4,12)};
+            var heading=new TextBlock {Text=_initial.Junction!=null?_initial.Junction.Describe():"FORWARD ELECTRICAL MODEL ONLY · pin 1 anode, pin 2 cathode. Body/lens is a generic physical illustration, not a manufacturer ordering code. Reverse avalanche, switching recovery, charge and calibrated optical output are not inferred.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4,4,4,12)};
             root.Children.Add(heading);
             var body=new Grid();
             body.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(320)});
@@ -42,7 +42,18 @@ namespace Enf.OcsFFT.App.Views
             Add(form,"rs","Series resistance Rs [ohm]",_initial.SeriesResistance.Typ);
             Add(form,"maximum","Preview maximum terminal voltage [V]",template.Definition.Value.StartsWith("led.",StringComparison.Ordinal)?2.5:1);
             form.Children.Add(new TextBlock {Text="The preview calls the implemented junction law at 300 K over fixed DC voltage points. It is not a transient waveform, datasheet curve fit, operating-range verification or a promise that the chosen values model a commercial part. Changed coefficients retain UserDefined provenance.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0)});
-            body.Children.Add(form);
+            if(_initial.Junction!=null)
+            {
+                var extension=_initial.Junction;
+                Add(form,"bv","Reverse knee BV [V]; 0 disables breakdown",extension.BreakdownVoltage.Typ);
+                Add(form,"ibv","Reverse knee current [A]",extension.BreakdownCurrent.Typ);
+                Add(form,"slope","Reverse exponential scale [V]",extension.BreakdownSlope.Typ);
+                Add(form,"bvtemp","Breakdown temperature coefficient [V/K]",extension.BreakdownTemperatureCoefficient.Typ);
+                Add(form,"photo","Imposed cathode-to-anode photocurrent [A]",extension.Photocurrent.Typ);
+                Add(form,"vmin","Minimum valid terminal voltage [V]",extension.MinimumVoltage.Typ);
+                Add(form,"vmax","Maximum valid terminal voltage [V]",extension.MaximumVoltage.Typ);
+            }
+            body.Children.Add(new ScrollViewer {Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
             Grid.SetColumn(_report,1); body.Children.Add(_report);
             Grid.SetRow(body,1); root.Children.Add(body);
             var actions=new WrapPanel();
@@ -97,16 +108,25 @@ namespace Enf.OcsFFT.App.Views
                 if(saturation<=0||saturation>1||emission<.1||emission>10||resistance<0||resistance>1e9)
                     throw new ArgumentException("Editor numerical guard: 0 < Is ≤ 1 A, 0.1 ≤ n ≤ 10, 0 ≤ Rs ≤ 1e9 ohm. These are numerical guards, not device ratings.");
                 if(maximum<=0||maximum>5) throw new ArgumentException("Choose an explicit positive preview end ≤ 5 V; preview range is not validated device operation.");
-                var value=new PartValue(Parameter(_initial.Primary,saturation),Parameter(_initial.Source,emission),Parameter(_initial.SeriesResistance,resistance));
-                var model=new DiodeModel(value.Primary,value.Source,value.SeriesResistance,300);
+                JunctionExtension extension=_initial.Junction;
+                if(extension!=null)
+                    extension=new JunctionExtension(Parameter(extension.BreakdownVoltage,Number("bv")),Parameter(extension.BreakdownCurrent,Number("ibv")),
+                        Parameter(extension.BreakdownSlope,Number("slope")),Parameter(extension.BreakdownTemperatureCoefficient,Number("bvtemp")),
+                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown);
+                var value=new PartValue(Parameter(_initial.Primary,saturation),Parameter(_initial.Source,emission),Parameter(_initial.SeriesResistance,resistance),junction:extension);
+                var model=new DiodeModel(value.Primary,value.Source,value.SeriesResistance,300,extension:value.Junction);
                 var text=new StringBuilder();
                 text.AppendLine(DiscretePartSelection.Describe(_template));
+                if(value.Junction!=null) text.AppendLine(value.Junction.Describe());
                 text.AppendLine();
                 text.AppendLine("IMPLEMENTED NUMERIC DC LAW AT 300 K — NOT ACCEPTED CIRCUIT DATA");
-                text.AppendLine("terminal_V\tforward_current_A\tdI_dV_S");
+                double minimum=value.Junction?.HasBreakdown==true?Math.Max(value.Junction.MinimumVoltage.Typ,-value.Junction.BreakdownVoltage.Typ*1.2):0;
+                if(value.Junction?.SymmetricBreakdown==true) maximum=Math.Min(value.Junction.MaximumVoltage.Typ,value.Junction.BreakdownVoltage.Typ*1.2);
+                text.AppendLine("terminal_V\tcurrent_A\tdI_dV_S");
                 for(int i=0;i<=20;i++)
                 {
-                    double voltage=maximum*i/20;
+                    double voltage=minimum+(maximum-minimum)*i/20;
+                    model.CheckValidity(voltage);
                     double conductance;
                     double current=model.Current(voltage,out conductance);
                     if(!double.IsFinite(current)||!double.IsFinite(conductance)) throw new ArgumentException("Chosen law produced nonfinite preview values; no successful review.");
@@ -114,7 +134,7 @@ namespace Enf.OcsFFT.App.Views
                     text.Append(current.ToString("G9",CultureInfo.InvariantCulture)).Append('\t');
                     text.AppendLine(conductance.ToString("G9",CultureInfo.InvariantCulture));
                 }
-                text.AppendLine("The core law includes its documented exponential linearization/numerical limiting and series-resistance solve. These points are not manufacturer measurements, recovery/avalanche behavior or a new solver trajectory. Temperature law outside 300 K remains the existing generic junction model, not a per-part calibration.");
+                text.AppendLine("The core law includes its documented exponential linearization/numerical limiting and series-resistance solve. These points are not manufacturer measurements, recovery or a new solver trajectory; reverse knee is present only when explicitly configured. Temperature law outside 300 K remains the existing generic junction model, not a per-part calibration.");
                 _report.Text=text.ToString();
                 _staged=value;
                 _accept.IsEnabled=true;

@@ -95,6 +95,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 diodes.Count != request.Specifications.Count || diodes.Count == 0 ||
                 measured.IsEmpty || reference.IsEmpty || measured == reference || graph.Net(measured) == null || graph.Net(reference) == null)
                 throw new ArgumentException("Charge AC requires one explicit charge model per diode and distinct declared output/reference nets.");
+            foreach(var diode in diodes) if(diode.Model.Extension!=null)
+                throw new ArgumentException("Charge AC cannot silently reuse a forward-only charge law for an extended avalanche/optical junction.");
             cancellation.ThrowIfCancellationRequested();
             var graphCopy = new CircuitGraph();
             foreach (var net in graph.Nets)
