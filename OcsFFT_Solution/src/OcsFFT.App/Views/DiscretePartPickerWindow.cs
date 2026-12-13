@@ -69,7 +69,13 @@ namespace Enf.OcsFFT.App.Views
             tabs.Items.Add(new TabItem {Header="مدار معادل",Content=topology});
             var curve=new DiscreteImpedanceChart();
             var junction=new DiscreteJunctionChart();
+            var depletion=new DepletionStorageChart();
+            var material=new MaterialStorageChart();
+            var biased=new DiscreteBiasedImpedanceView();
             tabs.Items.Add(new TabItem {Header="منحنی پیوند",Content=junction});
+            tabs.Items.Add(new TabItem {Header="بار و ظرفیت معکوس",Content=depletion});
+            tabs.Items.Add(new TabItem {Header="بایاس و اشباع ماده",Content=material});
+            tabs.Items.Add(new TabItem {Header="امپدانس با بایاس صریح",Content=biased});
             var comparison=new DiscreteFamilyComparisonView();
             tabs.Items.Add(new TabItem {Header="مقایسهٔ خانواده",Content=comparison});
             tabs.Items.Add(new TabItem {Header="نمودار امپدانس",Content=curve});
@@ -79,6 +85,9 @@ namespace Enf.OcsFFT.App.Views
                 curve.SetValue(selected?.NewValue());
                 comparison.SetTemplate(selected);
                 junction.SetTemplate(selected);
+                depletion.SetValue(selected?.NewValue());
+                material.SetValue(selected?.NewValue());
+                biased.SetTemplate(selected);
                 topology.SetTemplate(selected);
             };
             Grid.SetRow(tabs,1);

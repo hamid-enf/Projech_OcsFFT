@@ -68,8 +68,8 @@ namespace Enf.OcsFFT.App.Views
             _template=template;
             _value=value??template?.NewValue();
             var extension=_value?.Junction;
-            _minimum.Text=(extension?.HasBreakdown==true?Math.Max(extension.MinimumVoltage.Typ,-extension.BreakdownVoltage.Typ*1.2):0).ToString("G9",CultureInfo.InvariantCulture);
-            _maximum.Text=template?.Definition.Value.StartsWith("led.",StringComparison.Ordinal)==true?"2.5":"1";
+            _minimum.Text=(extension?.Depletion!=null?extension.MinimumVoltage.Typ:extension?.HasBreakdown==true?Math.Max(extension.MinimumVoltage.Typ,-extension.BreakdownVoltage.Typ*1.2):0).ToString("G9",CultureInfo.InvariantCulture);
+            _maximum.Text=extension?.Depletion!=null?"0":template?.Definition.Value.StartsWith("led.",StringComparison.Ordinal)==true?"2.5":"1";
             Invalidate();
         }
         private void Invalidate()

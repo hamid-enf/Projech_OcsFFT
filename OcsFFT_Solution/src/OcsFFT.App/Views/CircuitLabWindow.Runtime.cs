@@ -181,7 +181,13 @@ namespace Enf.OcsFFT.App.Views
                     _runtimeTimer.Stop();
                     _runtimeWall.Stop();
                     ShowRuntimeBalance(run);
-                    UpdatePartObservations(run);
+                    if(_values.TryGet(_lastPicked,out var selectedJunction)&&selectedJunction.Junction?.Depletion!=null)
+                {
+                    try { MaterialReadbackText.Text=JunctionStorageEvidence.Create(_lastPicked,selectedJunction,run).Describe(); }
+                    catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+                    { MaterialReadbackText.Text="Accepted depletion evidence unavailable: "+ex.Message; }
+                }
+                UpdatePartObservations(run);
                     ResultBox.Text=session.FailureDetail;
                     RuntimeClockText.Text="FAULT · last accepted t="+session.Time.ToString("G9",CultureInfo.InvariantCulture)
                         +" s · "+session.FailureDetail+" · no failed trial state was published; accepted balance remains exportable";

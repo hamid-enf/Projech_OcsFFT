@@ -412,6 +412,8 @@ namespace Enf.OcsFFT.App.Lab
                     case FootprintStyle.AirVariable:
                     case FootprintStyle.CeramicTrimmer:
                     case FootprintStyle.AxialCan:
+                    case FootprintStyle.SupercapModule:
+                    case FootprintStyle.RadialFilmCylinder:
                     case FootprintStyle.PhotodiodeWindow:
                         mesh=ExtendedPackageBody(place,footprint);
                         colour=Color.FromRgb(73,85,98);

@@ -44,12 +44,20 @@ namespace Enf.OcsFFT.App.Views
             if(_template.IsDiode)
             {
                 Wire(left,y,170,y);
-                Element(170,y,270,"junction","Is="+N(_value.Primary.Typ)+" A",Brushes.Turquoise);
+                bool symmetric=_value.Junction?.SymmetricBreakdown==true;
+                Element(170,y,270,symmetric?"symmetric clamp":"junction",symmetric?"BV="+N(_value.Junction.BreakdownVoltage.Typ)+" V":"Is="+N(_value.Primary.Typ)+" A",Brushes.Turquoise);
                 Wire(270,y,360,y);
                 Element(360,y,470,"Rs",N(_value.SeriesResistance?.Typ??0)+" Ω",Brushes.Goldenrod);
                 Wire(470,y,right,y);
-                Label(140,120,"anode → cathode",Brushes.LightSteelBlue);
-                _note.Text="پیوند مستقیم و مقاومت سری؛ شکل شماتیک به معنای وجود شکست معکوس، ذخیرهٔ بار، بازیابی یا ظرفیت پیوندی در این مدل نیست.";
+                Label(140,120,symmetric?"1 ↔ 2; no polarity":"anode → cathode",Brushes.LightSteelBlue);
+                if(_value.Junction?.Depletion!=null)
+                {
+                    Wire(left,y,left,210); Wire(right,y,right,210);
+                    Wire(left,210,240,210);
+                    Element(240,210,390,"Q(V) depletion","Cj0="+N(_value.Junction.Depletion.ZeroBiasCapacitance.Typ)+" F",Brushes.LightGreen);
+                    Wire(390,210,right,210);
+                }
+                _note.Text=_value.Junction?.Describe()??"پیوند مستقیم و مقاومت سری؛ شکل شماتیک به معنای وجود شکست معکوس، ذخیرهٔ بار، بازیابی یا ظرفیت پیوندی در این مدل نیست.";
                 return;
             }
             var m=_value.Passive;

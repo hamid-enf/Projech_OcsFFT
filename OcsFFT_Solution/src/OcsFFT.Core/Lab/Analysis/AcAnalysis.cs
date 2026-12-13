@@ -184,6 +184,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 LabElement e = elements[i];
                 if (e == null) continue;
 
+                if(e.RequiredStorageLaw!=null)
+                    throw new InvalidOperationException("AC requires a solved-bias depletion tangent, not its nominal Cj0: "+e.Owner);
                 if(e.SeriesResistance!=null)
                 {
                     var p=e.SeriesResistance;

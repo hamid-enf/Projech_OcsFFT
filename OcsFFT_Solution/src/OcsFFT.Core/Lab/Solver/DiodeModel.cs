@@ -90,6 +90,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if (seriesResistance != null && seriesResistance.Typ < 0.0)
                 throw new ArgumentException("diode series resistance cannot be negative");
 
+            if(extension?.Depletion!=null&&seriesResistance?.Typ!=0)
+                throw new ArgumentException("Depletion terminal law requires explicit zero internal Rs; use an external resistor.");
             Extension=extension;
             Extension?.CheckTemperature(temperatureKelvin,referenceTemperatureKelvin);
             SaturationCurrent = saturationCurrent;

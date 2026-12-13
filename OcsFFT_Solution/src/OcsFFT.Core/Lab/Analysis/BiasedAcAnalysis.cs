@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyList<NonlinearStorageBinding> storage=null,bool requireOperatingPoint=false)
         {
             if(graph==null||elements==null) throw new ArgumentNullException();
+            storage=JunctionStorageNetwork.Bindings(elements,storage);
             var owners=new HashSet<ComponentInstanceId>();
             foreach(var e in elements) if(e!=null)
             {

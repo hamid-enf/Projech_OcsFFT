@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var read=ParameterSpec.Exact("Iread","A",0,new Provenance(SourceKind.UserDefined,"Exact zero-current voltage readout; no physical parasitic"));
                 network.Elements.Add(new LabElement(e.Owner,ElementKind.CurrentSource,a,b,null,read));
             }
+            JunctionStorageNetwork.Bind(network,graph,values);
             return network;
         }
     }

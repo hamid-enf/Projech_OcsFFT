@@ -151,6 +151,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
             int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Tip.HasValue) receivers++;
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count)+receivers)>2000000) throw new ArgumentException("History exceeds two million element samples.");
+            storage=JunctionStorageNetwork.Bindings(elements,storage);
             _scope=scope?.Clone(); _sourceTimeline=sourceTimeline; Fidelity=fidelity;
             IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
             _graph.CopySolverReferencePolicy(graph);

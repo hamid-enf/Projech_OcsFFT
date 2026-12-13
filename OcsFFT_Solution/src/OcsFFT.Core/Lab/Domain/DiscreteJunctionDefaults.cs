@@ -12,6 +12,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     return JunctionExtension.Educational(12,.001,.25,0,-40,2,"Editable unidirectional TVS conduction; not a pulse-energy, failure or surge-rating model");
                 case "diode.tvs.bidirectional.educational":
                     return JunctionExtension.Educational(12,.001,.25,0,-40,40,"Editable symmetric TVS conduction; forward PN Is/n are inactive; not an energy rating",true);
+                case "diode.varactor.educational":
+                case "diode.varactor.carrier.educational":
+                    var dark=JunctionExtension.Educational(0,0,0,0,-20,0,"Reverse-biased depletion varactor; educational C(V), no source-qualified PN");
+                    var storage=JunctionDepletionModel.Educational(30e-12,.7,.5,-20,1e9,"Explicit varactor example");
+                    return new JunctionExtension(dark.BreakdownVoltage,dark.BreakdownCurrent,dark.BreakdownSlope,dark.BreakdownTemperatureCoefficient,
+                        dark.Photocurrent,dark.MinimumVoltage,dark.MaximumVoltage,dark.Basis,false,storage);
                 case "diode.photodiode.educational":
                     return JunctionExtension.Educational(0,0,0,0,-30,2,"Editable dark photodiode conduction; optical DC drive is explicitly set, not inferred from window color");
                 default: return null;

@@ -176,10 +176,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         +"; terminal current A+B diagnostic="+(residual.HasValue?N(residual.Value)+" A":"unavailable")
                         +". This residual is not a visual acceptance tolerance or integrated-energy certificate.";
                 }
-                else if(values.TryGet(part.Id,out var partValue)&&partValue.Passive!=null&&!partValue.Passive.Ideal)
+                else if(values.TryGet(part.Id,out var partValue)&&((partValue.Passive!=null&&!partValue.Passive.Ideal)||partValue.Junction?.Depletion!=null))
                 {
                     current=null;
-                    qualification="Passive compiler terminal binding unavailable; zero-current voltage-readout branch is NOT a zero terminal-current measurement.";
+                    qualification="Composite terminal binding unavailable; a main-storage or conduction-only branch is NOT a complete terminal-current measurement.";
                 }
                 items.Add(new BenchElectricalVisualItem(part.Id.Value,BenchVisualTargetKind.Component,
                     part.Pins[0].Name+" → "+part.Pins[1].Name,state.VoltageAminusB,current,voltageReference,currentReference,qualification));

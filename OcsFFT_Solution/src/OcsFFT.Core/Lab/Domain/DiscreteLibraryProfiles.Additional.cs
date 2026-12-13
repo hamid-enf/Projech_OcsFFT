@@ -70,6 +70,28 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             yield return new DiscreteLibraryProfile("diode.tvs.bidirectional.educational",DiscreteFamily.Diode,"Bidirectional TVS clamp",
                 "Symmetric soft-knee conduction in both directions; replaces forward PN current, not two incorrectly paralleled rectifiers. No anode/cathode polarity or pulse-energy rating.",bounds,
                 Package("TVS-BI-7X4",FootprintStyle.Axial,7,4,4,12.7,.8),8e-9,0,new double[7],"tvs",false,2,.15);
+            yield return new DiscreteLibraryProfile("diode.varactor.educational",DiscreteFamily.Diode,"Reverse-biased depletion varactor",
+                "Glass-like axial diode with cathode marking. Reverse C(V), integrated Q(V) and field energy enter the actual transient and biased AC network. Forward injection and recovery are explicitly outside this model.",bounds,
+                Package("VARACTOR-AXIAL-4X2",FootprintStyle.Axial,4,2,2,10.16,.5),1e-12,0,new double[7],"glass",true,1.5,0);
+            yield return new DiscreteLibraryProfile("diode.varactor.carrier.educational",DiscreteFamily.Diode,"Reverse depletion varactor on explicit carrier",
+                "Surface diode with cathode band and visible carrier, pads and traces. Same explicit reverse charge law as the leaded educational varactor; no bare SMD or commercial package qualification.",
+                bounds+" Explicit SMD-on-leaded-carrier ASSEMBLY; dimensions describe the complete adapter.",
+                Package("VARACTOR-CARRIER-12.7X7.6",FootprintStyle.SmdMoldedCarrier,12.7,7.6,4,7.62,.5),1e-12,0,new double[7],"switching",true,1.5,0);
+            yield return new DiscreteLibraryProfile("capacitor.supercap.module.educational",DiscreteFamily.Capacitor,"Two-cell supercapacitor module equivalent",
+                "Visible pair of cylindrical cells, carrier and end-terminal marks. Configured C/ESR/leakage describe the aggregate two-terminal module; individual-cell imbalance, balancing electronics and per-cell safety are not inferred.",bounds,
+                Package("SUPERCAP-MODULE-30X17X22",FootprintStyle.SupercapModule,30,17,22,22.86,.8),1,20,new[]{.08,25e-9,0,1e5,1e4,.02,0},"supercap",true);
+            yield return new DiscreteLibraryProfile("capacitor.film.radial.pet.educational",DiscreteFamily.Capacitor,"Radial wound polyester film",
+                "Horizontal wound-film body with both pins emerging downward, unlike opposite-end axial film leads; explicit terminal ESR/ESL, leakage and absorption.",bounds,
+                Package("RADIAL-PET-9X6",FootprintStyle.RadialFilmCylinder,9,6,6,5.08,.5),100e-9,10,new[]{.12,8e-9,0,1e10,1e6,1e-9,0},"film");
+            yield return new DiscreteLibraryProfile("capacitor.film.radial.pp.educational",DiscreteFamily.Capacitor,"Radial wound polypropylene film",
+                "Radial downward-lead wound-film body with explicit lower-loss educational coefficients; no mains safety, ripple or pulse rating.",bounds,
+                Package("RADIAL-PP-12X7",FootprintStyle.RadialFilmCylinder,12,7,7,7.62,.6),100e-9,5,new[]{.025,10e-9,0,1e11,2e6,1e-10,0},"film-pp");
+            yield return new DiscreteLibraryProfile("inductor.ferrite.toroid.educational",DiscreteFamily.Inductor,"Ferrite toroid with explicit saturation",
+                "Toroidal winding with actual reversible current-dependent flux linkage and field energy, plus DCR and lumped core-loss/shunt-capacitance equivalents. No hysteresis or inferred winding coupling.",bounds,
+                Package("FERRITE-TOROID-12X6",FootprintStyle.Toroid,12,12,6,7.62,.6),1e-3,20,new[]{.8,0,18e-12,1e5,0,0,0},"toroid");
+            yield return new DiscreteLibraryProfile("capacitor.ceramic.x7r.educational",DiscreteFamily.Capacitor,"Class 2 X7R-like disc with explicit bias curve",
+                "Educational radial class-2 disc with finite absorption and explicitly decreasing differential capacitance under bias. X7R-like identity is not temperature-grade or manufacturer qualification.",bounds,
+                Package("DISC-X7R-BIAS-8X3",FootprintStyle.RadialDisc,8,3,8,5.08,.5),100e-9,20,new[]{.12,5e-9,0,1e10,1e6,1e-9,0},"ceramic-class2");
             foreach(var carrier in SurfaceMountCarriers()) yield return carrier;
             foreach(var led in AdditionalLeds()) yield return led;
         }

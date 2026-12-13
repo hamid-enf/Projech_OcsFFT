@@ -146,6 +146,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         var model = new DiodeModel(value.Primary, value.Source,
                             value.SeriesResistance, temperatureKelvin,extension:value.Junction);
                         report.Diodes.Add(new DiodeElement(part.Id, a, b, model));
+                        if(value.Junction?.Depletion!=null)
+                            elements.Add(new LabElement(JunctionStorageNetwork.Primitive(part.Id),ElementKind.Capacitor,a,b,value.Junction.Depletion.ZeroBiasCapacitance,requiredStorageLaw:NonlinearStorageModel.ForDepletion(value.Junction.Depletion)));
                     }
                     catch (ArgumentException ex)
                     {

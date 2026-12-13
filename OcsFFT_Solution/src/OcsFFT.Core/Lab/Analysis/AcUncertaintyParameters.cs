@@ -182,7 +182,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 changed.Set(id,new PartValue(Pick(id,"primary",v.Primary,assignments),Pick(id,"source",v.Source,assignments),Pick(id,"sourceRs",v.SeriesResistance,assignments),Model(id,v.Passive,assignments),v.SourceDefinition,v.Junction));
             }
             foreach(var e in _elements)
-                elements.Add(new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,Pick(e.Owner,"primary",e.Primary,assignments),Pick(e.Owner,"source",e.Source,assignments),Pick(e.Owner,"sourceRs",e.SeriesResistance,assignments)));
+                elements.Add(new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,Pick(e.Owner,"primary",e.Primary,assignments),Pick(e.Owner,"source",e.Source,assignments),Pick(e.Owner,"sourceRs",e.SeriesResistance,assignments),e.RequiredStorageLaw));
             var diodes=new List<DiodeElement>();
             foreach(var d in _diodes)
             {

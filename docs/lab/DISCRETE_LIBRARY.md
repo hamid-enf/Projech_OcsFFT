@@ -111,3 +111,42 @@ numbers, bare SMD insertion infrastructure, multiwinding/coupled/common-mode
 inductors, RGB multijunction LEDs, specialized varactor/PIN charge laws and
 reverse recovery. Neither catalog size nor a new silhouette establishes those
 capabilities. No builds or executable tests have been run by the agent.
+
+## Reverse depletion and explicit material/bias views (schema 29)
+
+The educational axial and SMD-on-carrier varactors now carry an attributed
+reverse-depletion model (Cj0, Vj, M, minimum reverse voltage, frequency ceiling).
+C(V)=Cj0*(1-V/Vj)^(-M), Q(V) and integral V*dQ/dV field energy share one law.
+Near-zero charge/energy use cancellation-safe expansions. Forward trial
+continuation keeps Newton finite and differentiable; accepted V>0 is refused.
+This is NOT a PIN, diffusion-lifetime, forward-injection or recovery model.
+
+The supported varactor requires explicit zero internal Rs. An external resistor
+can model resistance; capacitance is not incorrectly placed across hidden Rs.
+CircuitBuilder emits a typed charge primitive alongside conduction. Its required
+law is recovered by passive compilation, transient launch and biased AC, even
+when a caller omits an external binding list. Direct linear AC refuses an
+unlinearized intrinsic charge primitive. Biased AC uses dQ/dV at solved bias and
+retains the explicit charge frequency ceiling. Terminal bindings and accepted
+readback sum conduction plus displacement; a diode-only current is not labelled
+as complete varactor terminal current.
+
+Schema 29 stores the full optional attributed depletion record; schema 28 remains
+migratable without invented charge. The right junction editor preserves/edits
+these coefficients, and library tabs expose reverse C/Q/energy, passive material
+curves, and conditional impedance under explicitly imposed internal/terminal
+bias. Constitutive previews do not claim to solve bias-source connectivity,
+signal excursion, source/probe loading, hysteresis, self-heating or manufacturer
+frequency/voltage ratings. Saved bare ideal C/L primitives are shown as ideal,
+not silently assigned educational parasitics.
+
+Additional physical families: aggregate two-cell supercapacitor module, downward
+radial PET/PP film cylinders, explicit-bias X7R-like disc and ferrite toroid with
+reversible saturation. Module C/ESR/leakage are aggregate parameters; no cell
+imbalance/balancing electronics are inferred. Axial coil paths now reach both
+lead stubs, and rotated package-box normals follow their geometry.
+
+Still not complete: source-qualified requested commercial PNs, independent bare
+SMD mounting, coupled/common-mode/multiwinding magnetics, RGB multijunction LED,
+PIN carrier dynamics and reverse recovery. Educational varactor support does not
+establish any of these missing capabilities. No agent build or executable tests.

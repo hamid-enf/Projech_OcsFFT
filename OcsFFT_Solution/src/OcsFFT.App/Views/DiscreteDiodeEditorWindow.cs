@@ -107,12 +107,12 @@ namespace Enf.OcsFFT.App.Views
                 double saturation=Number("is"),emission=Number("n"),resistance=Number("rs"),maximum=Number("maximum");
                 if(saturation<=0||saturation>1||emission<.1||emission>10||resistance<0||resistance>1e9)
                     throw new ArgumentException("Editor numerical guard: 0 < Is ≤ 1 A, 0.1 ≤ n ≤ 10, 0 ≤ Rs ≤ 1e9 ohm. These are numerical guards, not device ratings.");
-                if(maximum<=0||maximum>5) throw new ArgumentException("Choose an explicit positive preview end ≤ 5 V; preview range is not validated device operation.");
+                if(_initial.Junction?.Depletion==null&&(maximum<=0||maximum>5)) throw new ArgumentException("Choose an explicit positive preview end ≤ 5 V; preview range is not validated device operation.");
                 JunctionExtension extension=_initial.Junction;
                 if(extension!=null)
                     extension=new JunctionExtension(Parameter(extension.BreakdownVoltage,Number("bv")),Parameter(extension.BreakdownCurrent,Number("ibv")),
                         Parameter(extension.BreakdownSlope,Number("slope")),Parameter(extension.BreakdownTemperatureCoefficient,Number("bvtemp")),
-                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown);
+                        Parameter(extension.Photocurrent,Number("photo")),Parameter(extension.MinimumVoltage,Number("vmin")),Parameter(extension.MaximumVoltage,Number("vmax")),extension.Basis,extension.SymmetricBreakdown,extension.Depletion);
                 var value=new PartValue(Parameter(_initial.Primary,saturation),Parameter(_initial.Source,emission),Parameter(_initial.SeriesResistance,resistance),junction:extension);
                 var model=new DiodeModel(value.Primary,value.Source,value.SeriesResistance,300,extension:value.Junction);
                 var text=new StringBuilder();
@@ -120,7 +120,8 @@ namespace Enf.OcsFFT.App.Views
                 if(value.Junction!=null) text.AppendLine(value.Junction.Describe());
                 text.AppendLine();
                 text.AppendLine("IMPLEMENTED NUMERIC DC LAW AT 300 K — NOT ACCEPTED CIRCUIT DATA");
-                double minimum=value.Junction?.HasBreakdown==true?Math.Max(value.Junction.MinimumVoltage.Typ,-value.Junction.BreakdownVoltage.Typ*1.2):0;
+                double minimum=value.Junction?.Depletion!=null?value.Junction.MinimumVoltage.Typ:value.Junction?.HasBreakdown==true?Math.Max(value.Junction.MinimumVoltage.Typ,-value.Junction.BreakdownVoltage.Typ*1.2):0;
+                if(value.Junction?.Depletion!=null) maximum=0;
                 if(value.Junction?.SymmetricBreakdown==true) maximum=Math.Min(value.Junction.MaximumVoltage.Typ,value.Junction.BreakdownVoltage.Typ*1.2);
                 text.AppendLine("terminal_V\tcurrent_A\tdI_dV_S");
                 for(int i=0;i<=20;i++)

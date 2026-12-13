@@ -18,15 +18,24 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec MinimumVoltage { get; }
         public ParameterSpec MaximumVoltage { get; }
         public string Basis { get; }
+        public JunctionDepletionModel Depletion { get; }
         public bool SymmetricBreakdown { get; }
         public bool HasBreakdown { get { return BreakdownVoltage.Typ>0; } }
         public bool HasOpticalDrive { get { return Photocurrent.Typ>0; } }
-        public IEnumerable<ParameterSpec> Parameters
+        public IEnumerable<ParameterSpec> ConductionParameters
         {
             get { return new[]{BreakdownVoltage,BreakdownCurrent,BreakdownSlope,BreakdownTemperatureCoefficient,Photocurrent,MinimumVoltage,MaximumVoltage}; }
         }
+        public IEnumerable<ParameterSpec> Parameters
+        {
+            get
+            {
+                foreach(var p in ConductionParameters) yield return p;
+                if(Depletion!=null) foreach(var p in Depletion.Parameters) yield return p;
+            }
+        }
         public JunctionExtension(ParameterSpec breakdownVoltage,ParameterSpec breakdownCurrent,ParameterSpec breakdownSlope,
-            ParameterSpec breakdownTemperatureCoefficient,ParameterSpec photocurrent,ParameterSpec minimumVoltage,ParameterSpec maximumVoltage,string basis,bool symmetricBreakdown=false)
+            ParameterSpec breakdownTemperatureCoefficient,ParameterSpec photocurrent,ParameterSpec minimumVoltage,ParameterSpec maximumVoltage,string basis,bool symmetricBreakdown=false,JunctionDepletionModel depletion=null)
         {
             if(breakdownVoltage?.Name!="BV"||breakdownCurrent?.Name!="IBV"||breakdownSlope?.Name!="VbrSlope"
                 ||breakdownTemperatureCoefficient?.Name!="BVtemp"||photocurrent?.Name!="Iphoto"||minimumVoltage?.Name!="Vmin"||maximumVoltage?.Name!="Vmax")
@@ -71,6 +80,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         throw new ArgumentException("Invalid extended junction frequency interval: "+parameter.Name);
                 }
             }
+            if(depletion!=null&&(symmetricBreakdown||enabled||maximumVoltage.Typ!=0||minimumVoltage.Typ<depletion.MinimumVoltage.Typ))
+                throw new ArgumentException("Reverse depletion storage requires no breakdown, no symmetry and a terminal interval contained in [depletion minimum, 0].");
+            Depletion=depletion;
             SymmetricBreakdown=symmetricBreakdown;
             BreakdownVoltage=breakdownVoltage; BreakdownCurrent=breakdownCurrent; BreakdownSlope=breakdownSlope;
             BreakdownTemperatureCoefficient=breakdownTemperatureCoefficient; Photocurrent=photocurrent;
@@ -86,6 +98,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             if(!double.IsFinite(frequencyHz)||frequencyHz<0)
                 throw new ArgumentException("Junction frequency must be finite and nonnegative.");
+            Depletion?.CheckFrequency(frequencyHz);
             foreach(var parameter in Parameters)
             {
                 if(parameter.Validity!=null&&!parameter.Validity.Contains(parameter.Typ))
@@ -128,7 +141,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(!double.IsFinite(current)) throw new ArgumentException("Optical drive arithmetic overflow.");
             return new JunctionExtension(BreakdownVoltage,BreakdownCurrent,BreakdownSlope,BreakdownTemperatureCoefficient,
                 ParameterSpec.Exact("Iphoto","A",current,provenance),MinimumVoltage,MaximumVoltage,
-                Basis+"; optical DC drive from explicit incident W × responsivity A/W",SymmetricBreakdown);
+                Basis+"; optical DC drive from explicit incident W × responsivity A/W",SymmetricBreakdown,Depletion);
         }
         public static JunctionExtension Educational(double bv,double kneeCurrent,double slope,double photo,double minimum,double maximum,string basis,bool symmetricBreakdown=false)
         {
@@ -140,9 +153,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public string Describe()
         {
-            return (SymmetricBreakdown?"Symmetric two-terminal clamp; PN Is/n are inactive; no anode/cathode polarity. ":"")+"Explicit conduction extension: "+Basis+"\nBreakdown "+(HasBreakdown?N(BreakdownVoltage.Typ)+" V at "+N(BreakdownCurrent.Typ)+" A; slope scale "+N(BreakdownSlope.Typ)+" V":"disabled")
+            return (Depletion==null?"":Depletion.Describe()+"\n")+(SymmetricBreakdown?"Symmetric two-terminal clamp; PN Is/n are inactive; no anode/cathode polarity. ":"")+"Explicit conduction extension: "+Basis+"\nBreakdown "+(HasBreakdown?N(BreakdownVoltage.Typ)+" V at "+N(BreakdownCurrent.Typ)+" A; slope scale "+N(BreakdownSlope.Typ)+" V":"disabled")
                 +"; photocurrent "+N(Photocurrent.Typ)+" A cathode→anode; terminal interval ["+N(MinimumVoltage.Typ)+", "+N(MaximumVoltage.Typ)+"] V."
-                +"\nNo reverse recovery, depletion/diffusion charge, dynamic TVS energy rating, self-heating or optical spectral response is added by this conduction extension.";
+                +"\nNo reverse recovery, diffusion charge, dynamic TVS energy rating, self-heating or optical spectral response. Depletion storage exists only when its explicit reverse law is attached.";
         }
         private static string N(double value) { return value.ToString("G9",CultureInfo.InvariantCulture); }
     }

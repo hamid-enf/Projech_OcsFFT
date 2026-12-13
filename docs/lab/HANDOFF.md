@@ -3107,3 +3107,30 @@ These tests are authored, not executed by the agent. Source-only checks: both
 changed C# trees parse, 1555-file definite-assignment scan clean, zero changed-file
 member findings, diff whitespace clean. No build/test/CI run and no passing
 runtime result claimed for this fix.
+
+### Reverse depletion and material-family checkpoint (2026-12-06)
+
+Implemented educational varactor reverse Q(V)/C(V)/integrated field energy in the
+actual compiler, transient nonlinear companions and solved-bias AC. Typed charge
+primitives keep their required law across automatic binding and reject direct
+nominal-C AC use. Internal Rs is explicitly zero; external resistance is supported
+without misplacing junction capacitance. Terminal overlays/readback include both
+conduction and displacement. Schema 29 persists full attributed depletion data
+and accepts schema 28 without inventing charge. Junction editors preserve/edit it.
+
+Added constitutive depletion/material views and conditional explicit-bias
+impedance preview; all separate preview assumptions from accepted circuit data.
+Added aggregate supercap-module/radial-film geometries, biased X7R-like disc and
+saturating ferrite-toroid examples. Coil ends reach lead stubs; box normals rotate.
+
+Authored/registered DepletionStorageTests: analytic charge/energy derivatives,
+small-state energy, validity refusal, schema round-trip, defaults, solved DC/AC,
+fixed/reverse-ramp transient displacement, terminal ownership and material/bias
+previews. These are NOT executed here.
+
+Source-only checks: 42 changed/new C# syntax trees clean; XAML XML clean;
+1566-file definite-assignment scan clean; 0 changed member findings (17 elsewhere);
+diff whitespace clean. No build, executable tests, CI or static_checks.py.
+Commercial qualification, independent bare SMD mounting, coupled/common-mode/
+multiwinding magnetics, RGB, PIN carrier dynamics and reverse recovery remain
+unfinished. This checkpoint is not full-scope completion or runtime readiness.

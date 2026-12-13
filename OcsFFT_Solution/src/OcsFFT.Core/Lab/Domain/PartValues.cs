@@ -55,6 +55,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Passive equivalent requires a compatible R/C/L primary and no source/legacy series field.");
             if(junction!=null&&(primary==null||source==null||passive!=null))
                 throw new ArgumentException("Junction extension needs an explicit junction primary/emission and no passive equivalent.");
+            if(junction?.Depletion!=null&&seriesResistance?.Typ!=0)
+                throw new ArgumentException("Reverse depletion model requires explicit zero internal series resistance; place a separate external resistor.");
+            if(junction?.Depletion!=null&&(seriesResistance.Min!=0||seriesResistance.Max!=0))
+                throw new ArgumentException("Depletion internal Rs must stay exactly zero across its attributed bounds, not only its typical value.");
             Junction=junction;
             SourceDefinition=sourceDefinition;
             Passive=passive;

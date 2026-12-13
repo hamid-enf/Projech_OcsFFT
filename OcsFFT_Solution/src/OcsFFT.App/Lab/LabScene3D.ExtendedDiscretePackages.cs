@@ -17,7 +17,16 @@ namespace Enf.OcsFFT.App.Lab
                 var p=mesh.Positions[i];
                 mesh.Positions[i]=new Point3D(pose.X+p.X*c-p.Y*s,pose.Y+p.X*s+p.Y*c,pose.Z+p.Z);
             }
+            RotatePackageNormals(mesh,c,s);
             return mesh;
+        }
+        private static void RotatePackageNormals(MeshGeometry3D mesh,double c,double s)
+        {
+            for(int i=0;i<mesh.Normals.Count;i++)
+            {
+                var n=mesh.Normals[i];
+                mesh.Normals[i]=new Vector3D(n.X*c-n.Y*s,n.X*s+n.Y*c,n.Z);
+            }
         }
         private static MeshGeometry3D PackageHelix(Placement pose,PartFootprint f,bool axial,int turns)
         {
@@ -25,6 +34,7 @@ namespace Enf.OcsFFT.App.Lab
             var points=new List<Point3D>(steps+1);
             double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians);
             double wire=Math.Min(f.LeadDiameterM*.38,Math.Min(f.BodyWidthM,f.BodyHeightM)*.06);
+            if(axial) points.Add(new Point3D(pose.X-f.BodyLengthM*.5*c,pose.Y-f.BodyLengthM*.5*s,pose.Z));
             for(int i=0;i<=steps;i++)
             {
                 double t=i/(double)steps,a=t*2*Math.PI*turns;
@@ -43,6 +53,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 points.Add(new Point3D(pose.X+x*c-y*s,pose.Y+x*s+y*c,pose.Z+z));
             }
+            if(axial) points.Add(new Point3D(pose.X+f.BodyLengthM*.5*c,pose.Y+f.BodyLengthM*.5*s,pose.Z));
             return CreateTubePath(points,wire,8);
         }
         private static MeshGeometry3D BobbinPackage(Placement pose,PartFootprint f)
@@ -78,6 +89,8 @@ namespace Enf.OcsFFT.App.Lab
         {
             switch(f.Style)
             {
+                case FootprintStyle.SupercapModule: return SupercapModuleBody(pose,f);
+                case FootprintStyle.RadialFilmCylinder: return Cylinder(f.BodyWidthM*.5,f.BodyLengthM,40,CentreOf(pose),pose.RotationRadians);
                 case FootprintStyle.AirSolenoid: return PackageHelix(pose,f,true,8);
                 case FootprintStyle.FerriteRod:
                     return Cylinder(f.BodyWidthM*.28,f.BodyLengthM,32,CentreOf(pose),pose.RotationRadians);
@@ -97,6 +110,8 @@ namespace Enf.OcsFFT.App.Lab
         private bool AddExtendedPackageFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
             var f=template.Footprint;
+            if(f.Style==FootprintStyle.SupercapModule) { AddSupercapModuleFinish(pose,f); return true; }
+            if(f.Style==FootprintStyle.RadialFilmCylinder) { AddRadialFilmFinish(pose,f); return true; }
             var copper=MakeMaterial(Color.FromRgb(184,109,48),Color.FromRgb(237,181,119),50);
             var metal=MakeMaterial(Color.FromRgb(182,192,201),Color.FromRgb(244,248,250),65);
             var dark=MakeMaterial(Color.FromRgb(38,43,48),null,12);

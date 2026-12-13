@@ -62,6 +62,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Terminals(template);
             Primary(template,value);
             if(template.IsDiode) Junction(value,family);
+            if(value.Junction?.Depletion!=null)
+            {
+                var rows=new List<DiscretePropertyRow>();
+                foreach(var p in value.Junction.Depletion.Parameters)
+                    rows.Add(new DiscretePropertyRow(p.Name,N(p.Typ),p.Unit,"Explicit educational depletion coefficient",DiscretePropertyState.Modelled));
+                rows.Add(new DiscretePropertyRow("حد اعتبار","بایاس معکوس تا صفر","V",value.Junction.Depletion.Describe(),DiscretePropertyState.Warning));
+                _sections.Add(new DiscretePropertySection("ذخیرهٔ بار ناحیهٔ تهی",rows));
+            }
             else Passive(value);
             Ratings(template,value,family);
             if(SourceBound) Sources(value);

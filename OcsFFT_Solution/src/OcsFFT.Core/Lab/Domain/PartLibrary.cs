@@ -48,7 +48,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         SmdChipCarrier = 19,
         SmdCanCarrier = 20,
         SmdMoldedCarrier = 21,
-        SmdShieldedCarrier = 22
+        SmdShieldedCarrier = 22,
+        SupercapModule = 23,
+        RadialFilmCylinder = 24
     }
 
     /// <summary>

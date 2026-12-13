@@ -24,6 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public static void Validate(MnaSystem system,double[] x,IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings)
         {
+            bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             if(bindings==null) return;
             foreach(var binding in bindings) binding.Model.ValidateState(State(system,x,Element(elements,binding)));
         }
@@ -77,6 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyDictionary<ComponentInstanceId,double> oldVolts,IReadOnlyDictionary<ComponentInstanceId,double> oldCurrents,IReadOnlyList<NonlinearStorageBinding> bindings,bool validateAcceptedState=true,CancellationToken cancellation=default(CancellationToken))
         {
             if(!double.IsFinite(h)||h<0) throw new ArgumentException("Storage companion interval must be finite and nonnegative.");
+            bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             bool nonlinear=bindings!=null&&bindings.Count>0;
             if(nonlinear&&method!=IntegrationMethod.BackwardEuler) throw new ArgumentException("Nonlinear Q/flux storage currently supports backward Euler only; trapezoidal integration is refused.");
             var guesses=new Dictionary<ComponentInstanceId,double>();
@@ -160,6 +162,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static OperatingPointResult OperatingPoint(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             DcPowerSupply supply,IReadOnlyList<NonlinearStorageBinding> bindings)
         {
+            bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             if(bindings==null||bindings.Count==0) return supply==null?DcAnalysis.OperatingPoint(graph,elements,diodes):DcSupplyNetwork.Solve(graph,elements,diodes,supply);
             Func<IList<LabElement>,OperatingPointResult> solve=candidate=>Solve(candidate,graph,diodes,0,IntegrationMethod.BackwardEuler,null,null,bindings,false);
             var result=supply==null?solve(elements):DcSupplyNetwork.Solve(graph,elements,diodes,supply,solve);
@@ -175,6 +178,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static List<LabElement> Linearize(CircuitGraph graph,IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings)
         {
             var result=new List<LabElement>(elements);
+            bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             if(bindings==null||bindings.Count==0) return result;
             var op=OperatingPoint(graph,elements,null,null,bindings);
             return LinearizeAtBias(elements,bindings,op);
@@ -182,6 +186,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         internal static List<LabElement> LinearizeAtBias(IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings,OperatingPointResult op)
         {
             var result=new List<LabElement>(elements);
+            bindings=JunctionStorageNetwork.Bindings(elements,bindings);
             if(bindings==null||bindings.Count==0) return result;
             if(!op.Ok) throw new ArgumentException("Nonlinear storage AC bias solve failed: "+op.FailureDetail);
             Validate(op.System,op.X,elements,bindings);
@@ -197,6 +202,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double lower=e.Primary.FrequencyValidity?.Min??0,upper=e.Primary.FrequencyValidity?.Max??double.MaxValue;
                     foreach(var coefficient in binding.Model.Parameters) if(coefficient.FrequencyValidity!=null)
                     { hasBand=true; lower=Math.Max(lower,coefficient.FrequencyValidity.Min??0); upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue); }
+                    if(binding.Model.Depletion!=null)
+                    { hasBand=true; upper=Math.Min(upper,binding.Model.Depletion.MaximumFrequency.Typ); }
                     if(lower>upper) throw new ArgumentException("Nonlinear curve and primary have disjoint frequency validity windows.");
                     if(hasBand) p.ValidWithinFrequency(lower,upper);
                     result[i]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p); break;

@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.App.Lab
                 double x=p.X-pose.X,y=p.Y-pose.Y;
                 mesh.Positions[i]=new Point3D(pose.X+x*c-y*s,pose.Y+x*s+y*c,p.Z);
             }
+            RotatePackageNormals(mesh,c,s);
             return mesh;
         }
         private static MeshGeometry3D ToroidalPackage(Placement pose,PartFootprint footprint)

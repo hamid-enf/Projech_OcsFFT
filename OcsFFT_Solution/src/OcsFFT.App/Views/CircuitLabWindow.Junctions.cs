@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Views
             _values.Set(component.Id,new PartValue(value.Primary,value.Source,value.SeriesResistance,
                 sourceDefinition:value.SourceDefinition,junction:window.ConfiguredExtension));
             RebuildElements(); ShowValue(component.Id);
-            StatusLine.Text="Explicit junction conduction law updated; previous accepted trajectory invalidated. No recovery/charge or optical calibration was inferred.";
+            StatusLine.Text="Explicit junction law updated; previous trajectory invalidated. Only explicitly attached reverse depletion storage is compiled; no recovery or optical calibration was inferred.";
         }
     }
 }
