@@ -58,9 +58,9 @@ namespace Enf.OcsFFT.App.Views
                 var card=child as Border; var stack=card==null?null:card.Child as StackPanel;
                 var heading=stack!=null&&stack.Children.Count>0?stack.Children[0] as TextBlock:null;
                 bool library=heading!=null&&heading.Text=="COMPONENT LIBRARY";
-                child.Visibility=(id=="library"?library:!library)?Visibility.Visible:Visibility.Collapsed;
+                child.Visibility=(id=="runtime"?card==RuntimeSettingsCard:id=="library"?library:!library&&card!=RuntimeSettingsCard)?Visibility.Visible:Visibility.Collapsed;
             }
-            ShowWorkspaceDock(id=="library"?"Component library":"Properties / physical models",InspectorTools);
+            ShowWorkspaceDock(id=="runtime"?"Run settings / accepted results":id=="library"?"Component library":"Properties / physical models",InspectorTools);
         }
         private void OnHideWorkspaceDock(object sender,RoutedEventArgs e)
         { LabLogOperation();

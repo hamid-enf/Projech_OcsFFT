@@ -38,14 +38,31 @@
 
         </Grid.RowDefinitions>
 
-        <!-- Product header and document actions -->
-        <Border Grid.Row="0" Style="{StaticResource LabCard}" Padding="12" Margin="0,0,0,10">
-            <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <!-- Fixed-height transport only. All settings live in the right inspector. -->
+        <Border Grid.Row="0" Style="{StaticResource LabCard}" Height="48" Padding="6" Margin="0,0,0,6">
+            <DockPanel LastChildFill="False">
+                <TextBlock Text="CIRCUIT LAB" Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center" FontWeight="Bold" Margin="8,0,16,0" />
+                <Button Content="▶ Start" Click="OnRuntimePlay" Margin="0,0,5,0" />
+                <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,5,0" />
+                <Button Content="■ Stop" Click="OnRuntimeStop" Margin="0,0,12,0" />
+                <Button Content="Settings" Tag="runtime" Click="OnOpenWorkspaceDock" Margin="0,0,5,0" />
+            </DockPanel>
+        </Border>
+
+        <!-- On-demand workspace controls; viewport owns the main area. One scrollable tool column; one uninterrupted 3D workspace -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Initially detached into the right workspace pane on demand -->
+            <ScrollViewer x:Name="InspectorTools" Grid.Column="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="InspectorCards">
+<Border x:Name="RuntimeSettingsCard" Style="{StaticResource LabCard}" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+
+
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="CIRCUIT LABORATORY"
                                Foreground="{DynamicResource Brush.Text}"
@@ -58,17 +75,14 @@
                                Opacity="0.55" FontSize="10" FontFamily="Consolas"
                                Margin="0,2,0,0" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <WrapPanel VerticalAlignment="Center">
                     <Button Content="Starter circuits…" Margin="0,0,6,0" Click="OnStarterCircuits" />
                     <Button Content="Connections…" Margin="0,0,6,0" Click="OnInspectBenchConnections" />
                     <Button Content="Check bundle…" Margin="0,0,6,0" Click="OnExportBenchCheckBundle" />
                     <Button Content="Open project" MinWidth="104" Margin="0,0,6,0" Click="OnOpen" />
                     <Button Content="Save project" MinWidth="104" Click="OnSave" />
-                </StackPanel>
-                <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,9,0,0">
-                    <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
-                    <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
-                    <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
+                </WrapPanel>
+                <StackPanel Margin="0,9,0,0">
                     <TextBlock Text="Time display " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="1" Width="65" Visibility="Collapsed" ToolTip="Display scale multiplier only, independent of engine step and playback speed." />
                     <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="0" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <CheckBox x:Name="RuntimeUnenergizedCheck" Content="Start C/L unenergized" IsChecked="True" Margin="8,0" VerticalAlignment="Center" ToolTip="New trajectory starts capacitors at zero voltage and inductors at zero current. Uncheck for DC equilibrium. Pause/resume never resets storage." />
@@ -81,9 +95,9 @@
                     <ComboBox x:Name="RuntimeEngineStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Explicit playback speed in physical seconds per wall second. Time display units do not change this rate. Slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
-                    <TextBlock x:Name="ElectricalSelectedReadout" Text="No accepted electrical graphics frame for selection." Foreground="#FFE294" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
-                    <TextBlock x:Name="ElectricalVisualLegend" Text="Electrical overlays off · enable globally in Studio / preferences." Foreground="#BBD8E8" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
-                    <Expander x:Name="ElectricalHistoryExpander" Header="Selected V/I evolution · original accepted dots / symbolic-motion cadence" Width="900" Margin="12,6,0,0" Expanded="OnElectricalHistoryExpanded">
+                    <TextBlock x:Name="ElectricalSelectedReadout" Text="No accepted electrical graphics frame for selection." Foreground="#FFE294" TextWrapping="Wrap" MaxWidth="440" Margin="12,4,0,0" />
+                    <TextBlock x:Name="ElectricalVisualLegend" Text="Electrical overlays off · enable globally in Studio / preferences." Foreground="#BBD8E8" TextWrapping="Wrap" MaxWidth="440" Margin="12,4,0,0" />
+                    <Expander x:Name="ElectricalHistoryExpander" Header="Selected V/I evolution · original accepted dots / symbolic-motion cadence" HorizontalAlignment="Stretch" Margin="12,6,0,0" Expanded="OnElectricalHistoryExpanded">
                         <StackPanel>
                             <TextBlock x:Name="ElectricalHistorySummary" Text="Select a component, jumper or attached lead; no fabricated waveform." Foreground="#BBD8E8" TextWrapping="Wrap" />
                             <Canvas x:Name="ElectricalHistoryCanvas" Height="220" ClipToBounds="True" Background="#14212D" SizeChanged="OnElectricalHistoryChartSizeChanged" />
@@ -106,14 +120,14 @@
                             <TextBlock Text="Dots only at accepted physical times; no connecting lines or inferred signal between them. V/I axes autoscale independently. Cross = missing/unknown, not zero. OFF/refusal gaps and evictions are explicit. DC stays static. Apparent arrow travel is not AC frequency." Foreground="#A9C4D5" TextWrapping="Wrap" FontSize="10" Margin="0,5" />
                         </StackPanel>
                     </Expander>
-                    <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="440" Margin="12,4,0,0" />
                     <Button Content="Accepted balance (.zip)" Click="OnExportRuntimeBalance" Margin="8,0" />
-                    <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="440" Margin="12,4,0,0" />
                     <Expander Header="Accepted resistor thermal evidence · split model, not a safety certificate" Margin="12,6,0,0">
-                        <ScrollViewer MaxHeight="360" MaxWidth="1000" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ScrollViewer MaxHeight="360" MaxWidth="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
                             <Button Content="Export accepted thermal state / ledger (.zip)" Click="OnExportRuntimeThermalEvidence" HorizontalAlignment="Left" />
-                            <TextBlock x:Name="RuntimeThermalEvidenceText" TextWrapping="Wrap" MaxWidth="1000" Foreground="#A9C4D5" Margin="0,5" />
+                            <TextBlock x:Name="RuntimeThermalEvidenceText" TextWrapping="Wrap" MaxWidth="440" Foreground="#A9C4D5" Margin="0,5" />
                             <TextBlock Text="Recent original thermal endpoints · absolute physical seconds · missing history is not reconstructed" TextWrapping="Wrap" Foreground="#A9C4D5" />
                             <WrapPanel Margin="0,5">
                                 <TextBlock Text="Start (s) " Foreground="#A9C4D5" VerticalAlignment="Center" /><TextBox x:Name="RuntimeThermalQueryStartBox" Text="0" Width="100" />
@@ -124,14 +138,14 @@
                             </WrapPanel>
                             <TextBlock Text="Pinned accepted temperature endpoints · no continuous reconstructed curve" Foreground="#A9C4D5" Margin="0,6" />
                             <ComboBox x:Name="RuntimeThermalPlotMassCombo" SelectionChanged="OnRuntimeThermalPlotMassChanged" MinWidth="180" HorizontalAlignment="Left" Margin="0,0,0,5" />
-                            <controls:NativeThermalEndpointPlot x:Name="RuntimeThermalPlot" Height="250" MaxWidth="1000" HorizontalAlignment="Stretch" />
-                            <TextBlock x:Name="RuntimeThermalQueryText" TextWrapping="Wrap" MaxWidth="1000" Foreground="#A9C4D5" FontFamily="Consolas" FontSize="11" />
+                            <controls:NativeThermalEndpointPlot x:Name="RuntimeThermalPlot" Height="250" MaxWidth="440" HorizontalAlignment="Stretch" />
+                            <TextBlock x:Name="RuntimeThermalQueryText" TextWrapping="Wrap" MaxWidth="440" Foreground="#A9C4D5" FontFamily="Consolas" FontSize="11" />
                         </StackPanel>
                         </ScrollViewer>
                     </Expander>
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · selected storage initial state" Margin="12,4,0,0" Foreground="#75BED2" />
-                </WrapPanel>
-                <Expander x:Name="RuntimeSchedulePanel" Grid.Row="2" Grid.ColumnSpan="2" Header="Physical event schedule · finite source/resistor laws" Expanded="OnRuntimeScheduleExpanded" Margin="0,7,0,0">
+                </StackPanel>
+                <Expander x:Name="RuntimeSchedulePanel" Header="Physical event schedule · finite source/resistor laws" Expanded="OnRuntimeScheduleExpanded" Margin="0,7,0,0">
                     <ScrollViewer MaxHeight="310" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="6,8">
                             <TextBlock Text="Session-only authoring · Pause and wait for acknowledgement before editing. Reset/recompile discards pending events; export them separately. Saved projects do not include this schedule." Style="{StaticResource LabHint}" />
@@ -172,19 +186,8 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Expander>
-            </Grid>
+            </StackPanel>
         </Border>
-
-        <!-- On-demand workspace controls; viewport owns the main area. One scrollable tool column; one uninterrupted 3D workspace -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Initially detached into the right workspace pane on demand -->
-            <ScrollViewer x:Name="InspectorTools" Grid.Column="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="InspectorCards">
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="SELECTION" Style="{StaticResource LabSectionTitle}" />

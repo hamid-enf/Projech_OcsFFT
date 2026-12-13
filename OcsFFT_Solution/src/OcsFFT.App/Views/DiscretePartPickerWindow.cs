@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _family=new ComboBox {Margin=new Thickness(0,4,0,8)};
         private readonly TextBox _query=new TextBox {MaxLength=200,Margin=new Thickness(0,4,0,8)};
         private readonly ListBox _models=new ListBox {DisplayMemberPath="TechnologyName"};
-        private readonly TextBox _description=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        private readonly DiscretePartDetailsView _description=new DiscretePartDetailsView();
         private readonly Canvas _preview=new Canvas {Height=210,MinWidth=440,Background=new SolidColorBrush(Color.FromRgb(16,28,40))};
         private readonly Button _choose=new Button {Content="Use this supported model · continue to placement",IsEnabled=false,Margin=new Thickness(4)};
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};
@@ -63,7 +63,26 @@ namespace Enf.OcsFFT.App.Views
             right.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
             right.Children.Add(_preview);
             Grid.SetRow(_description,1);
-            right.Children.Add(_description);
+            var tabs=new TabControl();
+            tabs.Items.Add(new TabItem {Header="مشخصات و مدل",Content=_description});
+            var topology=new DiscreteTopologyView();
+            tabs.Items.Add(new TabItem {Header="مدار معادل",Content=topology});
+            var curve=new DiscreteImpedanceChart();
+            var junction=new DiscreteJunctionChart();
+            tabs.Items.Add(new TabItem {Header="منحنی پیوند",Content=junction});
+            var comparison=new DiscreteFamilyComparisonView();
+            tabs.Items.Add(new TabItem {Header="مقایسهٔ خانواده",Content=comparison});
+            tabs.Items.Add(new TabItem {Header="نمودار امپدانس",Content=curve});
+            _models.SelectionChanged+=(s,e)=>
+            {
+                var selected=_models.SelectedItem as PartTemplate;
+                curve.SetValue(selected?.NewValue());
+                comparison.SetTemplate(selected);
+                junction.SetTemplate(selected);
+                topology.SetTemplate(selected);
+            };
+            Grid.SetRow(tabs,1);
+            right.Children.Add(tabs);
             Grid.SetColumn(right,1);
             body.Children.Add(right);
             Grid.SetRow(body,1);
@@ -157,7 +176,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var template=_models.SelectedItem as PartTemplate;
             _choose.IsEnabled=template!=null;
-            _description.Text=template==null?"Choose one explicit model; no hidden default substitute.":DiscretePartSelection.Describe(template);
+            _description.Show(template==null?null:DiscretePartCard.Create(template));
             DrawPreview(template);
         }
 

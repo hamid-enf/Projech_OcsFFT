@@ -8,9 +8,9 @@ namespace Enf.OcsFFT.App.Lab
 {
     public sealed partial class LabScene3D
     {
-        private static MeshGeometry3D OrientedPackageBox(Placement pose,PartFootprint footprint)
+        internal static MeshGeometry3D OrientedPackageBox(Placement pose,PartFootprint footprint)
         {
-            var mesh=Box(CentreOf(pose),footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM);
+            var mesh=Box(CentreOf(pose),footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM).Clone();
             double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians);
             for(int i=0;i<mesh.Positions.Count;i++)
             {

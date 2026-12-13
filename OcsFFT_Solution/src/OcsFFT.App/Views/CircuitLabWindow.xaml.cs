@@ -1245,8 +1245,10 @@ namespace Enf.OcsFFT.App.Views
             if(!BreadboardInsertion.FindFreePlacement(_graph,_placements,_breadboards,_breadboardSeats,id,_activeBoardId,
                 out freePlan,_dcSupply,_generator,_scope,_values))
             {
+                var assessment=BreadboardInsertionFailure(id);
                 _editor.Remove(id); _values.Remove(id);
-                ResultBox.Text="No free, non-shunting two-hole insertion plan fits this package on the selected board.";
+                ResultBox.Text=assessment;
+                MessageBox.Show(this,assessment,"Part insertion refused",MessageBoxButton.OK,MessageBoxImage.Information);
                 return;
             }
             Placement newPlacement=freePlan.Placement;
@@ -1265,17 +1267,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            RebuildElements();
-            try
-            {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-            }
-            catch (InvalidOperationException ex)
-            {
-                LabLogException(ex);
-                ResultBox.Text = ex.Message;
-                return;
-            }
+            if(!TryPublishPlacedComponent(id,template)) return;
 
             ResolveMeasurementNets();
             RefreshNetChoices();
