@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if(frame==null||!frame.Ok||!frame.IsHistorySummary) throw new ArgumentException("A retained-history frame is required.");
             var window=frame.HistoryWindow;
-            var csv=new StringBuilder("channel,bucket_start_absolute_s,bucket_end_absolute_s,intersects_voltage_display,left_fraction,right_fraction,lower_fraction,upper_fraction,time_clipped,voltage_clipped\n");
+            var csv=new StringBuilder("channel,bucket_start_absolute_s,bucket_end_absolute_s,captured_display_lower_V,captured_display_upper_V,intersects_voltage_display,left_fraction,right_fraction,lower_fraction,upper_fraction,time_clipped,voltage_clipped\n");
             foreach(int channel in Channels(window))
             {
                 Enf.OcsFFT.Core.Lab.Domain.ScopeChannelSettings settings;
@@ -39,7 +39,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     ScopeHistoryBandProjection projected;
                     bool intersects=band.TryProject(window.StartSeconds,window.EndSeconds,range.LowerVolts,range.UpperVolts,out projected);
                     csv.Append(channel.ToString(CultureInfo.InvariantCulture)).Append(',').Append(N(band.StartAbsoluteSeconds)).Append(',')
-                        .Append(N(band.EndAbsoluteSeconds)).Append(',').Append(intersects?"true":"false");
+                        .Append(N(band.EndAbsoluteSeconds)).Append(',').Append(N(range.LowerVolts)).Append(',')
+                        .Append(N(range.UpperVolts)).Append(',').Append(intersects?"true":"false");
                     if(intersects)
                         csv.Append(',').Append(N(projected.LeftFraction)).Append(',').Append(N(projected.RightFraction)).Append(',')
                             .Append(N(projected.LowerFraction)).Append(',').Append(N(projected.UpperFraction)).Append(',')

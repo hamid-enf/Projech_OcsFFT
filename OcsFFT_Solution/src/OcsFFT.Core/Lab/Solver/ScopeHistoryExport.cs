@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 cursorMeasurementsAvailable=false,
                 frequencyEstimateAvailable=false,
                 triggerReconstructionAvailable=false,
-                rangeDisplayMeaning="Independent complete-bucket min/max rectangles, not connected waveform samples. Constant buckets are zero-height range markers. Projection fractions are display geometry, not acquired data.",
+                rangeDisplayMeaning="Independent complete-bucket min/max rectangles, not connected waveform samples. Constant buckets are zero-height range markers. Projection fractions use the channel settings captured with the frame and their explicit voltage limits; they are not acquired data or a claim about a later auto-fit/current UI viewport.",
                 sampleRateHz=(double?)null,
                 statisticsMethod="Time-weighted piecewise-linear receiver moments merged over complete contiguous intervals. Extrema are real retained sample values/times. No re-filtering or re-sampling of compressed history.",
                 limitations="Not a calibrated instrument. Coarsening preserves moments and extrema but not intermediate sample order, edge timing, spectrum, or waveform shape. Requested window edges may fall inside buckets; actual coverage is exported explicitly. A source timeline describes latest settings, not a full source-edit replay. Nonfinite/unrepresentable scalar integrals export as empty CSV cells."

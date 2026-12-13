@@ -2346,3 +2346,18 @@ row is ground; they refuse unknown terminals, while OperatingPointResult yields
 NaN/unavailable. Valid declared local datums still read zero. Added unexecuted
 missing-row/truncated-solution helper fixtures. The solver's indexed stamping
 paths and reference selection policies are otherwise unchanged.
+
+Range projection CSV follow-up: voltage limits are now explicit columns, and
+metadata says geometry uses frame-captured channel settings, not a later live
+Auto-fit/current viewport. This avoids conflating captured instrument settings
+with UI-only fit edits made after acquisition. Added an unexecuted projection
+schema/clipping fixture; no original raw/history statistics schema was changed.
+
+Final cumulative source scan for this continuation (baseline 057919e): all 38
+changed C# paths parsed without tree-sitter errors; XAML XML/name/handler-presence
+checks passed; member and definite-assignment scan passed over 1,399 C# paths;
+whitespace scan passed. Conservative added-production-C# source-size proxy now
+1,104 after excluding tests/docs/XAML/comments/blanks/imports/brace-only lines.
+This is not an assertion of runtime behaviour or overall project balance. No
+build, executable tests, CI or static_checks.py run. Owner-run combined validation,
+Windows UI interaction and performance evidence remain absent.

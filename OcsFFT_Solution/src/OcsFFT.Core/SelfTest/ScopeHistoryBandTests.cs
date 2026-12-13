@@ -59,8 +59,12 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(!json.RootElement.GetProperty("waveformSamplesIncluded").GetBoolean()
                     &&!json.RootElement.GetProperty("partialBucketMomentInterpolation").GetBoolean(),
                     "history query export: explicitly distinct from raw waveform and exact partial moments");
-            var frame=new ScopeFrame("pinned history fixture",historyWindow:window,triggerAbsoluteSeconds:2);
+            var frame=new ScopeFrame("pinned history fixture",historyWindow:window,triggerAbsoluteSeconds:2,
+                settings:new Dictionary<int,Enf.OcsFFT.Core.Lab.Domain.ScopeChannelSettings>
+                {{1,new Enf.OcsFFT.Core.Lab.Domain.ScopeChannelSettings(true,Enf.OcsFFT.Core.Lab.Domain.ScopeCoupling.DC,10,1,0)}});
             var captured=ScopeHistoryBandExport.CapturedQueryFiles(frame,query);
+            SelfTestHost.Check(ScopeHistoryBandExport.ProjectionCsv(frame).Contains("1,0,2,-4,4,true,0,1,0,1,false,true"),
+                "history projection export: captured voltage bounds accompany geometry so it cannot be confused with a later live auto-fit viewport");
             bool refused=false;
             try { ScopeHistoryBandExport.CapturedQueryFiles(new ScopeFrame("different capture",historyWindow:constantWindow),query); }
             catch(ArgumentException) { refused=true; }
