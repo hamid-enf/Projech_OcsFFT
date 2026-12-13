@@ -168,6 +168,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeStatusText.Text=(frame==null?"SIMULATED · NO ACQUISITION":frame.Status)+(_scope.Hold?" · HELD":"");
             for(int i=0;i<4;i++) ScopeMiniChart.SetLineVisible(i,false);
             ScopeMeasurements.Text="";
+            if(ScopeAnalysisReadout!=null) ScopeAnalysisReadout.Text="Raw signal analysis requires a captured channel; compressed history cannot reconstruct edges.";
             ScopeEmptyHint.Text=frame==null?"Connect a tip and a return, then Play or Acquire.":frame.Status;
             ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
             ScopeMiniChart.SetAxisStyle(_scope.Settings.Mode==ScopeTriggerMode.Roll?"time before newest sample (s)":"time relative to trigger (s)","probe voltage (V)",AxisTickStyle.Time,AxisTickStyle.Plain);
@@ -181,8 +182,13 @@ namespace Enf.OcsFFT.App.Views
             if(!visibleChannel) { ScopeEmptyHint.Text="All captured channels are hidden; physical probe loading and acquisition continue."; ScopeEmptyHint.Visibility=Visibility.Visible; return; }
             double[] time=frame.Time; var text=new StringBuilder();
             ScopeMiniChart.SetXRange(time[0],time[time.Length-1]);
-            int axisChannel=frame.Traces[0].Channel;
-            foreach(var candidate in frame.Traces) if(candidate.Channel==ScopeChannelNumber) axisChannel=ScopeChannelNumber;
+            int axisChannel=0;
+            foreach(var candidate in frame.Traces)
+            {
+                if(!_scope.Channel(candidate.Channel).Settings.Enabled) continue;
+                if(axisChannel==0) axisChannel=candidate.Channel;
+                if(candidate.Channel==ScopeChannelNumber) { axisChannel=ScopeChannelNumber; break; }
+            }
             var axisSettings=_scope.Channel(axisChannel).Settings;
             double low=-4*axisSettings.VoltsPerDivision-axisSettings.PositionVolts;
             double high=4*axisSettings.VoltsPerDivision-axisSettings.PositionVolts;
@@ -219,6 +225,7 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeMeasurements.Text=text.ToString()+"\nDC: a steady nonzero voltage is a flat line; Vpp measures variation, so it may be zero. All traces use the labelled voltage axis.";
             if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside voltage viewport: enable Auto range or select the channel and Fit";
+            RenderScopeRawAnalysis(frame);
             RefreshScopeCursors();
         }
         private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
@@ -248,7 +255,7 @@ namespace Enf.OcsFFT.App.Views
             string temporary=null;
             try
             {
-                var package=ScopeCaptureExport.Create(_scope.LastFrame,RuntimeNumber(ScopeCursorABox.Text),RuntimeNumber(ScopeCursorBBox.Text));
+                var package=CreateScopeExportPackage();
                 var dialog=new Microsoft.Win32.SaveFileDialog {Title="Export simulated scope capture",Filter="Scope capture archive (*.zip)|*.zip",DefaultExt=".zip",AddExtension=true,FileName="scope-capture.zip"};
                 if(dialog.ShowDialog(this)!=true) return;
                 temporary=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dialog.FileName),".scope-capture-"+Guid.NewGuid().ToString("N")+".tmp");
@@ -259,11 +266,15 @@ namespace Enf.OcsFFT.App.Views
                     {
                         using(var writer=new System.IO.StreamWriter(archive.CreateEntry(entry.Name).Open(),new UTF8Encoding(false))) writer.Write(entry.Text);
                     }
+                    foreach(var entry in package.AnalysisFiles)
+                    {
+                        using(var writer=new System.IO.StreamWriter(archive.CreateEntry(entry.Key).Open(),new UTF8Encoding(false))) writer.Write(entry.Value);
+                    }
                 }
                 System.IO.File.Move(temporary,dialog.FileName,true); temporary=null;
                 ScopeCursorReadout.Text=package.IsHistorySummary
                     ?"Exported complete history buckets and time-weighted statistics. This archive is not a raw waveform or cursor measurement."
-                    :"Exported captured receiver samples, cursor-window measurements and captured settings. Simulated data, not a hardware calibration.";
+                    :"Exported raw receiver samples, time statistics, complete transitions/cycles, cursor measurements and captured settings. Simulated data, not a hardware calibration.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             { LabLogException(ex); ScopeCursorReadout.Text="Export refused: "+ex.Message; }

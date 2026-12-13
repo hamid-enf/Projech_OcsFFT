@@ -869,16 +869,32 @@
                                             <StackPanel Margin="0,0,8,10"><TextBlock Text="Pretrigger (%) · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopePreBox" Text="20"  Minimum="0" Maximum="90" Unit="%" IsLogarithmic="False" AllowZero="False" IsInteger="False" /></StackPanel>
                                         </UniformGrid>
 
-                                        <TextBlock Text="Run uses the global clock step. Acquire starts a new run using Acquire step and the requested timebase. Roll streams the latest accepted samples without an edge trigger. Source/receiver timing can refine the maximum step automatically; frequency and phase are never changed to fit it." Style="{StaticResource LabHint}" Margin="0,7" />
+                                        <TextBlock Text="Run uses the global clock step. Acquire follows an already-running accepted trajectory; otherwise it starts a run using Acquire step and the requested timebase. Roll streams the latest accepted samples without an edge trigger. Source/receiver timing can refine the maximum step automatically; frequency and phase are never changed to fit it." Style="{StaticResource LabHint}" Margin="0,7" />
                                     </StackPanel></TabItem>
                                     <TabItem Header="Measure"><StackPanel Margin="10">
                                 <StackPanel>
                                     <WrapPanel><TextBlock Text="A (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorABox" Text="0" Width="100" Margin="0,0,8,0" /><TextBlock Text="B (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorBBox" Text="0.001" Width="100" /></WrapPanel>
                                     <WrapPanel Margin="0,6"><Button Content="Measure selected CH" Click="OnMeasureScopeCursors" Margin="0,0,5,0" /><Button Content="Use captured span" Click="OnScopeCursorSpan" Margin="0,0,5,0" /><Button Content="Export captured frame (.zip)" Click="OnExportScopeCapture" /></WrapPanel>
+                                    <CheckBox x:Name="ScopeExportWholeSpanCheck" Content="Export measurements across whole raw capture (ignore cursor boxes)" IsChecked="True" Margin="0,3,0,6" />
                                     <TextBlock x:Name="ScopeCursorReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
-                                    <TextBlock Text="Cursor times are seconds relative to trigger, constrained to captured samples. Mean/RMS/AC RMS integrate piecewise-linear receiver samples with time weighting, unlike the sample-weighted headline statistics. 1/|Δt| is a cursor interval reciprocal, not automatically a signal frequency. Export includes all captured channels, window measurements and acquisition-time settings; it does not export unsaved editor fields or a reproducible circuit model. Cursor positions are session-only numerical controls, not draggable chart handles." Style="{StaticResource LabHint}" Margin="0,6" />
+                                    <TextBlock Text="Cursor times are seconds relative to trigger, constrained to captured samples. Mean/RMS/AC RMS integrate piecewise-linear receiver samples with time weighting, consistently with the headline statistics. 1/|Δt| is a cursor interval reciprocal, not automatically a signal frequency. Export includes all captured channels, the explicitly selected full-span or cursor-window measurements and acquisition-time settings; it does not export unsaved editor fields or a reproducible circuit model. Cursor positions are session-only numerical controls, not draggable chart handles." Style="{StaticResource LabHint}" Margin="0,6" />
                                 </StackPanel>
 
+                                    </StackPanel></TabItem>
+                                    <TabItem Header="Raw analysis"><StackPanel Margin="10">
+                                        <TextBlock Text="READ-ONLY RECEIVER ANALYSIS · selected channel" Style="{StaticResource LabSectionTitle}" />
+                                        <Button Content="Analyze captured raw CH" Click="OnAnalyzeScopeRaw" HorizontalAlignment="Left" Margin="0,7" />
+                                        <TextBlock x:Name="ScopeAnalysisReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                                        <CheckBox x:Name="ScopeStepAnalysisCheck" Content="Include explicit-reference step observations and export" Margin="0,12,0,6" />
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Initial receiver voltage (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepInitialBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Target receiver voltage (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepTargetBox" Text="1" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Step reference, captured relative s" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepReferenceBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Target band (% of step amplitude)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepToleranceBox" Text="2" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Minimum observed in-band tail (s)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepTailBox" Text="0" /></StackPanel>
+                                        </UniformGrid>
+                                        <Button Content="Use captured start as step reference" Click="OnUseScopeStepStart" HorizontalAlignment="Left" />
+                                        <TextBlock Text="Step references are your known initial/target receiver values, not the final displayed sample. No source, trigger, physical clock or storage state is changed. The observed in-band tail stops at the record end; it does not prove future settling. A 63.2% crossing is not automatically a fitted RC/RL time constant. Raw archive sidecars include time-weighted statistics and complete-cycle evidence; compressed history cannot supply these edge measurements." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,8" />
                                     </StackPanel></TabItem>
                                     <TabItem Header="Receiver"><StackPanel Margin="10">
                                 <StackPanel>

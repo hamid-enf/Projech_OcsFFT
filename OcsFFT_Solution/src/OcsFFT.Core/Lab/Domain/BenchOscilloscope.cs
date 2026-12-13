@@ -189,6 +189,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var proposed=new Dictionary<int,ScopeChannelSettings>();
             foreach(var trace in LastFrame.Traces)
             {
+                if(!Channel(trace.Channel).Settings.Enabled) continue;
                 var s=Channel(trace.Channel).Settings;
                 // Include electrical zero: a DC supply must not be zoomed into
                 // a flat line at the centre with its reference far off screen.

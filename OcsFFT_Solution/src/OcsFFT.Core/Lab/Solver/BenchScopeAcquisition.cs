@@ -8,6 +8,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public int Channel { get; }
         private readonly double[] _samples;
+        private readonly double[] _sampleTimes;
         public double[] Samples { get { return (double[])_samples.Clone(); } }
         /// <summary>Read-only borrowed samples. The trace owns its private snapshot;
         /// callers needing a mutable buffer must use Samples instead.</summary>
@@ -18,26 +19,27 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double Mean { get; }
         public double Rms { get; }
         public double FrequencyHz { get; }
+        public ScopeSignalAnalysis Analysis { get; }
+        public double AcRms { get { return Analysis.Statistics.AcRmsVolts; } }
+        public double SampleMean { get { return Analysis.Statistics.SampleMeanVolts; } }
         public ScopeTrace(int channel,double[] time,double[] samples)
         {
             if(time==null||samples==null||time.Length!=samples.Length||samples.Length<2) throw new ArgumentException("A scope trace needs paired time/voltage samples.");
             if(channel<1||channel>4) throw new ArgumentOutOfRangeException(nameof(channel));
             for(int i=0;i<time.Length;i++) if(double.IsNaN(time[i])||double.IsInfinity(time[i])||(i>0&&time[i]<=time[i-1])) throw new ArgumentException("Trace time must increase and be finite.");
             Channel=channel; _samples=(double[])samples.Clone();
-            double lo=double.PositiveInfinity,hi=double.NegativeInfinity,sum=0,squares=0;
-            foreach(double v in samples)
-            { if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Nonfinite scope sample."); lo=Math.Min(lo,v); hi=Math.Max(hi,v); sum+=v/samples.Length; }
-            double scale=Math.Max(Math.Abs(lo),Math.Abs(hi));
-            if(scale>0) foreach(double v in samples) squares+=(v/scale)*(v/scale);
-            Minimum=lo; Maximum=hi; Mean=sum; Rms=scale*Math.Sqrt(squares/samples.Length);
-            double first=0,last=0; int crossings=0;
-            if(hi-lo>1e-9) for(int i=1;i<samples.Length;i++)
-                if(samples[i-1]<Mean&&samples[i]>=Mean)
-                {
-                    double t=time[i-1]+(time[i]-time[i-1])*(Mean-samples[i-1])/(samples[i]-samples[i-1]);
-                    if(crossings==0) first=t; last=t; crossings++;
-                }
-            FrequencyHz=crossings>=2&&last>first?(crossings-1)/(last-first):double.NaN;
+            _sampleTimes=(double[])time.Clone();
+            Analysis=new ScopeSignalAnalysis(_sampleTimes,_samples);
+            var statistics=Analysis.Statistics;
+            Minimum=statistics.MinimumVolts;
+            Maximum=statistics.MaximumVolts;
+            Mean=statistics.MeanVolts;
+            Rms=statistics.RmsVolts;
+            FrequencyHz=Analysis.Periodic.FrequencyHz??double.NaN;
+        }
+        internal bool HasTimeAxis(ReadOnlySpan<double> time)
+        {
+            return time.SequenceEqual(_sampleTimes);
         }
     }
     public sealed class ScopeFrame
@@ -87,8 +89,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Retained summary frames are supported only in Roll mode.");
             }
             var seen=new HashSet<int>();
-            foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.SampleCount!=_time.Length)
-                throw new ArgumentException("Scope frame channels must be unique and match its time axis.");
+            foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.SampleCount!=_time.Length||!trace.HasTimeAxis(_time))
+                throw new ArgumentException("Scope frame channels must be unique and match every timestamp of its time axis.");
         }
     }
     public static class BenchScopeNetwork

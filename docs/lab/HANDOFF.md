@@ -2041,3 +2041,50 @@ or tools/static_checks.py was run. No runtime/UI performance or interaction
 success is asserted. Full circuit/equipment/material/routing acceptance and
 remaining original architecture work remain open; do not equate this saved
 history checkpoint with a balanced final delivery.
+
+## 2026-12-06 — raw scope measurement development (not a test gate)
+
+Owner clarified the two stop conditions: balance/readiness gates asking the owner
+to test, NOT ending a development output. Continue working until a real sandbox
+or turn/context constraint prevents further execution; a saved commit is not a
+reason to stop. Never invent a sandbox limit or label a checkpoint as test-ready.
+No executable tests/build/CI/static_checks.py are authorized.
+
+This continuation replaces sample-count-biased ScopeTrace headline mean/RMS with
+physical-time-weighted, linear-interval moments. Count-weighted mean is retained
+under a separate name. Constant DC is exact; scaled compensated two-pass moments
+avoid direct voltage squaring and DC second-moment cancellation. Raw spacing and
+uniform-only sample-rate evidence are separate. Trace captures retain their own
+time axis and frames reject mismatched interior timestamps, so cached analysis
+cannot silently describe another axis.
+
+Raw signal analysis now uses complete hysteretic low/mid/high excursions, not a
+count of every crossing of the arithmetic sample mean. Partial boundary edges
+and incomplete rail excursions do not form complete pulses. The complete cycle
+product carries middle-threshold widths/duty, crossing brackets and accepted gap
+resolution. Frequency requires multiple complete, sufficiently resolved and
+stationary cycles. Underresolved edge durations are not called resolved rise/fall
+times. Observed spread is NOT calibrated jitter/measurement uncertainty; hidden
+aliasing cannot be diagnosed from an already undersampled record alone.
+
+Explicit-reference step response supports rising/falling targets, 10–90 and
+63.2% crossings, extrema/overshoot, final observed band entry and minimum observed
+tail. Initial voltage mismatch and insufficient tail are separate states. The
+last sample is not inferred to be the final target; an observed tail is not proof
+of future settling; the 63.2% delay is not automatically a component time constant.
+The new Raw analysis tab is read-only and does not reset or change circuit state.
+
+Raw export keeps original waveform.csv, measurements.csv and metadata.json schemas
+and adds raw-statistics.csv, raw-transitions.csv, raw-cycles.csv, raw-analysis.json,
+and optionally step-response.json. Unrepresentable sidecar numbers are null/empty,
+not JSON NaN literals. UI explicitly selects full-span measurements (default) or
+cursor-window measurements; stale cursor text no longer blocks full-span/history
+export. Raw step analysis remains forbidden for compressed history and DC snapshots.
+
+ScopeRawSignalAnalysisTests written/registered, NOT run. Includes unequal/adaptive
+interval moments, exact DC/extreme values, repeated/short/coarse periodic inputs,
+hysteresis chatter, threshold endpoint equality, exponential rise/fall, ringing,
+initial/target reference checks, additive archive schemas and time-axis identity.
+Only changed-source C# parsing, XAML XML parsing, member scan, definite-assignment
+scan and diff whitespace checks have been performed. No execution/performance/UI
+success is asserted. Overall balance/readiness remains unestablished.
