@@ -99,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
                     session.Play(); _runtimeRate=rate; _runtimeRequested=0; _runtimeLastWall=0;
                     if(_runtimePaused) { session.Pause(); RuntimeClockText.Text="PAUSED · initialized at t = 0 s"; return; }
                     _runtimeWall.Restart(); _runtimeTimer.Start();
-                    RuntimeClockText.Text="RUNNING · t = 0 s · DC initialized";
+                    RuntimeClockText.Text="RUNNING · t = 0 s · DC initialized · 0 V reference: "+_groundNet;
                 }
                 finally { _runtimeBusy=false; }
             }

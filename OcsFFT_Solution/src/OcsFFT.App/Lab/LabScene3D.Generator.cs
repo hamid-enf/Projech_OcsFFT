@@ -20,13 +20,9 @@ namespace Enf.OcsFFT.App.Lab
                 int index=c.Number-1; var model=_generatorDisplays[index];
                 if(model==null||_generatorDisplayEnabled[index]==c.Settings.Enabled) continue;
                 _generatorDisplayEnabled[index]=c.Settings.Enabled;
-                var drawing=new DrawingGroup(); using(var dc=drawing.Open())
-                {
-                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(10,20,28)),null,new Rect(0,0,240,100));
-                    dc.DrawText(new FormattedText("CH "+c.Number+" "+(c.Settings.Enabled?"ON":"OFF")+"\n"+c.Settings.Waveform+"\n"+c.Settings.FrequencyHz.ToString("G4",CultureInfo.InvariantCulture)+" Hz\n"+c.Settings.AmplitudeVpp.ToString("G3",CultureInfo.InvariantCulture)+" Vpp",
-                        CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),18,new SolidColorBrush(SupplyColours[index]),1),new Point(8,4));
-                }
-                var brush=new DrawingBrush(drawing); brush.Freeze(); var material=new EmissiveMaterial(brush); material.Freeze(); model.Material=material; model.BackMaterial=material;
+                string displayText="CH "+c.Number+" "+(c.Settings.Enabled?"ON":"OFF")+"\n"+c.Settings.Waveform+"\n"+c.Settings.FrequencyHz.ToString("G4",CultureInfo.InvariantCulture)+" Hz\n"+c.Settings.AmplitudeVpp.ToString("G3",CultureInfo.InvariantCulture)+" Vpp";
+                var material=InstrumentReadoutMaterial(displayText,SupplyColours[index],18,.047/.022);
+                model.Material=material; model.BackMaterial=material;
                 if(!c.Settings.Enabled&&_generatorTraces[index]!=null)
                 {
                     double x=-.224+index*.052;

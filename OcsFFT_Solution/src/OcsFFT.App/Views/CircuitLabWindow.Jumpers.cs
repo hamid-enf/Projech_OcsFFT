@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private BreadboardContactLocation? _jumperStart;
         private JumperRole _jumperRole = JumperRole.Signal;
-        private string _jumperColor = "#E6B84D";
+        private string _jumperColor = "#38BDF8";
         private string _selectedJumperId;
         private ParameterSpec _newJumperResistance;
         private JumperConductorModel _newJumperConductor,_displayedJumperConductor;
@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.App.Views
             _jumperRole = role == "Ground" ? JumperRole.Ground
                 : role == "PositiveSupply" ? JumperRole.PositiveSupply : JumperRole.Signal;
             _jumperColor = _jumperRole == JumperRole.Ground ? "#252B32"
-                : _jumperRole == JumperRole.PositiveSupply ? "#DB4D4D" : "#E6B84D";
+                : _jumperRole == JumperRole.PositiveSupply ? "#DB4D4D" : "#38BDF8";
             JumperColorBox.Text = _jumperColor;
             if (!_wireToolMode) OnToggleWireTool(sender, e);
             StatusLine.Text = "Jumper: " + _jumperRole

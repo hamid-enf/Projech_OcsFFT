@@ -33,7 +33,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 _thermal=thermal==null?new List<ResistorThermalBinding>():new List<ResistorThermalBinding>(thermal),
                 _generator=generator?.Clone(),_supply=supply?.Clone(),_step=step,_duration=duration,
                 _drives=additionalDrives==null?new Dictionary<ComponentInstanceId,Func<double,double>>():new Dictionary<ComponentInstanceId,Func<double,double>>(additionalDrives)};
-            foreach(var net in graph.Nets) plan._graph.AddNet(net.Id,net.IsGround);
+            string referenceDescription;
+            plan._graph=BenchReference.Prepare(graph,plan._supply,plan._generator,out referenceDescription);
             if(plan._generator!=null) foreach(var c in plan._generator.Channels) if(c.Connected&&c.Settings.Enabled)
             {
                 var s=c.Settings;

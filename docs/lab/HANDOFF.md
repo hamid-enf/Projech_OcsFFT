@@ -1,3 +1,28 @@
+# Current checkpoint — instrument-only reference and panel interaction
+
+Owner scoped result before this patch: 5650 passed / 0 failed; 80/369 core
+cases, 289 core + 7 external skipped. Not a master run or evidence for new code.
+Right-button orbit reverses both axes. Instrument vector panel artwork now matches
+physical aspect ratio with fitted typography/contrast/frame; scope text aspect
+corrected independently from waveform geometry. Toolbar RET/DC/SIG tools gain
+explicit labels and high-contrast surfaces.
+
+BenchReference prepares a private solver graph with an automatic datum at the
+first fully connected PSU negative (generator return fallback) only when no
+explicit reference exists. No net merges, extra bond/gmin or user-graph mutation.
+App compilation chooses datum after physical contacts, before instrument elements;
+shared transient plans also prepare reference snapshots. UI resolves reference
+from compiled graph and excludes private physical nets from automatic measured
+net selection. Actual floating islands and missing returns remain refusals.
+
+Registered unexecuted instrument-only PSU/scope/Play/reference-isolation cases
+and App vector panel aspect assertions added. No build, CI, executable tests,
+static_checks.py or profiling. Source syntax/XML/member/assignment/whitespace
+checks only; owner Windows visual/interaction and circuit experiment pending.
+Details: BENCH_REFERENCE_AND_PANEL_TRIAGE.md. Optimization queue unchanged.
+
+## Previous checkpoint
+
 # Current checkpoint — owner regression triage, empty startup and front view
 
 Owner supplied scoped Circuit Laboratory run: 5537 passed / 3 failed; 80 of

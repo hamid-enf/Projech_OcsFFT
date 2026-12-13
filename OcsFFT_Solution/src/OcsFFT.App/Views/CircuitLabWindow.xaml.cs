@@ -103,8 +103,8 @@ namespace Enf.OcsFFT.App.Views
             _measuredNet = default(NetId);
             _measuredSupply = default(NetId);
 
-            for (int i = 0; i < _graph.Nets.Count; i++)
-                if (_graph.Nets[i].IsGround) { _groundNet = _graph.Nets[i].Id; break; }
+            var referenceGraph=_solverGraph??_graph;
+            if(referenceGraph.Ground!=null) _groundNet=referenceGraph.Ground.Id;
 
             // The supply is the net the voltage source's first pin sits on.
             for (int i = 0; i < _elements.Count; i++)
@@ -120,7 +120,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _graph.Nets.Count; i++)
             {
                 Net net = _graph.Nets[i];
-                if (net.IsGround) continue;
+                if (net.IsGround||net.Id==_groundNet||net.Id.Value.StartsWith("$pbb.",StringComparison.Ordinal)) continue;
                 // Synthetic copper nodes belong to the physical model, not to
                 // the user's measurement target picker.
                 if (net.Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal)) continue;
@@ -1051,10 +1051,13 @@ namespace Enf.OcsFFT.App.Views
                 var physicalElements = BreadboardPhysicalNetworkBuilder.Build(
                     _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope,_ambientCelsius);
                 _elements.AddRange(physicalElements);
-                GeneratorNetwork.AddElements(_graph,_elements,_generator);
-                BenchScopeNetwork.AddElements(_graph,_elements,_scope);
+                string referenceDescription;
+                var referencedGraph=BenchReference.Prepare(_graph,_dcSupply,_generator,out referenceDescription);
+                LabLog(LabLogLevel.Info,"compile.reference",referenceDescription);
+                GeneratorNetwork.AddElements(referencedGraph,_elements,_generator);
+                BenchScopeNetwork.AddElements(referencedGraph,_elements,_scope);
                 _unexpandedElements=new List<LabElement>(_elements);
-                var passiveNetwork=PassiveNetwork.Compile(_graph,_elements,_values,_ambientCelsius);
+                var passiveNetwork=PassiveNetwork.Compile(referencedGraph,_elements,_values,_ambientCelsius);
                 _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings; _storageBindings=passiveNetwork.StorageBindings;
             }
             catch(ArgumentException ex)
@@ -1063,9 +1066,11 @@ namespace Enf.OcsFFT.App.Views
                 _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear(); _unexpandedElements.Clear();
                 ResultBox.Text="Network model compilation refused: "+ex.Message;
             }
+            ResolveMeasurementNets();
+            BuildProbe();
             _scene.Generator=_generator;
             LabLog(_passiveCompilationFailure.Length>0?LabLogLevel.Warning:LabLogLevel.Info,"compile.end",
-                "elements="+_elements.Count+" diodes="+_diodes.Count+" rejectedSeats="+physicalReport.RejectedSeats+" failure="+_passiveCompilationFailure);
+                "reference="+_groundNet+" elements="+_elements.Count+" diodes="+_diodes.Count+" rejectedSeats="+physicalReport.RejectedSeats+" failure="+_passiveCompilationFailure);
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
             {

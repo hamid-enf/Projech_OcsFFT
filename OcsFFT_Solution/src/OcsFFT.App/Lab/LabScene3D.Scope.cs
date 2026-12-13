@@ -68,6 +68,16 @@ namespace Enf.OcsFFT.App.Lab
             var path=identity.EndsWith(":p",StringComparison.Ordinal)?InstrumentCable(start,a,end,radius):RouteCable(start,end,radius);
             SupplyMesh(CreateTubePath(path,radius,8),material,identity+":cable");
         }
+        private static void ScopeScreenText(DrawingContext dc,string text,double size,Brush ink,Point origin)
+        {
+            // The physical display is wider than the 640x360 plotting canvas.
+            // Correct glyph aspect independently; preserve plot coordinates.
+            double correction=(640.0/360)/(.142/.044);
+            dc.PushTransform(new ScaleTransform(correction,1,origin.X,origin.Y));
+            dc.DrawText(new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"),size,ink,1),origin);
+            dc.Pop();
+        }
         private GeometryModel3D _scopeScreenSurface;
         public void RefreshScopeDisplay() { if(_scopeScreenSurface!=null) AddScopeScreen(true); }
         private void AddScopeScreen(bool update=false)
@@ -75,15 +85,16 @@ namespace Enf.OcsFFT.App.Lab
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
             {
-                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(8,18,26)),null,new Rect(0,0,640,360));
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(15,30,47),Color.FromRgb(3,10,19),90),null,new Rect(0,0,640,360));
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(6,17,27)),new Pen(new SolidColorBrush(Color.FromRgb(57,87,111)),1),new Rect(25,33,586,278),5,5);
                 var grid=new Pen(new SolidColorBrush(Color.FromRgb(42,62,77)),1);
                 for(int i=0;i<=10;i++) dc.DrawLine(grid,new Point(28+i*58,36),new Point(28+i*58,308));
                 for(int i=0;i<=8;i++) dc.DrawLine(grid,new Point(28,36+i*34),new Point(608,36+i*34));
                 var frame=Scope.LastFrame;
-                dc.DrawText(new FormattedText(frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
-                    CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),16,Brushes.LightSteelBlue,1),new Point(28,7));
-                dc.DrawText(new FormattedText(Scope.Settings.SecondsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),
-                    CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),14,Brushes.LightSteelBlue,1),new Point(430,9));
+                ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
+                    16,Brushes.LightSteelBlue,new Point(28,7));
+                ScopeScreenText(dc,Scope.Settings.SecondsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),
+                    14,Brushes.LightSteelBlue,new Point(430,9));
                 if(frame!=null&&frame.Ok)
                 {
                     var time=frame.TimeSpan; double left=-Scope.Settings.PretriggerFraction*10*Scope.Settings.SecondsPerDivision,span=10*Scope.Settings.SecondsPerDivision;
@@ -110,8 +121,8 @@ namespace Enf.OcsFFT.App.Lab
                     }
                     dc.Pop();
                 }
-                for(int i=1;i<=4;i++) dc.DrawText(new FormattedText("CH"+i+" "+Scope.Channel(i).Settings.VoltsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+"V/div",
-                    CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),14,new SolidColorBrush(SupplyColours[i-1]),1),new Point(18+(i-1)*154,326));
+                for(int i=1;i<=4;i++) ScopeScreenText(dc,"CH"+i+" "+Scope.Channel(i).Settings.VoltsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+"V/div",
+                    14,new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,326));
             }
             var brush=new DrawingBrush(drawing); brush.Freeze();
             var material=new EmissiveMaterial(brush); material.Freeze();

@@ -920,8 +920,8 @@ namespace Enf.OcsFFT.App.Lab
         public void OrbitPixels(double deltaX, double deltaY)
         {
             ApplyCameraPose(_cameraTarget, _cameraDistance,
-                _cameraYaw + deltaX * 0.34,
-                _cameraPitch - deltaY * 0.30);
+                _cameraYaw - deltaX * 0.34,
+                _cameraPitch + deltaY * 0.30);
         }
 
         public void NavigateWorkbench(double horizontal,double vertical,double speed)

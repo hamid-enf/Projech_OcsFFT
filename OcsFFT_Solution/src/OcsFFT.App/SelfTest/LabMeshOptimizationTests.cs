@@ -72,6 +72,14 @@ namespace Enf.OcsFFT.App.Lab
         {
             SelfTestHost.Check(Math.Sin(FrontWorkbenchYawDegrees*Math.PI/180)<0,
                 "default workbench framing: elevated isometric camera stays on negative-Y instrument front side");
+            foreach(double aspect in new[]{.046/.029,.047/.022,.196/.008})
+            {
+                var material=(System.Windows.Media.Media3D.EmissiveMaterial)InstrumentReadoutMaterial("CH 1  ON\n5.000 V\n0.0001 A\nSET 5.00 V\nLIM 0.1 A",System.Windows.Media.Colors.Cyan,16,aspect);
+                var brush=(System.Windows.Media.DrawingBrush)material.Brush;
+                var bounds=brush.Drawing.Bounds;
+                SelfTestHost.Check(material.IsFrozen&&brush.IsFrozen&&Math.Abs(bounds.Width/bounds.Height-aspect)<1e-10,
+                    "instrument readout: frozen vector artwork matches physical panel aspect instead of stretching fixed canvas");
+            }
             CheckBoardApertureParity();
             CheckSupplyReadoutReuse();
             CheckContactRingParity();

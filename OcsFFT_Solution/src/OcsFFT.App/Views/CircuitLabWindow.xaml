@@ -697,12 +697,12 @@
                             <Button x:Name="WireToolButton" Content="⌁" MinWidth="52"
                                     Margin="0,0,5,0" ToolTip="Jumper tool: click two free breadboard holes, or connect component terminals. Esc cancels."
                                     Click="OnToggleWireTool" />
-                            <Button Content="⏚" Tag="Ground" Foreground="#FF252B32" Background="#FFE8EBE9"
-                                    Width="28" Margin="0,0,3,0" ToolTip="Black ground jumper — role only, does not force a ground net" Click="OnChooseJumperRole" />
-                            <Button Content="+" Tag="PositiveSupply" Foreground="White" Background="#FFDB4D4D"
-                                    Width="28" Margin="0,0,3,0" ToolTip="Red positive-supply jumper — no automatic voltage assignment" Click="OnChooseJumperRole" />
-                            <Button Content="∿" Tag="Signal" Foreground="#FF252B32" Background="#FFE6B84D"
-                                    Width="28" Margin="0,0,6,0" ToolTip="Yellow signal jumper — connect two free holes" Click="OnChooseJumperRole" />
+                            <Button Content="⏚ RET" Tag="Ground" Foreground="#FFF1F5F9" Background="#FF172436" BorderBrush="#FF8295AC" BorderThickness="1" FontWeight="SemiBold"
+                                    Width="66" Margin="0,0,3,0" ToolTip="Black ground jumper — role only, does not force a ground net" Click="OnChooseJumperRole" />
+                            <Button Content="+ DC" Tag="PositiveSupply" Foreground="#FFFFF1F2" Background="#FF9F243C" BorderBrush="#FFFB7185" BorderThickness="1" FontWeight="SemiBold"
+                                    Width="62" Margin="0,0,3,0" ToolTip="Red positive-supply jumper — no automatic voltage assignment" Click="OnChooseJumperRole" />
+                            <Button Content="∿ SIG" Tag="Signal" Foreground="#FFECFEFF" Background="#FF155E75" BorderBrush="#FF22D3EE" BorderThickness="1" FontWeight="SemiBold"
+                                    Width="66" Margin="0,0,6,0" ToolTip="Signal jumper — connect two free holes" Click="OnChooseJumperRole" />
                             <Button Content="Fit" MinWidth="48" Margin="0,0,5,0" Click="OnCameraFit" />
                             <Button Content="Iso" MinWidth="48" Margin="0,0,5,0" Click="OnCameraIsometric" />
                             <ComboBox x:Name="AutomaticCableModeCombo" SelectedIndex="0" Width="124" Margin="0,0,5,0" ToolTip="Automatic cable geometry; manual saved routes keep their own style" SelectionChanged="OnAutomaticCableModeChanged">

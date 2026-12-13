@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Lab
         { SupplyMesh(Box(p,x,y,z),material,identity); }
         private GeometryModel3D SupplyLabel(string text,double x,double y,double z,double width,double height,Color colour,double fontSize=13,string identity="$supply")
         {
-            var material = InstrumentReadoutMaterial(text, colour, fontSize);
+            var material = InstrumentReadoutMaterial(text, colour, fontSize,width/height);
             var mesh=new MeshGeometry3D
             {
                 Positions=new Point3DCollection { new Point3D(x-width/2,y,z-height/2),new Point3D(x+width/2,y,z-height/2),
@@ -33,23 +33,46 @@ namespace Enf.OcsFFT.App.Lab
             };
             return SupplyMesh(mesh,material,identity);
         }
-        private static Material InstrumentReadoutMaterial(string text, Color colour, double fontSize)
+        // Match the physical panel aspect ratio: the previous fixed 240x100
+        // artwork stretched header text and compressed multi-line readouts.
+        // Vector artwork stays resolution-independent under camera zoom.
+        private static Material InstrumentReadoutMaterial(string text, Color colour, double fontSize,double aspect=2.4)
         {
+            double height=280,width=height*Math.Max(.5,aspect);
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
             {
-                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(10,20,28)),null,new Rect(0,0,240,100));
-                dc.DrawText(new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
-                    new Typeface("Consolas"),fontSize,new SolidColorBrush(colour),1),new Point(8,4));
+                var background=new LinearGradientBrush(Color.FromRgb(17,31,49),Color.FromRgb(4,11,22),90);
+                dc.DrawRoundedRectangle(background,new Pen(new SolidColorBrush(Color.FromRgb(65,88,112)),2),new Rect(1,1,width-2,height-2),10,10);
+                dc.DrawRoundedRectangle(new SolidColorBrush(colour),null,new Rect(10,14,4,height-28),2,2);
+                string[] lines=(text??"").Split('\n');
+                double padding=24,lineHeight=(height-2*padding)/Math.Max(1,lines.Length);
+                for(int i=0;i<lines.Length;i++)
+                {
+                    bool value=lines.Length>1&&(i==1||i==2);
+                    var typeface=new Typeface(new FontFamily(value?"Cascadia Mono":"Segoe UI"),FontStyles.Normal,
+                        value?FontWeights.SemiBold:FontWeights.Medium,FontStretches.Normal);
+                    double size=lineHeight*(value?.77:.61);
+                    Color ink=lines.Length==1?Color.FromRgb(226,235,247):i==0?colour:value?Color.FromRgb(239,249,255):Color.FromRgb(160,181,205);
+                    var label=new FormattedText(lines[i],CultureInfo.InvariantCulture,FlowDirection.LeftToRight,typeface,size,new SolidColorBrush(ink),1);
+                    if(label.WidthIncludingTrailingWhitespace>width-2*padding)
+                    {
+                        size*= (width-2*padding)/label.WidthIncludingTrailingWhitespace;
+                        label=new FormattedText(lines[i],CultureInfo.InvariantCulture,FlowDirection.LeftToRight,typeface,size,new SolidColorBrush(ink),1);
+                    }
+                    dc.DrawText(label,new Point(padding,padding+i*lineHeight+(lineHeight-label.Height)*.5));
+                }
             }
-            var brush=new DrawingBrush(drawing); brush.Freeze();
-            var material=new EmissiveMaterial(brush); material.Freeze();
-            return material;
+            drawing.Freeze();
+            var brush=new DrawingBrush(drawing) {Stretch=Stretch.Fill};
+            RenderOptions.SetBitmapScalingMode(brush,BitmapScalingMode.HighQuality);
+            brush.Freeze();
+            var material=new EmissiveMaterial(brush); material.Freeze(); return material;
         }
         private static bool UpdateSupplyReadout(GeometryModel3D model, ref string previousText, string text, int channelIndex)
         {
             if (string.Equals(previousText, text, StringComparison.Ordinal)) return false;
-            var material = InstrumentReadoutMaterial(text, SupplyColours[channelIndex], 16);
+            var material = InstrumentReadoutMaterial(text, SupplyColours[channelIndex], 16,.046/.029);
             model.Material = material;
             model.BackMaterial = material;
             // Record only after successful material creation/assignment. Rebuild
