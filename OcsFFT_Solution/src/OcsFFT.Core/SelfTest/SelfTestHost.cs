@@ -572,6 +572,7 @@ namespace Enf.OcsFFT.Core
             RunCase("physical winding geometry, reference L/DCR and accepted electrical evidence", WoundInductorTests.Run);
             RunCase("physical two-foil film geometry, local field and uniform charging limits", FilmRollTests.Run);
             RunCase("physical layered capacitor inventory, material fields and accepted evidence", LayeredCapacitorTests.Run);
+            RunCase("three-terminal semiconductor laws, connected history and strict experiment import", DeviceWorkbenchTests.Run);
             RunCase("finite switch contacts, moving geometry and connected characterization", SwitchWorkbenchTests.Run);
             RunCase("expanded component catalog evidence, independent records and strict import", ExpandedComponentCatalogTests.Run);
             RunCase("constructed core reluctance, printed conductor inventory and accepted endpoints", ConstructedInductorTests.Run);

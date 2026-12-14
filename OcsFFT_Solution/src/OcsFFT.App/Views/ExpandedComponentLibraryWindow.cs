@@ -223,6 +223,10 @@ namespace Enf.OcsFFT.App.Views
     }
     public partial class CircuitLabWindow
     {
+        private void OnOpenDeviceWorkbench(object sender,RoutedEventArgs e)
+        {
+            new DeviceWorkbenchWindow {Owner=this}.ShowDialog();
+        }
         private void OnOpenSwitchWorkbench(object sender,RoutedEventArgs e)
         {
             new SwitchWorkbenchWindow {Owner=this}.ShowDialog();

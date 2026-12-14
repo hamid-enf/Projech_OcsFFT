@@ -219,6 +219,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="BJT / MOSFET / IGBT connected workbench…" Click="OnOpenDeviceWorkbench" Margin="0,4,0,0" />
                             <Button Content="Switch mechanics / connected RC-RL workbench…" Click="OnOpenSwitchWorkbench" Margin="0,4,0,0" />
                             <Button Content="Expanded families / datasheet catalog…" Click="OnOpenExpandedComponentLibrary" Margin="0,4,0,0" />
                             <Button Content="Inspect library model / evidence boundaries…" Click="OnInspectPartLibraryEvidence" Margin="0,4,0,0" />
