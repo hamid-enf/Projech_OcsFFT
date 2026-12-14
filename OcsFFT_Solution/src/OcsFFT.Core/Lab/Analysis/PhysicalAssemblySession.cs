@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             double relayConstitutiveStep=MaximumStep;
             foreach(var part in document.Components)
                 if(part.Coupled?.RelayContacts!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Coupled.RelayContacts.Value("maximumStep"));
+            foreach(var part in document.Components)
+                if(part.Analog?.GeneralIc!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.GeneralIc.V("maximumStep"));
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();
@@ -55,6 +57,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     initial[part.Id+".linear-pass-enabled"]=model.NextEnabled(false,input)?1:0;
                     initial[part.Id+".linear-pass-shutdown"]=model.NextShutdown(false,model.V("initialKelvin"))?1:0;
                 }
+            foreach(var part in document.Components)
+                if(part.Analog?.GeneralIc!=null) GeneralIcHybrid.Initialize(part.Analog.GeneralIc,part.Id,pin=>_layout.Pin(_previous,part,pin)-_layout.Pin(_previous,part,"VSS"),initial);
             _memory=new AssemblyMemory(initial);
             _samples.Add(new PhysicalAssemblySnapshot(_layout,0,_previous,_memory,null,0));
             _state=PhysicalAssemblySessionState.Ready;

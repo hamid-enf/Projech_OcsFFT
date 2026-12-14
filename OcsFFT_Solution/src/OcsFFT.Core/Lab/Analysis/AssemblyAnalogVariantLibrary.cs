@@ -56,6 +56,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     string description="Independent signed finite-pass macro, startup/current-limit/foldback and solved junction thermal state; NOT a manufacturer PN or three-pin adjustable package";
                     result.Add(new AssemblyAnalogVariant(identity,name,description,()=>LinearPassRecipes.Construction(capturedPolarity,capturedAdjustable)));
                 }
+            foreach(var function in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction>())
+            {
+                var captured=function;
+                result.Add(new AssemblyAnalogVariant("general-ic."+function.ToString().ToLowerInvariant(),"Educational IC · "+function,"Actual finite-pin hybrid/thermal macro; not a manufacturer-numbered commercial package or calibrated timing profile",()=>GeneralIcRecipes.Construction(captured)));
+            }
             foreach(var style in Enum.GetValues<SwitchPackageStyle>())
             {
                 var captured=style;

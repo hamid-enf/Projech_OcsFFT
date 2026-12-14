@@ -38,6 +38,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.GeneralIc!=null)
+            {
+                foreach(var value in a.GeneralIc.Inputs.Export()) Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","general-ic","",null,a.GeneralIc.Describe(),a.Package.Evidence);
+            }
             if(a.LinearPass!=null)
             {
                 foreach(var value in a.LinearPass.Inputs.Export()) Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel.Rules.Single(r=>r.Key==value.Name).Meaning);

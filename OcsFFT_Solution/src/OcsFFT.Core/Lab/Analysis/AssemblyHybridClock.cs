@@ -41,6 +41,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.GeneralIc!=null)
+                {
+                    step=Math.Min(step,part.Analog.GeneralIc.V("maximumStep"));
+                    var due=GeneralIcHybrid.NextEvent(memory,part.Id,time);
+                    if(due.HasValue) edges.Add(due.Value);
+                }
                 if(part.Analog?.Switch!=null)
                     foreach(var edge in part.Analog.Switch.Plan.Edges) edges.Add(edge.Seconds);
                 foreach(var drive in new[] {part.Drive,part.Environment})
@@ -76,6 +82,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 {
                     bool before=interval.Memory.Get(part.Id+".engaged")!=0;
                     next[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(before,part.Drive.At(interval.End))?1:0;
+                }
+                if(part.Analog?.GeneralIc!=null)
+                {
+                    double Relative(string pin) => layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS");
+                    GeneralIcHybrid.Commit(part.Analog.GeneralIc,part.Id,interval.End,Relative,State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel.Junction),next);
                 }
                 if(part.Analog?.LinearPass!=null)
                 {

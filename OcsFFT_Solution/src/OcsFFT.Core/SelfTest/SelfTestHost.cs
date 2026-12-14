@@ -577,6 +577,7 @@ namespace Enf.OcsFFT.Core
             RunCase("independent dielectric absorption, thermal feedback and real barrier displacement", DielectricPackageTests.Run);
             RunCase("compliant relay pressure contacts, passive work split and solved thermal feedback", RelayPressureContactTests.Run);
             RunCase("independent IC evidence catalogs and signed linear pass startup/thermal node behavior", IntegratedCircuitLibraryTests.Run);
+            RunCase("finite-pin general IC hybrid events, actual branch heat and accepted clock logic", GeneralIcHybridTests.Run);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
             RunCase("arbitrary physical graph, terminal KCL, storage, rank refusal and external RG", PhysicalAssemblyTests.Run);
             RunCase("independent sensor, connector, linear power and precision amplifier fixtures", InstrumentedFamilyTests.Run);

@@ -106,3 +106,7 @@ Readiness inspection lists individual missing gates without arbitrary completion
 - Narrowed member heuristic over 48 files produced 10 findings in existing namespace imports and a `params` signature; source inspection identified them as heuristic false positives. This is not proof of complete binding.
 - New production additions against `4456c8c`: **2007 conservative identifier-bearing / 2504 nonblank noncomment lines**. Tests, documentation, JSON candidate data, project-resource registration, blanks and brace-only lines are excluded from the conservative count. No generated code, moves or previous-round work counts toward this round.
 - Builds, executable tests, numerical examples, source-model fetches and manufacturer validation: **not performed**.
+
+## Subsequent finite-pin general-IC checkpoint
+
+See `GENERAL_IC_HYBRID_PHYSICS_HANDOFF.md` for the next round: twelve independent educational general IC functions integrated with actual shared wiring, sampled events, finite output/input/analog branches, pin-C/thermal energy, physical state graphics, retained history/threshold/timing/support/refinement audits and explicit local frozen-logic electrothermal response. This does **not** complete commercial PN qualification, switching converter breadth or ADC/DAC/motor/interface/memory/reference/audio behavior. Owner-run validation remains pending; no build/tests/CI were executed. New production count for this round is separately measured against `59046b2`, not added to the prior round's requirement.

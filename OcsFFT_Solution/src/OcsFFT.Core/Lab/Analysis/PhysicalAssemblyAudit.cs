@@ -134,6 +134,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.GeneralIc!=null)
+                    {
+                        var ic=new GeneralIcInterval(run,part.Id,index);
+                        Observe(part.Id+" general IC pin reconstruction","A",ic.MaximumPinReconstructionResidual,b.Seconds);
+                        Observe(part.Id+" general IC electrical closure","J",ic.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" general IC combined closure","J",ic.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.LinearPass!=null)
                     {
                         var pass=new LinearPassInterval(run,part.Id,index);

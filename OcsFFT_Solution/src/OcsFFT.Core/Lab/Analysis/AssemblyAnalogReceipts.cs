@@ -57,7 +57,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     double storage=0,loss=0,defect=0;
                     bool identity=true;
                     string contract;
-                    if(a.LinearPass!=null)
+                    if(a.GeneralIc!=null)
+                    {
+                        var ic=new GeneralIcInterval(run,p.Id,index);
+                        storage=ic.PinCapacitorIncrement+ic.ThermalIncrement;
+                        loss=ic.AmbientWork;
+                        defect=ic.PinCapacitorDefect;
+                        contract="Finite-rail general IC actual terminal work into explicit pin C/thermal storage, signed ambient export and BE pin-C defect; digital decisions are non-energy control memory, not manufacturer validation";
+                    }
+                    else if(a.LinearPass!=null)
                     {
                         var pass=new LinearPassInterval(run,p.Id,index);
                         storage=pass.ThermalIncrement;

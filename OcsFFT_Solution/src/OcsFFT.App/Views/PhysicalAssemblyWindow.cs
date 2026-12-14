@@ -61,6 +61,11 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            foreach(var function in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction>())
+            {
+                var captured=function;
+                _choices.Add(new AssemblyRecipeChoice("Finite-pin educational IC · "+function,()=>GeneralIcRecipes.Wired(captured)));
+            }
             _choices.Add(new AssemblyRecipeChoice("Independent negative adjustable linear regulator",()=>LinearPassRecipes.Wired(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Negative,true)));
             _choices.Add(new AssemblyRecipeChoice("Compliant relay pressure / thermal feedback",RelayContactRecipes.Wired));
             _choices.Add(new AssemblyRecipeChoice("Explicit optocoupler dielectric / common-mode displacement",DielectricAssemblyRecipes.OptocouplerCommonMode));
@@ -124,6 +129,7 @@ namespace Enf.OcsFFT.App.Views
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Review accepted analog operating point",()=>_report.Text=AssemblyAnalogOperatingReview.Describe(RequireRun(),Math.Max(0,_history.SelectedIndex))+"\n"+AssemblyAnalogOperatingReview.Extremes(RequireRun()));
+            Button(actions,"Inspect actual general IC pins / events / heat…",()=>new PhysicalGeneralIcWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Power / general IC evidence library…",()=>new IntegratedCircuitLibraryWindow {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual compliant relay contacts…",()=>new PhysicalRelayContactWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
