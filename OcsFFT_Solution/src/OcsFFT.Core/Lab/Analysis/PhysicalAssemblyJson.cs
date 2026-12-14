@@ -85,7 +85,19 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 StepSeconds=document.Step,
                 DurationSeconds=document.Duration,
                 Nodes=document.Nodes.Select(n=>new NodeRecord {Id=n.Id,InitialVolts=n.InitialVolts}).ToList(),
-                Components=document.Components.Select(c=>new ComponentRecord {
+                Components=document.Components.Select(ComponentRecordOf).ToList()
+            };
+            foreach(var component in dto.Components)
+            {
+                if(component.InstrumentedJson?.Length>524288||component.CoupledJson?.Length>262144) throw new ArgumentException("Embedded construction exceeds its strict import budget; no unreadable project is exported.");
+            }
+            string encoded=JsonSerializer.Serialize(dto,Options);
+            if(encoded.Length>2097152) throw new ArgumentException("Assembly exceeds strict persisted-document size budget.");
+            return encoded;
+        }
+        private static ComponentRecord ComponentRecordOf(AssemblyComponent c)
+        {
+            return new ComponentRecord {
                     Id=c.Id,
                     Primitive=c.Primitive?.ToString(),
                     Value=c.Value==null?null:new ScalarRecord {Name=c.Value.Name,Unit=c.Value.Unit,Value=c.Value.Typ,ValidityMinimum=c.Value.Validity?.Min,ValidityMaximum=c.Value.Validity?.Max,Source=Source(c.Value.Provenance)},
@@ -101,15 +113,24 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     Environment=Drive(c.Environment),
                     PoseMetresDegrees=new[] {c.Pose.X,c.Pose.Y,c.Pose.Z,c.Pose.Degrees},
                     Terminals=c.Terminals.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)
-                }).ToList()
             };
-            foreach(var component in dto.Components)
+        }
+        public static string WriteComponentConstruction(AssemblyComponent component)
+        {
+            if(component==null) throw new ArgumentNullException(nameof(component));
+            string text=JsonSerializer.Serialize(ComponentRecordOf(component),Options);
+            if(text.Length>1048576) throw new ArgumentException("Component construction exceeds portable size budget.");
+            return text;
+        }
+        public static AssemblyComponent ReadComponentConstruction(string text)
+        {
+            if(string.IsNullOrWhiteSpace(text)||text.Length>1048576) throw new ArgumentException("Bounded component construction record required.");
+            try
             {
-                if(component.InstrumentedJson?.Length>524288||component.CoupledJson?.Length>262144) throw new ArgumentException("Embedded construction exceeds its strict import budget; no unreadable project is exported.");
+                using(var document=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=16})) Unique(document.RootElement);
+                return ReadComponent(JsonSerializer.Deserialize<ComponentRecord>(text,Options)??throw new ArgumentException("Missing component construction."));
             }
-            string encoded=JsonSerializer.Serialize(dto,Options);
-            if(encoded.Length>2097152) throw new ArgumentException("Assembly exceeds strict persisted-document size budget.");
-            return encoded;
+            catch(JsonException ex) { throw new ArgumentException("Malformed component construction JSON.",ex); }
         }
         public static PhysicalAssemblyDocument Read(string text)
         {

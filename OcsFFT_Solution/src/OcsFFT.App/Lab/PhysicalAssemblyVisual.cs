@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.App.Lab
             }
             return result;
         }
-        private static Model3DGroup Body(AssemblyComponent part,PhysicalAssemblyRun run,PhysicalAssemblySnapshot state,bool cutaway)
+        internal static Model3DGroup Body(AssemblyComponent part,PhysicalAssemblyRun run,PhysicalAssemblySnapshot state,bool cutaway)
         {
             if(part.Primitive.HasValue) return Primitive(part);
             if(part.Analog!=null) return AssemblyAnalogVisual.Create(part,run,state,cutaway);

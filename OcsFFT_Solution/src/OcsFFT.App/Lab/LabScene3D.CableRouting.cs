@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App.Lab
         public int ElevatedCableFallbacks { get; private set; }
         private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements)
         {
+            CheckProjectPhysicalPublication(placements);
             _preparedWirePaths.Clear(); _clearanceRouteSerial=0; _clearanceFailure="";
             ResetCableGeometryCapture();
             var obstacles=new List<BenchCableObstacle>(); ElevatedCableFallbacks=0;
@@ -38,7 +39,13 @@ namespace Enf.OcsFFT.App.Lab
             }
             foreach(var pair in placements)
             {
-                var component=_activeGraph.Component(pair.Key); var template=component==null?null:PartLibrary.Resolve(component,PartValues);
+                var component=_activeGraph.Component(pair.Key);
+                if(component!=null&&PhysicalParts!=null&&PhysicalParts.TryGet(component.Id,out var physical))
+                {
+                    obstacles.Add(ProjectPhysicalEnvelope.Create(physical,pair.Value).CableObstacle());
+                    continue;
+                }
+                var template=component==null?null:PartLibrary.Resolve(component,PartValues);
                 if(template==null||template.Footprint==null) continue;
                 var f=template.Footprint; var p=pair.Value;
                 double c=Math.Abs(Math.Cos(p.RotationRadians)),s=Math.Abs(Math.Sin(p.RotationRadians));

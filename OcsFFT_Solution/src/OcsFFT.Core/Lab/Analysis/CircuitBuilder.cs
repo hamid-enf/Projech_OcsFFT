@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for (int i = 0; i < graph.Components.Count; i++)
             {
                 ComponentInstance part = graph.Components[i];
+                if(ProjectPhysicalPart.IsDefinition(part.Definition)) throw new InvalidOperationException("Retained physical part requires the shared main-graph nodal/state solver, not a legacy two-terminal equivalent: "+part.Id);
 
                 // A one-pin voltage-datum marker has no constitutive element;
                 // its seated physical contact joins its explicit reference net.

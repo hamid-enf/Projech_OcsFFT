@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Analysis;
+
+namespace Enf.OcsFFT.Core.Lab.Editing
+{
+    public static class ProjectPhysicalEdits
+    {
+        public static LabProject Copy(LabProject project)
+        {
+            if(project==null) throw new ArgumentNullException(nameof(project));
+            var read=LabProject.FromJson(project.ToJson());
+            if(!read.Ok) throw new ArgumentException("Main-project transactional copy refused: "+read.Detail);
+            return read.Project;
+        }
+        public static LabProject Add(LabProject before,ComponentInstanceId id,ProjectPhysicalPart part,Placement placement,string reference)
+        {
+            if(part==null) throw new ArgumentNullException(nameof(part));
+            var next=Copy(before);
+            if(next.Graph.Component(id)!=null) throw new ArgumentException("Main component identity already exists: "+id);
+            next.Graph.AddComponent(id,part.Definition,reference);
+            next.Graph.SetPins(id,part.Pins.Select((pin,index)=>new PinDefinition(pin,PinElectricalType.Passive,index+1)));
+            next.Placements.Set(id,placement);
+            next.PhysicalParts.Set(id,part);
+            next.PhysicalParts.Validate(next.Graph,next.Values);
+            return Finish(next);
+        }
+        public static LabProject Replace(LabProject before,ComponentInstanceId id,ProjectPhysicalPart replacement)
+        {
+            if(replacement==null) throw new ArgumentNullException(nameof(replacement));
+            var next=Copy(before);
+            var old=next.PhysicalParts.Require(id);
+            if(old.Pins.Count!=replacement.Pins.Count||old.Pins.Any(pin=>!replacement.Pins.Contains(pin))) throw new ArgumentException("External pin identity cannot change during an in-place model edit.");
+            var component=next.Graph.Component(id)??throw new ArgumentException("Missing main graph component.");
+            component.Definition=replacement.Definition;
+            next.PhysicalParts.Set(id,replacement);
+            next.PhysicalParts.Validate(next.Graph,next.Values);
+            return Finish(next);
+        }
+        public static LabProject Move(LabProject before,ComponentInstanceId id,Placement placement)
+        {
+            var next=Copy(before);
+            next.PhysicalParts.Require(id);
+            next.Placements.Set(id,placement);
+            return Finish(next);
+        }
+        public static LabProject Remove(LabProject before,ComponentInstanceId id)
+        {
+            var next=Copy(before);
+            next.PhysicalParts.Require(id);
+            if(next.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==id)) throw new ArgumentException("Detach actual physical seats before this edit; no hidden seat/copper changes are performed.");
+            next.Graph.RemoveComponent(id);
+            next.PhysicalParts.Remove(id);
+            next.Placements.Remove(id);
+            next.Breadboards.Unmount(id);
+            foreach(var route in next.WireRoutes.Routes.Where(r=>r.StartPin.Owner==id||r.EndPin.Owner==id).ToArray()) next.WireRoutes.Remove(route.Id);
+            foreach(var net in next.Graph.Nets.Where(n=>n.Pins.Count==0&&!n.IsGround).ToArray()) next.Graph.RemoveEmptyNet(net.Id);
+            next.PhysicalSettings=next.PhysicalSettings.Prune(next.Graph);
+            return Finish(next);
+        }
+        public static LabProject Connect(LabProject before,PinId pin,NetId node,bool create=false,bool ground=false)
+        {
+            var next=Copy(before);
+            if(next.Graph.Net(node)==null)
+            {
+                if(!create) throw new ArgumentException("Target main net does not exist.");
+                next.Graph.AddNet(node,ground);
+            }
+            else if(ground&&!next.Graph.Net(node).IsGround) throw new ArgumentException("Existing net ground status must be edited explicitly.");
+            if(next.Graph.NetOf(pin)==node) return next;
+            RemoveTerminalRoutes(next,pin);
+            next.Graph.Disconnect(pin);
+            next.Graph.Connect(pin,node);
+            return Finish(next);
+        }
+        public static LabProject Disconnect(LabProject before,PinId pin)
+        {
+            var next=Copy(before);
+            RemoveTerminalRoutes(next,pin);
+            if(!next.Graph.Disconnect(pin)) throw new ArgumentException("Selected actual pin has no main-net connection.");
+            return Finish(next);
+        }
+        public static LabProject SetDatum(LabProject before,NetId reference)
+        {
+            var next=Copy(before);
+            if(next.Graph.Net(reference)==null) throw new ArgumentException("Datum must name an existing main net.");
+            foreach(var net in next.Graph.Nets) net.IsGround=net.Id==reference;
+            if(next.PhysicalSettings.Initial(reference)!=0) next.PhysicalSettings=next.PhysicalSettings.WithInitial(reference,0);
+            return Finish(next);
+        }
+        public static LabProject SetSettings(LabProject before,ProjectPhysicalSettings settings)
+        {
+            var next=Copy(before);
+            settings?.Validate(next.Graph);
+            next.PhysicalSettings=settings??throw new ArgumentNullException(nameof(settings));
+            return Finish(next);
+        }
+        public static LabProject ImportAssembly(PhysicalAssemblyDocument document)
+        {
+            if(document==null) throw new ArgumentNullException(nameof(document));
+            var next=new LabProject {Title="Imported physical network · "+document.Id};
+            foreach(var node in document.Nodes) next.Graph.AddNet(new NetId("assembly."+node.Id),node.Id=="0");
+            foreach(var part in document.Components)
+            {
+                var id=new ComponentInstanceId("assembly."+part.Id);
+                var definition=new ProjectPhysicalPart("import."+part.FamilyName.ToLowerInvariant(),part.FamilyName,part);
+                next.Graph.AddComponent(id,definition.Definition,part.Id);
+                next.Graph.SetPins(id,part.PinIds.Select((pin,index)=>new PinDefinition(pin,PinElectricalType.Passive,index+1)));
+                next.PhysicalParts.Set(id,definition);
+                next.Placements.Set(id,new Placement(part.Pose.X,part.Pose.Y,part.Pose.Z,part.Pose.Degrees*Math.PI/180));
+                foreach(var pin in part.PinIds) next.Graph.Connect(PinId.Of(id,pin),new NetId("assembly."+part.Node(pin)));
+            }
+            next.PhysicalSettings=new ProjectPhysicalSettings(document.Step,document.Duration,document.Nodes.Select(n=>new KeyValuePair<string,double>("assembly."+n.Id,n.InitialVolts)));
+            return Finish(next);
+        }
+        private static void RemoveTerminalRoutes(LabProject project,PinId pin)
+        {
+            foreach(var route in project.WireRoutes.Routes.Where(r=>r.StartPin.Equals(pin)||r.EndPin.Equals(pin)).ToArray()) project.WireRoutes.Remove(route.Id);
+        }
+        private static LabProject Finish(LabProject project)
+        {
+            project.State=null;
+            project.Scope?.Invalidate();
+            project.DcSupply?.InvalidateReadbacks();
+            project.PhysicalParts.Validate(project.Graph,project.Values);
+            project.PhysicalSettings.Validate(project.Graph);
+            return project;
+        }
+    }
+}

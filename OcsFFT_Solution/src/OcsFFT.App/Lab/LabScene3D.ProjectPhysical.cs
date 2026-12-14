@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Analysis;
+
+namespace Enf.OcsFFT.App.Lab
+{
+    public sealed partial class LabScene3D
+    {
+        public ProjectPhysicalPartMap PhysicalParts { get; set; }=new ProjectPhysicalPartMap();
+        private ProjectPhysicalRun _physicalPublication;
+        private string _physicalVisualSignature;
+        public ProjectPhysicalRun PhysicalPublication
+        {
+            get => _physicalPublication;
+            set { _physicalPublication=value; _physicalVisualSignature=null; }
+        }
+        public int PhysicalPublicationIndex { get; set; }
+        public bool PhysicalCutaway { get; set; }=true;
+        private void CheckProjectPhysicalPublication(IDictionary<ComponentInstanceId,Placement> placements)
+        {
+            if(PhysicalPublication==null) return;
+            try
+            {
+                var signatureProject=new LabProject {Graph=_activeGraph,Values=PartValues??new ValueMap(),PhysicalParts=PhysicalParts??new ProjectPhysicalPartMap()};
+                foreach(var pair in placements) signatureProject.Placements.Set(pair.Key,pair.Value);
+                string signature=ProjectPhysicalRun.Fingerprint(signatureProject);
+                if(_physicalVisualSignature==null) _physicalVisualSignature=signature;
+                else if(_physicalVisualSignature!=signature) PhysicalPublication=null;
+            }
+            catch(ArgumentException) { PhysicalPublication=null; }
+            catch(InvalidOperationException) { PhysicalPublication=null; }
+        }
+        private bool TryAddProjectPhysical(ComponentInstance component,Placement placement)
+        {
+            if(PhysicalParts==null||!PhysicalParts.TryGet(component.Id,out var physical))
+            {
+                if(ProjectPhysicalPart.IsDefinition(component.Definition)) throw new InvalidOperationException("Main-scene physical construction is missing; refusing a generic replacement body: "+component.Id);
+                return false;
+            }
+            physical.Validate(component);
+            var construction=physical.Construction();
+            PhysicalAssemblySnapshot sample=null;
+            PhysicalAssemblyRun run=null;
+            if(PhysicalPublication!=null)
+            {
+                var compiled=PhysicalPublication.Compilation;
+                string solver=compiled.ComponentOwners.FirstOrDefault(p=>p.Value==component.Id).Key;
+                if(solver!=null)
+                {
+                    run=PhysicalPublication.Run;
+                    construction=run.Document.Components.Single(p=>p.Id==solver);
+                    int index=Math.Clamp(PhysicalPublicationIndex,0,run.Samples.Count-1);
+                    sample=run.Samples[index];
+                }
+            }
+            var body=PhysicalAssemblyVisual.Body(construction,run,sample,PhysicalCutaway);
+            var transform=new Transform3DGroup();
+            transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),placement.RotationRadians*180/Math.PI)));
+            transform.Children.Add(new TranslateTransform3D(placement.X,placement.Y,placement.Z));
+            body.Transform=transform;
+            _scene.Children.Add(body);
+            RegisterProjectPhysicalMeshes(body,component.Id);
+            foreach(string name in physical.Pins)
+            {
+                var local=construction.LocalEnd(name,construction.Instrumented?.Connector==null?0:construction.Drive.At(sample?.Seconds??0));
+                Point3D end=transform.Transform(new Point3D(local.X,local.Y,local.Z));
+                var material=MakeMaterial(Color.FromRgb(204,180,88),Colors.White,35);
+                var terminal=new GeometryModel3D(Sphere(.00055,8,end),material) {BackMaterial=material};
+                _scene.Children.Add(terminal);
+                _pickables.Add(new MeshHit(terminal,component.Id,PinId.Of(component.Id,name)));
+            }
+            return true;
+        }
+        private void RegisterProjectPhysicalMeshes(Model3D model,ComponentInstanceId id)
+        {
+            if(model is GeometryModel3D geometry)
+            {
+                _pickables.Add(new MeshHit(geometry,id,default(PinId)));
+                return;
+            }
+            if(model is Model3DGroup group)
+                foreach(var child in group.Children) RegisterProjectPhysicalMeshes(child,id);
+        }
+        private bool TryProjectPhysicalEndpoint(ComponentInstance component,Placement placement,string pin,out Point3D point)
+        {
+            point=default(Point3D);
+            if(PhysicalParts==null||!PhysicalParts.TryGet(component.Id,out var physical)) return false;
+            physical.Validate(component);
+            var local=physical.LocalEndpoint(pin);
+            if(PhysicalPublication!=null)
+            {
+                var pair=PhysicalPublication.Compilation.ComponentOwners.FirstOrDefault(p=>p.Value==component.Id);
+                if(pair.Key!=null)
+                {
+                    var run=PhysicalPublication.Run;
+                    var sample=run.Samples[Math.Clamp(PhysicalPublicationIndex,0,run.Samples.Count-1)];
+                    var part=run.Document.Components.Single(p=>p.Id==pair.Key);
+                    local=part.LocalEnd(pin,part.Instrumented?.Connector==null?0:part.Drive.At(sample.Seconds));
+                }
+            }
+            double cosine=Math.Cos(placement.RotationRadians),sine=Math.Sin(placement.RotationRadians);
+            point=new Point3D(placement.X+local.X*cosine-local.Y*sine,placement.Y+local.X*sine+local.Y*cosine,placement.Z+local.Z);
+            return true;
+        }
+    }
+}

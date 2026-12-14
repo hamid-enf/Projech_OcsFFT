@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+
+namespace Enf.OcsFFT.Core.Lab.Analysis
+{
+    public sealed class ProjectPhysicalProblem
+    {
+        public string Owner { get; }
+        public string Detail { get; }
+        public string Remedy { get; }
+        public ProjectPhysicalProblem(string owner,string detail,string remedy)
+        {
+            Owner=owner;
+            Detail=detail;
+            Remedy=remedy;
+        }
+        public override string ToString() => Owner+": "+Detail+" — "+Remedy;
+    }
+    public sealed class ProjectPhysicalCompilation
+    {
+        public PhysicalAssemblyDocument Assembly { get; }
+        public IReadOnlyList<ProjectPhysicalProblem> Problems { get; }
+        public IReadOnlyDictionary<string,ComponentInstanceId> ComponentOwners { get; }
+        public IReadOnlyDictionary<string,NetId> NodeOwners { get; }
+        public IReadOnlyDictionary<string,PinId> TerminalOwners { get; }
+        public bool Ok => Assembly!=null&&Problems.Count==0;
+        internal ProjectPhysicalCompilation(PhysicalAssemblyDocument assembly,IEnumerable<ProjectPhysicalProblem> problems,
+            IDictionary<string,ComponentInstanceId> components,IDictionary<string,NetId> nodes,IDictionary<string,PinId> terminals)
+        {
+            Assembly=assembly;
+            Problems=Array.AsReadOnly(problems.ToArray());
+            ComponentOwners=new System.Collections.ObjectModel.ReadOnlyDictionary<string,ComponentInstanceId>(new Dictionary<string,ComponentInstanceId>(components,StringComparer.Ordinal));
+            NodeOwners=new System.Collections.ObjectModel.ReadOnlyDictionary<string,NetId>(new Dictionary<string,NetId>(nodes,StringComparer.Ordinal));
+            TerminalOwners=new System.Collections.ObjectModel.ReadOnlyDictionary<string,PinId>(new Dictionary<string,PinId>(terminals,StringComparer.Ordinal));
+        }
+        public PhysicalAssemblyDocument RequireAssembly()
+        {
+            if(!Ok) throw new InvalidOperationException(Describe());
+            return Assembly;
+        }
+        public string Describe()
+        {
+            var text=new StringBuilder("Main Graph → physical nodal/state compilation\n");
+            text.AppendLine("Graph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.");
+            if(!Ok)
+            {
+                text.AppendLine("REFUSED as a whole. No partial network, omitted device or legacy equivalent is published.");
+                foreach(var p in Problems) text.AppendLine(p.ToString());
+                return text.ToString();
+            }
+            foreach(var pair in ComponentOwners) text.Append(pair.Value).Append(" → solver ").AppendLine(pair.Key);
+            foreach(var pair in NodeOwners) text.Append(pair.Value).Append(" → solver node ").AppendLine(pair.Key);
+            text.AppendLine("Unnamed initial potentials default explicitly to zero; this is an initial condition, not an operating-point solve. Floating islands are not grounded automatically.");
+            return text.ToString();
+        }
+    }
+    public static class ProjectPhysicalCompiler
+    {
+        public static ProjectPhysicalCompilation Compile(LabProject project)
+        {
+            if(project==null) throw new ArgumentNullException(nameof(project));
+            var problems=new List<ProjectPhysicalProblem>();
+            var components=new Dictionary<string,ComponentInstanceId>(StringComparer.Ordinal);
+            var nodes=new Dictionary<string,NetId>(StringComparer.Ordinal);
+            var terminals=new Dictionary<string,PinId>(StringComparer.Ordinal);
+            void Problem(string owner,string detail,string remedy) => problems.Add(new ProjectPhysicalProblem(owner,detail,remedy));
+            try
+            {
+                project.PhysicalParts.Validate(project.Graph,project.Values);
+                project.PhysicalSettings.Validate(project.Graph);
+            }
+            catch(ArgumentException ex) { Problem("document",ex.Message,"Repair the typed physical record before compiling."); }
+            foreach(var issue in project.Graph.Validate().Where(p=>p.Severity=="error")) Problem(issue.Object,issue.Detail,issue.Remedy);
+            if(project.BreadboardSeats?.Count>0) Problem("breadboard","Physical pin/hole contact network is not compiled by this adapter.","Keep the saved seats intact; do not simulate this network as ideal wires. Use an explicitly free-wired project for this solver path.");
+            if(project.Breadboards?.Boards.Any(b=>b.Jumpers.Count>0)==true) Problem("breadboard","Board copper/jumper network cannot be omitted.","Use the legacy physical-board solver until a complete shared board/contact adapter is available.");
+            if(project.DcSupply?.Channels.Any(c=>c.Positive.HasValue||c.Negative.HasValue)==true||project.Generator?.HasTips==true||project.Scope?.HasTips==true)
+                Problem("bench instruments","Attached bench terminals/loading are not supported by this compilation path.","Disconnect explicitly or retain the legacy bench solver; do not silently drop probe/source loading.");
+            var active=project.Graph.Components.Where(c=>c.Definition.Value!="reference.voltage").OrderBy(c=>c.Id.Value,StringComparer.Ordinal).ToArray();
+            var references=project.Graph.Nets.Where(n=>n.IsGround).Select(n=>n.Id).ToList();
+            foreach(var marker in project.Graph.Components.Where(c=>c.Definition.Value=="reference.voltage"))
+            {
+                var id=project.Graph.NetOf(PinId.Of(marker.Id,"ref"));
+                if(id.IsEmpty) Problem(marker.Id.Value,"Reference marker is unconnected.","Wire its actual ref pin to the intended datum node.");
+                else if(!references.Contains(id)) references.Add(id);
+            }
+            if(references.Count!=1) Problem("reference","Exactly one explicit datum net is required; found "+references.Count+".","Choose one reference node. A visual board or floating supply is not a hidden electrical reference.");
+            var netToSolver=new Dictionary<NetId,string>();
+            if(references.Count==1)
+            {
+                netToSolver.Add(references[0],"0");
+                nodes.Add("0",references[0]);
+            }
+            foreach(var part in active)
+                foreach(var pin in part.Pins)
+                {
+                    var main=project.Graph.NetOf(PinId.Of(part.Id,pin.Name));
+                    if(main.IsEmpty) Problem(part.Id.Value+":"+pin.Name,"Actual physical terminal is unconnected.","Explicitly connect every package pin; no implicit ground/rail straps are inserted.");
+                    else if(!netToSolver.ContainsKey(main))
+                    {
+                        string key="n"+(netToSolver.Count+1).ToString(CultureInfo.InvariantCulture);
+                        netToSolver.Add(main,key);
+                        nodes.Add(key,main);
+                    }
+                }
+            var parts=new List<AssemblyComponent>();
+            foreach(var main in active)
+            {
+                string solver="part"+(components.Count+1).ToString(CultureInfo.InvariantCulture);
+                components.Add(solver,main.Id);
+                try
+                {
+                    if(!project.Placements.TryGet(main.Id,out var placement)) throw new ArgumentException("Part has no explicit main-project placement.");
+                    string Node(string pin)
+                    {
+                        var net=project.Graph.NetOf(PinId.Of(main.Id,pin));
+                        if(net.IsEmpty||!netToSolver.TryGetValue(net,out var node)) throw new ArgumentException("Missing terminal-node mapping for "+pin);
+                        return node;
+                    }
+                    AssemblyComponent bound;
+                    if(project.PhysicalParts.TryGet(main.Id,out var retained))
+                    {
+                        bound=retained.Bind(solver,placement,retained.Pins.Select(pin=>new KeyValuePair<string,string>(pin,Node(pin))));
+                        foreach(string pin in retained.Pins) terminals.Add(solver+":"+pin,PinId.Of(main.Id,pin));
+                    }
+                    else bound=Legacy(project,main,solver,placement,Node,terminals);
+                    parts.Add(bound);
+                }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+                {
+                    Problem(main.Id.Value,ex.Message,"Preserve the existing model. Replace only through an explicitly selected supported complete construction, never by its nominal primary value alone.");
+                }
+            }
+            PhysicalAssemblyDocument assembly=null;
+            if(problems.Count==0)
+            {
+                try
+                {
+                    var inventory=nodes.Select(pair=>new AssemblyNode(pair.Key,pair.Key=="0"?0:project.PhysicalSettings.Initial(pair.Value)));
+                    assembly=new PhysicalAssemblyDocument("compiled-main-project",project.PhysicalSettings.Step,project.PhysicalSettings.Duration,inventory,parts);
+                    new AssemblyUnknownLayout(assembly);
+                }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+                {
+                    Problem("assembly",ex.Message,"Review supported size, timing, initial states and construction-domain constraints.");
+                    assembly=null;
+                }
+            }
+            return new ProjectPhysicalCompilation(assembly,problems,components,nodes,terminals);
+        }
+        private static AssemblyComponent Legacy(LabProject project,ComponentInstance part,string solver,Placement placement,Func<string,string> node,Dictionary<string,PinId> owners)
+        {
+            if(!project.Values.TryGet(part.Id,out var value)) throw new ArgumentException("No saved legacy law is present; no library default was substituted.");
+            var known=PartLibrary.Resolve(part,project.Values)??throw new ArgumentException("No retained registered legacy package definition.");
+            if(value.Potentiometer!=null)
+            {
+                var body=PotentiometerPackage.ForDefinition(part.Definition.Value);
+                var analog=new AssemblyAnalogConstruction(AssemblyAnalogFamily.ManualPotentiometer,AssemblyAnalogGeometry.ManualPotentiometer(body),potentiometer:value.Potentiometer,potentiometerBody:body);
+                foreach(string pin in new[] {"A","W","B"}) owners.Add(solver+":"+pin,PinId.Of(part.Id,pin));
+                return Analog(solver,placement,analog,analog.Package.Pins.Select(pin=>new KeyValuePair<string,string>(pin.Id,node(pin.Id))),project.AmbientCelsius);
+            }
+            if(value.Magnetic?.Transformer!=null)
+            {
+                var analog=AssemblyAnalogConstruction.FromTransformer(value.Magnetic.Transformer);
+                var links=new Dictionary<string,string>(StringComparer.Ordinal);
+                for(int i=0;i<value.Magnetic.WindingCount;i++)
+                    for(int end=0;end<2;end++)
+                    {
+                        string mainPin=MagneticCircuitCompiler.Pin(i,end==0);
+                        string pin="W"+(i+1)+(end==0?"D":"E");
+                        string mapped=mainPin;
+                        if(i>0&&value.Magnetic.ReverseSecondary) mapped=MagneticCircuitCompiler.Pin(i,end!=0);
+                        links.Add(pin,node(mapped));
+                        owners.Add(solver+":"+pin,PinId.Of(part.Id,mapped));
+                    }
+                return Analog(solver,placement,analog,links,project.AmbientCelsius);
+            }
+            if(known.IsDiode||value.Junction!=null||value.Magnetic!=null) throw new ArgumentException("Legacy junction/coupled-inductor state law has no lossless shared-node adapter yet.");
+            if(value.Passive!=null&&!value.Passive.Ideal) throw new ArgumentException("Nonideal legacy material/parasitic/thermal construction must not be reduced to nominal R/C/L.");
+            if(value.SourceDefinition!=null) throw new ArgumentException("Retained legacy source network/provenance requires its complete source adapter.");
+            if(part.Pins.Count!=2) throw new ArgumentException("Only explicitly two-terminal bare legacy components can be migrated by this adapter.");
+            AssemblyPrimitive primitive=known.Kind switch {
+                ElementKind.Resistor=>AssemblyPrimitive.Resistor,
+                ElementKind.Capacitor=>AssemblyPrimitive.Capacitor,
+                ElementKind.Inductor=>AssemblyPrimitive.Inductor,
+                ElementKind.VoltageSource=>AssemblyPrimitive.VoltageDriver,
+                _=>throw new ArgumentException("Unsupported legacy source/device law; no substitution performed.")
+            };
+            var primary=value.Primary;
+            double series=.1;
+            AssemblyDrive drive=AssemblyDrive.Constant(0);
+            if(primitive==AssemblyPrimitive.VoltageDriver)
+            {
+                if(value.Source?.IsExact!=true||value.Source.Unit!="V"||value.SeriesResistance?.IsExact!=true||value.SeriesResistance.Typ<=0)
+                    throw new ArgumentException("Legacy voltage source needs an exact explicit finite output resistance; ideal sources are not weakened silently.");
+                series=value.SeriesResistance.Typ;
+                drive=new AssemblyDrive(value.Source.Typ,value.Source.Typ,0,10,value.Source.Provenance);
+                primary=ParameterSpec.Exact("declared-driver-support","V",1000,new Provenance(SourceKind.UserDefined,"Shared-solver numerical source voltage domain, not a manufacturer value"));
+            }
+            else
+            {
+                if(primary?.IsExact!=true) throw new ArgumentException("An uncertain legacy interval cannot silently become its typical value in an exact-construction solver.");
+                if(primitive==AssemblyPrimitive.Inductor)
+                {
+                    if(value.SeriesResistance?.IsExact!=true||value.SeriesResistance.Typ<=0) throw new ArgumentException("Bare legacy inductor needs explicit positive DCR; no numerical resistance is fabricated.");
+                    series=value.SeriesResistance.Typ;
+                }
+                else if(value.SeriesResistance?.Typ>0) throw new ArgumentException("Legacy series branch must be retained explicitly rather than discarded.");
+            }
+            string first=part.Pins[0].Name,second=part.Pins[1].Name;
+            owners.Add(solver+":P",PinId.Of(part.Id,first));
+            owners.Add(solver+":N",PinId.Of(part.Id,second));
+            var f=known.Footprint;
+            return new AssemblyComponent(solver,primitive,primary,series,f.BodyLengthM,f.BodyWidthM,f.BodyHeightM,null,null,drive,AssemblyDrive.Constant(project.AmbientCelsius+273.15),Pose(placement),
+                new[] {new KeyValuePair<string,string>("P",node(first)),new KeyValuePair<string,string>("N",node(second))},bodyEvidence:new Provenance(SourceKind.UserDefined,"Retained registered legacy envelope; shared primitive rendering is an unqualified lumped-body representation"));
+        }
+        private static AssemblyPose Pose(Placement p) => new AssemblyPose(p.X,p.Y,p.Z,p.RotationRadians*180/Math.PI);
+        private static AssemblyComponent Analog(string id,Placement pose,AssemblyAnalogConstruction analog,IEnumerable<KeyValuePair<string,string>> links,double celsius)
+        {
+            return new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,null,AssemblyDrive.Constant(0),AssemblyDrive.Constant(celsius+273.15),Pose(pose),links,analog:analog);
+        }
+    }
+}

@@ -299,6 +299,10 @@ namespace Enf.OcsFFT.App.Views
             _elements = new List<LabElement>();
             _diodes = new List<DiodeElement>();
             _values = new ValueMap();
+            _physicalParts=new ProjectPhysicalPartMap();
+            _physicalSettings=new ProjectPhysicalSettings();
+            _scene.PhysicalParts=_physicalParts;
+            _scene.PhysicalPublication=null;
             _probe = null; _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
@@ -810,6 +814,8 @@ namespace Enf.OcsFFT.App.Views
                     System.Reflection.Assembly.GetExecutingAssembly()
                     .GetName().Version.ToString(),
                 Graph = _graph,
+                PhysicalParts=_physicalParts.Clone(),
+                PhysicalSettings=_physicalSettings.Prune(_graph),
                 ProbeLoading = _probeMode.ToString(),
                 AmbientCelsius = _ambientCelsius,
                 State = null,
@@ -893,6 +899,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
         private void AdoptProject(LabProject project)
         {
+            AdoptProject(project,false);
+        }
+        private void AdoptProject(LabProject project,bool preserveGraphExactly)
+        {
             _starterOrigin=null;
             _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
             _workbenchConnectingPin=default(PinId); _boardDragAnchorValid=false; _wireBendEditMode=false;
@@ -943,6 +953,10 @@ namespace Enf.OcsFFT.App.Views
             // The DOCUMENT's values, not the fixture's. This is the line that
             // makes "reopen the board" mean the board and not a lookalike.
             _values = project.Values ?? new ValueMap();
+            _physicalParts=(project.PhysicalParts??new ProjectPhysicalPartMap()).Clone();
+            _physicalSettings=project.PhysicalSettings??new ProjectPhysicalSettings();
+            _scene.PhysicalParts=_physicalParts;
+            _scene.PhysicalPublication=null;
             ShowValue(default(ComponentInstanceId));
             RestoreLegacyProbeMode(project.ProbeLoading??"Realistic");
             SeedMissingValues();
@@ -961,7 +975,7 @@ namespace Enf.OcsFFT.App.Views
                 // it is registered only when its id is free -- re-adding an
                 // existing component throws, and a document could legitimately
                 // have been saved from this very window with one in it.
-                if (_probe!=null&&_graph.Component(ProbeOwner) == null)
+                if (!preserveGraphExactly&&_physicalParts.Count==0&&_probe!=null&&_graph.Component(ProbeOwner) == null)
                 {
                     _placements[ProbeOwner] = new Placement(0.030, 0.020, 0.003, Math.PI / 2);
                     RegisterProbeComponent();
@@ -1074,6 +1088,8 @@ namespace Enf.OcsFFT.App.Views
             if(ScopeStatusText!=null) RenderScopeFrame();
             _scene.Scope=_scope;
             _scene.PartValues=_values;
+            _scene.PhysicalParts=_physicalParts;
+            _scene.PhysicalPublication=null;
             _dcSupply.InvalidateReadbacks();
             if(SupplyReadback!=null) RefreshSupplyReadback();
             _scene.DcSupply = _dcSupply;
@@ -1334,6 +1350,15 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if(_physicalParts.TryGet(id,out var physical))
+            {
+                DiodeParametersPanel.Visibility=Visibility.Collapsed;
+                ValuePartLine.Text=part.Reference+" ("+part.Id+") — "+physical.Family;
+                ValueBox.Text="";
+                ValueBox.IsEnabled=false;
+                ValueTierLine.Text="Retained independent physical law/package. Use Edit selected main physical part; no legacy primary/source placeholder exists.";
+                return;
+            }
             PartValue value;
             if (!_values.TryGet(id, out value))
             {

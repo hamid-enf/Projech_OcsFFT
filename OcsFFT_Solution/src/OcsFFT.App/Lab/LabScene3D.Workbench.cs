@@ -620,6 +620,7 @@ namespace Enf.OcsFFT.App.Lab
                     break;
                 }
             if (index < 0) return false;
+            if(TryProjectPhysicalEndpoint(component,placement,pin.PinName,out point)) return true;
 
             PartTemplate template = PartLibrary.Resolve(component,PartValues);
             double pitch = template == null ? 7.812e-3 : template.Footprint.PinPitchM;

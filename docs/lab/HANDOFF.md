@@ -3548,3 +3548,7 @@ This is a NEW assembly document/window path, NOT a completed migration into the 
 ## Retained analog shared-node expansion
 
 See [ANALOG_NODE_ASSEMBLY_HANDOFF.md](ANALOG_NODE_ASSEMBLY_HANDOFF.md) for the newly wired bipolar/MOS/IGBT, switch variants, transformer variants, manual/digital pot, filament and general-opamp adapters, independent physical geometry, strict version-two assembly persistence, evidence and interval receipts. This is a source checkpoint; no build/executable tests were run and manufacturer/legacy-project acceptance remains outstanding.
+
+## Main-graph retained physical integration (schema 45)
+
+See [MAIN_PHYSICAL_PROJECT_HANDOFF.md](MAIN_PHYSICAL_PROJECT_HANDOFF.md). Expanded retained packages/laws now have actual main `CircuitGraph` components, ordinary project persistence, normal physical pin picking/wiring, common solver compilation, mapped main-ID probes and accepted scene publication. Existing incompatible legacy/bench/contact state models refuse the whole shared compilation instead of being reduced to nominal values. No build/executable tests were run; manufacturer and full mixed-legacy/equipment acceptance remain open.

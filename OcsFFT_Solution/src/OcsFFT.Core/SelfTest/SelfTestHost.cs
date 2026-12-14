@@ -569,6 +569,7 @@ namespace Enf.OcsFFT.Core
             RunCase("PN diffusion storage, physical binding and original-step extraction", DiffusionStorageTests.Run);
             RunCase("coupled magnetic matrices, dynamics and complete multi-lead seating", MagneticAssemblyTests.Run);
             RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
+            RunCase("main-project retained physical catalog, topology authority, persistence and publication", ProjectPhysicalTests.Run);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
             RunCase("arbitrary physical graph, terminal KCL, storage, rank refusal and external RG", PhysicalAssemblyTests.Run);
             RunCase("independent sensor, connector, linear power and precision amplifier fixtures", InstrumentedFamilyTests.Run);

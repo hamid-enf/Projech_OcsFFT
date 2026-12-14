@@ -260,6 +260,7 @@ namespace Enf.OcsFFT.App.Lab
                         "component '" + component.Id + "' has no placement, so it cannot be drawn"
                         + " or picked; place it before rebuilding the scene");
 
+                if(TryAddProjectPhysical(component,placement)) continue;
                 AddComponentBody(component, placement);
                 for (int p = 0; p < component.Pins.Count; p++)
                     AddPin(component.Id, component.Pins[p].Name, placement, p, component.Pins.Count);

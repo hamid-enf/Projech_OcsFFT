@@ -219,6 +219,10 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="Place physical part on MAIN graph…" Click="OnPlaceProjectPhysical" Margin="0,4,0,0" />
+                            <Button Content="Edit selected MAIN physical part…" Click="OnEditProjectPhysical" Margin="0,4,0,0" />
+                            <Button Content="Analyze MAIN physical graph…" Click="OnAnalyzeProjectPhysical" Margin="0,4,0,0" />
+                            <Button Content="Import complete physical network into MAIN project…" Click="OnImportProjectPhysical" Margin="0,4,0,0" />
                             <Button Content="Wire physical components into an editable assembly…" Click="OnOpenPhysicalAssembly" Margin="0,4,0,0" />
                             <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />
                             <Button Content="Relay / thyristor / optocoupler / fuse operating workbenches…" Click="OnOpenCoupledFamilyWorkbench" Margin="0,4,0,0" />

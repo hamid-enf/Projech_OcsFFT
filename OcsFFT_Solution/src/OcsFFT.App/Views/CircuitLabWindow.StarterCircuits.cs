@@ -26,6 +26,8 @@ namespace Enf.OcsFFT.App.Views
                 Title=_starterOrigin?.Guide.Title??"Circuit Laboratory owner inspection",
                 AppVersion=typeof(CircuitLabWindow).Assembly.GetName().Version?.ToString()??"",
                 Graph=_graph,
+                PhysicalParts=_physicalParts.Clone(),
+                PhysicalSettings=_physicalSettings.Prune(_graph),
                 AmbientCelsius=_ambientCelsius,
                 ProbeLoading=_probeMode.ToString(),
                 BreadboardSeats=_breadboardSeats.Clone(),

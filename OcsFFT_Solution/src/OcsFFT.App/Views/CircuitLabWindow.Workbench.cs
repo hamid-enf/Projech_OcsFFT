@@ -1473,6 +1473,8 @@ namespace Enf.OcsFFT.App.Views
             _placements.Remove(removed);
             _breadboards.Unmount(removed);
             _values.Remove(removed);
+            _physicalParts.Remove(removed);
+            _physicalSettings=_physicalSettings.Prune(_graph);
             _breadboardSeats.RemoveComponent(removed);
             ClearUnusedBreadboardGroundRoots();
             _lastPicked = default(ComponentInstanceId);
