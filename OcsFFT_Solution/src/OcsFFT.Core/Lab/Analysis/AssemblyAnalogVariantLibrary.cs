@@ -46,6 +46,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 var captured=family;
                 result.Add(new AssemblyAnalogVariant("analog."+family.ToString().ToLowerInvariant(),family.ToString(),"Educational arbitrary-node constitutive construction with independently retained physical package",()=>AssemblyAnalogConstruction.Educational(captured)));
             }
+            foreach(var mode in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpMode>())
+            {
+                var captured=mode;
+                result.Add(new AssemblyAnalogVariant("autonomous-pump."+mode.ToString().ToLowerInvariant(),"Educational autonomous charge pump · "+mode,
+                    "Separate switched-capacitor IC law: actual external CP/CN flying field, four finite internal paths, startup/UVLO/EN/nonoverlap/thermal state. NOT LM2662/LTC3260 or a commercial module.",
+                    ()=>ChargePumpRecipes.Construction(ChargePumpDesign.Educational(captured))));
+            }
             foreach(var polarity in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity>())
                 foreach(bool adjustable in new[] {false,true})
                 {

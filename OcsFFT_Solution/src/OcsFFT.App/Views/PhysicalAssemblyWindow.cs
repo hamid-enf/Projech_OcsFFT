@@ -61,6 +61,13 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            foreach(var mode in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpMode>())
+                foreach(var experiment in Enum.GetValues<ChargePumpExperiment>())
+                {
+                    var capturedMode=mode;
+                    var capturedExperiment=experiment;
+                    _choices.Add(new AssemblyRecipeChoice("Autonomous charge pump · "+mode+" · "+experiment,()=>ChargePumpRecipes.Create(ChargePumpDesign.Educational(capturedMode,capturedExperiment))));
+                }
             foreach(var experiment in Enum.GetValues<MotorDriveExperiment>())
             {
                 var captured=experiment;
@@ -103,14 +110,19 @@ namespace Enf.OcsFFT.App.Views
                 _choices.Add(new AssemblyRecipeChoice("Wired "+family,()=>PhysicalAssemblyRecipes.Coupled(captured)));
             }
             var root=new DockPanel {Margin=new Thickness(10)};
+            var tools=new TabControl {Width=350,Margin=new Thickness(6,0,0,0)};
+            DockPanel.SetDock(tools,Dock.Right);
+            root.Children.Add(tools);
             var top=new StackPanel();
             top.Children.Add(new TextBlock {Text="Actual editable node graph, not a fixed fixture dispatch. Every physical pin maps explicitly to a node. Representative educational models; NOT manufacturer-qualified parts or the legacy main-document serializer.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)});
             var choice=new WrapPanel();
             choice.Children.Add(new TextBlock {Text="Search recipes",VerticalAlignment=VerticalAlignment.Center});
             choice.Children.Add(_search);
+            _recipes.Width=310;
+            _recipes.MaxWidth=310;
             choice.Children.Add(_recipes);
             Button(choice,"Install chosen graph",()=>Install((_recipes.SelectedItem as AssemblyRecipeChoice??throw new InvalidOperationException("Choose a recipe.")).Create()));
-            top.Children.Add(choice);
+            tools.Items.Add(new TabItem {Header="Recipes",Content=new ScrollViewer {Content=choice,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
             var wiring=new WrapPanel();
             wiring.Children.Add(new TextBlock {Text="Component / physical pin → node",VerticalAlignment=VerticalAlignment.Center});
             wiring.Children.Add(_component);
@@ -120,7 +132,7 @@ namespace Enf.OcsFFT.App.Views
             wiring.Children.Add(_newNode);
             wiring.Children.Add(_initial);
             Button(wiring,"Split to new node / initial V",Split);
-            top.Children.Add(wiring);
+            tools.Items.Add(new TabItem {Header="Wiring",Content=new ScrollViewer {Content=wiring,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
             var placement=new WrapPanel();
             foreach(var pair in new[] {("X m",_pose[0]),("Y m",_pose[1]),("Z m",_pose[2]),("rotation deg",_pose[3])})
             {
@@ -131,12 +143,18 @@ namespace Enf.OcsFFT.App.Views
             Button(placement,"Add independent part…",Add);
             Button(placement,"Remove selected part",()=>Install(PhysicalAssemblyEdits.Remove(RequireDocument(),RequireComponent().Id)));
             placement.Children.Add(_cutaway);
-            top.Children.Add(placement);
+            tools.Items.Add(new TabItem {Header="Placement",Content=new ScrollViewer {Content=placement,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
+            _selection.TextWrapping=TextWrapping.NoWrap;
+            _selection.TextTrimming=TextTrimming.CharacterEllipsis;
+            _selection.Height=24;
+            _selection.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding("Text") {Source=_selection});
             top.Children.Add(_selection);
             DockPanel.SetDock(top,Dock.Top);
             root.Children.Add(top);
             var bottom=new StackPanel();
-            var actions=new StackPanel {Orientation=Orientation.Horizontal};
+            var actions=new StackPanel();
+            var transport=new StackPanel {Orientation=Orientation.Horizontal,Height=38};
+            bottom.Children.Add(transport);
             Button(actions,"Apply complete graph JSON",Apply);
             Button(actions,"Load assembly…",Load);
             Button(actions,"Save reviewed assembly…",()=>Save("physical-assembly.json",()=>PhysicalAssemblyJson.Write(RequireDocument())));
@@ -156,6 +174,22 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new FunctionalCircuitDesignerWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design actual shared-energy pump cascade…",()=>
+            {
+                var editor=new ChargePumpCascadeWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Design autonomous pump / actual flying capacitor…",()=>
+            {
+                var editor=new ChargePumpDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual autonomous pump / fixed package…",()=>
+            {
+                var editor=new ChargePumpEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual autonomous pump / charge transfer…",()=>new ChargePumpInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design actual motor / independent shaft load…",()=>
             {
                 var editor=new MotorDriveDesignerWindow {Owner=this};
@@ -176,14 +210,14 @@ namespace Enf.OcsFFT.App.Views
             Button(actions,"Export analog interval receipts…",()=>Save("assembly-analog-receipts.csv",()=>AssemblyAnalogReceipts.Csv(RequireRun())));
             Button(actions,"Export analog model/package evidence…",()=>Save("assembly-analog-evidence.csv",()=>AssemblyAnalogEvidence.Csv(RequireDocument())));
             Button(actions,"Export independent construction ledger…",()=>Save("assembly-construction-ledger.csv",()=>AssemblyConstructionLedger.Csv(RequireDocument())));
-            Button(actions,"Solve actual graph",()=>Start(false));
-            Button(actions,"Same graph / half step",()=>Start(true));
+            Button(transport,"Solve actual graph",()=>Start(false));
+            Button(transport,"Same graph / half step",()=>Start(true));
             var cancel=new Button {Content="Cancel",Margin=new Thickness(4)};
             cancel.Click+=(s,e)=>_worker?.Cancel();
-            actions.Children.Add(cancel);
+            transport.Children.Add(cancel);
             Button(actions,"Export node / pin / state CSV…",()=>Save("physical-assembly-history.csv",()=>RequireRun().Csv()));
             Button(actions,"Reconstruct KCL / work",()=>_report.Text=PhysicalAssemblyAudit.Inspect(RequireRun()));
-            bottom.Children.Add(new ScrollViewer {Content=actions,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});
+            tools.Items.Add(new TabItem {Header="Tools",Content=new ScrollViewer {Content=actions,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
             var probes=new WrapPanel();
             _probeKind.ItemsSource=Enum.GetValues<AssemblyProbeKind>();
             _probeKind.SelectedItem=AssemblyProbeKind.DifferentialVoltage;
@@ -197,7 +231,11 @@ namespace Enf.OcsFFT.App.Views
             probes.Children.Add(_probeThreshold);
             Button(probes,"Probe statistics / crossing brackets",InspectProbe);
             Button(probes,"Export selected probe…",()=>Save("assembly-probe.csv",()=>Probe().Csv()));
-            bottom.Children.Add(probes);
+            tools.Items.Add(new TabItem {Header="Probes",Content=new ScrollViewer {Content=probes,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
+            _status.TextWrapping=TextWrapping.NoWrap;
+            _status.TextTrimming=TextTrimming.CharacterEllipsis;
+            _status.Height=24;
+            _status.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding("Text") {Source=_status});
             bottom.Children.Add(_status);
             DockPanel.SetDock(bottom,Dock.Bottom);
             root.Children.Add(bottom);
@@ -252,6 +290,8 @@ namespace Enf.OcsFFT.App.Views
         private void Button(Panel panel,string title,Action action)
         {
             var button=new Button {Content=title,Margin=new Thickness(4),Padding=new Thickness(6,3,6,3)};
+            if(panel is StackPanel stack&&stack.Orientation==Orientation.Vertical)
+                button.Content=new TextBlock {Text=title,TextWrapping=TextWrapping.Wrap};
             button.Click+=(s,e)=>Guard(action);
             _buttons.Add(button);
             panel.Children.Add(button);

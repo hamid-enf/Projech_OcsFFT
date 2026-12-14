@@ -42,6 +42,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.ChargePump!=null)
+                {
+                    step=Math.Min(step,part.Analog.ChargePump.V("maximumStep"));
+                    var due=ChargePumpHybrid.NextEvent(part.Analog.ChargePump,part.Id,memory,time,CoupledTimeGrid.Resolution(time,layout.Document.Duration));
+                    if(due.HasValue) edges.Add(due.Value);
+                }
                 if(part.Analog?.GeneralIc!=null)
                 {
                     step=Math.Min(step,part.Analog.GeneralIc.V("maximumStep"));
@@ -88,6 +94,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 {
                     double Relative(string pin) => layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS");
                     GeneralIcHybrid.Commit(part.Analog.GeneralIc,part.Id,interval.End,Relative,State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel.Junction),next);
+                }
+                if(part.Analog?.ChargePump!=null)
+                {
+                    double supply=layout.Pin(result.Vector,part,"VDD")-layout.Pin(result.Vector,part,"VSS");
+                    double enable=layout.Pin(result.Vector,part,"EN")-layout.Pin(result.Vector,part,"VSS");
+                    ChargePumpHybrid.Commit(part.Analog.ChargePump,part.Id,interval.End,supply,enable,
+                        State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel.Temperature),next);
                 }
                 if(part.Analog?.LinearPass!=null)
                 {

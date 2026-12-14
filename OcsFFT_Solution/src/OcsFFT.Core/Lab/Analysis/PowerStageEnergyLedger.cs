@@ -60,6 +60,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
                 return;
             }
+            if(part.Analog?.ChargePump!=null)
+            {
+                var receipt=new ChargePumpInterval(run,part.Id,index);
+                FieldIncrement=receipt.PinEnergyIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MethodDefect=receipt.PinMethodDefect;
+                return;
+            }
             if(part.Analog?.GeneralIc!=null)
             {
                 var receipt=new GeneralIcInterval(run,part.Id,index);

@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.ChargePump!=null)
+            {
+                foreach(var value in a.ChargePump.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","autonomous-charge-pump","",null,a.ChargePump.Describe(),a.Package.Evidence);
+            }
             if(a.Motor!=null)
             {
                 foreach(var value in a.Motor.Model.Inputs.Export())

@@ -158,7 +158,7 @@ namespace Enf.OcsFFT.App.Views
                 _phasors.Columns.Add(new DataGridTextColumn {Header=path,Binding=new System.Windows.Data.Binding(path),IsReadOnly=path!="Real"&&path!="Imaginary",Width=path=="Component"?220:110});
             foreach(var part in run.Document.Components.Where(p=>p.Primitive==AssemblyPrimitive.VoltageDriver))
                 _rows.Add(new PowerStagePhasorRow {Kind="EMF",Component=part.Id,Unit="V peak",Real=part.Id=="input-source"?"1":"0"});
-            foreach(var part in run.Document.Components.Where(p=>p.Analog?.GeneralIc!=null))
+            foreach(var part in run.Document.Components.Where(p=>p.Analog?.GeneralIc!=null||p.Analog?.ChargePump!=null))
                 _rows.Add(new PowerStagePhasorRow {Kind="Ambient",Component=part.Id,Unit="K peak"});
             _phasors.ItemsSource=_rows;
             var nodes=run.Document.Nodes.Select(n=>n.Id).ToArray();

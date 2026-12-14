@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(!double.IsFinite(hertz)||hertz<0||hertz>1e8) throw new ArgumentException("Explicit finite bounded local frequency required.");
             var parts=run.Document.Components;
             var drivers=parts.Where(p=>p.Primitive==AssemblyPrimitive.VoltageDriver).ToArray();
-            var devices=parts.Where(p=>p.Analog?.GeneralIc!=null).ToArray();
+            var devices=parts.Where(p=>p.Analog?.GeneralIc!=null||p.Analog?.ChargePump!=null).ToArray();
             var transformers=parts.Where(p=>p.Analog?.Transformer!=null).ToArray();
             void Finite(Complex value)
             {
@@ -119,6 +119,43 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         default:
                             throw new ArgumentException("Unsupported explicit primitive frequency law.");
                     }
+                    continue;
+                }
+                if(part.Analog?.ChargePump!=null)
+                {
+                    var model=part.Analog.ChargePump;
+                    var point=new ChargePumpInterval(run,part.Id,index);
+                    int t=thermalIndex[part.Id];
+                    Entry(t,t,s*model.V("thermalCapacity")+model.V("ambientConductance"));
+                    Right(t,model.V("ambientConductance")*ambientPhasors[part.Id]);
+                    void Branch(string from,string to,double ohms,double dIdT)
+                    {
+                        string p=part.Node(from),n=part.Node(to);
+                        double volts=sample.NodeVolts[p]-sample.NodeVolts[n],g=1/ohms;
+                        Pair(p,n,g);
+                        if(thermalFeedback)
+                        {
+                            Entry(Node(p),t,dIdT);
+                            Entry(Node(n),t,-dIdT);
+                            Entry(t,t,-volts*dIdT);
+                        }
+                        Entry(t,Node(p),-2*volts*g);
+                        Entry(t,Node(n),2*volts*g);
+                    }
+                    foreach(var path in point.Paths)
+                    {
+                        double dRdT=path.Active?model.V("onOhms")*model.V("switchAlpha"):0;
+                        Branch(path.From,path.To,path.Ohms,-path.Volts*dRdT/(path.Ohms*path.Ohms));
+                    }
+                    Branch("EN","VSS",model.V("enableOhms"),0);
+                    Branch("OUT","VSS",model.V("outputBleedOhms"),0);
+                    Branch("VDD","VSS",model.V("offSupplyOhms"),0);
+                    bool enabled=ChargePumpHybrid.Enabled(run.Samples[index-1].NextMemory,part.Id)&&!ChargePumpHybrid.Shutdown(run.Samples[index-1].NextMemory,part.Id);
+                    double bias=enabled?model.V("idleAmps"):0;
+                    Entry(t,Node(part.Node("VDD")),-bias);
+                    Entry(t,Node(part.Node("VSS")),bias);
+                    foreach(string pin in ChargePumpModel.Pins.Where(p=>p!="VDD"&&p!="VSS"))
+                        Pair(part.Node(pin),part.Node("VSS"),s*model.V("pinFarads"));
                     continue;
                 }
                 if(part.Analog?.GeneralIc!=null)

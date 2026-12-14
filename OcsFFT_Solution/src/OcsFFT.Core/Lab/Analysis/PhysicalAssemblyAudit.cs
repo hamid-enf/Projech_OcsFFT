@@ -134,6 +134,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.ChargePump!=null)
+                    {
+                        var pump=new ChargePumpInterval(run,part.Id,index);
+                        Observe(part.Id+" pump current reconstruction","A",pump.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" pump electrical work","J",pump.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" pump thermal work","J",pump.ThermalClosure,b.Seconds);
+                        Observe(part.Id+" pump combined work","J",pump.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.Motor!=null)
                     {
                         var motor=new BrushMotorInterval(run,part.Id,index);

@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(family<=AssemblyAnalogFamily.Igbt) return Transistor(family);
             return family switch {
+                AssemblyAnalogFamily.AutonomousChargePump=>ChargePumpRecipes.Create(ChargePumpDesign.Educational()),
                 AssemblyAnalogFamily.BrushMotor=>MotorDriveRecipes.Direct(MotorDriveDesign.Educational()),
                 AssemblyAnalogFamily.GeneralPurposeIc=>GeneralIcRecipes.Timer(),
                 AssemblyAnalogFamily.LinearPassRegulator=>LinearPassRecipes.Wired(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Positive,true),

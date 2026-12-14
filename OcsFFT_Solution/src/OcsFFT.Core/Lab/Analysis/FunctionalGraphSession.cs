@@ -96,7 +96,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public void Ambient(string id,double kelvin,string attribution)
         {
             var part=Require(id);
-            if(part.Analog?.GeneralIc!=null) part.Analog.GeneralIc.RequireKelvin(kelvin);
+            if(part.Analog?.ChargePump!=null) part.Analog.ChargePump.RequireKelvin(kelvin);
+            else if(part.Analog?.GeneralIc!=null) part.Analog.GeneralIc.RequireKelvin(kelvin);
             else if(part.Analog?.LinearPass!=null) part.Analog.LinearPass.RequireKelvin(kelvin);
             else throw new ArgumentException("Actual modeled junction/ambient path required; op-amp thermal behavior is not fabricated.");
             var drive=new AssemblyDrive(kelvin,kelvin,0,Current.Duration,Evidence(attribution));
@@ -165,10 +166,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var next=new AssemblyAnalogEnvelope(package.Id,package.Length,package.Width,package.Height,package.BodyMaterial,package.LeadMaterial,
                 Evidence(attribution),package.Pins.Select(p=>p.Id==pin?lead:p));
             AssemblyAnalogConstruction construction;
-            if(original.GeneralIc!=null) construction=new AssemblyAnalogConstruction(original.Family,next,generalIc:original.GeneralIc);
+            if(original.ChargePump!=null) construction=new AssemblyAnalogConstruction(original.Family,next,chargePump:original.ChargePump);
+            else if(original.GeneralIc!=null) construction=new AssemblyAnalogConstruction(original.Family,next,generalIc:original.GeneralIc);
             else if(original.Amplifier!=null) construction=new AssemblyAnalogConstruction(original.Family,next,amplifier:original.Amplifier);
             else if(original.LinearPass!=null) construction=new AssemblyAnalogConstruction(original.Family,next,linearPass:original.LinearPass);
-            else throw new ArgumentException("This independent lead editor supports general IC, op-amp and linear pass bodies only.");
+            else throw new ArgumentException("This independent lead editor supports general IC, autonomous pump, op-amp and linear pass bodies only.");
             Replace(part,Copy(part,analog:construction));
         }
         public void Move(string id,double x,double y,double z,double degrees)

@@ -54,6 +54,11 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(scroll,Dock.Right);
             root.Children.Add(scroll);
             Label(controls,"Actual component",_component);
+            Add(controls,"Edit selected actual autonomous pump/package…",()=>
+            {
+                var editor=new ChargePumpEditorWindow(_session.Current,Id()) {Owner=this};
+                if(editor.ShowDialog()==true) Change(()=>_session.Adopt(editor.Result));
+            });
             Add(controls,"Edit selected actual motor/load/body…",()=>
             {
                 var editor=new BrushMotorEditorWindow(_session.Current,Id()) {Owner=this};

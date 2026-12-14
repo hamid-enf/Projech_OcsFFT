@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
+            if(a.ChargePump!=null) AssemblyChargePumpStamp.Register(part,add,initialPin);
             if(a.Motor!=null) AssemblyBrushMotorStamp.Register(part,add);
             if(a.Instrumentation!=null)
             {
@@ -50,6 +51,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components.Where(p=>p.Analog!=null))
             {
                 var a=part.Analog;
+                if(a.ChargePump!=null)
+                {
+                    var m=a.ChargePump;
+                    m.RequireKelvin(part.Environment.Before);
+                    m.RequireKelvin(part.Environment.During);
+                    if(part.Environment.Timeline!=null)
+                        foreach(var edge in part.Environment.Timeline.Edges) m.RequireKelvin(edge.ValueAfter);
+                }
                 if(a.Motor!=null)
                 {
                     var m=a.Motor.Model;
