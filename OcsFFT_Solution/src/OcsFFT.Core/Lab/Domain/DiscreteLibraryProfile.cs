@@ -102,7 +102,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var magneticPins=new List<PinDefinition>();
             if(MagneticAssemblyModel.IsDefinition(DefinitionId))
             {
-                int count=DefinitionId=="inductor.three-winding.educational"?3:2;
+                int count=MagneticAssemblyModel.DefinitionWindings(DefinitionId);
                 for(int i=0;i<count*2;i++) magneticPins.Add(new PinDefinition("w"+(i/2+1)+(i%2==0?".dot":".end"),PinElectricalType.Passive,i+1));
             }
             var pins=magneticPins.Count>0?magneticPins.ToArray():RgbLedModel.IsDefinition(DefinitionId)?new[] {
@@ -110,6 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 new PinDefinition("green",PinElectricalType.Passive,3),new PinDefinition("blue",PinElectricalType.Passive,4)}:
                 new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
             var primary=IsDiode?ParameterSpec.Exact("Is",unit,Nominal,provenance):ParameterSpec.Symmetric(symbol,unit,Nominal,TolerancePct,provenance);
+            if(TransformerPresets.Supports(DefinitionId)) primary=TransformerPresets.Create(DefinitionId).Primary();
             if(ConstructedInductorModel.Supports(DefinitionId)) primary=ConstructedInductorModel.Educational(DefinitionId).Primary();
             if(DoubleLayerCapacitorModel.Supports(DefinitionId)) primary=DoubleLayerCapacitorModel.Educational(DefinitionId).Primary();
             if(OxideCapacitorModel.Supports(DefinitionId)) primary=OxideCapacitorModel.Educational(DefinitionId).Primary();

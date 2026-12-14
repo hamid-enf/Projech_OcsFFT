@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         if(_windings[i]!=null||e.Magnetic==null||e.Magnetic.Index!=i||e.Magnetic.Assembly!=Owner||!e.Magnetic.ResistanceExpanded)
                             throw new ArgumentException("Missing/duplicate magnetic winding marker.");
                         var model=e.Magnetic.Model; var declared=value.Magnetic;
-                        if(model.WindingCount!=declared.WindingCount||model.ReverseSecondary!=declared.ReverseSecondary
+                        if(!TransformerConstructionJson.Same(model.Transformer,declared.Transformer)||model.WindingCount!=declared.WindingCount||model.ReverseSecondary!=declared.ReverseSecondary
                             ||model.Coupling.Typ!=declared.Coupling.Typ||model.TurnsRatio.Typ!=declared.TurnsRatio.Typ||model.WindingResistance.Typ!=declared.WindingResistance.Typ
                             ||e.Magnetic.PrimaryInductance.Typ!=value.Primary.Typ)
                             throw new ArgumentException("Accepted magnetic winding model differs from selected configured coefficients.");
@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     }
                     if(e.Owner.Value=="$passive."+primitive.Value+".rw")
                     {
-                        if(_resistors[i]!=null||e.Kind!=ElementKind.Resistor||e.Primary.Typ!=value.Magnetic.WindingResistance.Typ)
+                        if(_resistors[i]!=null||e.Kind!=ElementKind.Resistor||e.Primary.Typ!=value.Magnetic.Resistance(i).Typ)
                             throw new ArgumentException("Missing/duplicate or conflicting explicit winding DCR primitive.");
                         _resistors[i]=e;
                     }
@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(winding==null||resistor==null||resistor.NetA!=_dots[i]||resistor.NetB!=winding.NetA||winding.NetB!=_ends[i])
                     throw new ArgumentException("Derived DCR and inductive winding do not preserve the physical dot/end terminals.");
             }
+            if(value.Magnetic.Transformer!=null) TransformerTerminalNetwork.RequireInventory(Owner,value.Magnetic.Transformer,_dots,_ends,elements);
         }
         public static MagneticAssemblyBinding Create(CircuitGraph graph,ComponentInstance component,PartValue value,IList<LabElement> elements)
         {
@@ -70,6 +71,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(run?.BranchStates==null||run.Time==null||run.Time.Length==0) throw new ArgumentException("No accepted magnetic branch inventory.");
             double time=run.Time[run.Time.Length-1];
+            if(Value.Magnetic.Transformer!=null) TransformerTerminalNetwork.RequireAccepted(Owner,Value.Magnetic.Transformer,_dots,_ends,run);
             var windings=new TransientBranchState[_windings.Length]; var copper=new TransientBranchState[_windings.Length];
             foreach(var state in run.BranchStates)
             {

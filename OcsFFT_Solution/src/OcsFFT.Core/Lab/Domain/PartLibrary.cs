@@ -153,7 +153,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
             if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
             if (defaultValue == null) throw new ArgumentNullException(nameof(defaultValue));
-            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))&&!(MagneticAssemblyModel.IsDefinition(definition.Value)&&pins.Count==(definition.Value=="inductor.three-winding.educational"?6:4))))
+            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))&&!(MagneticAssemblyModel.IsDefinition(definition.Value)&&pins.Count==MagneticAssemblyModel.DefinitionWindings(definition.Value)*2)))
                 throw new ArgumentException("Only two-terminal parts, explicit four-pin RGB or complete four/six-pin magnetic assemblies are supported", nameof(pins));
             if (isDiode && diodeEmission == null)
                 throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));

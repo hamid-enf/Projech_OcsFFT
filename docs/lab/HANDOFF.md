@@ -3513,3 +3513,8 @@ Added separate educational BJT (NPN/PNP Ebers-Moll with reciprocal transport and
 Circuit Lab right dock opens the workbench. Independent educational body/tab/pin geometry, accepted-time readout/trace, strict experiment JSON, loaded DC transfer sweep, local differentials, terminal-power bookkeeping and explicit half-step comparison are included. See SEMICONDUCTOR_WORKBENCH.md. This is not primary project placement, manufacturer-qualified devices, or completion of the other requested families. The onsemi 2N3904BU extraction remains inspection-only and is not promoted to guessed intrinsic model parameters.
 
 No build, executable test, CI or static_checks.py was run. DeviceWorkbenchTests is registered but unexecuted. Source-only syntax/member inspection found no new device findings; XML/diff checks are not runtime proof. New production files exceed 2000 conservative useful lines excluding tests/docs/comments/blank and brace-only lines.
+
+
+## Transformer construction checkpoint (2026-12-06)
+
+See `TRANSFORMER_CONSTRUCTION_HANDOFF.md` for the actual delivered physical/electrical paths, schema 43, optional nonlinear bridge and outstanding acceptance. New production source: 21 files, 2050 nonblank/noncomment/nonbrace lines before adding existing-file integration edits; tests/docs excluded. Source-only inspection parsed 39 changed/new C# syntax trees with no syntax errors, project XML, and whitespace diff. Member inspection retained 17 pre-existing repository findings, none transformer-related. These are not compilation or runtime results. No build, executable test, CI or `tools/static_checks.py` was run. The overall remaining-family request is not complete.

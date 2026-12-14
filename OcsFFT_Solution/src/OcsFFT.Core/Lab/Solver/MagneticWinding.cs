@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         if(copper!=null) throw new ArgumentException("Duplicate magnetic winding DCR branch.");
                         copper=candidate;
                     }
-                    if(copper==null||copper.Kind!=ElementKind.Resistor||copper.NetB!=e.NetA||copper.Primary.Typ!=winding.Model.WindingResistance.Typ)
+                    if(copper==null||copper.Kind!=ElementKind.Resistor||copper.NetB!=e.NetA||copper.Primary.Typ!=winding.Model.Resistance(winding.Index).Typ)
                         throw new ArgumentException("Expanded magnetic winding has no matching explicit series DCR branch.");
                     foreach(var candidate in elements)
                     {
@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             var vector=new double[winding.Model.WindingCount];
             for(int i=0;i<vector.Length;i++) vector[i]=current(Id(winding.Assembly,i));
+            winding.Model.Transformer?.RequireLinearState(winding.PrimaryInductance.Typ,vector);
             return winding.Model.Energy(winding.PrimaryInductance.Typ,vector);
         }
         internal static void StampTransient(IList<LabElement> elements,MnaSystem system,double step,IntegrationMethod method,

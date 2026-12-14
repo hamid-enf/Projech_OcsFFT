@@ -111,6 +111,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     id.Contains("three-winding")?"Three-winding shared-core assembly":id.Contains("common-mode")?"Two-winding common-mode choke":"Coupled two-winding inductor",
                     "Individually connected dot/end windings, explicit DCR, reciprocal mutual inductance and leakage. Common-mode behavior depends on wiring, not the family name.",bounds,
                     Package("MAGNETIC-INLINE-"+(id.Contains("three-winding")?6:4),FootprintStyle.MagneticAssembly,18,12,12,id.Contains("three-winding")?12.7:7.62,.6),1e-3,0,new double[7],"ferrite");
+            foreach(string id in new[] {"transformer.power.educational","transformer.flyback.educational","transformer.audio.educational"})
+            {
+                var construction=TransformerPresets.Create(id);
+                yield return new DiscreteLibraryProfile(id,DiscreteFamily.Inductor,
+                    id.Contains("flyback")?"Flyback-use gapped transformer":id.Contains("audio")?"Audio-use three-winding transformer":"Power-use transformer",
+                    "Explicit independent turns, dots, conductor-derived winding DCR, reluctance-derived L, terminal loss and capacitive paths. Actual behavior follows the connected circuit; no manufacturer or mains-safety qualification.",bounds,
+                    Package("TRANSFORMER-EDUCATIONAL-"+construction.WindingCount,FootprintStyle.MagneticAssembly,24,18,18,construction.WindingCount==3?12.7:7.62,.6),construction.Primary().Typ,0,new double[7],"transformer");
+            }
             foreach(var led in AdditionalLeds()) yield return led;
         }
         private static IEnumerable<DiscreteLibraryProfile> SurfaceMountCarriers()

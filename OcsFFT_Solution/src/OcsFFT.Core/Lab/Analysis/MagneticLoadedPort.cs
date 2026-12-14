@@ -46,11 +46,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             model.CheckFrequency(frequency); Check(drive,"primary RMS drive");
             if(drive.Magnitude>1e6) throw new ArgumentException("Magnetic imposed RMS drive exceeds 1e6 V numerical guard.");
             FrequencyHz=frequency; PrimaryDriveVoltsRms=drive;
+            if(value.Magnetic.Transformer!=null) throw new ArgumentException("Bare RL-only preview is withheld for a transformer with terminal loss/capacitance. Use the full connected transformer fixture or project AC/transient solve.");
             int n=model.WindingCount;
             var z=new Complex[n,n];
             for(int row=0;row<n;row++)
                 for(int column=0;column<n;column++)
-                    z[row,column]=new Complex(row==column?model.WindingResistance.Typ:0,2*Math.PI*frequency*model.Inductance(value.Primary.Typ,row,column));
+                    z[row,column]=new Complex(row==column?model.Resistance(row).Typ:0,2*Math.PI*frequency*model.Inductance(value.Primary.Typ,row,column));
             var active=new List<int>();
             for(int i=0;i<loads.Count;i++)
             {
@@ -87,7 +88,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(row==0) residual=Math.Max(residual,(volts-drive).Magnitude);
                 else if(load.HasValue) residual=Math.Max(residual,(volts+load.Value*currents[row]).Magnitude);
                 else if(currents[row]!=Complex.Zero) throw new ArgumentException("Open secondary unexpectedly carries current.");
-                var item=new MagneticLoadedWinding(row,currents[row],volts,load,model.WindingResistance.Typ);
+                var item=new MagneticLoadedWinding(row,currents[row],volts,load,model.Resistance(row).Typ);
                 rows.Add(item); copper+=item.CopperPowerWatts; loadPower+=item.LoadPowerWatts;
             }
             Complex power=drive*Complex.Conjugate(currents[0]); Check(power,"input complex power");

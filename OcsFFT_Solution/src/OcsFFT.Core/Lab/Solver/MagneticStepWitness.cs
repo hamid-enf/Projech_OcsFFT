@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 double voltage=Method==IntegrationMethod.BackwardEuler?b[i].VoltageAminusB:.5*a[i].VoltageAminusB+.5*b[i].VoltageAminusB;
                 double power=Method==IntegrationMethod.BackwardEuler?b[i].AbsorbedPowerWatts:.5*a[i].AbsorbedPowerWatts+.5*b[i].AbsorbedPowerWatts;
-                double copperPower=model.WindingResistance.Typ*(Method==IntegrationMethod.BackwardEuler?endCurrent[i]*endCurrent[i]:.5*startCurrent[i]*startCurrent[i]+.5*endCurrent[i]*endCurrent[i]);
+                double copperPower=model.Resistance(i).Typ*(Method==IntegrationMethod.BackwardEuler?endCurrent[i]*endCurrent[i]:.5*startCurrent[i]*startCurrent[i]+.5*endCurrent[i]*endCurrent[i]);
                 var row=new MagneticWindingStepWitness(i,startCurrent[i],endCurrent[i],flux[i],voltage*dt,power*dt,copperPower*dt);
                 rows.Add(row); work+=row.TerminalQuadratureWorkJoules; copperWork+=row.CopperQuadratureWorkJoules;
                 maximumResidual=Math.Max(maximumResidual,Math.Abs(row.FluxEquationResidual));

@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.App.Views
                     try { witness=MagneticStepWitness.Create(binding,_magneticPriorPublication,_runtimeLastPublished); }
                     catch(ArgumentException ex) { witnessStatus=ex.Message; }
                 }
-                var window=new MagneticEvidenceWindow(evidence,value,witness,witnessStatus) {Owner=this};
+                var window=new MagneticEvidenceWindow(evidence,value,witness,witnessStatus,value.Magnetic.Transformer==null?null:new TransformerProjectEndpoint(_graph,component,value,_elements,_runtimeLastPublished).Report()) {Owner=this};
                 window.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle"); window.ShowDialog();
             }
             catch(ArgumentException ex) { StatusLine.Text="Magnetic evidence unavailable: "+ex.Message; }
@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly PartValue _value;
         private readonly MagneticStepWitness _witness;
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};
-        public MagneticEvidenceWindow(MagneticAssemblyEvidence evidence,PartValue value,MagneticStepWitness witness=null,string witnessStatus="No matching single accepted step.")
+        public MagneticEvidenceWindow(MagneticAssemblyEvidence evidence,PartValue value,MagneticStepWitness witness=null,string witnessStatus="No matching single accepted step.",string transformerReport=null)
         {
             if(evidence==null||value?.Magnetic==null||evidence.Windings.Count!=value.Magnetic.WindingCount)
                 throw new ArgumentException("Magnetic evidence and selected model must match.");
@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.App.Views
             root.Children.Add(title);
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Accepted endpoint",Content=Report(evidence.Describe())});
+            if(transformerReport!=null) tabs.Items.Add(new TabItem {Header="Full transformer terminals",Content=Report(transformerReport)});
             tabs.Items.Add(new TabItem {Header="Actual model",Content=Report(value.Magnetic.Describe())});
             tabs.Items.Add(new TabItem {Header="CSV preview",Content=Report(evidence.ToCsv())});
             tabs.Items.Add(new TabItem {Header="Single-step constitutive witness",Content=Report(witness==null?"Unavailable: "+witnessStatus:witness.Describe())});

@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var marker=e.Magnetic;
                     if(marker.ResistanceExpanded) throw new ArgumentException("Magnetic DCR was already expanded; compile from original primitives.");
                     var internalNode=network.Node(e.Owner,"dcr");
-                    network.Add(e.Owner,"rw",ElementKind.Resistor,e.NetA,internalNode,marker.Model.WindingResistance);
+                    network.Add(e.Owner,"rw",ElementKind.Resistor,e.NetA,internalNode,marker.Model.Resistance(marker.Index));
                     network.Elements.Add(new LabElement(e.Owner,e.Kind,internalNode,e.NetB,e.Primary,magnetic:marker.Expanded()));
                     network.TerminalBindings.Add(new PassiveTerminalBinding(e.Owner,e.NetA,e.NetB,new[]{e.Owner,new ComponentInstanceId(Prefix+e.Owner.Value+".rw")}));
                     continue;

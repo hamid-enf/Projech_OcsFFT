@@ -10,6 +10,11 @@ namespace Enf.OcsFFT.App.Lab
     {
         private void AddMagneticAssembly(ComponentInstance component,PartTemplate template,Placement pose)
         {
+            if(PartValues!=null&&PartValues.TryGet(component.Id,out var transformerValue)&&transformerValue.Magnetic?.Transformer!=null)
+            {
+                AddTransformerConstruction(component,template,pose,transformerValue.Magnetic.Transformer);
+                return;
+            }
             var f=template.Footprint;
             int count=component.Pins.Count/2;
             bool reverse=PartValues!=null&&PartValues.TryGet(component.Id,out var configured)&&configured.Magnetic?.ReverseSecondary==true;

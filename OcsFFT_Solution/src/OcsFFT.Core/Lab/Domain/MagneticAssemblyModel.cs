@@ -10,18 +10,23 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     /// No saturation, hysteresis, temperature, insulation or loss calibration.</summary>
     public sealed class MagneticAssemblyModel
     {
+        public TransformerConstruction Transformer { get; }
         public ParameterSpec Coupling { get; }
         public ParameterSpec TurnsRatio { get; }
         public ParameterSpec WindingResistance { get; }
         public int WindingCount { get; }
         public bool ReverseSecondary { get; }
         public IEnumerable<ParameterSpec> Parameters => new[]{Coupling,TurnsRatio,WindingResistance};
-        public MagneticAssemblyModel(int windingCount,bool reverseSecondary,ParameterSpec coupling,ParameterSpec turnsRatio,ParameterSpec resistance)
+        public MagneticAssemblyModel(int windingCount,bool reverseSecondary,ParameterSpec coupling,ParameterSpec turnsRatio,ParameterSpec resistance,TransformerConstruction transformer=null)
         {
             if(windingCount<2||windingCount>3) throw new ArgumentException("Supported magnetic assemblies have two or three windings.");
             Check(coupling,"k","1",0,.9999);
             Check(turnsRatio,"turnsRatio","1",.01,100);
             Check(resistance,"Rw","ohm",.000001,1e6);
+            if(transformer!=null&&(transformer.WindingCount!=windingCount||reverseSecondary||transformer.Value("coupling")!=coupling.Typ
+                ||transformer.Ratio(1)!=turnsRatio.Typ||transformer.Resistance(0).Typ!=resistance.Typ))
+                throw new ArgumentException("Transformer construction and legacy magnetic summary disagree; no partial override.");
+            Transformer=transformer;
             WindingCount=windingCount; ReverseSecondary=reverseSecondary;
             Coupling=coupling; TurnsRatio=turnsRatio; WindingResistance=resistance;
         }
@@ -33,10 +38,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static bool IsDefinition(string id)
         {
-            return id=="inductor.coupled.educational"||id=="inductor.common-mode.educational"||id=="inductor.three-winding.educational";
+            return TransformerPresets.Supports(id)||id=="inductor.coupled.educational"||id=="inductor.common-mode.educational"||id=="inductor.three-winding.educational";
         }
         public static MagneticAssemblyModel Educational(string id)
         {
+            if(TransformerPresets.Supports(id)) return TransformerPresets.Magnetic(id);
             if(!IsDefinition(id)) throw new ArgumentException("Unknown magnetic assembly definition.");
             var p=new Provenance(SourceKind.Estimated,"Linear educational shared-core and leakage model; not manufacturer calibrated",null,100);
             return new MagneticAssemblyModel(id=="inductor.three-winding.educational"?3:2,false,
@@ -50,6 +56,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Magnetic primary needs finite attributed L bounds within (0,1e6] H.");
             if(primary.Validity!=null&&!primary.Validity.Contains(primary.Typ))
                 throw new ArgumentException("Primary inductance lies outside its attributed value interval.");
+            if(Transformer!=null&&Math.Abs(primary.Typ-Transformer.Primary().Typ)>1e-12*Math.Max(primary.Typ,Transformer.Primary().Typ))
+                throw new ArgumentException("Transformer primary L must agree with its retained reluctance construction.");
             for(int i=0;i<WindingCount;i++)
             {
                 Inductance(primary.Min,i,i);
@@ -70,9 +78,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Ratio(int winding)
         {
             if(winding<0||winding>=WindingCount) throw new ArgumentOutOfRangeException(nameof(winding));
-            return winding==0?1:TurnsRatio.Typ;
+            return Transformer!=null?Transformer.Ratio(winding):winding==0?1:TurnsRatio.Typ;
         }
-        public int DotSign(int winding) { Ratio(winding); return winding>0&&ReverseSecondary?-1:1; }
+        public int DotSign(int winding) { Ratio(winding); return Transformer!=null?Transformer.Dot(winding):winding>0&&ReverseSecondary?-1:1; }
+        public ParameterSpec Resistance(int winding) { Ratio(winding); return Transformer?.Resistance(winding)??WindingResistance; }
+        public static int DefinitionWindings(string id)
+        {
+            if(!IsDefinition(id)) throw new ArgumentException("Unknown magnetic definition.");
+            return TransformerPresets.Supports(id)?TransformerPresets.WindingCount(id):id=="inductor.three-winding.educational"?3:2;
+        }
         public double Inductance(double primary,int row,int column)
         {
             if(!double.IsFinite(primary)||primary<=0||primary>1e6) throw new ArgumentException("Magnetic primary inductance must be finite in (0,1e6] H.");
@@ -103,6 +117,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public string Describe()
         {
+            if(Transformer!=null) return Transformer.Describe();
             return WindingCount+" electrically isolated windings, linear shared-core matrix; k="+Coupling.Typ.ToString("G7",CultureInfo.InvariantCulture)
                 +", secondary/primary turns="+TurnsRatio.Typ.ToString("G7",CultureInfo.InvariantCulture)+". Pin order: w1.dot, w1.end, w2.dot, w2.end, then optional w3.dot/w3.end."
                 +" Positive current enters each labelled dot; reversing secondary dot orientation changes mutual signs. Explicit winding DCR and positive leakage."

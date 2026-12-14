@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var flux=value.Magnetic.Flux(value.Primary.Typ,amps); var rows=new List<MagneticWindingEvidence>(); double copper=0;
             for(int i=0;i<amps.Length;i++)
             {
-                var row=new MagneticWindingEvidence(i,amps[i],volts[i],flux[i],value.Magnetic.WindingResistance.Typ);
+                var row=new MagneticWindingEvidence(i,amps[i],volts[i],flux[i],value.Magnetic.Resistance(i).Typ);
                 rows.Add(row); copper+=row.CopperPowerWatts;
             }
             if(!double.IsFinite(copper)) throw new ArgumentException("Magnetic copper sum overflow.");

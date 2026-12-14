@@ -85,6 +85,14 @@ namespace Enf.OcsFFT.App.Views
                 tuning.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 return tuning.ShowDialog()==true?tuning.ConfiguredValue:null;
             }
+            if(TransformerPresets.Supports(template.Definition.Value))
+            {
+                if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+                { StatusLine.Text="Pause before editing the stored transformer construction; a static edit is not a dynamic turns trajectory."; return null; }
+                var transformer=new TransformerEditorWindow(template,initial) {Owner=this};
+                transformer.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return transformer.ShowDialog()==true?transformer.ConfiguredValue:null;
+            }
             if(MagneticAssemblyModel.IsDefinition(template.Definition.Value))
             {
                 var magnetic=new MagneticAssemblyEditorWindow(template,initial) {Owner=this};

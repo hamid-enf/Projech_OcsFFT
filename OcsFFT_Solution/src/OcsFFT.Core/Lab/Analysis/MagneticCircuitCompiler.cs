@@ -28,6 +28,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     result.Add(new LabElement(MagneticWinding.Id(part.Id,i),ElementKind.Inductor,a,b,self,
                         magnetic:new MagneticWinding(part.Id,model,value.Primary,i)));
                 }
+                if(model.Transformer!=null)
+                {
+                    var dots=new NetId[model.WindingCount];
+                    var ends=new NetId[model.WindingCount];
+                    for(int i=0;i<model.WindingCount;i++)
+                    {
+                        dots[i]=graph.NetOf(PinId.Of(part.Id,Pin(i,true)));
+                        ends[i]=graph.NetOf(PinId.Of(part.Id,Pin(i,false)));
+                    }
+                    result.AddRange(TransformerTerminalNetwork.Create(part.Id,model.Transformer,dots,ends));
+                }
                 MagneticWinding.Inventory(result,false);
                 elements.AddRange(result);
             }
@@ -40,9 +51,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         internal static void ValidatePins(ComponentInstance part,MagneticAssemblyModel model)
         {
-            int expected=part.Definition.Value=="inductor.three-winding.educational"?3:2;
+            int expected=MagneticAssemblyModel.DefinitionWindings(part.Definition.Value);
             if(!MagneticAssemblyModel.IsDefinition(part.Definition.Value)||expected!=model.WindingCount||part.Pins.Count!=expected*2)
                 throw new ArgumentException("Magnetic winding count differs from physical definition.");
+            if(TransformerPresets.Supports(part.Definition.Value)!=(model.Transformer!=null)) throw new ArgumentException("Transformer definition requires its complete retained construction; coupled-inductor fallback refused.");
+            if(model.Transformer!=null) TransformerGeometry.RequirePackageEnvelope(model.Transformer,PartLibrary.Find(part.Definition)?.Footprint);
             for(int i=0;i<part.Pins.Count;i++)
                 if(part.Pins[i].Name!=Pin(i/2,i%2==0)) throw new ArgumentException("Magnetic ordered dot/end pin contract changed.");
         }

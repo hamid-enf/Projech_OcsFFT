@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 42;
+        public const int CurrentSchemaVersion = 43;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -207,6 +207,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(magneticDefinition)
                 {
                     Enf.OcsFFT.Core.Lab.Analysis.MagneticCircuitCompiler.ValidatePins(component,value.Magnetic);
+                    value.Magnetic.ValidatePrimary(value.Primary);
                     value.Magnetic.Inductance(value.Primary.Typ,0,0);
                 }
                 bool rgbDefinition=RgbLedModel.IsDefinition(component.Definition.Value);
@@ -516,6 +517,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         if(!firstField) sb.Append(",");
                         sb.Append("\"magnetic\":{\"windings\":").Append(v.Magnetic.WindingCount).Append(",\"reverseSecondary\":").Append(v.Magnetic.ReverseSecondary?"true":"false");
                         foreach(var parameter in v.Magnetic.Parameters) AppendParameter(sb,parameter.Name,parameter,false);
+                        if(v.Magnetic.Transformer!=null) sb.Append(",\"transformer\":").Append(TransformerConstructionJson.Write(v.Magnetic.Transformer));
                         sb.Append("}"); firstField=false;
                     }
                     if(v.Junction!=null)
@@ -1057,7 +1059,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40 || from == 41)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40 || from == 41 || from == 42)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1095,10 +1097,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var allowed=new HashSet<string>(new[]{"windings","reverseSecondary","k","turnsRatio","Rw"},StringComparer.Ordinal);
             var seen=new HashSet<string>(StringComparer.Ordinal);
             foreach(var field in record.EnumerateObject())
-                if(!allowed.Contains(field.Name)||!seen.Add(field.Name)) throw new ArgumentException("Unknown/duplicate magnetic field: "+field.Name);
+                if((!allowed.Contains(field.Name)&&field.Name!="transformer")||!seen.Add(field.Name)) throw new ArgumentException("Unknown/duplicate magnetic field: "+field.Name);
+            bool hasTransformer=seen.Remove("transformer");
             if(seen.Count!=allowed.Count) throw new ArgumentException("Incomplete magnetic coefficient record: "+owner);
             return new MagneticAssemblyModel(record.GetProperty("windings").GetInt32(),record.GetProperty("reverseSecondary").GetBoolean(),
-                ReadParameter(record,"k",owner),ReadParameter(record,"turnsRatio",owner),ReadParameter(record,"Rw",owner));
+                ReadParameter(record,"k",owner),ReadParameter(record,"turnsRatio",owner),ReadParameter(record,"Rw",owner),
+                hasTransformer?TransformerConstructionJson.Read(record.GetProperty("transformer").GetRawText()):null);
         }
 
         private static JunctionExtension ReadJunction(JsonElement value,string owner)

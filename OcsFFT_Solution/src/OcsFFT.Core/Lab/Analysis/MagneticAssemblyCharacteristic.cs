@@ -22,6 +22,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(value?.Magnetic==null||current==null||derivative==null||current.Length!=value.Magnetic.WindingCount||derivative.Length!=current.Length
                 ||!double.IsFinite(frequency)||frequency<0||frequency>1e9) throw new ArgumentException("Magnetic preview requires complete current/derivative vectors and 0..1e9 Hz.");
+            if(value.Magnetic.Transformer!=null) throw new ArgumentException("Bare RL-only preview is withheld for a transformer with terminal loss/capacitance. Use the full connected transformer fixture or project AC/transient solve.");
             value.Magnetic.CheckFrequency(frequency);
             Model=value.Magnetic; PrimaryHenries=value.Primary.Typ; FrequencyHz=frequency;
             Currents=(double[])current.Clone(); CurrentDerivatives=(double[])derivative.Clone();
@@ -30,7 +31,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for(int row=0;row<current.Length;row++)
             {
                 if(!double.IsFinite(derivative[row])) throw new ArgumentException("Nonfinite imposed winding current derivative.");
-                copper+=current[row]*current[row]*Model.WindingResistance.Typ;
+                copper+=current[row]*current[row]*Model.Resistance(row).Typ;
                 for(int column=0;column<current.Length;column++) InducedVolts[row]+=Model.Inductance(PrimaryHenries,row,column)*derivative[column];
                 if(!double.IsFinite(InducedVolts[row])) throw new ArgumentException("Induced-voltage preview overflow.");
             }
@@ -48,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("winding\tcurrent_A\tdI_dt_A_per_s\tflux_linkage_Wb_turn\tinduced_V\tcopper_drop_V");
             for(int i=0;i<Currents.Length;i++)
                 text.Append(i+1).Append('\t').Append(N(Currents[i])).Append('\t').Append(N(CurrentDerivatives[i])).Append('\t').Append(N(FluxLinkages[i]))
-                    .Append('\t').Append(N(InducedVolts[i])).Append('\t').AppendLine(N(Currents[i]*Model.WindingResistance.Typ));
+                    .Append('\t').Append(N(InducedVolts[i])).Append('\t').AppendLine(N(Currents[i]*Model.Resistance(i).Typ));
             text.Append("Shared field energy ").Append(N(FieldEnergyJoules)).Append(" J; copper electrical dissipation ").Append(N(CopperPowerWatts)).AppendLine(" W");
             text.AppendLine("INDUCTANCE MATRIX [H] — dot-to-end winding orientation");
             for(int i=0;i<Currents.Length;i++)
@@ -66,7 +67,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("PHASOR IMPEDANCE MATRIX [ohm], at the explicitly selected frequency; no parasitic capacitance or core-loss branch");
             for(int i=0;i<Currents.Length;i++)
             {
-                for(int j=0;j<Currents.Length;j++) text.Append(i==j?N(Model.WindingResistance.Typ):"0").Append(" + j").Append(N(2*Math.PI*FrequencyHz*Model.Inductance(PrimaryHenries,i,j))).Append('\t');
+                for(int j=0;j<Currents.Length;j++) text.Append(i==j?N(Model.Resistance(i).Typ):"0").Append(" + j").Append(N(2*Math.PI*FrequencyHz*Model.Inductance(PrimaryHenries,i,j))).Append('\t');
                 text.AppendLine();
             }
             text.AppendLine("This matrix is not a transfer ratio with a hidden secondary load. Galvanic separation is a topology fact, not an insulation or mains-safety rating. Shared field energy cannot be uniquely assigned as independent winding-local energy.");
@@ -77,7 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var csv=new StringBuilder("row_winding,column_winding,L_H,Zreal_ohm,Zimag_ohm,frequency_Hz\n");
             for(int i=0;i<Currents.Length;i++) for(int j=0;j<Currents.Length;j++)
                 csv.Append(i+1).Append(',').Append(j+1).Append(',').Append(N(Model.Inductance(PrimaryHenries,i,j))).Append(',')
-                    .Append(i==j?N(Model.WindingResistance.Typ):"0").Append(',').Append(N(2*Math.PI*FrequencyHz*Model.Inductance(PrimaryHenries,i,j))).Append(',').AppendLine(N(FrequencyHz));
+                    .Append(i==j?N(Model.Resistance(i).Typ):"0").Append(',').Append(N(2*Math.PI*FrequencyHz*Model.Inductance(PrimaryHenries,i,j))).Append(',').AppendLine(N(FrequencyHz));
             return csv.ToString();
         }
         private static string N(double value) { return value.ToString("G17",CultureInfo.InvariantCulture); }
