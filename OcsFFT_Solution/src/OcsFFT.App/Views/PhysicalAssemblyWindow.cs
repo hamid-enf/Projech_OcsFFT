@@ -63,6 +63,11 @@ namespace Enf.OcsFFT.App.Views
             }
             _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
             _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
+            foreach(var experiment in Enum.GetValues<WeightedDacExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent five-gate weighted DAC · "+experiment,()=>WeightedDacRecipes.Create(WeightedDacDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<TrackHoldExperiment>())
             {
                 var captured=experiment;
@@ -216,6 +221,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new OpticalCouplerCascadeWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design independent finite-gate weighted resistor DAC…",()=>
+            {
+                var editor=new WeightedDacDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual weighted DAC and fixed package…",()=>
+            {
+                var editor=new WeightedDacEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual weighted DAC/reference/energy…",()=>new WeightedDacInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design independent dielectric track/hold…",()=>
             {
                 var editor=new TrackHoldDesignerWindow {Owner=this};

@@ -27,7 +27,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         DifferentialTransceiver,
         OpticalCoupler,
         AnalogMultiplexer,
-        TrackAndHold
+        TrackAndHold,
+        WeightedResistorDac
     }
     public sealed class AssemblyAnalogPin
     {
@@ -112,6 +113,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IncandescentLampModel Lamp { get; }
         public LampPackage LampBody { get; }
         public OperationalAmplifierModel Amplifier { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel WeightedDac { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel TrackHold { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel Multiplexer { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel OpticalCoupler { get; }
@@ -121,11 +123,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public AssemblyAnalogEnvelope Package { get; }
         public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
             SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
-            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null,BrushMotorConstruction motor=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel chargePump=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel differentialLink=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel opticalCoupler=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel multiplexer=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel trackHold=null)
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null,BrushMotorConstruction motor=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel chargePump=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel differentialLink=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel opticalCoupler=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel multiplexer=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel trackHold=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel weightedDac=null)
         {
             if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
-            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0)+(motor!=null?1:0)+(chargePump!=null?1:0)+(differentialLink!=null?1:0)+(opticalCoupler!=null?1:0)+(multiplexer!=null?1:0)+(trackHold!=null?1:0);
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0)+(motor!=null?1:0)+(chargePump!=null?1:0)+(differentialLink!=null?1:0)+(opticalCoupler!=null?1:0)+(multiplexer!=null?1:0)+(trackHold!=null?1:0)+(weightedDac!=null?1:0);
             if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
+            WeightedDac=weightedDac;
             TrackHold=trackHold;
             Multiplexer=multiplexer;
             OpticalCoupler=opticalCoupler;
@@ -146,6 +149,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Lamp=lamp;
             LampBody=lampBody;
             Amplifier=amplifier;
+            if(weightedDac!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.WeightedResistorDac);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel.Pins);
+            }
             if(trackHold!=null)
             {
                 RequireFamily(AssemblyAnalogFamily.TrackAndHold);
@@ -339,6 +347,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static AssemblyAnalogConstruction Educational(AssemblyAnalogFamily family)
         {
+            if(family==AssemblyAnalogFamily.WeightedResistorDac) return Enf.OcsFFT.Core.Lab.Analysis.WeightedDacRecipes.Construction();
             if(family==AssemblyAnalogFamily.TrackAndHold) return Enf.OcsFFT.Core.Lab.Analysis.TrackHoldRecipes.Construction();
             if(family==AssemblyAnalogFamily.AnalogMultiplexer) return Enf.OcsFFT.Core.Lab.Analysis.MuxRecipes.Construction();
             if(family==AssemblyAnalogFamily.OpticalCoupler) return Enf.OcsFFT.Core.Lab.Analysis.OpticalCouplerRecipes.Construction();

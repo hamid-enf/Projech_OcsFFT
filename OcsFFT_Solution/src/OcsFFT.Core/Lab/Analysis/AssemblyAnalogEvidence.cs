@@ -44,6 +44,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel.Rules.Single(r=>r.Key==value.Name).Meaning);
                 Add("model-contract","finite-gate-dielectric-track-hold","",null,a.TrackHold.Describe(),a.Package.Evidence);
             }
+            if(a.WeightedDac!=null)
+            {
+                foreach(var value in a.WeightedDac.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","finite-five-gate-weighted-dac","",null,a.WeightedDac.Describe(),a.Package.Evidence);
+            }
             if(a.Multiplexer!=null)
             {
                 foreach(var value in a.Multiplexer.Inputs.Export())

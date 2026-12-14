@@ -58,6 +58,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var d=a.Semiconductor;
                 replacement=AssemblyAnalogConstruction.FromDevice(new Semiconductors.DeviceExperiment(d.Model.With(key,value,source),d.Package,d.Fixture));
             }
+            else if(a.WeightedDac!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,weightedDac:a.WeightedDac.With(key,value,source));
             else if(a.TrackHold!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,trackHold:a.TrackHold.With(key,value,source));
             else if(a.Multiplexer!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,multiplexer:a.Multiplexer.With(key,value,source));
             else if(a.OpticalCoupler!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,opticalCoupler:a.OpticalCoupler.With(key,value,source));

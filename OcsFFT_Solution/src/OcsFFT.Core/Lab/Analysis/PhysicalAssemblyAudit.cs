@@ -144,6 +144,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Observe(part.Id+" hold thermal work","J",hold.Reconstructed.ThermalResidual,b.Seconds);
                         Observe(part.Id+" hold combined work","J",hold.CombinedClosure,b.Seconds);
                     }
+                    if(part.Analog?.WeightedDac!=null)
+                    {
+                        var dac=new WeightedDacInterval(run,part.Id,index);
+                        Observe(part.Id+" DAC internal gate KCL","A",dac.MaximumGateResidual,b.Seconds);
+                        Observe(part.Id+" DAC pin reconstruction","A",dac.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" DAC electrical work","J",dac.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" DAC thermal work","J",dac.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" DAC combined work","J",dac.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.Multiplexer!=null)
                     {
                         var mux=new MuxInterval(run,part.Id,index);

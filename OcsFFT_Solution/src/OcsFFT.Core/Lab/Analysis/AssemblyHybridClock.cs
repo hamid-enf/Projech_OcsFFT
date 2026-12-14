@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in layout.Document.Components)
             {
                 if(part.Analog?.TrackHold!=null) step=Math.Min(step,part.Analog.TrackHold.V("maximumStep"));
+                if(part.Analog?.WeightedDac!=null) step=Math.Min(step,part.Analog.WeightedDac.V("maximumStep"));
                 if(part.Analog?.Multiplexer!=null) step=Math.Min(step,part.Analog.Multiplexer.V("maximumStep"));
                 if(part.Analog?.OpticalCoupler!=null) step=Math.Min(step,part.Analog.OpticalCoupler.V("maximumStep"));
                 if(part.Analog?.DifferentialLink!=null)
@@ -99,6 +100,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     bool before=interval.Memory.Get(part.Id+".engaged")!=0;
                     next[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(before,part.Drive.At(interval.End))?1:0;
                 }
+                if(part.Analog?.WeightedDac!=null)
+                    WeightedDacHybrid.Commit(part.Analog.WeightedDac,part.Id,interval.End,pin=>layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS"),next);
                 if(part.Analog?.TrackHold!=null)
                     TrackHoldHybrid.Commit(part.Analog.TrackHold,part.Id,interval.End,pin=>layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS"),next);
                 if(part.Analog?.Multiplexer!=null)
