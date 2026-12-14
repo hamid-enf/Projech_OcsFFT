@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<AssemblyRecipeChoice> _choices=new List<AssemblyRecipeChoice>();
         private PhysicalAssemblyDocument _document;
         private PhysicalAssemblyRun _run;
+        private PhysicalAssemblyRun _dielectricRefinementPrior;
         private CancellationTokenSource _worker;
         private bool _installing;
         public PhysicalAssemblyWindow()
@@ -60,6 +61,7 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            _choices.Add(new AssemblyRecipeChoice("Explicit optocoupler dielectric / common-mode displacement",DielectricAssemblyRecipes.OptocouplerCommonMode));
             _choices.Add(new AssemblyRecipeChoice("Wired digital IC · four SPI frames",AssemblyDigitalFrameProgram.Example));
             foreach(var family in Enum.GetValues<AssemblyAnalogFamily>())
             {
@@ -120,6 +122,7 @@ namespace Enf.OcsFFT.App.Views
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Review accepted analog operating point",()=>_report.Text=AssemblyAnalogOperatingReview.Describe(RequireRun(),Math.Max(0,_history.SelectedIndex))+"\n"+AssemblyAnalogOperatingReview.Extremes(RequireRun()));
+            Button(actions,"Inspect actual dielectric / thermal paths…",()=>new PhysicalDielectricWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Export analog interval receipts…",()=>Save("assembly-analog-receipts.csv",()=>AssemblyAnalogReceipts.Csv(RequireRun())));
             Button(actions,"Export analog model/package evidence…",()=>Save("assembly-analog-evidence.csv",()=>AssemblyAnalogEvidence.Csv(RequireDocument())));
             Button(actions,"Export independent construction ledger…",()=>Save("assembly-construction-ledger.csv",()=>AssemblyConstructionLedger.Csv(RequireDocument())));
@@ -181,6 +184,7 @@ namespace Enf.OcsFFT.App.Views
                 if(_installing) return;
                 _document=null;
                 _run=null;
+                _dielectricRefinementPrior=null;
                 _history.ItemsSource=null;
                 _selected.ItemsSource=null;
                 _viewport.Clear("Edited graph: old topology, geometry and accepted evidence invalidated.");
@@ -210,6 +214,7 @@ namespace Enf.OcsFFT.App.Views
                 new AssemblyUnknownLayout(document);
                 _document=document;
                 _run=null;
+                _dielectricRefinementPrior=null;
                 _json.Text=PhysicalAssemblyJson.Write(document);
                 _component.ItemsSource=document.Components;
                 _component.SelectedIndex=0;
@@ -274,6 +279,7 @@ namespace Enf.OcsFFT.App.Views
                 var token=_worker.Token;
                 var run=await Task.Run(()=>PhysicalAssemblyRun.Solve(document,token,prior==null?null:prior.MaximumStep*.5),token);
                 _run=run;
+                _dielectricRefinementPrior=prior;
                 _history.ItemsSource=run.Samples.Select(s=>new {Time_s=s.Seconds,Receipt=s.HasIntervalReceipt,ScaledResidual=s.ResidualNorm,Newton=s.NewtonIterations}).ToArray();
                 _history.SelectedIndex=run.Samples.Count-1;
                 _report.Text=(prior==null?"":prior.Compare(run)+"\n")+run.Describe()+"\n"+AssemblyAnalogReceipts.Describe(run);

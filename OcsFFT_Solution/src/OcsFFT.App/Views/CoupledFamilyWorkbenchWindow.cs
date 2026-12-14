@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.App.Views
                 bool sameBody=D("length")==p.Length&&D("width")==p.Width&&D("height")==p.Height&&D("leadDiameter")==p.LeadDiameter&&D("motionClearance")==p.MotionClearance;
                 var source=samePins&&sameBody?p.Provenance:new Provenance(SourceKind.UserDefined,"Explicit edited independent educational physical dimensions and pin positions; not manufacturer CAD");
                 var package=new IsolatedFamilyPackage(p.Id,choice.Family,p.Style,D("length"),D("width"),D("height"),D("leadDiameter"),D("motionClearance"),pins,source);
-                _reviewed=new CoupledFamilyExperiment(_original.Id,choice.Family,Edited(_modelRows,_original.ModelInputs),Edited(_fixtureRows,_original.FixtureInputs),package);
+                _reviewed=new CoupledFamilyExperiment(_original.Id,choice.Family,Edited(_modelRows,_original.ModelInputs),Edited(_fixtureRows,_original.FixtureInputs),package,_original.Dielectrics);
                 _report.Text=package.Describe()+"\n"+(_reviewed.Relay?.Describe()??_reviewed.Thyristor?.Describe()??_reviewed.Optocoupler?.Describe()??_reviewed.Fuse.Describe())+
                     "\n"+CoupledTimeGrid.Describe()+"\nReview constructed the exact model and actual fixture settings, but performed no solve. Running remains standalone and does not invent general-project connectivity or certified operating limits.";
                 Preview();

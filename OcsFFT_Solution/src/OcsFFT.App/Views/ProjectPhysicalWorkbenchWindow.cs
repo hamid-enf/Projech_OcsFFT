@@ -24,6 +24,7 @@ namespace Enf.OcsFFT.App.Views
     internal sealed class ProjectPhysicalWorkbenchWindow : Window
     {
         private LabProject _project;
+        private PhysicalAssemblyRun _dielectricRefinementPrior;
         private readonly ProjectPhysicalEditSession _session;
         private readonly ComboBox _wirePin=new ComboBox {Margin=new Thickness(4),MinWidth=180};
         private readonly TextBox _wireNet=new TextBox {Margin=new Thickness(4),Text="node.new"};
@@ -170,6 +171,11 @@ namespace Enf.OcsFFT.App.Views
                 var dialog=new ProjectInstrumentationEditorWindow(_project) {Owner=this};
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent instrumentation construction edit",p=>dialog.ResultProject);
             });
+            Button(settings,"Edit actual dielectric / absorption / thermal paths…",()=> {
+                var dialog=new ProjectDielectricEditorWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent dielectric package physics",p=>dialog.ResultProject);
+            });
+            Button(settings,"Inspect actual dielectric field / thermal work…",()=>new PhysicalDielectricWindow(RequireRun().Run,_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(settings,"Inspect actual independent instrumentation stages…",()=>new PhysicalInstrumentationWindow(RequireRun().Run) {Owner=this}.ShowDialog());
             Button(settings,"Inspect actual coupled winding field / ports…",()=>new PhysicalMutualFieldWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(settings,"Review actual bench receipts",()=>_report.Text=ProjectPhysicalBenchReadback.Describe(RequireRun()));
@@ -245,6 +251,7 @@ namespace Enf.OcsFFT.App.Views
             _project=_session.Snapshot();
             ResultProject=ProjectPhysicalEdits.Copy(_project);
             _run=null;
+            _dielectricRefinementPrior=null;
             _measuredTrace=null;
             _tracePlot.Clear();
             _comparison=null;
@@ -269,6 +276,7 @@ namespace Enf.OcsFFT.App.Views
             _project=project;
             ResultProject=ProjectPhysicalEdits.Copy(project);
             _run=null;
+            _dielectricRefinementPrior=null;
             _measuredTrace=null;
             _tracePlot.Clear();
             _comparison=null;
@@ -342,6 +350,7 @@ namespace Enf.OcsFFT.App.Views
                 _status.Text="Solving immutable main-graph snapshot; all physical terminal equations share one nodal/state vector…";
                 var run=await Task.Run(()=>ProjectPhysicalRun.Solve(project,token,prior==null?null:prior.Run.MaximumStep*.5),token);
                 _run=run;
+                _dielectricRefinementPrior=prior?.Run;
                 _measuredTrace=null;
                 _tracePlot.Clear();
                 _comparison=null;

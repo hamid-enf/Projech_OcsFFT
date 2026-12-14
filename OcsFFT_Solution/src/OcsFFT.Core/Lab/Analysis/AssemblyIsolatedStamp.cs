@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             else if(e.Thyristor!=null) Thyristor(x,part,interval);
             else if(e.Optocoupler!=null) Optical(x,layout,part,interval);
             else Fuse(x,layout,part,interval);
+            AssemblyDielectricStamp.Apply(x,layout,part,interval);
         }
         private static void Relay(AssemblyEvaluation x,AssemblyUnknownLayout layout,AssemblyComponent part,AssemblyInterval interval)
         {

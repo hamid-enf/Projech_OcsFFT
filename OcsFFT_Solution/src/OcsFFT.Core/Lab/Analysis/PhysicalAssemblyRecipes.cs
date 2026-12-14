@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             _parts.Add(new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,CoupledFamilyExperiment.Educational(family),AssemblyDrive.Constant(0),AssemblyDrive.Constant(298.15),new AssemblyPose(x,y,0,0),terminals));
             return this;
         }
+        public AssemblyRecipeBuilder Coupled(string id,CoupledFamilyExperiment construction,double x,double y,IEnumerable<KeyValuePair<string,string>> terminals,AssemblyDrive environment=null)
+        {
+            if(construction==null) throw new ArgumentNullException(nameof(construction));
+            _parts.Add(new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,construction,AssemblyDrive.Constant(0),environment??AssemblyDrive.Constant(298.15),new AssemblyPose(x,y,0,0),terminals));
+            return this;
+        }
         public AssemblyRecipeBuilder Analog(string id,AssemblyAnalogConstruction construction,double x,double y,IEnumerable<KeyValuePair<string,string>> terminals,AssemblyDrive environment=null)
         {
             _parts.Add(new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,null,AssemblyDrive.Constant(0),environment??AssemblyDrive.Constant(298.15),new AssemblyPose(x,y,0,0),terminals,analog:construction));

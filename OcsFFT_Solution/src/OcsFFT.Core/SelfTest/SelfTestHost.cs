@@ -574,6 +574,7 @@ namespace Enf.OcsFFT.Core
             RunCase("retained nonlinear charge/flux, electrothermal and independent junction laws", PhysicalConstitutiveTests.Run);
             RunCase("shared dynamic junction populations, spectral optics and original mutual winding fields", PhysicalJunctionDynamicTests.Run);
             RunCase("independent three-stage instrumentation, actual gain ports and frozen local loading", InstrumentationStageTests.Run);
+            RunCase("independent dielectric absorption, thermal feedback and real barrier displacement", DielectricPackageTests.Run);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
             RunCase("arbitrary physical graph, terminal KCL, storage, rank refusal and external RG", PhysicalAssemblyTests.Run);
             RunCase("independent sensor, connector, linear power and precision amplifier fixtures", InstrumentedFamilyTests.Run);

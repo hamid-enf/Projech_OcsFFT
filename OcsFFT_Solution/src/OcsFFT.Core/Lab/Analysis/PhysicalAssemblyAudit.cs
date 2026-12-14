@@ -43,6 +43,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 else if(part.Instrumented?.Connector!=null)
                     foreach(var path in part.Instrumented.Connector.Paths) Group(part,new[] {path.Id+".A",path.Id+".B"});
                 else Group(part,part.PinIds);
+                if(part.Coupled?.Dielectrics!=null)
+                    foreach(var path in part.Coupled.Dielectrics.Paths) Group(part,new[] {path.PositivePin,path.NegativePin});
             }
             var seen=new HashSet<string>(StringComparer.Ordinal) {"0"};
             var pending=new Queue<string>();
@@ -67,7 +69,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Instrumented.Family==InstrumentedFamily.InstrumentationAmplifier)
                     text.AppendLine("  RG1/RG2 are ideal driven sense/gain ports. Actual external RG network currents set gain; the standalone gainResistor fixture coefficient is not inserted as a hidden branch. This is a network macro, not a three-op-amp transistor-level power model.");
             }
-            text.AppendLine("Grounding both sides of an optocoupler explicitly connects those grounds. The part itself adds no barrier conductance; a truly floating island is refused rather than silently grounded.");
+            text.AppendLine("Grounding both sides of an optocoupler explicitly connects those grounds. Its original core adds no barrier conductance. Only independently retained dielectric paths add displacement/relaxation and optional explicit conductive leakage. Their structural dynamic reference is not a DC short or isolation certificate; no unrequested reference shunt is inserted.");
+            foreach(var part in document.Components.Where(p=>p.Coupled?.Dielectrics!=null))
+                foreach(var path in part.Coupled.Dielectrics.Paths)
+                    text.AppendLine(part.Id+" / dielectric "+path.Id+": actual "+path.PositivePin+" -> "+path.NegativePin+"; independent polarization + thermal states; conductive leakage "+(path.HasRetainedConductiveLeakage?"explicitly retained":"UNKNOWN / not modeled, not verified absent"));
             text.AppendLine("Fuse projects conservatively exclude all inductive components until an inductive-clearing law exists, including isolated combinations not proved safe by this adapter.");
             return text.ToString();
         }
@@ -129,6 +134,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Coupled?.Dielectrics!=null)
+                        foreach(var path in part.Coupled.Dielectrics.Paths)
+                        {
+                            var dielectric=new DielectricIntervalReceipt(run,part.Id,path.Id,index);
+                            string prefix=part.Id+" dielectric "+path.Id+" ";
+                            Observe(prefix+"electrical work closure","J",dielectric.ElectricalClosure,b.Seconds);
+                            Observe(prefix+"thermal work closure","J",dielectric.ThermalClosure,b.Seconds);
+                            Observe(prefix+"combined field/thermal closure","J",dielectric.CombinedClosure,b.Seconds);
+                            Observe(prefix+"polarization charge-rate residual","A",dielectric.PolarizationResidual,b.Seconds);
+                            Observe(prefix+"thermal rate residual","W",dielectric.ThermalResidual,b.Seconds);
+                        }
                     if(part.Coupled?.Fuse!=null&&a.NextMemory.Get(part.Id+".opened")!=0&&b.NextMemory.Get(part.Id+".opened")==0) throw new InvalidOperationException("An irreversible assembly fuse reclosed.");
                     foreach(string mode in new[] {"opened","operated","shutdown","engaged","mode"})
                     {

@@ -168,6 +168,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Row(part,ignoredFixtureGain?"standalone-fixture-only":"electrical",value.Name,value.Unit,value.Typ,ignoredFixtureGain?"NOT stamped: actual external RG network controls this assembly":rule.Meaning,value.Provenance);
                     }
                 }
+                if(part.Coupled?.Dielectrics!=null)
+                    foreach(var item in DielectricEvidence.Rows(part)) Row(part,item.Inventory,item.Key,item.Unit,item.Value,item.Meaning,item.Source);
                 if(part.Coupled!=null)
                     foreach(var value in part.Coupled.ModelInputs) Row(part,"electrical",value.Name,value.Unit,value.Typ,"Retained coupled-family educational coefficient",value.Provenance);
                 Row(part,"boundary","drive-before","model-specific SI",part.Drive.Before,"Primitive EMF, optical W, signed field T, or prescribed connector depth m, as declared by family",part.Drive.Evidence);

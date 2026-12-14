@@ -71,7 +71,9 @@ namespace Enf.OcsFFT.App.Lab
                 bool operated=state!=null&&state.NextMemory.Get(part.Id+".operated")!=0;
                 bool opened=state!=null&&state.NextMemory.Get(part.Id+".opened")!=0;
                 double led=state?.Observation(part.Id,"led-current")??0;
-                return IsolatedFamilyVisual.Create(part.Coupled.Package,part.Coupled.Relay,position,operated,led,opened,cutaway);
+                var coupledBody=IsolatedFamilyVisual.Create(part.Coupled.Package,part.Coupled.Relay,position,operated,led,opened,cutaway);
+                if(cutaway&&part.Coupled.Dielectrics!=null) coupledBody.Children.Add(DielectricPackageVisual.Create(part,run,state));
+                return coupledBody;
             }
             var e=part.Instrumented;
             var observations=new List<(string,double)>();
