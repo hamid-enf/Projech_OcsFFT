@@ -38,6 +38,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             _parts.Add(new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,CoupledFamilyExperiment.Educational(family),AssemblyDrive.Constant(0),AssemblyDrive.Constant(298.15),new AssemblyPose(x,y,0,0),terminals));
             return this;
         }
+        public AssemblyRecipeBuilder Analog(string id,AssemblyAnalogConstruction construction,double x,double y,IEnumerable<KeyValuePair<string,string>> terminals,AssemblyDrive environment=null)
+        {
+            _parts.Add(new AssemblyComponent(id,null,null,.1,.01,.01,.01,null,null,AssemblyDrive.Constant(0),environment??AssemblyDrive.Constant(298.15),new AssemblyPose(x,y,0,0),terminals,analog:construction));
+            return this;
+        }
         public PhysicalAssemblyDocument Build(double step,double duration) => new PhysicalAssemblyDocument(Id,step,duration,_nodes,_parts);
         public static Dictionary<string,string> Links(params string[] alternating)
         {

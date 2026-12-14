@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Lab
         private static Model3DGroup Body(AssemblyComponent part,PhysicalAssemblyRun run,PhysicalAssemblySnapshot state,bool cutaway)
         {
             if(part.Primitive.HasValue) return Primitive(part);
+            if(part.Analog!=null) return AssemblyAnalogVisual.Create(part,run,state,cutaway);
             if(part.Coupled!=null)
             {
                 double position=state==null||part.Coupled.Relay==null?0:state.State(run.Layout,part,"position");

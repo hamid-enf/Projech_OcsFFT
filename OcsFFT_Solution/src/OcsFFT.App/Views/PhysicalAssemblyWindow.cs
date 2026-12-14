@@ -55,6 +55,17 @@ namespace Enf.OcsFFT.App.Views
             MinWidth=1050;
             MinHeight=720;
             WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            foreach(var variant in AssemblyAnalogVariantLibrary.All.Where(v=>v.Id.StartsWith("switch-body.",StringComparison.Ordinal)||v.Id.StartsWith("transformer.",StringComparison.Ordinal)))
+            {
+                var captured=variant;
+                _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
+            }
+            _choices.Add(new AssemblyRecipeChoice("Wired digital IC · four SPI frames",AssemblyDigitalFrameProgram.Example));
+            foreach(var family in Enum.GetValues<AssemblyAnalogFamily>())
+            {
+                var captured=family;
+                _choices.Add(new AssemblyRecipeChoice("Wired analog · "+family,()=>AssemblyAnalogRecipes.Create(captured)));
+            }
             _choices.Add(new AssemblyRecipeChoice("Connected connector → regulator → Hall",PhysicalAssemblyRecipes.SupplyConnectorRegulatorHall));
             foreach(var family in Enum.GetValues<InstrumentedFamily>())
             {
@@ -100,10 +111,17 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(top,Dock.Top);
             root.Children.Add(top);
             var bottom=new StackPanel();
-            var actions=new WrapPanel();
+            var actions=new StackPanel {Orientation=Orientation.Horizontal};
             Button(actions,"Apply complete graph JSON",Apply);
             Button(actions,"Load assembly…",Load);
             Button(actions,"Save reviewed assembly…",()=>Save("physical-assembly.json",()=>PhysicalAssemblyJson.Write(RequireDocument())));
+            Button(actions,"Edit selected analog construction…",()=> {
+                var editor=new AssemblyAnalogEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Review accepted analog operating point",()=>_report.Text=AssemblyAnalogOperatingReview.Describe(RequireRun(),Math.Max(0,_history.SelectedIndex))+"\n"+AssemblyAnalogOperatingReview.Extremes(RequireRun()));
+            Button(actions,"Export analog interval receipts…",()=>Save("assembly-analog-receipts.csv",()=>AssemblyAnalogReceipts.Csv(RequireRun())));
+            Button(actions,"Export analog model/package evidence…",()=>Save("assembly-analog-evidence.csv",()=>AssemblyAnalogEvidence.Csv(RequireDocument())));
             Button(actions,"Export independent construction ledger…",()=>Save("assembly-construction-ledger.csv",()=>AssemblyConstructionLedger.Csv(RequireDocument())));
             Button(actions,"Solve actual graph",()=>Start(false));
             Button(actions,"Same graph / half step",()=>Start(true));
@@ -112,7 +130,7 @@ namespace Enf.OcsFFT.App.Views
             actions.Children.Add(cancel);
             Button(actions,"Export node / pin / state CSV…",()=>Save("physical-assembly-history.csv",()=>RequireRun().Csv()));
             Button(actions,"Reconstruct KCL / work",()=>_report.Text=PhysicalAssemblyAudit.Inspect(RequireRun()));
-            bottom.Children.Add(actions);
+            bottom.Children.Add(new ScrollViewer {Content=actions,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});
             var probes=new WrapPanel();
             _probeKind.ItemsSource=Enum.GetValues<AssemblyProbeKind>();
             _probeKind.SelectedItem=AssemblyProbeKind.DifferentialVoltage;
@@ -258,7 +276,7 @@ namespace Enf.OcsFFT.App.Views
                 _run=run;
                 _history.ItemsSource=run.Samples.Select(s=>new {Time_s=s.Seconds,Receipt=s.HasIntervalReceipt,ScaledResidual=s.ResidualNorm,Newton=s.NewtonIterations}).ToArray();
                 _history.SelectedIndex=run.Samples.Count-1;
-                _report.Text=(prior==null?"":prior.Compare(run)+"\n")+run.Describe();
+                _report.Text=(prior==null?"":prior.Compare(run)+"\n")+run.Describe()+"\n"+AssemblyAnalogReceipts.Describe(run);
                 _status.Text="Accepted numerical network history. No compilation/runtime/manufacturer validation claim; inspect full terminal KCL and method receipts.";
                 Preview();
             }

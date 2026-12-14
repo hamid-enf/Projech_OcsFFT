@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         private static AssemblyComponent Copy(AssemblyComponent part,AssemblyPose pose,IEnumerable<KeyValuePair<string,string>> terminals)
         {
-            return new AssemblyComponent(part.Id,part.Primitive,part.Value,part.SeriesOhms,part.Length,part.Width,part.Height,part.Instrumented,part.Coupled,part.Drive,part.Environment,pose,terminals,part.BodyMaterial,part.LeadMaterial,part.BodyEvidence);
+            return new AssemblyComponent(part.Id,part.Primitive,part.Value,part.SeriesOhms,part.Length,part.Width,part.Height,part.Instrumented,part.Coupled,part.Drive,part.Environment,pose,terminals,part.BodyMaterial,part.LeadMaterial,part.BodyEvidence,part.Analog);
         }
         private static PhysicalAssemblyDocument Rebuild(PhysicalAssemblyDocument before,IEnumerable<AssemblyNode> nodes,IEnumerable<AssemblyComponent> parts)
         {

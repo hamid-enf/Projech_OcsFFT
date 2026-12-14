@@ -3544,3 +3544,7 @@ See `PHYSICAL_ASSEMBLY_HANDOFF.md`. New immutable pin-to-node assembly document,
 This is a NEW assembly document/window path, NOT a completed migration into the legacy main project serializer/compiler/instrument graph. Earlier semiconductor/switch/transformer/digital-pot/lamp/general-opamp paths have NOT all been ported to it. Manufacturer PN/CAD qualification and remaining full scope remain open. Visual wire routes are illustrative; they do not certify physical routing/clearance or infer connectivity.
 
 18 fresh production C# files measured at 2085 useful nonblank/noncomment/nonbrace lines, excluding tests/docs/launcher changes. Source-only syntax scan: 21 changed/new C# files, no syntax-error nodes; changed XAML parses as XML; diff whitespace check clean. Source member-name scan retains 18 pre-existing findings, none in assembly files. New self-tests authored/registered, NOT RUN. No build, CI, executable tests, `tools/static_checks.py`, or importing guard runner was executed. No runtime, numerical-accuracy or readiness claim.
+
+## Retained analog shared-node expansion
+
+See [ANALOG_NODE_ASSEMBLY_HANDOFF.md](ANALOG_NODE_ASSEMBLY_HANDOFF.md) for the newly wired bipolar/MOS/IGBT, switch variants, transformer variants, manual/digital pot, filament and general-opamp adapters, independent physical geometry, strict version-two assembly persistence, evidence and interval receipts. This is a source checkpoint; no build/executable tests were run and manufacturer/legacy-project acceptance remains outstanding.

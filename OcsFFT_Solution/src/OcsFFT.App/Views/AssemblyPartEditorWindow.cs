@@ -13,7 +13,11 @@ namespace Enf.OcsFFT.App.Views
 {
     internal sealed class AssemblyPartChoice
     {
+        public AssemblyAnalogVariant Variant { get; }
+        public AssemblyPartChoice(AssemblyAnalogVariant variant) {Variant=variant;Name=variant.Name;}
         public string Name { get; }
+        public AssemblyAnalogFamily? Analog { get; }
+        public AssemblyPartChoice(AssemblyAnalogFamily kind) {Analog=kind;Name="Physical analog · "+kind;}
         public AssemblyPrimitive? Primitive { get; }
         public InstrumentedFamily? Instrumented { get; }
         public CoupledDeviceFamily? Coupled { get; }
@@ -48,6 +52,7 @@ namespace Enf.OcsFFT.App.Views
             MinWidth=680;
             MinHeight=650;
             WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            foreach(var variant in AssemblyAnalogVariantLibrary.All) _choices.Add(new AssemblyPartChoice(variant));
             foreach(var kind in Enum.GetValues<AssemblyPrimitive>()) _choices.Add(new AssemblyPartChoice(kind));
             foreach(var kind in Enum.GetValues<InstrumentedFamily>()) _choices.Add(new AssemblyPartChoice(kind));
             foreach(var kind in Enum.GetValues<CoupledDeviceFamily>()) _choices.Add(new AssemblyPartChoice(kind));
@@ -124,6 +129,8 @@ namespace Enf.OcsFFT.App.Views
             IEnumerable<string> names;
             if(choice.Primitive.HasValue) names=new[] {"P","N"};
             else if(choice.Instrumented.HasValue) names=InstrumentedExperiment.Educational(choice.Instrumented.Value).Package.Pins.Select(p=>p.Id);
+            else if(choice.Variant!=null) names=choice.Variant.Create().Package.Pins.Select(p=>p.Id);
+            else if(choice.Analog.HasValue) names=AssemblyAnalogConstruction.Educational(choice.Analog.Value).Package.Pins.Select(p=>p.Id);
             else names=CoupledFamilyExperiment.Educational(choice.Coupled.Value).Package.Pins.Select(p=>p.Id);
             foreach(string pin in names) _terminals.Add(new AssemblyTerminalDraft {Pin=pin,Node="0",InitialVoltsForNewNode="0"});
             bool primitive=choice.Primitive.HasValue;
@@ -159,7 +166,7 @@ namespace Enf.OcsFFT.App.Views
                 var value=choice.Primitive.HasValue?ParameterSpec.Exact("value",unit,Value("value"),evidence):null;
                 var drive=new AssemblyDrive(Value("before"),Value("during"),Value("on"),Value("off"),evidence,Value("ramp"));
                 var pose=new AssemblyPose(Value("x"),Value("y"),Value("z"),Value("angle"));
-                var component=new AssemblyComponent(_fields["id"].Text.Trim(),choice.Primitive,value,Value("series"),Value("length"),Value("width"),Value("height"),instrumented,coupled,drive,AssemblyDrive.Constant(Value("ambient")),pose,links);
+                var component=new AssemblyComponent(_fields["id"].Text.Trim(),choice.Primitive,value,Value("series"),Value("length"),Value("width"),Value("height"),instrumented,coupled,drive,AssemblyDrive.Constant(Value("ambient")),pose,links,analog:choice.Variant!=null?choice.Variant.Create():choice.Analog.HasValue?AssemblyAnalogConstruction.Educational(choice.Analog.Value):null);
                 var document=PhysicalAssemblyEdits.Add(_before,component,newNodes.Values);
                 new AssemblyUnknownLayout(document);
                 Result=document;

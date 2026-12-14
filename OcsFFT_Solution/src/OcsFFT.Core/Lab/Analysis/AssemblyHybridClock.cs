@@ -9,6 +9,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static AssemblyMemory Prepare(AssemblyUnknownLayout layout,double time,double[] previous,AssemblyMemory memory)
         {
             var values=memory.Copy();
+            var digital=AssemblyDigitalPotAdapter.Prepare(layout,time,previous,memory);
             foreach(var part in layout.Document.Components)
             {
                 var buck=part.Instrumented?.Buck;
@@ -28,15 +29,19 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 double edge=(cycle+values[part.Id+".duty"])*period;
                 values[part.Id+".high"]=time<edge-resolution?1:0;
             }
-            return new AssemblyMemory(values);
+            return new AssemblyMemory(values,digital);
         }
         public static double Next(AssemblyUnknownLayout layout,double time,double step,AssemblyMemory memory)
         {
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.Switch!=null)
+                    foreach(var edge in part.Analog.Switch.Plan.Edges) edges.Add(edge.Seconds);
                 foreach(var drive in new[] {part.Drive,part.Environment})
                 {
+                    if(drive.Timeline!=null)
+                        foreach(var edge in drive.Timeline.Edges) edges.Add(edge.Seconds);
                     edges.Add(drive.On);
                     edges.Add(drive.Off);
                     edges.Add(Math.Min(layout.Document.Duration,drive.On+drive.RampSeconds));
@@ -86,7 +91,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
                 if(part.Coupled?.Thyristor!=null) Thyristor(part,interval,Observation,next);
             }
-            return new AssemblyMemory(next);
+            return new AssemblyMemory(next,interval.Memory.CopyDigital());
         }
         private static void Thyristor(AssemblyComponent part,AssemblyInterval interval,Func<string,double> observation,Dictionary<string,double> next)
         {

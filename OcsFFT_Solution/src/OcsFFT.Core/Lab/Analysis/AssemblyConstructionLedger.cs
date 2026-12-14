@@ -21,6 +21,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             foreach(var part in document.Components)
             {
+                if(part.Analog!=null)
+                {
+                    foreach(var item in AssemblyAnalogEvidence.Rows(part)) Row(part,item.Inventory,item.Key,item.Unit,item.Value,item.Meaning,item.Source);
+                    continue;
+                }
                 Provenance physical=part.Instrumented?.Package.Evidence??part.Coupled?.Package.Provenance??part.BodyEvidence;
                 string body=part.Instrumented?.Package.BodyMaterial??part.BodyMaterial;
                 string lead=part.Instrumented?.Package.LeadMaterial??part.LeadMaterial;

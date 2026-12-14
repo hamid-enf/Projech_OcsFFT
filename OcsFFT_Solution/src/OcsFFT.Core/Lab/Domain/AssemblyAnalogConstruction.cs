@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Enf.OcsFFT.Core.Lab.Semiconductors;
+using Enf.OcsFFT.Core.Lab.Analysis;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    public enum AssemblyAnalogFamily
+    {
+        Npn,
+        Pnp,
+        NMos,
+        PMos,
+        Igbt,
+        ContactSwitch,
+        Transformer,
+        ManualPotentiometer,
+        IncandescentLamp,
+        OperationalAmplifier,
+        DigitalPotentiometer
+    }
+    public sealed class AssemblyAnalogPin
+    {
+        public string Id { get; }
+        public IsolatedPackagePoint Anchor { get; }
+        public IsolatedPackagePoint End { get; }
+        public double Radius { get; }
+        public AssemblyAnalogPin(string id,IsolatedPackagePoint anchor,IsolatedPackagePoint end,double radius)
+        {
+            if(string.IsNullOrWhiteSpace(id)||id.Length>80||id.Any(char.IsWhiteSpace)) throw new ArgumentException("Explicit bounded physical terminal name required.");
+            InstrumentedInputs.Range(radius,.00001,.005,"Physical terminal radius");
+            if(Math.Abs(anchor.X-end.X)+Math.Abs(anchor.Y-end.Y)+Math.Abs(anchor.Z-end.Z)<radius)
+                throw new ArgumentException("Analog package needs an exposed terminal segment.");
+            Id=id;
+            Anchor=anchor;
+            End=end;
+            Radius=radius;
+        }
+    }
+    public sealed class AssemblyAnalogEnvelope
+    {
+        public string Id { get; }
+        public string BodyMaterial { get; }
+        public string LeadMaterial { get; }
+        public double Length { get; }
+        public double Width { get; }
+        public double Height { get; }
+        public IReadOnlyList<AssemblyAnalogPin> Pins { get; }
+        public Provenance Evidence { get; }
+        public double Span { get; }
+        public AssemblyAnalogEnvelope(string id,double length,double width,double height,string body,string lead,Provenance evidence,IEnumerable<AssemblyAnalogPin> pins)
+        {
+            PhysicalAssemblyDocument.Identifier(id,"independent analog package");
+            foreach(double size in new[] {length,width,height}) InstrumentedInputs.Range(size,.0001,.3,"Independent physical envelope");
+            if(string.IsNullOrWhiteSpace(body)||body.Length>300||string.IsNullOrWhiteSpace(lead)||lead.Length>300||string.IsNullOrWhiteSpace(evidence?.Reference))
+                throw new ArgumentException("Independent attributed package materials required.");
+            var inventory=pins?.ToArray()??throw new ArgumentNullException(nameof(pins));
+            if(inventory.Length<2||inventory.Length>32||inventory.Any(p=>p==null)||inventory.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=inventory.Length)
+                throw new ArgumentException("Distinct complete bounded analog physical pin inventory required.");
+            Id=id;
+            Length=length;
+            Width=width;
+            Height=height;
+            BodyMaterial=body;
+            LeadMaterial=lead;
+            Evidence=evidence;
+            Pins=Array.AsReadOnly(inventory);
+            Span=Math.Max(length,Math.Max(width,height));
+            foreach(var pin in inventory)
+                Span=Math.Max(Span,2*Math.Max(Math.Abs(pin.End.X),Math.Max(Math.Abs(pin.End.Y),Math.Abs(pin.End.Z))));
+        }
+        public void RequirePins(IEnumerable<string> names)
+        {
+            var expected=names.ToArray();
+            if(expected.Length!=Pins.Count||expected.Any(n=>!Pins.Any(p=>p.Id==n)))
+                throw new ArgumentException("Electrical terminal inventory differs from the independent physical package.");
+        }
+        public static AssemblyAnalogEnvelope Inline(string id,double length,double width,double height,IEnumerable<string> names,Provenance evidence)
+        {
+            var list=names.ToArray();
+            var pins=new List<AssemblyAnalogPin>();
+            for(int i=0;i<list.Length;i++)
+            {
+                double x=length*((i+1.0)/(list.Length+1)-.5);
+                pins.Add(new AssemblyAnalogPin(list[i],new IsolatedPackagePoint(x,0,-height*.5),new IsolatedPackagePoint(x,0,-height*.5-.006),.0003));
+            }
+            return new AssemblyAnalogEnvelope(id,length,width,height,"Assumed molded insulating body","Assumed copper-alloy leads",evidence,pins);
+        }
+    }
+    public sealed class AssemblyAnalogConstruction
+    {
+        public DigitalPotentiometerSpecification DigitalPot { get; }
+        public AssemblyAnalogFamily Family { get; }
+        public DeviceExperiment Semiconductor { get; }
+        public SwitchExperimentDocument Switch { get; }
+        public TransformerConstruction Transformer { get; }
+        public PotentiometerModel Potentiometer { get; }
+        public PotentiometerPackage PotentiometerBody { get; }
+        public IncandescentLampModel Lamp { get; }
+        public LampPackage LampBody { get; }
+        public OperationalAmplifierModel Amplifier { get; }
+        public AssemblyAnalogEnvelope Package { get; }
+        public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
+            SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null)
+        {
+            if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0);
+            if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
+            DigitalPot=digitalPot;
+            Family=family;
+            Package=package??throw new ArgumentNullException(nameof(package));
+            Semiconductor=semiconductor;
+            Switch=contactSwitch;
+            Transformer=transformer;
+            Potentiometer=potentiometer;
+            PotentiometerBody=potentiometerBody;
+            Lamp=lamp;
+            LampBody=lampBody;
+            Amplifier=amplifier;
+            if(digitalPot!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.DigitalPotentiometer);
+                package.RequirePins(new[] {"A","W","B","VDD","VSS","CS","SCLK","SDI"});
+            }
+            if(semiconductor!=null)
+            {
+                var m=semiconductor.Model;
+                var expected=m.Family==DeviceFamily.Igbt?AssemblyAnalogFamily.Igbt:m.Family==DeviceFamily.Bipolar?
+                    (m.Polarity==DevicePolarity.N?AssemblyAnalogFamily.Npn:AssemblyAnalogFamily.Pnp):
+                    (m.Polarity==DevicePolarity.N?AssemblyAnalogFamily.NMos:AssemblyAnalogFamily.PMos);
+                RequireFamily(expected);
+                package.RequirePins(m.TerminalNames);
+                RequireDeviceGeometry(semiconductor,package);
+            }
+            if(contactSwitch!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.ContactSwitch);
+                package.RequirePins(contactSwitch.Assembly.Electrical.TerminalIds);
+                RequireSwitchGeometry(contactSwitch,package);
+            }
+            if(transformer!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.Transformer);
+                package.RequirePins(WindingPins(transformer.WindingCount));
+                RequireDimension(package.Length,transformer.Value("bodyLength"));
+                RequireDimension(package.Width,transformer.Value("bodyWidth"));
+                RequireDimension(package.Height,transformer.Value("bodyHeight"));
+                for(int i=0;i<package.Pins.Count;i++)
+                {
+                    var p=package.Pins.Single(p=>p.Id==WindingPins(transformer.WindingCount)[i]);
+                    double x=((double)i/(package.Pins.Count-1)-.5)*package.Length*.8;
+                    RequireDimension(p.Radius,transformer.Value("leadDiameter")*.5);
+                    RequirePoint(p.Anchor,new IsolatedPackagePoint(x,0,-package.Height*.5));
+                    RequirePoint(p.End,new IsolatedPackagePoint(x,0,-package.Height*.5-.006));
+                }
+            }
+            if(potentiometer!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.ManualPotentiometer);
+                if(potentiometerBody==null) throw new ArgumentException("Manual potentiometer requires a separately retained body/actuator construction.");
+                package.RequirePins(new[] {"A","W","B"});
+                RequireDimension(package.Length,potentiometerBody.Length);
+                RequireDimension(package.Width,potentiometerBody.Width);
+                RequireDimension(package.Height,potentiometerBody.Height+potentiometerBody.ActuatorHeight);
+            }
+            else if(potentiometerBody!=null) throw new ArgumentException("Orphan potentiometer body refused.");
+            if(lamp!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.IncandescentLamp);
+                if(lampBody==null) throw new ArgumentException("Lamp requires independent retained envelope and filament-display geometry.");
+                package.RequirePins(new[] {"P","N"});
+                RequireDimension(package.Length,2*lampBody.BulbRadius);
+                RequireDimension(package.Width,2*lampBody.BulbRadius);
+                RequireDimension(package.Height,lampBody.BulbHeight+lampBody.BaseHeight*2.4);
+            }
+            else if(lampBody!=null) throw new ArgumentException("Orphan lamp body refused.");
+            if(amplifier!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.OperationalAmplifier);
+                package.RequirePins(new[] {"IN+","IN-","OUT","V+","V-"});
+            }
+            AssemblyAnalogGeometry.RequireCanonicalAttachment(this);
+        }
+        private void RequireFamily(AssemblyAnalogFamily family)
+        {
+            if(Family!=family) throw new ArgumentException("Family label cannot substitute another constitutive law.");
+        }
+        private static void RequireDimension(double a,double b)
+        {
+            if(Math.Abs(a-b)>1e-12) throw new ArgumentException("Retained physical envelope and rendered construction differ.");
+        }
+        private static void RequirePoint(IsolatedPackagePoint a,IsolatedPackagePoint b)
+        {
+            RequireDimension(a.X,b.X);
+            RequireDimension(a.Y,b.Y);
+            RequireDimension(a.Z,b.Z);
+        }
+        private static void RequireDeviceGeometry(DeviceExperiment device,AssemblyAnalogEnvelope package)
+        {
+            var body=device.Package;
+            if(package.BodyMaterial!=body.Material.ToString()) throw new ArgumentException("Semiconductor rendered body material differs from retained physical evidence.");
+            RequireDimension(body.WidthMetres,package.Length);
+            RequireDimension(body.DepthMetres,package.Width);
+            RequireDimension(body.HeightMetres,package.Height);
+            foreach(var pin in body.Pins)
+            {
+                var mapped=package.Pins.Single(p=>p.Id==device.Model.TerminalNames[pin.TerminalIndex]);
+                RequireDimension(mapped.Radius,pin.WidthMetres*.5);
+                RequirePoint(mapped.Anchor,new IsolatedPackagePoint(pin.Anchor.X,pin.Anchor.Y,pin.Anchor.Z));
+                RequirePoint(mapped.End,new IsolatedPackagePoint(pin.End.X,pin.End.Y,pin.End.Z));
+            }
+        }
+        private static void RequireSwitchGeometry(SwitchExperimentDocument document,AssemblyAnalogEnvelope package)
+        {
+            var body=document.Assembly.Physical;
+            if(package.BodyMaterial!=body.Material.ToString()) throw new ArgumentException("Switch rendered body material differs from retained physical evidence.");
+            RequireDimension(body.Length,package.Length);
+            RequireDimension(body.Width,package.Width);
+            RequireDimension(body.Height,package.Height);
+            foreach(var pin in body.Pins)
+            {
+                var mapped=package.Pins.Single(p=>p.Id==pin.Id);
+                RequireDimension(mapped.Radius,pin.Diameter*.5);
+                RequirePoint(mapped.Anchor,new IsolatedPackagePoint(pin.BodyAnchor.X,pin.BodyAnchor.Y,pin.BodyAnchor.Z));
+                RequirePoint(mapped.End,new IsolatedPackagePoint(pin.TerminalEnd.X,pin.TerminalEnd.Y,pin.TerminalEnd.Z));
+            }
+        }
+        public static string[] WindingPins(int count)
+        {
+            if(count<2||count>3) throw new ArgumentException("Only explicitly supported two/three winding transformer constructions accepted.");
+            return Enumerable.Range(1,count).SelectMany(i=>new[] {"W"+i+"D","W"+i+"E"}).ToArray();
+        }
+        public static AssemblyAnalogConstruction FromDevice(DeviceExperiment device)
+        {
+            var p=device.Package;
+            var pins=p.Pins.Select(pin=>new AssemblyAnalogPin(device.Model.TerminalNames[pin.TerminalIndex],
+                new IsolatedPackagePoint(pin.Anchor.X,pin.Anchor.Y,pin.Anchor.Z),new IsolatedPackagePoint(pin.End.X,pin.End.Y,pin.End.Z),pin.WidthMetres*.5));
+            var package=new AssemblyAnalogEnvelope(p.Id,p.WidthMetres,p.DepthMetres,p.HeightMetres,p.Material.ToString(),"Assumed plated metal leads",p.Provenance,pins);
+            var m=device.Model;
+            var family=m.Family==DeviceFamily.Igbt?AssemblyAnalogFamily.Igbt:m.Family==DeviceFamily.Bipolar?
+                (m.Polarity==DevicePolarity.N?AssemblyAnalogFamily.Npn:AssemblyAnalogFamily.Pnp):
+                (m.Polarity==DevicePolarity.N?AssemblyAnalogFamily.NMos:AssemblyAnalogFamily.PMos);
+            return new AssemblyAnalogConstruction(family,package,semiconductor:device);
+        }
+        public static AssemblyAnalogConstruction FromSwitch(SwitchExperimentDocument document)
+        {
+            var p=document.Assembly.Physical;
+            var pins=p.Pins.Select(pin=>new AssemblyAnalogPin(pin.Id,new IsolatedPackagePoint(pin.BodyAnchor.X,pin.BodyAnchor.Y,pin.BodyAnchor.Z),
+                new IsolatedPackagePoint(pin.TerminalEnd.X,pin.TerminalEnd.Y,pin.TerminalEnd.Z),pin.Diameter*.5));
+            var package=new AssemblyAnalogEnvelope(p.Id,p.Length,p.Width,p.Height,p.Material.ToString(),"Assumed plated contact alloy",p.Provenance,pins);
+            return new AssemblyAnalogConstruction(AssemblyAnalogFamily.ContactSwitch,package,contactSwitch:document);
+        }
+        public static AssemblyAnalogConstruction FromTransformer(TransformerConstruction construction)
+        {
+            double l=construction.Value("bodyLength"),w=construction.Value("bodyWidth"),h=construction.Value("bodyHeight");
+            var names=WindingPins(construction.WindingCount);
+            var pins=new List<AssemblyAnalogPin>();
+            for(int i=0;i<names.Length;i++)
+            {
+                double x=((double)i/(names.Length-1)-.5)*l*.8;
+                pins.Add(new AssemblyAnalogPin(names[i],new IsolatedPackagePoint(x,0,-h*.5),new IsolatedPackagePoint(x,0,-h*.5-.006),construction.Value("leadDiameter")*.5));
+            }
+            var p=new AssemblyAnalogEnvelope("transformer-explicit-body",l,w,h,"Explicit core/bobbin/copper construction","Assumed copper-alloy terminals",construction.Parameter("bodyLength").Provenance,pins);
+            return new AssemblyAnalogConstruction(AssemblyAnalogFamily.Transformer,p,transformer:construction);
+        }
+        public static AssemblyAnalogConstruction Educational(AssemblyAnalogFamily family)
+        {
+            var evidence=new Provenance(SourceKind.UserDefined,"Explicit educational analog assembly body and model assumptions; not manufacturer CAD, ordering code or calibrated limits");
+            if(family<=AssemblyAnalogFamily.Igbt)
+            {
+                var f=family==AssemblyAnalogFamily.Igbt?DeviceFamily.Igbt:family==AssemblyAnalogFamily.Npn||family==AssemblyAnalogFamily.Pnp?DeviceFamily.Bipolar:DeviceFamily.Mosfet;
+                var polarity=family==AssemblyAnalogFamily.Pnp||family==AssemblyAnalogFamily.PMos?DevicePolarity.P:DevicePolarity.N;
+                var model=EducationalDevices.Create(f,polarity);
+                return FromDevice(new DeviceExperiment(model,DevicePhysicalPackage.Educational(f==DeviceFamily.Bipolar?DeviceBodyStyle.RoundedThroughHole:DeviceBodyStyle.PowerTab),DeviceFixtureSettings.Educational(f)));
+            }
+            if(family==AssemblyAnalogFamily.Transformer) return FromTransformer(TransformerPresets.Create("transformer.power.educational"));
+            if(family==AssemblyAnalogFamily.ContactSwitch)
+            {
+                var assembly=SwitchEducationalFactory.Create(SwitchPackageStyle.Toggle);
+                var plan=new SwitchActuationPlan(assembly.Electrical,assembly.Bounce,SwitchEducationalFactory.ExampleCommands(assembly.Electrical));
+                return FromSwitch(new SwitchExperimentDocument(assembly,plan,new SwitchExperimentSettings(SwitchExperimentLoad.ResistorCapacitor,5,1,1000,1e-6,1e8,25,.0001,.3,Enf.OcsFFT.Core.Lab.Solver.IntegrationMethod.BackwardEuler)));
+            }
+            if(family==AssemblyAnalogFamily.ManualPotentiometer)
+            {
+                var body=PotentiometerPackage.ForDefinition("potentiometer.rotary.educational");
+                var p=AssemblyAnalogGeometry.ManualPotentiometer(body);
+                return new AssemblyAnalogConstruction(family,p,potentiometer:PotentiometerModel.Educational("potentiometer.rotary.educational"),potentiometerBody:body);
+            }
+            if(family==AssemblyAnalogFamily.IncandescentLamp)
+            {
+                var body=LampPackage.Educational();
+                var p=AssemblyAnalogGeometry.Lamp(body);
+                return new AssemblyAnalogConstruction(family,p,lamp:IncandescentLampModel.Educational(),lampBody:body);
+            }
+            if(family==AssemblyAnalogFamily.DigitalPotentiometer)
+            {
+                var p=AssemblyAnalogEnvelope.Inline("digital-pot-ic-body",.01,.006,.003,new[] {"A","W","B","VDD","VSS","CS","SCLK","SDI"},evidence);
+                return new AssemblyAnalogConstruction(family,p,digitalPot:DigitalPotentiometerSpecification.Educational());
+            }
+            if(family==AssemblyAnalogFamily.OperationalAmplifier)
+            {
+                var p=AssemblyAnalogEnvelope.Inline("opamp-body",.012,.008,.004,new[] {"IN+","IN-","OUT","V+","V-"},evidence);
+                return new AssemblyAnalogConstruction(family,p,amplifier:OperationalAmplifierModel.Educational());
+            }
+            throw new ArgumentException("Unsupported analog construction.");
+        }
+    }
+}

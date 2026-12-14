@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public AssemblyUnknownLayout(PhysicalAssemblyDocument document)
         {
             Document=document??throw new ArgumentNullException(nameof(document));
+            AssemblyAnalogStates.RequireDocument(document);
             foreach(var node in document.Nodes.Where(n=>n.Id!="0")) Add("node."+node.Id,"V",node.InitialVolts,-1000,1000,1,1e-9);
             foreach(var part in document.Components) Register(part);
             if(Count>160) throw new ArgumentException("Coupled nodal/state system exceeds 160 unknown support budget.");
@@ -51,6 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         private void Register(AssemblyComponent part)
         {
+            AssemblyAnalogStates.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual),pin=>InitialVoltage(part,pin));
             var e=part.Instrumented;
             var c=part.Coupled;
             if(e?.Temperature!=null) State(part,"temperature","K",part.Environment.Before,e.Model["minimumKelvin"],e.Model["maximumKelvin"],300,1e-8);
@@ -123,10 +125,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     public sealed class AssemblyMemory
     {
         private readonly IReadOnlyDictionary<string,double> _values;
-        public AssemblyMemory(IEnumerable<KeyValuePair<string,double>> values=null)
+        private readonly Dictionary<string,DigitalPotentiometerIc> _digital;
+        public AssemblyMemory(IEnumerable<KeyValuePair<string,double>> values=null,IEnumerable<KeyValuePair<string,DigitalPotentiometerIc>> digital=null)
         {
+            _digital=(digital??Array.Empty<KeyValuePair<string,DigitalPotentiometerIc>>()).ToDictionary(p=>p.Key,p=>p.Value.Clone(),StringComparer.Ordinal);
             _values=new System.Collections.ObjectModel.ReadOnlyDictionary<string,double>((values??Array.Empty<KeyValuePair<string,double>>()).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal));
         }
+        public Dictionary<string,DigitalPotentiometerIc> CopyDigital() => _digital.ToDictionary(p=>p.Key,p=>p.Value.Clone(),StringComparer.Ordinal);
+        public DigitalPotentiometerIc Digital(string id) => _digital.TryGetValue(id,out var ic)?ic.Clone():null;
         public double Get(string key,double fallback=0) => _values.TryGetValue(key,out var value)?value:fallback;
         public Dictionary<string,double> Copy() => _values.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
     }

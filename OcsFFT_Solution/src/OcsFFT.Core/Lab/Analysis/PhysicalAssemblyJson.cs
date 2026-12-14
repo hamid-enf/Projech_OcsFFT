@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     {
         public sealed class DriveRecord
         {
+            public List<double[]> Timeline { get; set; }
             public required double Before { get; set; }
             public required double During { get; set; }
             public required double On { get; set; }
@@ -44,6 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required InstrumentedJson.SourceDto PrimitiveBodySource { get; set; }
             public required string InstrumentedJson { get; set; }
             public required string CoupledJson { get; set; }
+            public string AnalogJson { get; set; }
             public required DriveRecord Drive { get; set; }
             public required DriveRecord Environment { get; set; }
             public required double[] PoseMetresDegrees { get; set; }
@@ -59,7 +61,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required List<NodeRecord> Nodes { get; set; }
             public required List<ComponentRecord> Components { get; set; }
         }
-        private const string Law="explicit-physical-node-state-assembly-v1";
+        private const string Law="explicit-physical-node-state-assembly-v2";
+        private const string LegacyLaw="explicit-physical-node-state-assembly-v1";
         private static readonly JsonSerializerOptions Options=new JsonSerializerOptions {
             WriteIndented=true,
             PropertyNamingPolicy=JsonNamingPolicy.CamelCase,
@@ -70,13 +73,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,UncertaintyPercent=p.UncertaintyPct
         };
         private static DriveRecord Drive(AssemblyDrive p) => new DriveRecord {
-            Before=p.Before,During=p.During,On=p.On,Off=p.Off,RampSeconds=p.RampSeconds,Source=Source(p.Evidence)
+            Timeline=p.Timeline?.Edges.Select(e=>new[] {e.Seconds,e.ValueAfter}).ToList(),Before=p.Before,During=p.During,On=p.On,Off=p.Off,RampSeconds=p.RampSeconds,Source=Source(p.Evidence)
         };
         public static string Write(PhysicalAssemblyDocument document)
         {
             if(document==null) throw new ArgumentNullException(nameof(document));
             var dto=new DocumentRecord {
-                Version=1,
+                Version=2,
                 Law=Law,
                 Id=document.Id,
                 StepSeconds=document.Step,
@@ -93,6 +96,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     PrimitiveBodySource=Source(c.BodyEvidence),
                     InstrumentedJson=c.Instrumented==null?null:InstrumentedJson.Write(c.Instrumented),
                     CoupledJson=c.Coupled==null?null:CoupledFamilyJson.Write(c.Coupled),
+                    AnalogJson=c.Analog==null?null:AssemblyAnalogJson.Write(c.Analog),
                     Drive=Drive(c.Drive),
                     Environment=Drive(c.Environment),
                     PoseMetresDegrees=new[] {c.Pose.X,c.Pose.Y,c.Pose.Z,c.Pose.Degrees},
@@ -114,8 +118,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 using(var parsed=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=16})) Unique(parsed.RootElement);
                 var dto=JsonSerializer.Deserialize<DocumentRecord>(text,Options)??throw new ArgumentException("Missing assembly document.");
-                if(dto.Version!=1||dto.Law!=Law) throw new ArgumentException("Unknown assembly schema/constitutive-adapter law.");
+                bool legacy=dto.Version==1&&dto.Law==LegacyLaw;
+                if(!legacy&&(dto.Version!=2||dto.Law!=Law)) throw new ArgumentException("Unknown assembly schema/constitutive-adapter law.");
                 if(dto.Nodes==null||dto.Nodes.Count>64||dto.Nodes.Any(n=>n==null)||dto.Components==null||dto.Components.Count>40||dto.Components.Any(c=>c==null)) throw new ArgumentException("Complete bounded node and component inventories required.");
+                if(legacy&&dto.Components.Any(c=>c.AnalogJson!=null||c.Drive?.Timeline!=null||c.Environment?.Timeline!=null))
+                    throw new ArgumentException("Version-one documents cannot claim the version-two analog or scheduled-source law.");
                 return new PhysicalAssemblyDocument(dto.Id,dto.StepSeconds,dto.DurationSeconds,dto.Nodes.Select(n=>new AssemblyNode(n.Id,n.InitialVolts)),dto.Components.Select(ReadComponent));
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed/incomplete physical assembly JSON.",ex); }
@@ -135,7 +142,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var instrumented=c.InstrumentedJson==null?null:InstrumentedJson.Read(c.InstrumentedJson);
             var coupled=c.CoupledJson==null?null:CoupledFamilyJson.Read(c.CoupledJson);
             var pose=new AssemblyPose(c.PoseMetresDegrees[0],c.PoseMetresDegrees[1],c.PoseMetresDegrees[2],c.PoseMetresDegrees[3]);
-            return new AssemblyComponent(c.Id,primitive,value,c.SeriesOhms,c.PrimitiveBodyMetres[0],c.PrimitiveBodyMetres[1],c.PrimitiveBodyMetres[2],instrumented,coupled,ReadDrive(c.Drive),ReadDrive(c.Environment),pose,c.Terminals,c.PrimitiveBodyMaterial,c.PrimitiveLeadMaterial,ReadSource(c.PrimitiveBodySource));
+            return new AssemblyComponent(c.Id,primitive,value,c.SeriesOhms,c.PrimitiveBodyMetres[0],c.PrimitiveBodyMetres[1],c.PrimitiveBodyMetres[2],instrumented,coupled,ReadDrive(c.Drive),ReadDrive(c.Environment),pose,c.Terminals,c.PrimitiveBodyMaterial,c.PrimitiveLeadMaterial,ReadSource(c.PrimitiveBodySource),c.AnalogJson==null?null:AssemblyAnalogJson.Read(c.AnalogJson));
         }
         private static void Coordinates(double[] values,int count)
         {
@@ -144,6 +151,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         private static AssemblyDrive ReadDrive(DriveRecord d)
         {
             if(d==null) throw new ArgumentException("Explicit attributed source/environment drive required.");
+            if(d.Timeline!=null)
+            {
+                if(d.Timeline.Count>2048||d.Before!=d.During||d.On!=0||d.Off!=10||d.RampSeconds!=0) throw new ArgumentException("Ambiguous or unbounded timeline/pulse source record.");
+                foreach(var edge in d.Timeline) Coordinates(edge,2);
+                return new AssemblyDrive(new AssemblyDriveTimeline(d.Before,d.Timeline.Select(e=>new AssemblyDriveEdge(e[0],e[1])),ReadSource(d.Source)));
+            }
             return new AssemblyDrive(d.Before,d.During,d.On,d.Off,ReadSource(d.Source),d.RampSeconds);
         }
         private static T Named<T>(string name) where T:struct,Enum

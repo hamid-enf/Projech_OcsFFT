@@ -1,0 +1,49 @@
+using System;
+using System.Linq;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.Core.Lab.Analysis
+{
+    internal static class AssemblyAnalogStates
+    {
+        public static void Register(AssemblyComponent part,Action<string,string,double,double,double,double,double> add,Func<string,double> initialPin)
+        {
+            var a=part.Analog;
+            if(a==null) return;
+            if(a.Semiconductor!=null)
+            {
+                var model=a.Semiconductor.Model;
+                for(int i=0;i<model.AuxiliaryCount;i++) add("carrier-"+i,"1",0,0,1e8,1,1e-9);
+            }
+            if(a.Transformer!=null)
+                for(int i=0;i<a.Transformer.WindingCount;i++) add("winding-"+i,"A",0,-1000,1000,.1,1e-7);
+            if(a.Lamp!=null)
+            {
+                a.Lamp.RequireKelvin(part.Environment.Before);
+                add("filament","K",part.Environment.Before,a.Lamp.MinimumKelvin,a.Lamp.MaximumKelvin,300,1e-8);
+            }
+            if(a.Amplifier!=null)
+            {
+                a.Amplifier.RequireRails(initialPin("V+"),initialPin("V-"));
+                double output=initialPin("OUT")-initialPin("V-");
+                add("signal","V",output,-a.Amplifier.MaximumSupplyVolts,a.Amplifier.MaximumSupplyVolts,1,1e-7);
+            }
+        }
+        public static void RequireDocument(PhysicalAssemblyDocument document)
+        {
+            foreach(var part in document.Components.Where(p=>p.Analog!=null))
+            {
+                var a=part.Analog;
+                if(a.Switch!=null&&a.Switch.Plan.EndSeconds>=document.Duration)
+                    throw new ArgumentException("Assembly duration must include the full prescribed switch actuation/bounce plan.");
+                if(a.Lamp!=null)
+                {
+                    a.Lamp.RequireKelvin(part.Environment.Before);
+                    a.Lamp.RequireKelvin(part.Environment.During);
+                }
+                if(a.Semiconductor!=null&&document.Step<1e-12)
+                    throw new ArgumentException("Semiconductor charge law needs a representable step of at least one picosecond.");
+            }
+        }
+    }
+}

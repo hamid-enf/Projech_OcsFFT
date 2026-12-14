@@ -21,7 +21,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             foreach(var part in document.Components)
             {
-                if(part.Coupled?.Optocoupler!=null)
+                if(part.Analog?.Transformer!=null)
+                {
+                    var m=part.Analog.Transformer;
+                    for(int i=0;i<m.WindingCount;i++)
+                    {
+                        Group(part,new[] {"W"+(i+1)+"D","W"+(i+1)+"E"});
+                        if(i>0&&m.Value("interwindingCapacitance")>0) Group(part,new[] {"W1D","W"+(i+1)+"D"});
+                    }
+                }
+                else if(part.Coupled?.Optocoupler!=null)
                 {
                     Group(part,new[] {"A","K"});
                     Group(part,new[] {"C","E"});

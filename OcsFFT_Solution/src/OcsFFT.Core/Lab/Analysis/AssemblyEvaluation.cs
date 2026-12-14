@@ -100,6 +100,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 if(part.Primitive.HasValue) AssemblyPassiveStamp.Apply(evaluation,layout,part,interval);
                 else if(part.Instrumented!=null) AssemblyInstrumentedStamp.Apply(evaluation,layout,part,interval);
+                else if(part.Analog!=null) AssemblyAnalogStamp.Apply(evaluation,layout,part,interval);
                 else AssemblyIsolatedStamp.Apply(evaluation,layout,part,interval);
             }
             evaluation.Validate();

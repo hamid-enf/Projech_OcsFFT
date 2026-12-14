@@ -29,8 +29,8 @@ namespace Enf.OcsFFT.Core
                 var copy=PhysicalAssemblyJson.Read(text);
                 SelfTestHost.Check(PhysicalAssemblyJson.Write(copy)==text,"complete graph/model/package/boundary/pose/terminal JSON roundtrip is deterministic");
                 SelfTestHost.Check(copy.Components.All(c=>c.Terminals.Count==c.PinIds.Count),"every physical terminal retains one explicit node identity");
-                Reject(()=>PhysicalAssemblyJson.Read(text.Replace("\"version\": 1","\"version\": 99")));
-                Reject(()=>PhysicalAssemblyJson.Read(text.Replace("\"version\": 1","\"version\": 1, \"version\": 1")));
+                Reject(()=>PhysicalAssemblyJson.Read(text.Replace("\"version\": 2","\"version\": 99")));
+                Reject(()=>PhysicalAssemblyJson.Read(text.Replace("\"version\": 2","\"version\": 2, \"version\": 2")));
                 Reject(()=>PhysicalAssemblyJson.Read(text.Replace("\"law\":","\"unexpected\":1, \"law\":")));
                 SelfTestHost.Check(AssemblyConstructionLedger.Csv(copy).Contains("source_reference"),"construction ledger retains physical/electrical source fields separately");
             }
