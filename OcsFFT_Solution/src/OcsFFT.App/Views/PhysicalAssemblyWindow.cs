@@ -62,6 +62,12 @@ namespace Enf.OcsFFT.App.Views
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
             _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
+            _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
+            foreach(var experiment in Enum.GetValues<TrackHoldExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent dielectric track/hold · "+experiment,()=>TrackHoldRecipes.Create(TrackHoldDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<MuxExperiment>())
             {
                 var captured=experiment;
@@ -210,6 +216,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new OpticalCouplerCascadeWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design independent dielectric track/hold…",()=>
+            {
+                var editor=new TrackHoldDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual track/hold and fixed package…",()=>
+            {
+                var editor=new TrackHoldEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual track/hold fields and physical power…",()=>new TrackHoldInspectorWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Design finite gate-charge analog multiplexer…",()=>
             {
                 var editor=new MuxDesignerWindow {Owner=this};

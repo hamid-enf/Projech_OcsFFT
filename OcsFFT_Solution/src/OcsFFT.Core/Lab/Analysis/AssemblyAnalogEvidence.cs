@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.TrackHold!=null)
+            {
+                foreach(var value in a.TrackHold.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","finite-gate-dielectric-track-hold","",null,a.TrackHold.Describe(),a.Package.Evidence);
+            }
             if(a.Multiplexer!=null)
             {
                 foreach(var value in a.Multiplexer.Inputs.Export())

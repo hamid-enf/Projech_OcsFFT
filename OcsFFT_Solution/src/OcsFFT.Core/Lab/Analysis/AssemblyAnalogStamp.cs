@@ -10,7 +10,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static void Apply(AssemblyEvaluation e,AssemblyUnknownLayout l,AssemblyComponent p,AssemblyInterval t)
         {
             var a=p.Analog??throw new ArgumentException("Retained analog construction required.");
-            if(a.Multiplexer!=null) AssemblyMuxStamp.Apply(e,l,p,t);
+            if(a.TrackHold!=null) AssemblyTrackHoldStamp.Apply(e,l,p,t);
+            else if(a.Multiplexer!=null) AssemblyMuxStamp.Apply(e,l,p,t);
             else if(a.OpticalCoupler!=null) AssemblyOpticalCouplerStamp.Apply(e,l,p,t);
             else if(a.DifferentialLink!=null) AssemblyDifferentialLinkStamp.Apply(e,l,p,t);
             else if(a.ChargePump!=null) AssemblyChargePumpStamp.Apply(e,l,p,t);

@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(family<=AssemblyAnalogFamily.Igbt) return Transistor(family);
             return family switch {
+                AssemblyAnalogFamily.TrackAndHold=>TrackHoldRecipes.Create(TrackHoldDesign.Educational()),
                 AssemblyAnalogFamily.AnalogMultiplexer=>MuxRecipes.Create(MuxDesign.Educational()),
                 AssemblyAnalogFamily.OpticalCoupler=>OpticalCouplerRecipes.Create(OpticalCouplerDesign.Educational()),
                 AssemblyAnalogFamily.DifferentialTransceiver=>DifferentialBusRecipes.Create(DifferentialBusDesign.Educational()),

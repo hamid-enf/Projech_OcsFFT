@@ -584,6 +584,7 @@ namespace Enf.OcsFFT.Core
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);
             RunCase("actual retained reciprocal motor interval work history and refinement", BrushMotorTests.RetainedTrajectory);
             RunCase("all registered general IC physical circuit package coverage", IcCircuitPhysicalTests.PackageAndCoverage);
+            RunCase("independent physical dielectric track hold and actual loaded ADC frontend", TrackHoldTests.Construction);
             RunCase("mux independent ten-pin finite gate charge construction", MuxTests.Construction);
             RunCase("optical coupler independent photon energy two die construction and loaded cascade", OpticalCouplerTests.Construction);
             RunCase("actual retained optical electrical thermal barrier and energy identities", OpticalCouplerTests.RetainedTrajectory);

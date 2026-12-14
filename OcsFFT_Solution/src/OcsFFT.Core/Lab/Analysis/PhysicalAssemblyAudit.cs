@@ -134,6 +134,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.TrackHold!=null)
+                    {
+                        var hold=new TrackHoldInterval(run,part.Id,index);
+                        Observe(part.Id+" hold internal gate KCL","A",hold.Reconstructed.GateResidual,b.Seconds);
+                        Observe(part.Id+" hold dielectric KCL","A",hold.Reconstructed.AbsorptionResidual,b.Seconds);
+                        Observe(part.Id+" hold pin reconstruction","A",hold.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" hold electrical work","J",hold.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" hold thermal work","J",hold.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" hold combined work","J",hold.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.Multiplexer!=null)
                     {
                         var mux=new MuxInterval(run,part.Id,index);

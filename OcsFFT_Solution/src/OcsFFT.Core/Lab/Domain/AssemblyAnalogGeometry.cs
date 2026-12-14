@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     int winding=int.Parse(pin.Id.Substring(1,1),System.Globalization.CultureInfo.InvariantCulture)-1;
                     meaning="Winding "+(winding+1)+(pin.Id.EndsWith("D",StringComparison.Ordinal)?" declared dot endpoint":" declared end endpoint")+"; dot sign "+a.Transformer.Dot(winding);
                 }
+                if(a.TrackHold!=null) meaning="Independent six-pin track/hold "+pin.Id+" terminal; H is actual hold storage and OUT a finite supply-powered resistor buffer, not an ideal forced sampled voltage";
                 if(a.Multiplexer!=null) meaning="Independent finite-gate mux "+pin.Id+" terminal; COM/X paths are bilateral actual conductances with gate feedthrough, not ideal selected voltages or commercial pin numbers";
                 if(a.OpticalCoupler!=null) meaning="Independent fixed optical coupler "+pin.Id+" terminal; A/K are LED, C/E are bilateral light-controlled conductance. Finite cross-barrier leakage/C are explicit; no commercial pin numbering or isolation rating inferred";
                 if(a.DifferentialLink!=null) meaning="Fixed educational differential link "+pin.Id+" terminal; A/B use actual shared graph nodes, REN is active low, RO is a finite loaded output; no commercial pin numbering inferred";

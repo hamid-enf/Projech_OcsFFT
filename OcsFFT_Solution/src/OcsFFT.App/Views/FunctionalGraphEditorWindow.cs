@@ -54,6 +54,11 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(scroll,Dock.Right);
             root.Children.Add(scroll);
             Label(controls,"Actual component",_component);
+            Add(controls,"Edit selected independent track/hold/package…",()=>
+            {
+                var editor=new TrackHoldEditorWindow(_session.Current,Id()) {Owner=this};
+                if(editor.ShowDialog()==true) Change(()=>_session.Adopt(editor.Result));
+            });
             Add(controls,"Edit selected independent gate-charge mux/package…",()=>
             {
                 var editor=new MuxEditorWindow(_session.Current,Id()) {Owner=this};

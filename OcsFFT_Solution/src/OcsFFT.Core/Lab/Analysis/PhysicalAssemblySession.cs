@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components)
                 if(part.Analog?.OpticalCoupler!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.OpticalCoupler.V("maximumStep"));
             foreach(var part in document.Components)
+                if(part.Analog?.TrackHold!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.TrackHold.V("maximumStep"));
                 if(part.Analog?.Multiplexer!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Multiplexer.V("maximumStep"));
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
@@ -72,6 +73,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components)
                 if(part.Analog?.DifferentialLink!=null) DifferentialLinkHybrid.Initialize(part.Analog.DifferentialLink,part.Id,initial);
             foreach(var part in document.Components)
+                if(part.Analog?.TrackHold!=null) TrackHoldHybrid.Initialize(part.Id,initial);
                 if(part.Analog?.Multiplexer!=null) MuxHybrid.Initialize(part.Id,initial);
             _memory=new AssemblyMemory(initial);
             _samples.Add(new PhysicalAssemblySnapshot(_layout,0,_previous,_memory,null,0));
