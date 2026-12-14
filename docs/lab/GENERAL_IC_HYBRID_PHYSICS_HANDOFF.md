@@ -108,3 +108,8 @@ The following checkpoint is documented in `PERIPHERAL_IC_PHYSICS_HANDOFF.md`: fi
 ## Subsequent external power-stage source checkpoint
 
 See [SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md](SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md) for the additive round based on `591dacd`: independently wired switched reservoirs/transfer laws, editable feedback experiment, physical terminal/node overlay and source/field/thermal reports. All executable tests remain NotRun; no commercial candidate evidence was promoted and this does not complete the phase.
+
+
+## Subsequent external functional circuit checkpoint
+
+See [FUNCTIONAL_CIRCUITS_SOURCE_HANDOFF.md](FUNCTIONAL_CIRCUITS_SOURCE_HANDOFF.md) for the additive round based on `98014e0`: ten actual externally wired educational timer/comparator/logic/mux/conversion/audio/reference constructions, independent lead/source/graph editing and retained-run signal/thermal/bus receipts. Executable tests remain NotRun; no commercial PN evidence was promoted and the phase remains incomplete.

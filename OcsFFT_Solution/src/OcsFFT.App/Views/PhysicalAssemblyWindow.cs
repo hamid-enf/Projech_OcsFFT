@@ -61,6 +61,11 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            foreach(var kind in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.FunctionalCircuitKind>())
+            {
+                var captured=kind;
+                _choices.Add(new AssemblyRecipeChoice("Actual external functional circuit · "+kind,()=>FunctionalCircuitRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.FunctionalCircuitDesign.Educational(captured))));
+            }
             foreach(var function in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction>())
             {
                 var captured=function;
@@ -141,6 +146,12 @@ namespace Enf.OcsFFT.App.Views
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Inspect actual switched power stage…",()=>new PowerStageInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design actual timer / comparator / converter / audio circuits…",()=>
+            {
+                var editor=new FunctionalCircuitDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual functional circuit signals / feedback…",()=>new FunctionalCircuitInspectorWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual general IC pins / events / heat…",()=>new PhysicalGeneralIcWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Power / general IC evidence library…",()=>new IntegratedCircuitLibraryWindow {Owner=this}.ShowDialog());

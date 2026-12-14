@@ -580,6 +580,7 @@ namespace Enf.OcsFFT.Core
             RunCase("finite-pin general IC hybrid events, actual branch heat and accepted clock logic", GeneralIcHybridTests.Run);
             RunCase("independent ADC DAC SPI SRAM PWM and finite bridge state contracts", PeripheralIcTests.Run);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
+            RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
             RunCase("arbitrary physical graph, terminal KCL, storage, rank refusal and external RG", PhysicalAssemblyTests.Run);
             RunCase("independent sensor, connector, linear power and precision amplifier fixtures", InstrumentedFamilyTests.Run);

@@ -37,3 +37,8 @@ The flyback has a common return: it is not galvanically isolated or HV/offline s
 Crossings remain accepted-sample brackets. Initial node potentials/currents/temperature are explicit assumptions, not a DC operating-point solve. Signed thermal offset is not absolute available energy. Power tint is not temperature. Work ratios are not steady-state efficiency. Placement checks do not certify manufacturing clearance. Whole-stage local solve refuses unsupported/singular networks and has a 32-unknown bound rather than silently grounding or reducing the circuit.
 
 Next authorized runtime work must be the owner's combined build/regression and examination of default support/energy/negative-output expectations. Until then no runtime success, manufacturer accuracy, all-family completion or replacement of a validated model is claimed.
+
+
+## Subsequent external functional circuit checkpoint
+
+See [FUNCTIONAL_CIRCUITS_SOURCE_HANDOFF.md](FUNCTIONAL_CIRCUITS_SOURCE_HANDOFF.md) for the additive round based on `98014e0`: ten actual externally wired educational timer/comparator/logic/mux/conversion/audio/reference constructions, independent lead/source/graph editing and retained-run signal/thermal/bus receipts. Executable tests remain NotRun; no commercial PN evidence was promoted and the phase remains incomplete.
