@@ -85,6 +85,7 @@ namespace Enf.OcsFFT.App.Views
             _index.Maximum=run.Samples.Count-1;
             _index.Value=_index.Maximum;
             settings.Children.Add(_index);
+            Add(settings,"Open actual branch-level physical circuit / resistor noise…",()=>new IcCircuitWorkbenchWindow(_run) {Owner=this}.ShowDialog());
             Add(settings,"Inspect actual accepted interval",Accepted);
             Add(settings,"Summarize actual work history",()=>_report.Text=History().Describe());
             Add(settings,"Inspect actual timer/comparator decision margins",()=>_report.Text=new GeneralIcAnalogDecisionReview(_run,Id).Describe());
