@@ -95,6 +95,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(a.Potentiometer!=null) meaning=pin.Id=="W"?"External wiper through separate finite contact resistance":"External resistive track end; no automatic wiper strap";
                 if(a.Lamp!=null) meaning=pin.Id=="P"?"Attached base centre-contact lead":"Attached metal-shell return lead; polarity not an incandescent rectification law";
                 if(a.DigitalPot!=null) meaning=pin.Id=="CS"||pin.Id=="SCLK"||pin.Id=="SDI"?"Actual external logic node; sampled threshold with no input-clamp/back-power model":"Independent IC analog or power terminal; supply domain enforced";
+                if(a.Instrumentation!=null) meaning=pin.Id switch {
+                    "RG1"=>"External noninverting front-stage feedback node; wire a real resistor to RG2 or leave independently loaded",
+                    "RG2"=>"External inverting front-stage feedback node; no hidden gain resistor is inserted",
+                    "REF"=>"Actual downstream reference input with independent finite loading to V-",
+                    "OUT"=>"Independent final-stage finite output resistance and current compliance",
+                    "V+" or "V-"=>"Actual rail supplies idle, input-loading and independently resolved stage load currents",
+                    _=>"Actual signal input with explicit differential/common resistance, capacitance, bias and finite front gain"
+                };
                 result.Add(pin.Id+": "+meaning);
             }
             return result.AsReadOnly();

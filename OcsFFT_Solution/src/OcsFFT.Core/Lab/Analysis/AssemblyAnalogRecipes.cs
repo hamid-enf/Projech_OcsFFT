@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 AssemblyAnalogFamily.IncandescentLamp=>Lamp(),
                 AssemblyAnalogFamily.OperationalAmplifier=>Amplifier(),
                 AssemblyAnalogFamily.DigitalPotentiometer=>DigitalPot(),
+                AssemblyAnalogFamily.ThreeStageInstrumentationAmplifier=>ThreeStageInstrumentationRecipes.Wired(),
                 _=>throw new ArgumentException("Unknown editable analog starting graph.")
             };
         }

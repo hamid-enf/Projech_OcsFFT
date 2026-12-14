@@ -18,7 +18,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         ManualPotentiometer,
         IncandescentLamp,
         OperationalAmplifier,
-        DigitalPotentiometer
+        DigitalPotentiometer,
+        ThreeStageInstrumentationAmplifier
     }
     public sealed class AssemblyAnalogPin
     {
@@ -91,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public sealed class AssemblyAnalogConstruction
     {
         public DigitalPotentiometerSpecification DigitalPot { get; }
+        public ThreeStageInstrumentationModel Instrumentation { get; }
         public AssemblyAnalogFamily Family { get; }
         public DeviceExperiment Semiconductor { get; }
         public SwitchExperimentDocument Switch { get; }
@@ -103,12 +105,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public AssemblyAnalogEnvelope Package { get; }
         public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
             SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
-            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null)
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null)
         {
             if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
-            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0);
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0);
             if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
             DigitalPot=digitalPot;
+            Instrumentation=instrumentation;
             Family=family;
             Package=package??throw new ArgumentNullException(nameof(package));
             Semiconductor=semiconductor;
@@ -119,6 +122,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Lamp=lamp;
             LampBody=lampBody;
             Amplifier=amplifier;
+            if(instrumentation!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.ThreeStageInstrumentationAmplifier);
+                package.RequirePins(ThreeStageInstrumentationModel.Pins);
+            }
             if(digitalPot!=null)
             {
                 RequireFamily(AssemblyAnalogFamily.DigitalPotentiometer);
@@ -299,6 +307,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var p=AssemblyAnalogEnvelope.Inline("digital-pot-ic-body",.01,.006,.003,new[] {"A","W","B","VDD","VSS","CS","SCLK","SDI"},evidence);
                 return new AssemblyAnalogConstruction(family,p,digitalPot:DigitalPotentiometerSpecification.Educational());
             }
+            if(family==AssemblyAnalogFamily.ThreeStageInstrumentationAmplifier)
+                return new AssemblyAnalogConstruction(family,ThreeStageInstrumentationModel.EducationalPackage(),instrumentation:ThreeStageInstrumentationModel.Educational());
             if(family==AssemblyAnalogFamily.OperationalAmplifier)
             {
                 var p=AssemblyAnalogEnvelope.Inline("opamp-body",.012,.008,.004,new[] {"IN+","IN-","OUT","V+","V-"},evidence);

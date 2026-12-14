@@ -166,6 +166,11 @@ namespace Enf.OcsFFT.App.Views
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Actual rigid board seating",p=>dialog.ResultProject);
             });
             Button(settings,"Inspect every actual family / moving state / terminals…",()=>new PhysicalFamilyOperatingWindow(_project,RequireRun()) {Owner=this}.ShowDialog());
+            Button(settings,"Edit independent instrumentation stage construction…",()=> {
+                var dialog=new ProjectInstrumentationEditorWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent instrumentation construction edit",p=>dialog.ResultProject);
+            });
+            Button(settings,"Inspect actual independent instrumentation stages…",()=>new PhysicalInstrumentationWindow(RequireRun().Run) {Owner=this}.ShowDialog());
             Button(settings,"Inspect actual coupled winding field / ports…",()=>new PhysicalMutualFieldWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(settings,"Review actual bench receipts",()=>_report.Text=ProjectPhysicalBenchReadback.Describe(RequireRun()));
             Button(settings,"Explore actual finite network receipts…",()=>new PhysicalInfrastructureReceiptWindow(_project,RequireRun()) {Owner=this}.ShowDialog());

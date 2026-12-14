@@ -10,6 +10,21 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
+            if(a.Instrumentation!=null)
+            {
+                var m=a.Instrumentation;
+                double positive=initialPin("V+"),negative=initialPin("V-");
+                m.RequireRails(positive,negative);
+                m.RequireSignalInputs(initialPin("IN+"),initialPin("IN-"),positive,negative);
+                m.RequireGainPins(initialPin("RG1"),initialPin("RG2"),positive,negative);
+                m.RequireOutput(initialPin("OUT"),positive,negative);
+                InstrumentedInputs.Range(initialPin("REF"),negative,positive,"Explicit initial instrumentation REF support");
+                double initial=(positive-negative)*.5;
+                foreach(string key in new[] {ThreeStageInstrumentationModel.PlusCommand,ThreeStageInstrumentationModel.MinusCommand,ThreeStageInstrumentationModel.OutputCommand})
+                    add(key,"V",initial,0,m.Value("maximumSupply"),1,1e-8);
+                foreach(string key in new[] {ThreeStageInstrumentationModel.PlusOutput,ThreeStageInstrumentationModel.MinusOutput})
+                    add(key,"V",initial,0,m.Value("maximumSupply"),1,1e-10);
+            }
             if(a.Semiconductor!=null)
             {
                 var model=a.Semiconductor.Model;

@@ -57,7 +57,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     double storage=0,loss=0,defect=0;
                     bool identity=true;
                     string contract;
-                    if(a.Transformer!=null)
+                    if(a.Instrumentation!=null)
+                    {
+                        storage=O("terminal-capacitor-stored")-O("terminal-capacitor-previous");
+                        defect=O("terminal-capacitor-defect");
+                        loss=step*(O("stage-dissipation")+O("passive-resistor-heat")+O("idle-power")+O("input-bias-work-rate"));
+                        identity=false;
+                        contract="Independent three-stage finite-gain-port instrumentation port-work closure, explicit terminal C storage and BE defect; command poles are macro signal states, not physical energy capacitors or thermally calibrated stages";
+                    }
+                    else if(a.Transformer!=null)
                     {
                         var m=a.Transformer;
                         double Magnetic(PhysicalAssemblySnapshot sample)

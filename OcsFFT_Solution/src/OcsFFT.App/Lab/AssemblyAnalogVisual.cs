@@ -15,7 +15,8 @@ namespace Enf.OcsFFT.App.Lab
             var a=part.Analog;
             if(a==null) throw new ArgumentException("Analog physical construction required.");
             var group=new Model3DGroup();
-            if(a.Semiconductor!=null) Device(group,a.Semiconductor.Package);
+            if(a.Instrumentation!=null) group.Children.Add(InstrumentationStageVisual.Create(part,run,sample,cutaway));
+            else if(a.Semiconductor!=null) Device(group,a.Semiconductor.Package);
             else if(a.Switch!=null) Contact(group,a.Switch,sample?.Seconds??0,cutaway);
             else if(a.Transformer!=null)
             {

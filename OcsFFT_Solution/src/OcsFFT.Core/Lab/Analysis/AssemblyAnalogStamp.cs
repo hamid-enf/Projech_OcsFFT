@@ -10,7 +10,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static void Apply(AssemblyEvaluation e,AssemblyUnknownLayout l,AssemblyComponent p,AssemblyInterval t)
         {
             var a=p.Analog??throw new ArgumentException("Retained analog construction required.");
-            if(a.DigitalPot!=null) AssemblyDigitalPotAdapter.Stamp(e,p,t);
+            if(a.Instrumentation!=null) AssemblyInstrumentationStageStamp.Apply(e,l,p,t);
+            else if(a.DigitalPot!=null) AssemblyDigitalPotAdapter.Stamp(e,p,t);
             else if(a.Semiconductor!=null) Semiconductor(e,l,p,t);
             else if(a.Transformer!=null) Transformer(e,l,p,t);
             else if(a.Switch!=null) Contact(e,p,t);

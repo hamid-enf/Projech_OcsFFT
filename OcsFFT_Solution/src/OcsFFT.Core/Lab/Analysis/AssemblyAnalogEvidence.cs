@@ -54,6 +54,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 Add("physical",pin.Id+".end-z","m",pin.End.Z,"Exposed electrical endpoint on node "+p.Node(pin.Id),body.Evidence);
                 Add("physical",pin.Id+".lead-radius","m",pin.Radius,"Declared lead geometry; not a resistance inference",body.Evidence);
             }
+            if(a.Instrumentation!=null)
+            {
+                foreach(var parameter in a.Instrumentation.Inputs.Export())
+                    Parameter(parameter,ThreeStageInstrumentationModel.Rules.Single(r=>r.Key==parameter.Name).Meaning);
+                Add("model-contract","law","",null,ThreeStageInstrumentationModel.Law,body.Evidence);
+                Add("model-contract","independent-stage-contract","",null,a.Instrumentation.Describe(),body.Evidence);
+            }
             if(a.Semiconductor!=null)
             {
                 foreach(var parameter in a.Semiconductor.Model.Parameters) Parameter(parameter,"Retained constitutive coefficient; not a manufacturer min/typ/max limit");

@@ -58,6 +58,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var d=a.Semiconductor;
                 replacement=AssemblyAnalogConstruction.FromDevice(new Semiconductors.DeviceExperiment(d.Model.With(key,value,source),d.Package,d.Fixture));
             }
+            else if(a.Instrumentation!=null)
+                replacement=new AssemblyAnalogConstruction(a.Family,a.Package,instrumentation:a.Instrumentation.With(key,value,source));
             else if(a.Transformer!=null) replacement=AssemblyAnalogConstruction.FromTransformer(a.Transformer.With(key,value,source));
             else if(a.Potentiometer!=null)
                 replacement=new AssemblyAnalogConstruction(a.Family,a.Package,potentiometer:a.Potentiometer.With(key,value,source),potentiometerBody:a.PotentiometerBody);
