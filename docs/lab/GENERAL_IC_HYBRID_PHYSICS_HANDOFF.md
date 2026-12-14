@@ -103,3 +103,8 @@ Checkpoint source inspection: 40 changed/new C# files parsed with tree-sitter wi
 ## Next round
 
 The following checkpoint is documented in `PERIPHERAL_IC_PHYSICS_HANDOFF.md`: five additional educational peripheral functions with actual finite electrical paths and accepted protocol/conversion/controller state, independent audits and physical-state graphics. The earlier twelve functions retain their existing exact coefficient inventories. Original commercial evidence and owner-run validation are still pending.
+
+
+## Subsequent external power-stage source checkpoint
+
+See [SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md](SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md) for the additive round based on `591dacd`: independently wired switched reservoirs/transfer laws, editable feedback experiment, physical terminal/node overlay and source/field/thermal reports. All executable tests remain NotRun; no commercial candidate evidence was promoted and this does not complete the phase.

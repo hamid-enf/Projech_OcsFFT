@@ -14,6 +14,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var text=new StringBuilder(PeripheralIcDefinition.Scope(model.Function)+"\n");
             string N(double value) => value.ToString("G17",CultureInfo.InvariantCulture);
             foreach(string pin in model.Pins) text.AppendLine(pin+": "+PeripheralIcDefinition.Role(model,pin));
+            if(PowerTransferDefinition.IsTransfer(model.Function))
+            {
+                text.AppendLine(PowerTransferDefinition.Scope(model.Function));
+                text.AppendLine("Explicit signed power pins, leakage to VSS and pin capacitance participate in full terminal/thermal work. No hidden transformer isolation or forced voltage source exists.");
+                return text.ToString();
+            }
             switch(model.Function)
             {
                 case GeneralIcFunction.ParallelAdc8:

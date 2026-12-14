@@ -24,7 +24,9 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         ParallelDac8,
         SpiSram256,
         ExternalRampPwm,
-        HBridgeDriver
+        HBridgeDriver,
+        FloatingPowerSwitch,
+        PiecewisePowerRectifier
     }
     public sealed class GeneralIcModel
     {
@@ -102,6 +104,8 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             var analog=new List<string>();
             switch(function)
             {
+                case GeneralIcFunction.FloatingPowerSwitch:
+                case GeneralIcFunction.PiecewisePowerRectifier:
                 case GeneralIcFunction.ParallelAdc8:
                 case GeneralIcFunction.ParallelDac8:
                 case GeneralIcFunction.SpiSram256:
@@ -155,6 +159,15 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         public double V(string key) => Inputs[key];
         public double SwitchResistance(double kelvin) => V("switchOhms")*(1+V("switchAlpha")*(kelvin-V("referenceKelvin")));
         public void RequireKelvin(double value) => Range(value,V("minimumKelvin"),V("maximumKelvin"),"Actual general IC junction/ambient support");
+        public void RequirePin(string pin,double relative,double supply)
+        {
+            if(PowerTransferDefinition.IsPowerTerminal(Function,pin))
+            {
+                Range(relative,-V("powerTerminalVolts"),V("powerTerminalVolts"),"Explicit power terminal relative-to-control-reference support; not an insulation rating");
+                return;
+            }
+            RequirePin(relative,supply);
+        }
         public void RequirePin(double relative,double supply)
         {
             Range(relative,0,Math.Max(supply,0),"Actual general IC pin envelope; no ESD diode, below-ground or above-supply protection is fabricated");

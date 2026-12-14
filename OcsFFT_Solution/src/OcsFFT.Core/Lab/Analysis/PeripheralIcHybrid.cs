@@ -73,6 +73,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             int latch=(int)Read("latch");
             switch(model.Function)
             {
+                case GeneralIcFunction.FloatingPowerSwitch:
+                    latch=I("EN")?1:0;
+                    Set("latch",latch);
+                    return latch;
+                case GeneralIcFunction.PiecewisePowerRectifier:
+                    return 0;
                 case GeneralIcFunction.ParallelAdc8:
                     if(!I("RESETN"))
                     {

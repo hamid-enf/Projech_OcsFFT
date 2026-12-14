@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.App.Lab
                     Box(group,x,0,h*.07,l*(cells==1?.08:.025),w*.09,h*.05,indicator);
                 }
                 PeripheralIcVisual.Add(group,part,run,sample);
+                PowerTransferVisual.Add(group,part,run,sample);
                 foreach(var pin in state.Pins)
                     Rod(group,new Point3D(pin.Anchor.X,pin.Anchor.Y,pin.Anchor.Z),new Point3D(pin.Anchor.X*.32,0,h*.02),pin.Radius*.18,copper);
             }
@@ -46,6 +47,11 @@ namespace Enf.OcsFFT.App.Lab
                 {
                     double voltageFraction=Math.Clamp(pin.RelativeVolts.Value/state.Supply.Value,0,1);
                     indicator=ColorMaterial((byte)(65+165*voltageFraction),(byte)(113+55*voltageFraction),(byte)(191-100*voltageFraction));
+                }
+                if(pin.RelativeVolts.HasValue&&PowerTransferDefinition.IsPowerTerminal(model.Function,pin.Pin))
+                {
+                    double signed=Math.Clamp(pin.RelativeVolts.Value/model.V("powerTerminalVolts"),-1,1);
+                    indicator=signed>=0?ColorMaterial((byte)(100+145*signed),105,(byte)(140-80*signed)):ColorMaterial(85,(byte)(105-35*signed),(byte)(140-110*signed));
                 }
                 if(pin.Pin=="VSS") indicator=ColorMaterial(49,61,82);
                 if(pin.Pin=="VDD") indicator=ColorMaterial(202,93,67);

@@ -122,6 +122,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     for(int channel=0;channel<4;channel++) Branch("COM","X"+channel,IntervalEnabled&&(DrivenWord&4)!=0&&(DrivenWord&3)==channel?ohms:m.V("offOhms"),"channel.COM-X"+channel);
             }
             PeripheralIcOutputs.DacBranches(m,DrivenWord,IntervalEnabled,Branch);
+            PowerTransferBranches.Reconstruct(m,DrivenWord,IntervalEnabled,Kelvin,V,Branch);
             IdleAmps=IntervalEnabled?m.V("idleAmps"):0;
             pins["VDD"]+=IdleAmps;
             pins["VSS"]-=IdleAmps;

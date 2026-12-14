@@ -114,3 +114,8 @@ See `GENERAL_IC_HYBRID_PHYSICS_HANDOFF.md` for the next round: twelve independen
 ## Subsequent peripheral checkpoint (baseline `68828b2`)
 
 See `PERIPHERAL_IC_PHYSICS_HANDOFF.md`: five new educational actual-network functions (parallel ADC8, passive latched DAC8, volatile SPI SRAM256, external-ramp PWM controller, finite H bridge), independent conversion/bus/loading/state/timing/power/refinement diagnostics and state-linked physical graphics. New effective parameter inventories preserve the earlier twelve functions' strict records. At source checkpoint this round adds 2025 conservative useful production lines, separately from previous rounds. No build/test/CI was executed. Commercial qualification, broader converters/offline/charge pumps, references/audio and complete motor/transceiver behavior remain incomplete; do not relabel this checkpoint as all-family completion.
+
+
+## Subsequent external power-stage source checkpoint
+
+See [SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md](SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md) for the additive round based on `591dacd`: independently wired switched reservoirs/transfer laws, editable feedback experiment, physical terminal/node overlay and source/field/thermal reports. All executable tests remain NotRun; no commercial candidate evidence was promoted and this does not complete the phase.

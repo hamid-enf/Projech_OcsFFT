@@ -155,7 +155,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void NetworkReceipts()
         {
-            foreach(var function in Enum.GetValues<GeneralIcFunction>().Where(PeripheralIcDefinition.IsPeripheral))
+            foreach(var function in Enum.GetValues<GeneralIcFunction>().Where(f=>PeripheralIcDefinition.IsPeripheral(f)&&!PowerTransferDefinition.IsTransfer(f)))
             {
                 var run=PhysicalAssemblyRun.Solve(PeripheralIcRecipes.Wired(function));
                 SelfTestHost.Check(run.IsComplete,"owner-run actual peripheral recipe must complete before its result is accepted");

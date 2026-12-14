@@ -10,6 +10,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static PhysicalAssemblyDocument Wired(GeneralIcFunction function)
         {
             return function switch {
+                GeneralIcFunction.FloatingPowerSwitch=>SwitchedPowerStageRecipes.TransferExample(function),
+                GeneralIcFunction.PiecewisePowerRectifier=>SwitchedPowerStageRecipes.TransferExample(function),
                 GeneralIcFunction.ParallelAdc8=>Adc(),
                 GeneralIcFunction.ParallelDac8=>Dac(),
                 GeneralIcFunction.SpiSram256=>Sram(),

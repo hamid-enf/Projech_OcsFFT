@@ -99,3 +99,8 @@ The owner must still run compilation, WPF inspection, registered state/serializa
 - `git diff --check`: clean.
 - Against `68828b2`: **2025** new noncomment identifier-bearing production lines, or 2563 nonblank/noncomment production additions including brace-only lines. SelfTest, docs, comments, blanks and all earlier rounds are excluded. This is a conservative source-size measure, not execution or fidelity evidence.
 - `PeripheralIcTests` is registered, including state-machine, strict persistence, real network receipts, independent timing/state/conversion/DAC/SPI checks and actual loaded DAC droop. These tests and all pre-existing regressions remain **unexecuted** under the owner instruction.
+
+
+## Subsequent external power-stage source checkpoint
+
+See [SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md](SWITCHED_POWER_STAGE_SOURCE_HANDOFF.md) for the additive round based on `591dacd`: independently wired switched reservoirs/transfer laws, editable feedback experiment, physical terminal/node overlay and source/field/thermal reports. All executable tests remain NotRun; no commercial candidate evidence was promoted and this does not complete the phase.

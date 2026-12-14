@@ -66,6 +66,12 @@ namespace Enf.OcsFFT.App.Views
                 var captured=function;
                 _choices.Add(new AssemblyRecipeChoice("Finite-pin educational IC · "+function,()=>GeneralIcRecipes.Wired(captured)));
             }
+            foreach(var topology in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.SwitchedPowerTopology>())
+            {
+                var captured=topology;
+                _choices.Add(new AssemblyRecipeChoice("External discrete power stage · "+topology,()=>SwitchedPowerStageRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.SwitchedPowerStageDesign.Educational(captured))));
+            }
+            _choices.Add(new AssemblyRecipeChoice("Actual boost feedback / shunt fault / external load step",()=>ControlledBoostStageRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.PowerStageControlDesign.Educational())));
             _choices.Add(new AssemblyRecipeChoice("Independent negative adjustable linear regulator",()=>LinearPassRecipes.Wired(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Negative,true)));
             _choices.Add(new AssemblyRecipeChoice("Compliant relay pressure / thermal feedback",RelayContactRecipes.Wired));
             _choices.Add(new AssemblyRecipeChoice("Explicit optocoupler dielectric / common-mode displacement",DielectricAssemblyRecipes.OptocouplerCommonMode));
@@ -129,6 +135,12 @@ namespace Enf.OcsFFT.App.Views
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Review accepted analog operating point",()=>_report.Text=AssemblyAnalogOperatingReview.Describe(RequireRun(),Math.Max(0,_history.SelectedIndex))+"\n"+AssemblyAnalogOperatingReview.Extremes(RequireRun()));
+            Button(actions,"Design independent external power stage…",()=>
+            {
+                var editor=new PowerStageDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual switched power stage…",()=>new PowerStageInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual general IC pins / events / heat…",()=>new PhysicalGeneralIcWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Power / general IC evidence library…",()=>new IntegratedCircuitLibraryWindow {Owner=this}.ShowDialog());

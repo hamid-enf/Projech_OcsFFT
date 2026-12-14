@@ -32,7 +32,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     => witnesses.Add(new DielectricDomainWitness(name,unit,sample.Seconds,sample.HasIntervalReceipt,actual,minimum,maximum,tolerance));
                 Add("actual-supply","V",supply,0,model.V("maximumSupply"),1e-8);
                 Add("actual-junction","K",sample.State(run.Layout,part,GeneralIcModel.Junction),model.V("minimumKelvin"),model.V("maximumKelvin"),1e-7);
-                foreach(string pin in model.Pins.Where(p=>p!="VDD"&&p!="VSS")) Add("pin-envelope."+pin,"V",V(pin),0,Math.Max(0,supply),1e-8);
+                foreach(string pin in model.Pins.Where(p=>p!="VDD"&&p!="VSS"))
+                {
+                    bool power=PowerTransferDefinition.IsPowerTerminal(model.Function,pin);
+                    Add("pin-envelope."+pin,"V",V(pin),power?-model.V("powerTerminalVolts"):0,power?model.V("powerTerminalVolts"):Math.Max(0,supply),1e-8);
+                }
                 if(index==0) continue;
                 var receipt=new GeneralIcInterval(run,component,index);
                 largestStep=Math.Max(largestStep,receipt.Step);
@@ -42,10 +46,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 foreach(var pin in receipt.ActualPinCurrents) Add("actual-pin-current."+pin.Key,"A",pin.Value,-model.V("maximumPinAmps"),model.V("maximumPinAmps"),1e-12);
                 foreach(var branch in receipt.Branches)
                 {
-                    double maximumVoltage=2*model.V("maximumSupply");
+                    double maximumVoltage=2*(PowerTransferDefinition.IsTransfer(model.Function)?Math.Max(model.V("powerTerminalVolts"),model.V("maximumSupply")):model.V("maximumSupply"));
                     Add("passive-branch-heat."+branch.Name,"W",branch.Watts,0,maximumVoltage*maximumVoltage/branch.Ohms,1e-15);
                 }
-                double maxField=model.Pins.Count*.5*model.V("pinCapacitance")*model.V("maximumSupply")*model.V("maximumSupply");
+                double fieldVoltage=PowerTransferDefinition.IsTransfer(model.Function)?Math.Max(model.V("powerTerminalVolts"),model.V("maximumSupply")):model.V("maximumSupply");
+                double maxField=model.Pins.Count*.5*model.V("pinCapacitance")*fieldVoltage*fieldVoltage;
                 Add("pin-capacitor-method-defect","J",receipt.PinCapacitorDefect,0,4*maxField,1e-24);
                 if(receipt.IntervalEnabled&&model.Function==GeneralIcFunction.OpenDrainComparator)
                     foreach(string pin in new[] {"INP","INN"}) Add("comparator-common-mode."+pin,"V",V(pin),model.V("commonModeLow"),supply-model.V("commonModeHigh"),1e-8);

@@ -17,11 +17,13 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
                 ||function==GeneralIcFunction.ParallelDac8
                 ||function==GeneralIcFunction.SpiSram256
                 ||function==GeneralIcFunction.ExternalRampPwm
-                ||function==GeneralIcFunction.HBridgeDriver;
+                ||function==GeneralIcFunction.HBridgeDriver
+                ||PowerTransferDefinition.IsTransfer(function);
         }
         public static IReadOnlyList<InstrumentedRule> Rules(GeneralIcFunction function)
         {
             var values=new List<InstrumentedRule>();
+            if(PowerTransferDefinition.IsTransfer(function)) values.AddRange(PowerTransferDefinition.Rules(function));
             if(function==GeneralIcFunction.ParallelAdc8)
             {
                 values.Add(Rule("conversionSeconds","s",1e-9,1,12e-6,"Accepted start-to-conversion completion latency; no continuous SAR switching waveform is claimed"));
@@ -58,6 +60,10 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         {
             switch(function)
             {
+                case GeneralIcFunction.FloatingPowerSwitch:
+                case GeneralIcFunction.PiecewisePowerRectifier:
+                    PowerTransferDefinition.Pins(function,inputs,analog);
+                    break;
                 case GeneralIcFunction.ParallelAdc8:
                     inputs.AddRange(new[] {"START","OEN","RESETN"});
                     analog.AddRange(new[] {"AIN","VREF"});
@@ -126,6 +132,12 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             if(model.V("offOhms")<=Math.Max(model.V("outputHighOhms"),model.V("outputLowOhms")))
                 throw new ArgumentException("Peripheral disabled paths must have greater resistance than either explicitly active output path.");
             double initial=model.V("initialOutputWord");
+            if(model.Function==GeneralIcFunction.FloatingPowerSwitch&&initial>1||model.Function==GeneralIcFunction.PiecewisePowerRectifier&&initial!=0)
+                throw new ArgumentException("Explicit transfer-switch initial state is one bit; passive rectifier has no invented output word.");
+            if(model.Function==GeneralIcFunction.FloatingPowerSwitch)
+                foreach(double kelvin in new[] {model.V("minimumKelvin"),model.V("maximumKelvin")})
+                    if(model.V("offOhms")<=PowerTransferDefinition.Resistance(model,kelvin))
+                        throw new ArgumentException("Power-switch off resistance must exceed its active R(T) throughout retained thermal support.");
             if(model.Function==GeneralIcFunction.ExternalRampPwm&&initial>1)
                 throw new ArgumentException("PWM initial storage is one comparator bit; initial fault is separately reset.");
             if(model.Function==GeneralIcFunction.HBridgeDriver&&initial>3)
@@ -151,6 +163,7 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         }
         public static string Role(GeneralIcModel model,string pin)
         {
+            if(PowerTransferDefinition.IsPowerTerminal(model.Function,pin)) return "Actual signed through-power terminal, with explicitly retained leakage and capacitance to VSS; not an isolated ideal switch";
             if(pin=="VDD") return "Actual positive operating supply; finite idle current";
             if(pin=="VSS") return "Actual supply and logic reference";
             if(model.Function==GeneralIcFunction.ParallelDac8&&pin=="OUT")
@@ -165,6 +178,7 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         }
         public static string Scope(GeneralIcFunction function)
         {
+            if(PowerTransferDefinition.IsTransfer(function)) return PowerTransferDefinition.Scope(function);
             return function switch {
                 GeneralIcFunction.ParallelAdc8=>"Educational eight-bit parallel unipolar converter. Samples the accepted START aperture; conversion latency and delayed finite digital outputs are explicit. No calibrated acquisition charge, SAR charge redistribution, INL/DNL, noise or commercial pinout.",
                 GeneralIcFunction.ParallelDac8=>"Educational latched eight-branch resistor DAC. Actual VREF supplies output power through code-selected finite resistors. Output loading and external filtering are solved, not hidden behind a forced ideal voltage. No buffer or commercial DAC accuracy is implied.",

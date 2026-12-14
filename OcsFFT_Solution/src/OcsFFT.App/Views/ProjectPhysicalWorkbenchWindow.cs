@@ -114,6 +114,7 @@ namespace Enf.OcsFFT.App.Views
             _initial.Height=205;
             settings.Children.Add(_initial);
             Button(settings,"Retain settings in the main document",RetainSettings);
+            Button(settings,"Inspect actual switched power stage…",()=>new PowerStageInspectorWindow(RequireRun().Run,_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(settings,"Inspect actual general IC pins / events / heat…",()=>new PhysicalGeneralIcWindow(RequireRun().Run,_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(settings,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun().Run) {Owner=this}.ShowDialog());
             Button(settings,"Power / general IC evidence library…",()=>new IntegratedCircuitLibraryWindow {Owner=this}.ShowDialog());

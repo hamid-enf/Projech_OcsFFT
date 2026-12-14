@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(model==null) return;
             double supply=initialPin("VDD")-initialPin("VSS");
             InstrumentedInputs.Range(supply,0,model.V("maximumSupply"),"Initial actual general IC supply");
-            foreach(string pin in model.Pins.Where(p=>p!="VSS"&&p!="VDD")) model.RequirePin(initialPin(pin)-initialPin("VSS"),supply);
+            foreach(string pin in model.Pins.Where(p=>p!="VSS"&&p!="VDD")) model.RequirePin(pin,initialPin(pin)-initialPin("VSS"),supply);
             model.RequireKelvin(part.Environment.Before);
             model.RequireKelvin(part.Environment.During);
             if(part.Environment.Timeline!=null) foreach(var edge in part.Environment.Timeline.Edges) model.RequireKelvin(edge.ValueAfter);
@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Resistance("COM","X"+channel,enabled&&(word&4)!=0&&(word&3)==channel?resistance:model.V("offOhms"),"channel.COM-X"+channel);
             }
             PeripheralIcOutputs.DacBranches(model,word,enabled,Resistance);
+            PowerTransferBranches.Stamp(model,word,enabled,kelvin,V,Resistance);
             int ambiguities=0;
             foreach(string pin in model.DigitalInputs)
             {
@@ -124,7 +125,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 InstrumentedInputs.Range(supply,0,model.V("maximumSupply"),"Actual general IC supply");
                 model.RequireKelvin(kelvin);
-                foreach(string pin in model.Pins.Where(p=>p!="VSS"&&p!="VDD")) model.RequirePin(V(pin),supply);
+                foreach(string pin in model.Pins.Where(p=>p!="VSS"&&p!="VDD")) model.RequirePin(pin,V(pin),supply);
                 foreach(string pin in model.Pins)
                     if(Math.Abs(e.Currents[part.Id+":"+pin])>model.V("maximumPinAmps")) throw new InvalidOperationException("Actual general IC pin conduction/displacement current exceeds retained support; no ESD protection, clamp or damage law is invented.");
                 if(enabled&&model.Function==GeneralIcFunction.OpenDrainComparator)

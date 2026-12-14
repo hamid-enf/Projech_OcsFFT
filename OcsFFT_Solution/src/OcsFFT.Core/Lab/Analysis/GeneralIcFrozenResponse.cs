@@ -62,6 +62,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 int a=Pin(branch.From),b=Pin(branch.To);
                 double g=1/branch.Ohms;
+                bool powerDerivative=PowerTransferBranches.LocalDerivatives(model,point,branch,out double powerG,out double powerTemperature);
+                if(powerDerivative) g=powerG;
                 if(a>=0) y[a,a]+=g;
                 if(b>=0) y[b,b]+=g;
                 if(a>=0&&b>=0) {y[a,b]-=g;y[b,a]-=g;}
@@ -72,10 +74,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     double factor=1+model.V("switchAlpha")*(point.Kelvin-model.V("referenceKelvin"));
                     dg= -model.V("switchAlpha")/(model.V("switchOhms")*factor*factor);
                 }
-                double dCurrent=dg*branch.Voltage;
-                if(a>=0) {temperatureCurrent[a]+=dCurrent;heatVoltage[a]+=2*g*branch.Voltage;}
-                if(b>=0) {temperatureCurrent[b]-=dCurrent;heatVoltage[b]-=2*g*branch.Voltage;}
-                heatTemperature+=dg*branch.Voltage*branch.Voltage;
+                double dCurrent=powerDerivative?powerTemperature:dg*branch.Voltage;
+                double heatSlope=powerDerivative?branch.Amps+g*branch.Voltage:2*g*branch.Voltage;
+                if(a>=0) {temperatureCurrent[a]+=dCurrent;heatVoltage[a]+=heatSlope;}
+                if(b>=0) {temperatureCurrent[b]-=dCurrent;heatVoltage[b]-=heatSlope;}
+                heatTemperature+=powerDerivative?branch.Voltage*dCurrent:dg*branch.Voltage*branch.Voltage;
             }
             heatVoltage[Pin("VDD")]+=point.IdleAmps;
             Complex s=new Complex(0,2*Math.PI*hertz);
