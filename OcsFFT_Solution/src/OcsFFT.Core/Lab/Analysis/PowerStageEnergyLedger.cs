@@ -60,6 +60,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
                 return;
             }
+            if(part.Analog?.OpticalCoupler!=null)
+            {
+                var receipt=new OpticalCouplerInterval(run,part.Id,index);
+                FieldIncrement=receipt.FieldIncrement+receipt.OpticalIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork+receipt.Step*receipt.Escaped;
+                MethodDefect=receipt.FieldDefect;
+                return;
+            }
             if(part.Analog?.DifferentialLink!=null)
             {
                 var receipt=new DifferentialLinkInterval(run,part.Id,index);

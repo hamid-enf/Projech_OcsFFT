@@ -15,7 +15,8 @@ namespace Enf.OcsFFT.App.Lab
             var a=part.Analog;
             if(a==null) throw new ArgumentException("Analog physical construction required.");
             var group=new Model3DGroup();
-            if(a.DifferentialLink!=null) group.Children.Add(DifferentialLinkVisual.Create(part,run,sample,cutaway));
+            if(a.OpticalCoupler!=null) group.Children.Add(OpticalCouplerVisual.Create(part,run,sample,cutaway));
+            else if(a.DifferentialLink!=null) group.Children.Add(DifferentialLinkVisual.Create(part,run,sample,cutaway));
             else if(a.ChargePump!=null) group.Children.Add(ChargePumpVisual.Create(part,run,sample,cutaway));
             else if(a.Motor!=null) group.Children.Add(BrushMotorVisual.Create(part,run,sample,cutaway));
             else if(a.GeneralIc!=null) group.Children.Add(GeneralIcVisual.Create(part,run,sample,cutaway));

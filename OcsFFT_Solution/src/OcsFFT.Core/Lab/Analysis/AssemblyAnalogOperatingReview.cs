@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 text.Append(p.Id).Append(" / ").AppendLine(p.FamilyName);
                 foreach(string pin in p.PinIds)
                     text.Append("  ").Append(pin).Append(" → ").Append(p.Node(pin)).Append(" : ").Append(N(Pin(pin))).Append(" V; into device ").Append(N(sample.TerminalCurrents[p.Id+":"+pin])).AppendLine(" A");
+                if(a.OpticalCoupler!=null) text.AppendLine(new OpticalCouplerInterval(run,p.Id,sampleIndex).Describe());
                 if(a.DifferentialLink!=null) text.AppendLine(new DifferentialLinkInterval(run,p.Id,sampleIndex).Describe());
                 if(a.ChargePump!=null) text.AppendLine(new ChargePumpInterval(run,p.Id,sampleIndex).Describe());
                 if(a.Motor!=null) text.AppendLine(new BrushMotorInterval(run,p.Id,sampleIndex).Describe());

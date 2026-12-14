@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
+            if(a.OpticalCoupler!=null) AssemblyOpticalCouplerStamp.Register(part,add,initialPin);
             if(a.DifferentialLink!=null) AssemblyDifferentialLinkStamp.Register(part,add,initialPin);
             if(a.ChargePump!=null) AssemblyChargePumpStamp.Register(part,add,initialPin);
             if(a.Motor!=null) AssemblyBrushMotorStamp.Register(part,add);
@@ -52,6 +53,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components.Where(p=>p.Analog!=null))
             {
                 var a=part.Analog;
+                if(a.OpticalCoupler!=null)
+                {
+                    a.OpticalCoupler.RequireKelvin(part.Environment.Before);
+                    a.OpticalCoupler.RequireKelvin(part.Environment.During);
+                    if(part.Environment.Timeline!=null)
+                        foreach(var edge in part.Environment.Timeline.Edges) a.OpticalCoupler.RequireKelvin(edge.ValueAfter);
+                }
                 if(a.DifferentialLink!=null)
                 {
                     var m=a.DifferentialLink;

@@ -48,6 +48,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.ChargePump!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.ChargePump.V("maximumStep"));
             foreach(var part in document.Components)
                 if(part.Analog?.DifferentialLink!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.DifferentialLink.V("maximumStep"));
+            foreach(var part in document.Components)
+                if(part.Analog?.OpticalCoupler!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.OpticalCoupler.V("maximumStep"));
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();

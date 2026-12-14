@@ -54,6 +54,11 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(scroll,Dock.Right);
             root.Children.Add(scroll);
             Label(controls,"Actual component",_component);
+            Add(controls,"Edit selected independent optical coupler/package…",()=>
+            {
+                var editor=new OpticalCouplerEditorWindow(_session.Current,Id()) {Owner=this};
+                if(editor.ShowDialog()==true) Change(()=>_session.Adopt(editor.Result));
+            });
             Add(controls,"Edit selected independent differential link/package…",()=>
             {
                 var editor=new DifferentialLinkEditorWindow(_session.Current,Id()) {Owner=this};

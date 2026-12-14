@@ -61,6 +61,12 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
+            foreach(var experiment in Enum.GetValues<OpticalCouplerExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Two-die optical coupler · "+experiment,()=>OpticalCouplerRecipes.Create(OpticalCouplerDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<DifferentialBusExperiment>())
             {
                 var captured=experiment;
@@ -194,6 +200,22 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new ChargePumpEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design actual shared-energy optical cascade…",()=>
+            {
+                var editor=new OpticalCouplerCascadeWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Design independent two-die optical coupling…",()=>
+            {
+                var editor=new OpticalCouplerDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual optical coupler / independent package…",()=>
+            {
+                var editor=new OpticalCouplerEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual optical / two-die energy…",()=>new OpticalCouplerInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Edit independent differential link / package…",()=>
             {
                 var editor=new DifferentialLinkEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};

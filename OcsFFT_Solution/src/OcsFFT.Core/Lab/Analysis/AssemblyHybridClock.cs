@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.OpticalCoupler!=null) step=Math.Min(step,part.Analog.OpticalCoupler.V("maximumStep"));
                 if(part.Analog?.DifferentialLink!=null)
                 {
                     step=Math.Min(step,part.Analog.DifferentialLink.V("maximumStep"));

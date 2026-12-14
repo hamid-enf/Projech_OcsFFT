@@ -96,7 +96,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public void Ambient(string id,double kelvin,string attribution)
         {
             var part=Require(id);
-            if(part.Analog?.DifferentialLink!=null) part.Analog.DifferentialLink.RequireKelvin(kelvin);
+            if(part.Analog?.OpticalCoupler!=null) part.Analog.OpticalCoupler.RequireKelvin(kelvin);
+            else if(part.Analog?.DifferentialLink!=null) part.Analog.DifferentialLink.RequireKelvin(kelvin);
             else if(part.Analog?.ChargePump!=null) part.Analog.ChargePump.RequireKelvin(kelvin);
             else if(part.Analog?.GeneralIc!=null) part.Analog.GeneralIc.RequireKelvin(kelvin);
             else if(part.Analog?.LinearPass!=null) part.Analog.LinearPass.RequireKelvin(kelvin);
@@ -167,7 +168,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var next=new AssemblyAnalogEnvelope(package.Id,package.Length,package.Width,package.Height,package.BodyMaterial,package.LeadMaterial,
                 Evidence(attribution),package.Pins.Select(p=>p.Id==pin?lead:p));
             AssemblyAnalogConstruction construction;
-            if(original.DifferentialLink!=null) construction=new AssemblyAnalogConstruction(original.Family,next,differentialLink:original.DifferentialLink);
+            if(original.OpticalCoupler!=null) construction=new AssemblyAnalogConstruction(original.Family,next,opticalCoupler:original.OpticalCoupler);
+            else if(original.DifferentialLink!=null) construction=new AssemblyAnalogConstruction(original.Family,next,differentialLink:original.DifferentialLink);
             else if(original.ChargePump!=null) construction=new AssemblyAnalogConstruction(original.Family,next,chargePump:original.ChargePump);
             else if(original.GeneralIc!=null) construction=new AssemblyAnalogConstruction(original.Family,next,generalIc:original.GeneralIc);
             else if(original.Amplifier!=null) construction=new AssemblyAnalogConstruction(original.Family,next,amplifier:original.Amplifier);

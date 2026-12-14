@@ -134,6 +134,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.OpticalCoupler!=null)
+                    {
+                        var optical=new OpticalCouplerInterval(run,part.Id,index);
+                        Observe(part.Id+" optical pin reconstruction","A",optical.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" optical LED current law","A",optical.CurrentLawResidual,b.Seconds);
+                        Observe(part.Id+" optical electrical work","J",optical.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" optical transport work","J",optical.OpticalClosure,b.Seconds);
+                        Observe(part.Id+" optical LED thermal work","J",optical.LedThermalClosure,b.Seconds);
+                        Observe(part.Id+" optical detector thermal work","J",optical.DetectorThermalClosure,b.Seconds);
+                        Observe(part.Id+" optical combined work","J",optical.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.DifferentialLink!=null)
                     {
                         var link=new DifferentialLinkInterval(run,part.Id,index);

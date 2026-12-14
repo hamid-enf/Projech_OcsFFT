@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.OpticalCoupler!=null)
+            {
+                foreach(var value in a.OpticalCoupler.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","two-die-optical-coupler","",null,a.OpticalCoupler.Describe(),a.Package.Evidence);
+            }
             if(a.DifferentialLink!=null)
             {
                 foreach(var value in a.DifferentialLink.Inputs.Export())
