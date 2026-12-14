@@ -134,6 +134,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.DifferentialLink!=null)
+                    {
+                        var link=new DifferentialLinkInterval(run,part.Id,index);
+                        Observe(part.Id+" link current reconstruction","A",link.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" link weight law","1",link.WeightResidual,b.Seconds);
+                        Observe(part.Id+" link electrical work","J",link.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" link thermal work","J",link.ThermalClosure,b.Seconds);
+                        Observe(part.Id+" link combined work","J",link.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.ChargePump!=null)
                     {
                         var pump=new ChargePumpInterval(run,part.Id,index);

@@ -46,6 +46,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.Motor!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Motor.Model.V("maximumStep"));
             foreach(var part in document.Components)
                 if(part.Analog?.ChargePump!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.ChargePump.V("maximumStep"));
+            foreach(var part in document.Components)
+                if(part.Analog?.DifferentialLink!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.DifferentialLink.V("maximumStep"));
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();
@@ -63,6 +65,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
             foreach(var part in document.Components)
                 if(part.Analog?.GeneralIc!=null) GeneralIcHybrid.Initialize(part.Analog.GeneralIc,part.Id,pin=>_layout.Pin(_previous,part,pin)-_layout.Pin(_previous,part,"VSS"),initial);
+            foreach(var part in document.Components)
+                if(part.Analog?.DifferentialLink!=null) DifferentialLinkHybrid.Initialize(part.Analog.DifferentialLink,part.Id,initial);
             _memory=new AssemblyMemory(initial);
             _samples.Add(new PhysicalAssemblySnapshot(_layout,0,_previous,_memory,null,0));
             _state=PhysicalAssemblySessionState.Ready;

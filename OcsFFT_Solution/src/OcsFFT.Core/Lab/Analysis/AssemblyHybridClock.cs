@@ -42,6 +42,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.DifferentialLink!=null)
+                {
+                    step=Math.Min(step,part.Analog.DifferentialLink.V("maximumStep"));
+                    var due=DifferentialLinkHybrid.NextEvent(memory,part.Id,time);
+                    if(due.HasValue) edges.Add(due.Value);
+                }
                 if(part.Analog?.ChargePump!=null)
                 {
                     step=Math.Min(step,part.Analog.ChargePump.V("maximumStep"));
@@ -94,6 +100,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 {
                     double Relative(string pin) => layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS");
                     GeneralIcHybrid.Commit(part.Analog.GeneralIc,part.Id,interval.End,Relative,State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel.Junction),next);
+                }
+                if(part.Analog?.DifferentialLink!=null)
+                {
+                    double Relative(string pin) => layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS");
+                    DifferentialLinkHybrid.Commit(part.Analog.DifferentialLink,part.Id,interval.End,Relative,
+                        State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel.Temperature),next);
                 }
                 if(part.Analog?.ChargePump!=null)
                 {

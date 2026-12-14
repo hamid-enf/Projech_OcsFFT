@@ -583,6 +583,8 @@ namespace Enf.OcsFFT.Core
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);
             RunCase("actual retained reciprocal motor interval work history and refinement", BrushMotorTests.RetainedTrajectory);
+            RunCase("differential link independent model bus topology geometry and inertial construction", DifferentialLinkTests.Construction);
+            RunCase("actual retained differential bus all-pin work decisions thermal and shared timing", DifferentialLinkTests.RetainedTrajectory);
             RunCase("autonomous charge pump independent model external field geometry cascade and hybrid construction", ChargePumpTests.Construction);
             RunCase("actual retained autonomous pump charge work thermal clock and refinement", ChargePumpTests.RetainedTrajectory);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);

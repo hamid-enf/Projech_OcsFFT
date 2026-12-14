@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     int winding=int.Parse(pin.Id.Substring(1,1),System.Globalization.CultureInfo.InvariantCulture)-1;
                     meaning="Winding "+(winding+1)+(pin.Id.EndsWith("D",StringComparison.Ordinal)?" declared dot endpoint":" declared end endpoint")+"; dot sign "+a.Transformer.Dot(winding);
                 }
+                if(a.DifferentialLink!=null) meaning="Fixed educational differential link "+pin.Id+" terminal; A/B use actual shared graph nodes, REN is active low, RO is a finite loaded output; no commercial pin numbering inferred";
                 if(a.ChargePump!=null) meaning="Fixed educational autonomous pump "+pin.Id+" electrical pin; CP/CN require external flying field, OUT is not a forced nominal rail; no commercial numbered pinout inferred";
                 if(a.Motor!=null) meaning="Fixed "+pin.Id+" armature terminal; rotating shaft is a separate mechanical state, not an electrical pin or forced-speed command";
                 if(a.Potentiometer!=null) meaning=pin.Id=="W"?"External wiper through separate finite contact resistance":"External resistive track end; no automatic wiper strap";

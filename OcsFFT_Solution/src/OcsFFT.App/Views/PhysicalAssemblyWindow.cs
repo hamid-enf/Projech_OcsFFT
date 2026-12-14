@@ -61,6 +61,11 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            foreach(var experiment in Enum.GetValues<DifferentialBusExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Differential shared bus · "+experiment,()=>DifferentialBusRecipes.Create(DifferentialBusDesign.Educational(captured))));
+            }
             foreach(var mode in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpMode>())
                 foreach(var experiment in Enum.GetValues<ChargePumpExperiment>())
                 {
@@ -187,6 +192,17 @@ namespace Enf.OcsFFT.App.Views
             Button(actions,"Edit actual autonomous pump / fixed package…",()=>
             {
                 var editor=new ChargePumpEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit independent differential link / package…",()=>
+            {
+                var editor=new DifferentialLinkEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual differential bus / contention…",()=>new DifferentialBusInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design independent differential bus…",()=>
+            {
+                var editor=new DifferentialBusDesignerWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Inspect actual autonomous pump / charge transfer…",()=>new ChargePumpInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());

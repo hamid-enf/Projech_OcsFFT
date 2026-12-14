@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.DifferentialLink!=null)
+            {
+                foreach(var value in a.DifferentialLink.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","differential-link","",null,a.DifferentialLink.Describe(),a.Package.Evidence);
+            }
             if(a.ChargePump!=null)
             {
                 foreach(var value in a.ChargePump.Inputs.Export())
