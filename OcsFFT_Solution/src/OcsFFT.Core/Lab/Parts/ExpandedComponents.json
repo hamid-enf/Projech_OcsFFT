@@ -1,0 +1,4880 @@
+{
+  "schemaVersion": 1,
+  "types": [
+    {
+      "id": "passivecomponents.existing-discrete",
+      "family": "PassiveComponents",
+      "title": "Passive components / existing discrete",
+      "priority": 4,
+      "requiredQuantities": [
+        "primary-value",
+        "tolerance",
+        "frequency-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "switches.push-button-no",
+      "family": "Switches",
+      "title": "Switches / push button no",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.push-button-nc",
+      "family": "Switches",
+      "title": "Switches / push button nc",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.latching-push-button",
+      "family": "Switches",
+      "title": "Switches / latching push button",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.illuminated-push-button",
+      "family": "Switches",
+      "title": "Switches / illuminated push button",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.emergency-stop",
+      "family": "Switches",
+      "title": "Switches / emergency stop",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.tactile",
+      "family": "Switches",
+      "title": "Switches / tactile",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.metal-panel-push-button",
+      "family": "Switches",
+      "title": "Switches / metal panel push button",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.toggle-spst",
+      "family": "Switches",
+      "title": "Switches / toggle spst",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.toggle-spdt",
+      "family": "Switches",
+      "title": "Switches / toggle spdt",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.toggle-dpst",
+      "family": "Switches",
+      "title": "Switches / toggle dpst",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.toggle-dpdt",
+      "family": "Switches",
+      "title": "Switches / toggle dpdt",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.toggle-centre-off",
+      "family": "Switches",
+      "title": "Switches / toggle centre off",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.momentary-toggle",
+      "family": "Switches",
+      "title": "Switches / momentary toggle",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.rocker-spst",
+      "family": "Switches",
+      "title": "Switches / rocker spst",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.rocker-spdt",
+      "family": "Switches",
+      "title": "Switches / rocker spdt",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.illuminated-rocker",
+      "family": "Switches",
+      "title": "Switches / illuminated rocker",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.double-pole-rocker",
+      "family": "Switches",
+      "title": "Switches / double pole rocker",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.slide-spdt",
+      "family": "Switches",
+      "title": "Switches / slide spdt",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.slide-dpdt",
+      "family": "Switches",
+      "title": "Switches / slide dpdt",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.smt-slide",
+      "family": "Switches",
+      "title": "Switches / smt slide",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.through-hole-slide",
+      "family": "Switches",
+      "title": "Switches / through hole slide",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.rotary-single-pole",
+      "family": "Switches",
+      "title": "Switches / rotary single pole",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.rotary-multi-pole",
+      "family": "Switches",
+      "title": "Switches / rotary multi pole",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.rotary-multi-position",
+      "family": "Switches",
+      "title": "Switches / rotary multi position",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.wafer-rotary",
+      "family": "Switches",
+      "title": "Switches / wafer rotary",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.instrument-selector",
+      "family": "Switches",
+      "title": "Switches / instrument selector",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.micro-pin-plunger",
+      "family": "Switches",
+      "title": "Switches / micro pin plunger",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.micro-hinge-lever",
+      "family": "Switches",
+      "title": "Switches / micro hinge lever",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.micro-roller-lever",
+      "family": "Switches",
+      "title": "Switches / micro roller lever",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.micro-simulated-roller",
+      "family": "Switches",
+      "title": "Switches / micro simulated roller",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.micro-snap-action",
+      "family": "Switches",
+      "title": "Switches / micro snap action",
+      "priority": 1,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.dip-piano",
+      "family": "Switches",
+      "title": "Switches / dip piano",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.dip-slide",
+      "family": "Switches",
+      "title": "Switches / dip slide",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.dip-rotary",
+      "family": "Switches",
+      "title": "Switches / dip rotary",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.dip-smt",
+      "family": "Switches",
+      "title": "Switches / dip smt",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.dip-through-hole",
+      "family": "Switches",
+      "title": "Switches / dip through hole",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.reed-no",
+      "family": "Switches",
+      "title": "Switches / reed no",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.reed-nc",
+      "family": "Switches",
+      "title": "Switches / reed nc",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.reed-changeover",
+      "family": "Switches",
+      "title": "Switches / reed changeover",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.glass-reed",
+      "family": "Switches",
+      "title": "Switches / glass reed",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.limit-roller",
+      "family": "Switches",
+      "title": "Switches / limit roller",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.limit-plunger",
+      "family": "Switches",
+      "title": "Switches / limit plunger",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.limit-adjustable-lever",
+      "family": "Switches",
+      "title": "Switches / limit adjustable lever",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "switches.limit-rotary",
+      "family": "Switches",
+      "title": "Switches / limit rotary",
+      "priority": 3,
+      "requiredQuantities": [
+        "contact-configuration",
+        "contact-resistance",
+        "insulation-resistance",
+        "rated-voltage-ac",
+        "rated-voltage-dc",
+        "rated-current",
+        "bounce-time",
+        "operating-force",
+        "travel",
+        "mechanical-life",
+        "electrical-life"
+      ],
+      "requiredBehavior": "Actuator motion, contact state, bounce/delay, wear and inductive-load arc require explicit independent mechanics/contact/history models."
+    },
+    {
+      "id": "bjt.npn-small-signal",
+      "family": "Bjt",
+      "title": "BJT / npn small signal",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.pnp-small-signal",
+      "family": "Bjt",
+      "title": "BJT / pnp small signal",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.npn-medium-power",
+      "family": "Bjt",
+      "title": "BJT / npn medium power",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.pnp-medium-power",
+      "family": "Bjt",
+      "title": "BJT / pnp medium power",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.npn-power",
+      "family": "Bjt",
+      "title": "BJT / npn power",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.pnp-power",
+      "family": "Bjt",
+      "title": "BJT / pnp power",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.npn-darlington",
+      "family": "Bjt",
+      "title": "BJT / npn darlington",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.pnp-darlington",
+      "family": "Bjt",
+      "title": "BJT / pnp darlington",
+      "priority": 1,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.rf-npn",
+      "family": "Bjt",
+      "title": "BJT / rf npn",
+      "priority": 4,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.rf-pnp",
+      "family": "Bjt",
+      "title": "BJT / rf pnp",
+      "priority": 4,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.rf-low-noise",
+      "family": "Bjt",
+      "title": "BJT / rf low noise",
+      "priority": 4,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "bjt.rf-high-gain",
+      "family": "Bjt",
+      "title": "BJT / rf high gain",
+      "priority": 4,
+      "requiredQuantities": [
+        "vceo",
+        "vcbo",
+        "vebo",
+        "ic-max",
+        "ib-max",
+        "pd",
+        "hfe",
+        "vbe",
+        "vcesat",
+        "ft",
+        "input-capacitance",
+        "output-capacitance",
+        "reverse-transfer-capacitance",
+        "soa",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Cutoff, forward/reverse active and saturation need a registered three-terminal constitutive law; table gain is not a complete transistor model. Temperature/thermal overload require separate models."
+    },
+    {
+      "id": "mosfet.n-enhancement-small-signal",
+      "family": "Mosfet",
+      "title": "MOSFET / n enhancement small signal",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.n-enhancement-logic-level",
+      "family": "Mosfet",
+      "title": "MOSFET / n enhancement logic level",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.n-enhancement-power",
+      "family": "Mosfet",
+      "title": "MOSFET / n enhancement power",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.n-enhancement-low-rds",
+      "family": "Mosfet",
+      "title": "MOSFET / n enhancement low rds",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.n-enhancement-high-current",
+      "family": "Mosfet",
+      "title": "MOSFET / n enhancement high current",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.p-enhancement",
+      "family": "Mosfet",
+      "title": "MOSFET / p enhancement",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.n-depletion",
+      "family": "Mosfet",
+      "title": "MOSFET / n depletion",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.p-depletion",
+      "family": "Mosfet",
+      "title": "MOSFET / p depletion",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.superjunction",
+      "family": "Mosfet",
+      "title": "MOSFET / superjunction",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.high-voltage-n",
+      "family": "Mosfet",
+      "title": "MOSFET / high voltage n",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.high-voltage-switching",
+      "family": "Mosfet",
+      "title": "MOSFET / high voltage switching",
+      "priority": 1,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.rf-power",
+      "family": "Mosfet",
+      "title": "MOSFET / rf power",
+      "priority": 4,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.ldmos",
+      "family": "Mosfet",
+      "title": "MOSFET / ldmos",
+      "priority": 4,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "mosfet.high-frequency",
+      "family": "Mosfet",
+      "title": "MOSFET / high frequency",
+      "priority": 4,
+      "requiredQuantities": [
+        "vds-max",
+        "vgs-max",
+        "vgs-threshold",
+        "id-continuous",
+        "id-pulsed",
+        "rds-on",
+        "qg",
+        "qgd",
+        "ciss",
+        "coss",
+        "crss",
+        "soa",
+        "avalanche-energy",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Gate-controlled channel, body diode, charge-conserving capacitances, switching loss, SOA and avalanche require explicit solver support."
+    },
+    {
+      "id": "igbt.general-purpose",
+      "family": "Igbt",
+      "title": "IGBT / general purpose",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.high-speed",
+      "family": "Igbt",
+      "title": "IGBT / high speed",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.field-stop",
+      "family": "Igbt",
+      "title": "IGBT / field stop",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.trench-gate",
+      "family": "Igbt",
+      "title": "IGBT / trench gate",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.copack-diode",
+      "family": "Igbt",
+      "title": "IGBT / copack diode",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.copack-soft-recovery",
+      "family": "Igbt",
+      "title": "IGBT / copack soft recovery",
+      "priority": 1,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.half-bridge-module",
+      "family": "Igbt",
+      "title": "IGBT / half bridge module",
+      "priority": 4,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.full-bridge-module",
+      "family": "Igbt",
+      "title": "IGBT / full bridge module",
+      "priority": 4,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.three-phase-module",
+      "family": "Igbt",
+      "title": "IGBT / three phase module",
+      "priority": 4,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.six-pack-module",
+      "family": "Igbt",
+      "title": "IGBT / six pack module",
+      "priority": 4,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "igbt.dual-module",
+      "family": "Igbt",
+      "title": "IGBT / dual module",
+      "priority": 4,
+      "requiredQuantities": [
+        "vces",
+        "ic",
+        "ic-pulsed",
+        "vge-max",
+        "vge-threshold",
+        "vcesat",
+        "qg",
+        "eon",
+        "eoff",
+        "tail-current",
+        "short-circuit-time",
+        "rtheta-ja",
+        "tj"
+      ],
+      "requiredBehavior": "Independent IGBT behavior including tail charge, blocking, co-pack diode and short-circuit thermal behavior; never aliased to MOSFET."
+    },
+    {
+      "id": "transformers.laminated-ei",
+      "family": "Transformers",
+      "title": "Transformers / laminated ei",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.laminated-ui",
+      "family": "Transformers",
+      "title": "Transformers / laminated ui",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.laminated-power",
+      "family": "Transformers",
+      "title": "Transformers / laminated power",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.chassis-mount",
+      "family": "Transformers",
+      "title": "Transformers / chassis mount",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.pcb-mount",
+      "family": "Transformers",
+      "title": "Transformers / pcb mount",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.toroidal",
+      "family": "Transformers",
+      "title": "Transformers / toroidal",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.toroidal-dual-secondary",
+      "family": "Transformers",
+      "title": "Transformers / toroidal dual secondary",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.isolation",
+      "family": "Transformers",
+      "title": "Transformers / isolation",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.medical-isolation",
+      "family": "Transformers",
+      "title": "Transformers / medical isolation",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.autotransformer",
+      "family": "Transformers",
+      "title": "Transformers / autotransformer",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.variac",
+      "family": "Transformers",
+      "title": "Transformers / variac",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.flyback",
+      "family": "Transformers",
+      "title": "Transformers / flyback",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.forward",
+      "family": "Transformers",
+      "title": "Transformers / forward",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.push-pull",
+      "family": "Transformers",
+      "title": "Transformers / push pull",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.half-bridge",
+      "family": "Transformers",
+      "title": "Transformers / half bridge",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.full-bridge",
+      "family": "Transformers",
+      "title": "Transformers / full bridge",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.llc",
+      "family": "Transformers",
+      "title": "Transformers / llc",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.planar",
+      "family": "Transformers",
+      "title": "Transformers / planar",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.isolated-buck",
+      "family": "Transformers",
+      "title": "Transformers / isolated buck",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.gate-drive-single",
+      "family": "Transformers",
+      "title": "Transformers / gate drive single",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.gate-drive-dual",
+      "family": "Transformers",
+      "title": "Transformers / gate drive dual",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.gate-drive-multi",
+      "family": "Transformers",
+      "title": "Transformers / gate drive multi",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.signal-pulse",
+      "family": "Transformers",
+      "title": "Transformers / signal pulse",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.digital-isolation-pulse",
+      "family": "Transformers",
+      "title": "Transformers / digital isolation pulse",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.hf-pulse",
+      "family": "Transformers",
+      "title": "Transformers / hf pulse",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.audio-input",
+      "family": "Transformers",
+      "title": "Transformers / audio input",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.audio-output",
+      "family": "Transformers",
+      "title": "Transformers / audio output",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.audio-matching",
+      "family": "Transformers",
+      "title": "Transformers / audio matching",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.audio-push-pull",
+      "family": "Transformers",
+      "title": "Transformers / audio push pull",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.audio-line-isolation",
+      "family": "Transformers",
+      "title": "Transformers / audio line isolation",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.current-measurement",
+      "family": "Transformers",
+      "title": "Transformers / current measurement",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.potential-measurement",
+      "family": "Transformers",
+      "title": "Transformers / potential measurement",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "transformers.instrument",
+      "family": "Transformers",
+      "title": "Transformers / instrument",
+      "priority": 2,
+      "requiredQuantities": [
+        "turns-ratio",
+        "winding-count",
+        "primary-voltage",
+        "secondary-voltage",
+        "rated-va",
+        "frequency-range",
+        "magnetizing-l",
+        "leakage-l",
+        "winding-resistance",
+        "core-loss",
+        "bsat",
+        "insulation-voltage",
+        "temperature-rise"
+      ],
+      "requiredBehavior": "Turns ratio and actual winding connection determine step-up/down, not geometry name; leakage, hysteresis, eddy loss, saturation and heat require qualified independent laws."
+    },
+    {
+      "id": "amplifiers.general-purpose",
+      "family": "Amplifiers",
+      "title": "Amplifiers / general purpose",
+      "priority": 1,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.jfet-input",
+      "family": "Amplifiers",
+      "title": "Amplifiers / jfet input",
+      "priority": 1,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.low-noise",
+      "family": "Amplifiers",
+      "title": "Amplifiers / low noise",
+      "priority": 1,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.precision",
+      "family": "Amplifiers",
+      "title": "Amplifiers / precision",
+      "priority": 1,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.rail-to-rail",
+      "family": "Amplifiers",
+      "title": "Amplifiers / rail to rail",
+      "priority": 1,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.high-speed",
+      "family": "Amplifiers",
+      "title": "Amplifiers / high speed",
+      "priority": 4,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "amplifiers.instrumentation",
+      "family": "Amplifiers",
+      "title": "Amplifiers / instrumentation",
+      "priority": 4,
+      "requiredQuantities": [
+        "channel-count",
+        "supply-range",
+        "gbp",
+        "aol",
+        "slew-rate",
+        "offset",
+        "bias-current",
+        "voltage-noise",
+        "current-noise",
+        "cmrr",
+        "psrr",
+        "common-mode-range",
+        "output-swing",
+        "output-current"
+      ],
+      "requiredBehavior": "Supply pins, input common-mode limits, output saturation/current, poles, slew, noise and thermal drift require explicit amplifier laws; instrumentation topology is independent."
+    },
+    {
+      "id": "potentiometers.carbon-linear",
+      "family": "Potentiometers",
+      "title": "Potentiometers / carbon linear",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.carbon-audio",
+      "family": "Potentiometers",
+      "title": "Potentiometers / carbon audio",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.carbon-single-gang",
+      "family": "Potentiometers",
+      "title": "Potentiometers / carbon single gang",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.carbon-dual-gang",
+      "family": "Potentiometers",
+      "title": "Potentiometers / carbon dual gang",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.cermet-single-turn",
+      "family": "Potentiometers",
+      "title": "Potentiometers / cermet single turn",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.cermet-through-hole",
+      "family": "Potentiometers",
+      "title": "Potentiometers / cermet through hole",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.cermet-smd",
+      "family": "Potentiometers",
+      "title": "Potentiometers / cermet smd",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.cermet-top-adjust",
+      "family": "Potentiometers",
+      "title": "Potentiometers / cermet top adjust",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.cermet-side-adjust",
+      "family": "Potentiometers",
+      "title": "Potentiometers / cermet side adjust",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.multiturn-10",
+      "family": "Potentiometers",
+      "title": "Potentiometers / multiturn 10",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.multiturn-20",
+      "family": "Potentiometers",
+      "title": "Potentiometers / multiturn 20",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.multiturn-25",
+      "family": "Potentiometers",
+      "title": "Potentiometers / multiturn 25",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.wirewound-single",
+      "family": "Potentiometers",
+      "title": "Potentiometers / wirewound single",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.wirewound-multiturn",
+      "family": "Potentiometers",
+      "title": "Potentiometers / wirewound multiturn",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.wirewound-precision",
+      "family": "Potentiometers",
+      "title": "Potentiometers / wirewound precision",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.slide-linear",
+      "family": "Potentiometers",
+      "title": "Potentiometers / slide linear",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.slide-audio",
+      "family": "Potentiometers",
+      "title": "Potentiometers / slide audio",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.slide-dual",
+      "family": "Potentiometers",
+      "title": "Potentiometers / slide dual",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "potentiometers.digital-ic",
+      "family": "Potentiometers",
+      "title": "Potentiometers / digital ic",
+      "priority": 2,
+      "requiredQuantities": [
+        "total-resistance",
+        "taper",
+        "wiper-resistance",
+        "power-rating",
+        "voltage-max",
+        "wiper-current-max",
+        "temperature-coefficient",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Wiper topology, taper, contact resistance/noise and movement need explicit models. Digital potentiometers are independent ICs, not mechanical shafts."
+    },
+    {
+      "id": "lamps.incandescent-miniature",
+      "family": "Lamps",
+      "title": "Lamps / incandescent miniature",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.incandescent-indicator",
+      "family": "Lamps",
+      "title": "Lamps / incandescent indicator",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.incandescent-general",
+      "family": "Lamps",
+      "title": "Lamps / incandescent general",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.halogen-miniature",
+      "family": "Lamps",
+      "title": "Lamps / halogen miniature",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.halogen-quartz",
+      "family": "Lamps",
+      "title": "Lamps / halogen quartz",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.halogen-reflector",
+      "family": "Lamps",
+      "title": "Lamps / halogen reflector",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.neon-indicator",
+      "family": "Lamps",
+      "title": "Lamps / neon indicator",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.neon-pilot",
+      "family": "Lamps",
+      "title": "Lamps / neon pilot",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.neon-voltage",
+      "family": "Lamps",
+      "title": "Lamps / neon voltage",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.fluorescent-linear",
+      "family": "Lamps",
+      "title": "Lamps / fluorescent linear",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.fluorescent-compact",
+      "family": "Lamps",
+      "title": "Lamps / fluorescent compact",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.ccfl",
+      "family": "Lamps",
+      "title": "Lamps / ccfl",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-single-color",
+      "family": "Lamps",
+      "title": "Lamps / led single color",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-bicolor",
+      "family": "Lamps",
+      "title": "Lamps / led bicolor",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-rgb",
+      "family": "Lamps",
+      "title": "Lamps / led rgb",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-panel",
+      "family": "Lamps",
+      "title": "Lamps / led panel",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-cob",
+      "family": "Lamps",
+      "title": "Lamps / led cob",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-high-power-smd",
+      "family": "Lamps",
+      "title": "Lamps / led high power smd",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-array",
+      "family": "Lamps",
+      "title": "Lamps / led array",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.led-rgb-power",
+      "family": "Lamps",
+      "title": "Lamps / led rgb power",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.infrared-led",
+      "family": "Lamps",
+      "title": "Lamps / infrared led",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "lamps.infrared-high-power",
+      "family": "Lamps",
+      "title": "Lamps / infrared high power",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "power",
+        "luminous-flux",
+        "wavelength",
+        "thermal-resistance",
+        "operating-temperature",
+        "lifetime",
+        "warm-up"
+      ],
+      "requiredBehavior": "Filament/semiconductor/discharge behavior, thermal state, emission, startup and failure are different laws; color or mesh brightness is not calibrated light."
+    },
+    {
+      "id": "thyristorsandacswitches.diac",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / diac",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.triac",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / triac",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.scr-standard",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / scr standard",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.scr-sensitive-gate",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / scr sensitive gate",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.scr-fast",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / scr fast",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.scr-high-power",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / scr high power",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.ac-switch",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / ac switch",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.opto-triac-random",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / opto triac random",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.opto-triac-zero-cross",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / opto triac zero cross",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.ssr-ac",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / ssr ac",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.ssr-dc",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / ssr dc",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.ssr-zero-cross",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / ssr zero cross",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "thyristorsandacswitches.ssr-random",
+      "family": "ThyristorsAndAcSwitches",
+      "title": "Thyristors and AC switches / ssr random",
+      "priority": 2,
+      "requiredQuantities": [
+        "off-state-voltage",
+        "rms-current",
+        "surge-current",
+        "trigger-current",
+        "trigger-voltage",
+        "latching-current",
+        "holding-current",
+        "on-state-drop",
+        "dv-dt",
+        "di-dt",
+        "turn-off-time",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Trigger/latch/hold/commutation and zero-cross decisions require time-history state; optotriac and SSR isolation/control must remain explicit."
+    },
+    {
+      "id": "relays.electromechanical",
+      "family": "Relays",
+      "title": "Relays / electromechanical",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "relays.signal",
+      "family": "Relays",
+      "title": "Relays / signal",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "relays.power",
+      "family": "Relays",
+      "title": "Relays / power",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "relays.reed",
+      "family": "Relays",
+      "title": "Relays / reed",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "relays.latching",
+      "family": "Relays",
+      "title": "Relays / latching",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "relays.automotive",
+      "family": "Relays",
+      "title": "Relays / automotive",
+      "priority": 3,
+      "requiredQuantities": [
+        "coil-voltage",
+        "coil-resistance",
+        "contact-rating",
+        "contact-resistance",
+        "operate-time",
+        "release-time",
+        "mechanical-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.fuse-glass",
+      "family": "Protection",
+      "title": "Protection / fuse glass",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.fuse-ceramic",
+      "family": "Protection",
+      "title": "Protection / fuse ceramic",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.fuse-blade",
+      "family": "Protection",
+      "title": "Protection / fuse blade",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.pptc",
+      "family": "Protection",
+      "title": "Protection / pptc",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.thermal-fuse",
+      "family": "Protection",
+      "title": "Protection / thermal fuse",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.mov",
+      "family": "Protection",
+      "title": "Protection / mov",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.tvs",
+      "family": "Protection",
+      "title": "Protection / tvs",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.gas-discharge",
+      "family": "Protection",
+      "title": "Protection / gas discharge",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "protection.esd",
+      "family": "Protection",
+      "title": "Protection / esd",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "trip-characteristic",
+        "breaking-capacity",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "optocouplers.phototransistor",
+      "family": "Optocouplers",
+      "title": "Optocouplers / phototransistor",
+      "priority": 3,
+      "requiredQuantities": [
+        "isolation-voltage",
+        "input-forward-voltage",
+        "input-current",
+        "transfer-ratio",
+        "delay",
+        "output-rating"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "optocouplers.photodarlington",
+      "family": "Optocouplers",
+      "title": "Optocouplers / photodarlington",
+      "priority": 3,
+      "requiredQuantities": [
+        "isolation-voltage",
+        "input-forward-voltage",
+        "input-current",
+        "transfer-ratio",
+        "delay",
+        "output-rating"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "optocouplers.photo-scr",
+      "family": "Optocouplers",
+      "title": "Optocouplers / photo scr",
+      "priority": 3,
+      "requiredQuantities": [
+        "isolation-voltage",
+        "input-forward-voltage",
+        "input-current",
+        "transfer-ratio",
+        "delay",
+        "output-rating"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "optocouplers.photo-triac",
+      "family": "Optocouplers",
+      "title": "Optocouplers / photo triac",
+      "priority": 3,
+      "requiredQuantities": [
+        "isolation-voltage",
+        "input-forward-voltage",
+        "input-current",
+        "transfer-ratio",
+        "delay",
+        "output-rating"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "optocouplers.high-speed-logic",
+      "family": "Optocouplers",
+      "title": "Optocouplers / high speed logic",
+      "priority": 3,
+      "requiredQuantities": [
+        "isolation-voltage",
+        "input-forward-voltage",
+        "input-current",
+        "transfer-ratio",
+        "delay",
+        "output-rating"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.ntc",
+      "family": "Sensors",
+      "title": "Sensors / ntc",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.ptc",
+      "family": "Sensors",
+      "title": "Sensors / ptc",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.ldr",
+      "family": "Sensors",
+      "title": "Sensors / ldr",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.hall",
+      "family": "Sensors",
+      "title": "Sensors / hall",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.thermocouple",
+      "family": "Sensors",
+      "title": "Sensors / thermocouple",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.rtd",
+      "family": "Sensors",
+      "title": "Sensors / rtd",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "sensors.current",
+      "family": "Sensors",
+      "title": "Sensors / current",
+      "priority": 4,
+      "requiredQuantities": [
+        "transfer-function",
+        "operating-range",
+        "accuracy",
+        "response-time",
+        "temperature-range"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.bridge-single-phase",
+      "family": "PowerManagement",
+      "title": "Power management / bridge single phase",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.bridge-three-phase",
+      "family": "PowerManagement",
+      "title": "Power management / bridge three phase",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.rectifier-module",
+      "family": "PowerManagement",
+      "title": "Power management / rectifier module",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.linear-regulator",
+      "family": "PowerManagement",
+      "title": "Power management / linear regulator",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.adjustable-regulator",
+      "family": "PowerManagement",
+      "title": "Power management / adjustable regulator",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.switching-regulator",
+      "family": "PowerManagement",
+      "title": "Power management / switching regulator",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.pwm-controller",
+      "family": "PowerManagement",
+      "title": "Power management / pwm controller",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.gate-driver",
+      "family": "PowerManagement",
+      "title": "Power management / gate driver",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "powermanagement.current-sense-amplifier",
+      "family": "PowerManagement",
+      "title": "Power management / current sense amplifier",
+      "priority": 4,
+      "requiredQuantities": [
+        "input-voltage-range",
+        "output-voltage-range",
+        "output-current",
+        "quiescent-current",
+        "thermal-resistance"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.banana",
+      "family": "Connectors",
+      "title": "Connectors / banana",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.bnc",
+      "family": "Connectors",
+      "title": "Connectors / bnc",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.sma",
+      "family": "Connectors",
+      "title": "Connectors / sma",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.screw-terminal",
+      "family": "Connectors",
+      "title": "Connectors / screw terminal",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.pin-header",
+      "family": "Connectors",
+      "title": "Connectors / pin header",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.pcb-terminal-block",
+      "family": "Connectors",
+      "title": "Connectors / pcb terminal block",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.alligator",
+      "family": "Connectors",
+      "title": "Connectors / alligator",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    },
+    {
+      "id": "connectors.test-probe",
+      "family": "Connectors",
+      "title": "Connectors / test probe",
+      "priority": 3,
+      "requiredQuantities": [
+        "rated-voltage",
+        "rated-current",
+        "contact-resistance",
+        "insulation-resistance",
+        "mating-life"
+      ],
+      "requiredBehavior": "Independent physical, sourced electrical and registered dynamic models required; no executable behavior is inferred from a family label."
+    }
+  ],
+  "documents": [
+    {
+      "id": "onsemi.2n3904-d",
+      "manufacturer": "onsemi",
+      "title": "2N3904DB - NPN General-Purpose Amplifier",
+      "url": "https://www.onsemi.com/download/data-sheet/pdf/2n3904-d.pdf",
+      "revision": null,
+      "documentDate": null,
+      "retrievedDate": "2026-12-06"
+    }
+  ],
+  "packages": [
+    {
+      "id": "onsemi.2n3904-to92-unresolved-variant",
+      "name": "TO-92-3 LF; drawing variant unresolved",
+      "geometryKind": "to-92",
+      "mounting": "Through hole",
+      "material": null,
+      "cadUrl": null,
+      "availability": "InspectionOnly",
+      "dimensions": [
+        {
+          "id": "body-length",
+          "name": "body length",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "body-width",
+          "name": "body width",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "body-height",
+          "name": "body height",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "lead-length",
+          "name": "lead length",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "lead-pitch",
+          "name": "lead pitch",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "lead-width",
+          "name": "lead width",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        },
+        {
+          "id": "lead-thickness",
+          "name": "lead thickness",
+          "unit": "m",
+          "class": "MechanicalDimension",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "TO-92 CASE 135AN / CASE 135AR drawings; ordering-code association and dimensional callouts require original PDF/CAD review",
+          "unknownReason": "Dimension labels/orientation require original drawing/CAD review; no midpoint or guessed axis assigned.",
+          "evidence": null
+        }
+      ],
+      "boundary": "Page 6 lists TO-92-3 LF (Pb-Free). The document also contains CASE 135AN and CASE 135AR drawings; ordering-code-to-drawing association and numeric dimensional callouts are not verified. No specific variant, mesh or seat is guessed."
+    }
+  ],
+  "behaviors": [
+    {
+      "id": "bjt.unfitted",
+      "law": "Unfitted BJT; no executable adapter",
+      "availability": "NotImplemented",
+      "inputs": [],
+      "supported": [],
+      "unsupported": [
+        "cutoff",
+        "forward-active",
+        "saturation",
+        "reverse-operation",
+        "charge-storage",
+        "temperature-dependent-gain",
+        "thermal-overload"
+      ],
+      "boundary": "hFE, VCEsat, capacitance and fT table limits do not uniquely identify an Ebers-Moll/Gummel-Poon model; no defaults are invented."
+    }
+  ],
+  "parts": [
+    {
+      "id": "onsemi.2n3904bu",
+      "family": "Bjt",
+      "typeId": "bjt.npn-small-signal",
+      "manufacturer": "onsemi",
+      "partNumber": "2N3904BU",
+      "packageId": "onsemi.2n3904-to92-unresolved-variant",
+      "behaviorId": "bjt.unfitted",
+      "revision": "extraction-2026-12-06.1",
+      "pinCount": 3,
+      "pinCountUnknownReason": null,
+      "pins": [
+        {
+          "number": "1",
+          "function": "Emitter",
+          "electricalRole": "BJT emitter",
+          "view": "Page 1 marking diagram numbering; physical viewing orientation requires original package drawing verification",
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Marking Diagram",
+            "row": "1: Emitter"
+          }
+        },
+        {
+          "number": "2",
+          "function": "Base",
+          "electricalRole": "BJT base",
+          "view": "Page 1 marking diagram numbering; physical viewing orientation requires original package drawing verification",
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Marking Diagram",
+            "row": "2: Base"
+          }
+        },
+        {
+          "number": "3",
+          "function": "Collector",
+          "electricalRole": "BJT collector",
+          "view": "Page 1 marking diagram numbering; physical viewing orientation requires original package drawing verification",
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Marking Diagram",
+            "row": "3: Collector"
+          }
+        }
+      ],
+      "quantities": [
+        {
+          "id": "vceo",
+          "name": "Collector-emitter voltage",
+          "unit": "V",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 40,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Collector-emitter voltage"
+          }
+        },
+        {
+          "id": "vcbo",
+          "name": "Collector-base voltage",
+          "unit": "V",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 60,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Collector-base voltage"
+          }
+        },
+        {
+          "id": "vebo",
+          "name": "Emitter-base voltage",
+          "unit": "V",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 6,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Emitter-base voltage"
+          }
+        },
+        {
+          "id": "ic-max",
+          "name": "Continuous collector current",
+          "unit": "A",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 0.2,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Continuous collector current"
+          }
+        },
+        {
+          "id": "pd",
+          "name": "Total device dissipation",
+          "unit": "W",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 0.625,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Thermal Characteristics",
+            "row": "Total device dissipation"
+          }
+        },
+        {
+          "id": "tj",
+          "name": "Junction temperature range",
+          "unit": "degC",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": -55,
+          "typical": null,
+          "maximum": 150,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Junction temperature range"
+          }
+        },
+        {
+          "id": "storage-temperature",
+          "name": "Storage junction temperature range",
+          "unit": "degC",
+          "class": "AbsoluteMaximum",
+          "status": "ManufacturerTable",
+          "minimum": -55,
+          "typical": null,
+          "maximum": 150,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Maximum Ratings",
+            "row": "Storage junction temperature range"
+          }
+        },
+        {
+          "id": "rtheta-ja",
+          "name": "Junction-to-ambient thermal resistance",
+          "unit": "K/W",
+          "class": "ThermalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 200,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Thermal Characteristics",
+            "row": "Junction-to-ambient thermal resistance"
+          }
+        },
+        {
+          "id": "rtheta-jc",
+          "name": "Junction-to-case thermal resistance",
+          "unit": "K/W",
+          "class": "ThermalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 83.3,
+          "conditions": "TA = 25 degC unless otherwise stated",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 1,
+            "tableOrFigure": "Thermal Characteristics",
+            "row": "Junction-to-case thermal resistance"
+          }
+        },
+        {
+          "id": "hfe",
+          "name": "DC current gain",
+          "unit": "1",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": 100,
+          "typical": null,
+          "maximum": 300,
+          "conditions": "IC = 10 mA; VCE = 1 V; TA = 25 degC; Note 3 pulse test applies; pulse inequalities require original-PDF review",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "DC current gain"
+          }
+        },
+        {
+          "id": "hfe-at-1ma",
+          "name": "DC current gain at 1 mA",
+          "unit": "1",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": 70,
+          "typical": null,
+          "maximum": null,
+          "conditions": "IC = 1 mA; VCE = 1 V; TA = 25 degC; Note 3 pulse test applies",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "DC current gain at 1 mA"
+          }
+        },
+        {
+          "id": "vcesat",
+          "name": "Collector-emitter saturation voltage",
+          "unit": "V",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 0.2,
+          "conditions": "IC = 10 mA; IB = 1 mA; TA = 25 degC; Note 3 pulse test applies",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Collector-emitter saturation voltage"
+          }
+        },
+        {
+          "id": "vbesat",
+          "name": "Base-emitter saturation voltage",
+          "unit": "V",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": 0.65,
+          "typical": null,
+          "maximum": 0.85,
+          "conditions": "IC = 10 mA; IB = 1 mA; TA = 25 degC; Note 3 pulse test applies",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Base-emitter saturation voltage"
+          }
+        },
+        {
+          "id": "ft",
+          "name": "Current gain bandwidth product",
+          "unit": "Hz",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": 300000000.0,
+          "typical": null,
+          "maximum": null,
+          "conditions": "IC = 10 mA; VCE = 20 V; f = 100 MHz; TA = 25 degC",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Current gain bandwidth product"
+          }
+        },
+        {
+          "id": "input-capacitance",
+          "name": "Input capacitance Cibo",
+          "unit": "F",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 8e-12,
+          "conditions": "VEB = 0.5 V; IC = 0; f = 100 kHz; TA = 25 degC",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Input capacitance Cibo"
+          }
+        },
+        {
+          "id": "output-capacitance",
+          "name": "Output capacitance Cobo",
+          "unit": "F",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 4e-12,
+          "conditions": "VCB = 5 V; IE = 0; f = 100 kHz; TA = 25 degC",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Output capacitance Cobo"
+          }
+        },
+        {
+          "id": "collector-cutoff",
+          "name": "Collector cutoff current ICEX",
+          "unit": "A",
+          "class": "ElectricalCharacteristic",
+          "status": "ManufacturerTable",
+          "minimum": null,
+          "typical": null,
+          "maximum": 5e-08,
+          "conditions": "VCE = 30 V; VEB = 3 V; TA = 25 degC",
+          "unknownReason": null,
+          "evidence": {
+            "documentId": "onsemi.2n3904-d",
+            "page": 2,
+            "tableOrFigure": "Electrical Characteristics",
+            "row": "Collector cutoff current ICEX"
+          }
+        },
+        {
+          "id": "ib-max",
+          "name": "ib max",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "vbe",
+          "name": "vbe",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "reverse-transfer-capacitance",
+          "name": "reverse transfer capacitance",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "soa",
+          "name": "soa",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "gain-temperature-law",
+          "name": "gain temperature law",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "intrinsic-is",
+          "name": "intrinsic is",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        },
+        {
+          "id": "reverse-beta",
+          "name": "reverse beta",
+          "unit": "unknown",
+          "class": "ElectricalCharacteristic",
+          "status": "Unknown",
+          "minimum": null,
+          "typical": null,
+          "maximum": null,
+          "conditions": "No substitute inferred from family name, gain table or typical plot",
+          "unknownReason": "Not extracted as a qualified numeric model input from the reviewed table text.",
+          "evidence": null
+        }
+      ],
+      "boundary": "Exact ordering code listed in page 6 Ordering Information. Table extraction is inspection-only, not a SPICE fit or released simulation model. Datasheet main revision/date not recovered; no guess. Package dimensions and local constitutive/charge/thermal dynamics remain unqualified. No typical curves digitized.",
+      "orderingEvidence": {
+        "documentId": "onsemi.2n3904-d",
+        "page": 6,
+        "tableOrFigure": "Ordering Information",
+        "row": "2N3904BU | TO-92-3 LF (Pb-Free) | 10000 Units / Bulk Bag"
+      }
+    }
+  ]
+}
