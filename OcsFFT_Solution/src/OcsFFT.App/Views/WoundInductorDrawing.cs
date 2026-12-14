@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.App.Views
                         DrawPath(dc,project,ring,corePen);
                     }
             }
-            else if(model.Law==WoundInductorKind.EffectiveRod)
+            else if(model.Law==WoundInductorKind.EffectiveRod&&!model.IsVertical)
             {
                 double radius=model["coreOuterRadius"].Typ;
                 foreach(double x in new[] {-f.BodyLengthM*.5,f.BodyLengthM*.5})
@@ -60,6 +60,22 @@ namespace Enf.OcsFFT.App.Views
                 }
                 foreach(double z in new[] {-radius,radius})
                     dc.DrawLine(corePen,project(new WindingPoint(-f.BodyLengthM*.5,0,z)),project(new WindingPoint(f.BodyLengthM*.5,0,z)));
+            }
+            if(model.IsVertical)
+            {
+                double radius=model["coreOuterRadius"].Typ;
+                foreach(double z in new[] {-model["windingLength"].Typ*.5-2*model["insulatedDiameter"].Typ,model["windingLength"].Typ*.5+2*model["insulatedDiameter"].Typ})
+                {
+                    var end=new List<WindingPoint>();
+                    for(int i=0;i<=64;i++)
+                    {
+                        double angle=2*Math.PI*i/64;
+                        end.Add(new WindingPoint(radius*Math.Cos(angle),radius*Math.Sin(angle),z));
+                    }
+                    DrawPath(dc,project,end,corePen);
+                }
+                foreach(int sign in new[] {-1,1})
+                    dc.DrawLine(corePen,project(new WindingPoint(sign*radius,0,-f.BodyHeightM*.5)),project(new WindingPoint(sign*radius,0,f.BodyHeightM*.5)));
             }
             double wireWidth=Math.Max(.65,model["insulatedDiameter"].Typ*scale);
             DrawPath(dc,project,_geometry.Winding,new Pen(new SolidColorBrush(Color.FromRgb(221,148,79)),wireWidth));

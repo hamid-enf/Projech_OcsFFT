@@ -447,6 +447,8 @@ namespace Enf.OcsFFT.App.Lab
             if(layered!=null) mesh=LayeredPackageBody(place,layered);
             var filmRoll=footprint==null?null:ConfiguredFilmRoll(c,footprint);
             if(filmRoll!=null) mesh=FilmPackageBody(place,filmRoll);
+            var construction=footprint==null?null:ConfiguredConstructedInductor(c,footprint);
+            if(construction!=null) mesh=ConstructedInductorBody(place,construction);
             var physicalWinding=footprint==null?null:ConfiguredPhysicalWinding(c,footprint);
             if(physicalWinding!=null) mesh=PhysicalWindingBody(place,physicalWinding);
             var tuningGeometry=footprint==null?null:ConfiguredTuningGeometry(c,footprint);

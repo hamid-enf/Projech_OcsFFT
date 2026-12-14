@@ -70,6 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 model.Layered?.ValidatePrimary(value.Primary);
                 model.Layered?.CheckAmbient(ambient);
                 model.FilmRoll?.ValidatePrimary(value.Primary);
+                model.Construction?.ValidatePrimary(value.Primary);
                 model.Winding?.ValidatePrimary(value.Primary);
                 model.Tuning?.ValidatePrimary(value.Primary);
                 var primary=model.Temperature==null?value.Primary:model.Temperature.AtAmbient(value.Primary,ambient);
@@ -90,7 +91,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     DifferentialStorage=primary.Typ;
                 }
                 var parasitics=new Dictionary<string,ParameterSpec>();
-                foreach(var key in PassiveModel.Keys) parasitics.Add(key,key=="seriesR"&&model.Winding!=null?model.Winding.ResistanceAtAmbient(ambient):model[key]);
+                foreach(var key in PassiveModel.Keys) parasitics.Add(key,key=="seriesR"&&model.Construction!=null?model.Construction.ResistanceAtAmbient(ambient):key=="seriesR"&&model.Winding!=null?model.Winding.ResistanceAtAmbient(ambient):model[key]);
                 var linear=new PassiveModel(model.Kind,model.Technology,model.Ideal,parasitics,leakageAcrossPrimary:model.LeakageAcrossPrimary);
                 equivalent=new PartValue(primary,passive:linear);
                 coefficients.AddRange(value.All());
@@ -106,6 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 value.Passive?.Oxide?.CheckFrequency(frequency);
                 value.Passive?.Layered?.CheckFrequency(frequency);
                 value.Passive?.FilmRoll?.CheckFrequency(frequency);
+                value.Passive?.Construction?.CheckFrequency(frequency);
                 value.Passive?.Winding?.CheckFrequency(frequency);
                 if(diode!=null)
                 {

@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 41;
+        public const int CurrentSchemaVersion = 42;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -240,6 +240,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     value.Passive.FilmRoll.ValidateDefinition(component.Definition.Value);
                     value.Passive.FilmRoll.ValidatePackage(PartLibrary.Find(component.Definition)?.Footprint);
                     value.Passive.FilmRoll.ValidatePrimary(value.Primary);
+                }
+                if(value.Passive?.Construction!=null)
+                {
+                    value.Passive.Construction.ValidateDefinition(component.Definition.Value);
+                    value.Passive.Construction.ValidatePackage(PartLibrary.Find(component.Definition)?.Footprint);
+                    value.Passive.Construction.ValidatePrimary(value.Primary);
                 }
                 if(value.Passive?.Winding!=null)
                 {
@@ -566,6 +572,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         if(v.Passive.Oxide!=null) AppendOxideCapacitor(sb,v.Passive.Oxide);
                         if(v.Passive.Layered!=null) AppendLayeredCapacitor(sb,v.Passive.Layered);
                         if(v.Passive.FilmRoll!=null) AppendFilmRoll(sb,v.Passive.FilmRoll);
+                        if(v.Passive.Construction!=null) AppendConstructedInductor(sb,v.Passive.Construction);
                         if(v.Passive.Winding!=null) AppendPhysicalWinding(sb,v.Passive.Winding);
                         if(v.Passive.Tuning!=null) AppendMechanicalTuning(sb,v.Passive.Tuning);
                         if(v.Passive.NonlinearStorage!=null)
@@ -1050,7 +1057,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40 || from == 41)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1763,7 +1770,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     throw new ArgumentException("Inner leakage topology must be explicit boolean: "+owner);
                 innerLeakage=leakage.GetBoolean();
             }
-            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature,storage,innerLeakage,ReadMechanicalTuning(record,owner),ReadPhysicalWinding(record,owner),ReadFilmRoll(record,owner),ReadLayeredCapacitor(record,owner),ReadOxideCapacitor(record,owner),ReadDoubleLayerCapacitor(record,owner));
+            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature,storage,innerLeakage,ReadMechanicalTuning(record,owner),ReadPhysicalWinding(record,owner),ReadFilmRoll(record,owner),ReadLayeredCapacitor(record,owner),ReadOxideCapacitor(record,owner),ReadDoubleLayerCapacitor(record,owner),ReadConstructedInductor(record,owner));
         }
 
         private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)

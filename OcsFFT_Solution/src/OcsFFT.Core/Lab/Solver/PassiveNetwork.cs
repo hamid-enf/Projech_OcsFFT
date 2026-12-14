@@ -69,13 +69,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 model.Layered?.ValidatePrimary(e.Primary);
                 model.Layered?.CheckAmbient(ambientCelsius);
                 model.FilmRoll?.ValidatePrimary(e.Primary);
+                model.Construction?.ValidatePrimary(e.Primary);
                 model.Winding?.ValidatePrimary(e.Primary);
                 model.Tuning?.ValidatePrimary(e.Primary);
                 int firstPrimitive=network.Elements.Count;
                 var a=e.NetA; var b=e.NetB; var start=a;
                 if(model["seriesR"].Typ>0)
                 {
-                    var node=network.Node(e.Owner,"r"); network.Add(e.Owner,"rs",ElementKind.Resistor,start,node,model.Winding==null?model["seriesR"]:model.Winding.ResistanceAtAmbient(ambientCelsius)); start=node;
+                    var node=network.Node(e.Owner,"r"); network.Add(e.Owner,"rs",ElementKind.Resistor,start,node,model.Construction!=null?model.Construction.ResistanceAtAmbient(ambientCelsius):model.Winding==null?model["seriesR"]:model.Winding.ResistanceAtAmbient(ambientCelsius)); start=node;
                 }
                 if(model["seriesL"].Typ>0)
                 {

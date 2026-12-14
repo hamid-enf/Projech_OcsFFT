@@ -183,8 +183,8 @@ namespace Enf.OcsFFT.App.Views
                 var inputs=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
                 foreach(string key in WoundInductorModel.Keys)
                 {
-                    double value=_settings.TryGetValue(key,out var field)?Number(field,key):original[key].Typ;
-                    inputs.Add(key,WoundInductorModel.Replacement(original[key],value,provenance));
+                    double inputValue=_settings.TryGetValue(key,out var field)?Number(field,key):original[key].Typ;
+                    inputs.Add(key,WoundInductorModel.Replacement(original[key],inputValue,provenance));
                 }
                 if(original.IsToroid)
                 {

@@ -63,6 +63,14 @@ namespace Enf.OcsFFT.App.Views
                 film.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 return film.ShowDialog()==true?film.ConfiguredValue:null;
             }
+            if(ConstructedInductorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+                { StatusLine.Text="Pause before changing constructed magnetic/conductor geometry."; return null; }
+                var construction=new ConstructedInductorEditorWindow(template,initial) {Owner=this};
+                construction.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return construction.ShowDialog()==true?construction.ConfiguredValue:null;
+            }
             if(WoundInductorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
             {
                 var winding=new WoundInductorEditorWindow(template,initial,_ambientCelsius) {Owner=this};

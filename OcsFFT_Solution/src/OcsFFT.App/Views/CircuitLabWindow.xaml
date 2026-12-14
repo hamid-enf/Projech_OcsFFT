@@ -206,6 +206,7 @@
                             <Button Content="Oxide construction / accepted electrical endpoint…" x:Name="OxideEvidenceAction" Visibility="Collapsed" Click="OnShowOxideCapacitorEndpoint" Margin="0,6,0,0" />
                             <Button Content="Layered dielectric / accepted electrical endpoint…" x:Name="LayeredEvidenceAction" Visibility="Collapsed" Click="OnShowLayeredCapacitorEndpoint" Margin="0,6,0,0" />
                             <Button Content="Foil/film roll / accepted electrical endpoint…" x:Name="FilmEvidenceAction" Visibility="Collapsed" Click="OnShowFilmRollEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Constructed core / printed stack endpoint…" x:Name="ConstructionEvidenceAction" Visibility="Collapsed" Click="OnShowConstructedInductorEndpoint" Margin="0,6,0,0" />
                             <Button Content="Physical winding / accepted electrical endpoint…" x:Name="WindingEvidenceAction" Visibility="Collapsed" Click="OnShowPhysicalWindingEndpoint" Margin="0,6,0,0" />
                             <Button Content="Static tuning / accepted electrical endpoint…" x:Name="TuningEvidenceAction" Visibility="Collapsed" Click="OnShowMechanicalTuningEndpoint" Margin="0,6,0,0" />
                             <Button Content="Configure selected passive model…" x:Name="PassiveConfigureAction" Visibility="Collapsed" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />

@@ -195,11 +195,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);
             if(IsSource) return new PartValue(null,primary);
             var passive=profile?.CreatePassive();
+            if(passive==null&&WoundInductorModel.Supports(Definition.Value)) passive=WoundInductorModel.Educational(Definition.Value).BindPassive(PassiveModel.Estimated(this),Footprint);
             if(passive==null&&OxideCapacitorModel.Supports(Definition.Value)) passive=OxideCapacitorModel.Educational(Definition.Value).BindPassive(PassiveModel.Estimated(this),Footprint);
             if(passive?.DoubleLayer!=null) { passive.DoubleLayer.ValidatePackage(Footprint); primary=passive.DoubleLayer.Primary(); }
             if(passive?.Oxide!=null) { passive.Oxide.ValidatePackage(Footprint); primary=passive.Oxide.Primary(); }
             if(passive?.Layered!=null) { passive.Layered.ValidatePackage(Footprint); primary=passive.Layered.Primary(); }
             if(passive?.FilmRoll!=null) { passive.FilmRoll.ValidatePackage(Footprint); primary=passive.FilmRoll.Primary(); }
+            if(passive?.Construction!=null) { passive.Construction.ValidatePackage(Footprint); primary=passive.Construction.Primary(); }
             if(passive?.Winding!=null) { passive.Winding.ValidatePackage(Footprint); primary=passive.Winding.Primary(); }
             if(passive?.Tuning!=null) { passive.Tuning.ValidatePackage(Footprint); primary=passive.Tuning.Primary(); }
             return new PartValue(primary,passive:passive);
@@ -313,8 +315,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 PartCategory.Passives, Electrolytic),
 
             new PartTemplate(new ComponentDefinitionId("inductor.wirewound"),
-                "Inductor · 1 mH wirewound", "L", "H",
-                ParameterSpec.Symmetric("L", "H", 1e-3, 20.0, Estimated20),
+                "Inductor · configurable axial winding", "L", "H",
+                WoundInductorModel.Educational("inductor.wirewound").Primary(),
                 false, Solver.ElementKind.Inductor, "L", TwoPins("1", "2"),
                 PartCategory.Passives, AxialInductor),
 

@@ -13,7 +13,8 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             foreach(string definition in new[] {"inductor.air.solenoid.educational","inductor.ferrite.rod.educational",
-                "inductor.ferrite.toroid.educational","inductor.powder.toroid.educational"}) Inspect(definition);
+                "inductor.ferrite.toroid.educational","inductor.powder.toroid.educational",
+                "inductor.wirewound","inductor.radial.drum.generic","inductor.toroid.generic"}) Inspect(definition);
             var air=WoundInductorModel.Educational("inductor.air.solenoid.educational");
             double radius=air["windingRadius"].Typ;
             double length=air["windingLength"].Typ;

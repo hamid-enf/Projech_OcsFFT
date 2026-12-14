@@ -111,7 +111,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(!double.IsFinite(t)||t<0||t>1) throw new ArgumentException("Winding coordinate must lie in 0 .. 1.");
             double radius=model["windingRadius"].Typ;
             if(!model.IsToroid)
-                return new WindingPoint((t-.5)*model["windingLength"].Typ,radius*Math.Cos(2*Math.PI*model.Turns*t),radius*Math.Sin(2*Math.PI*model.Turns*t));
+            {
+                double axial=(t-.5)*model["windingLength"].Typ,angle=2*Math.PI*model.Turns*t;
+                return model.IsVertical?new WindingPoint(radius*Math.Cos(angle),radius*Math.Sin(angle),axial):
+                    new WindingPoint(axial,radius*Math.Cos(angle),radius*Math.Sin(angle));
+            }
             var cross=CrossSection(model,t*model.Turns);
             double phi=Math.PI*.5+.25+WindingSweep*t;
             return new WindingPoint((radius+cross.X)*Math.Cos(phi),(radius+cross.X)*Math.Sin(phi),cross.Z);
@@ -119,7 +123,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static List<WindingPoint> Termination(WoundInductorModel model,PartFootprint f,WindingPoint start,int sign)
         {
             var result=new List<WindingPoint> {start};
-            if(!model.IsToroid)
+            if(model.IsVertical)
+            {
+                double outside=f.BodyLengthM*.5,clearance=model["insulatedDiameter"].Typ;
+                double bottom=-f.BodyHeightM*.5-clearance;
+                result.Add(new WindingPoint(outside,start.Y,start.Z));
+                result.Add(new WindingPoint(outside,sign*clearance,bottom));
+                result.Add(new WindingPoint(sign*f.PinPitchM*.5,0,bottom));
+                result.Add(new WindingPoint(sign*f.PinPitchM*.5,0,-f.BodyHeightM*.5));
+            }
+            else if(!model.IsToroid)
             {
                 double exit=sign*f.BodyLengthM*.5;
                 result.Add(new WindingPoint(exit,start.Y,start.Z));
@@ -157,9 +170,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             else
             {
-                var style=Law==WoundInductorKind.LongAirSolenoid?FootprintStyle.AirSolenoid:FootprintStyle.FerriteRod;
-                if(f.Style!=style||this["windingLength"].Typ+wire>f.BodyLengthM
-                    ||2*this["windingRadius"].Typ+wire>Math.Min(f.BodyWidthM,f.BodyHeightM))
+                var style=IsVertical?FootprintStyle.RadialDrum:Definition=="inductor.wirewound"?FootprintStyle.Axial:
+                    Law==WoundInductorKind.LongAirSolenoid?FootprintStyle.AirSolenoid:FootprintStyle.FerriteRod;
+                double axialLimit=IsVertical?f.BodyHeightM:f.BodyLengthM;
+                double radialLimit=IsVertical?Math.Min(f.BodyLengthM,f.BodyWidthM):Math.Min(f.BodyWidthM,f.BodyHeightM);
+                if(f.Style!=style||this["windingLength"].Typ+wire>axialLimit
+                    ||2*this["windingRadius"].Typ+wire>radialLimit)
                     throw new ArgumentException("Axial core/winding does not fit the declared body; geometry is not silently rescaled.");
             }
         }

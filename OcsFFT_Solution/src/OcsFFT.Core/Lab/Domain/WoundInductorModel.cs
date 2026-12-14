@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec this[string key] => _parameters[key];
         public IEnumerable<ParameterSpec> Parameters => _parameters.Values;
         public int Turns => (int)this["turns"].Typ;
+        public bool IsVertical => Definition=="inductor.radial.drum.generic";
         public bool IsToroid => Law==WoundInductorKind.RectangularToroid;
         public WoundInductorModel(string definition,WoundInductorKind law,IDictionary<string,ParameterSpec> parameters)
         {
@@ -113,13 +114,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static bool Supports(string definition)
         {
             return definition=="inductor.air.solenoid.educational"||definition=="inductor.ferrite.rod.educational"
-                ||definition=="inductor.ferrite.toroid.educational"||definition=="inductor.powder.toroid.educational";
+                ||definition=="inductor.ferrite.toroid.educational"||definition=="inductor.powder.toroid.educational"
+                ||definition=="inductor.toroid.generic"||definition=="inductor.wirewound"||definition=="inductor.radial.drum.generic";
         }
         public static WoundInductorKind KindFor(string definition)
         {
             if(!Supports(definition)) throw new ArgumentException("This geometry law does not support the requested winding definition.");
             return definition=="inductor.air.solenoid.educational"?WoundInductorKind.LongAirSolenoid:
-                definition=="inductor.ferrite.rod.educational"?WoundInductorKind.EffectiveRod:WoundInductorKind.RectangularToroid;
+                definition=="inductor.ferrite.rod.educational"||definition=="inductor.wirewound"||definition=="inductor.radial.drum.generic"?WoundInductorKind.EffectiveRod:WoundInductorKind.RectangularToroid;
         }
         public void ValidateDefinition(string definition)
         {
@@ -243,7 +245,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PassiveModel BindPassive(PassiveModel source,PartFootprint footprint)
         {
-            if(source==null||source.Kind!=ElementKind.Inductor||source.Ideal||source.Tuning!=null)
+            if(source==null||source.Construction!=null||source.Kind!=ElementKind.Inductor||source.Ideal||source.Tuning!=null)
                 throw new ArgumentException("Physical winding needs a standalone nonideal inductor equivalent, not a tuned/multiwinding assembly.");
             source.Winding?.ValidateDefinition(Definition);
             ValidatePackage(footprint);
@@ -280,6 +282,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var p=new Provenance(SourceKind.Estimated,"Explicit educational physical winding; no manufacturer dimensions, winding drawing, measured permeability or copper purity certification",null,100);
             double[] values=toroid?new[] {32.0,.0035,0,.002,.005,.003,powder?35:150,.00012,.00015,1.758e-8,.025,.00393,-20,70}:
                 new[] {air?40.0:40,air?.0005:.0015,air?.006:.008,0,air?0:.001,0,air?1:12,air?.00008:.00012,air?.00010:.00015,1.758e-8,.02,.00393,-20,70};
+            if(definition=="inductor.toroid.generic")
+                values=new[] {24.0,.0025,0,.0015,.0035,.0025,120,.00012,.00015,1.758e-8,.025,.00393,-20,70};
+            if(definition=="inductor.wirewound")
+                values=new[] {24.0,.0013,.005,0,.0009,0,10,.00010,.00013,1.758e-8,.015,.00393,-20,70};
+            if(definition=="inductor.radial.drum.generic")
+                values=new[] {24.0,.0015,.005,0,.001,0,12,.00010,.00013,1.758e-8,.04,.00393,-20,70};
             var settings=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
             for(int i=0;i<Keys.Count;i++) settings.Add(Keys[i],ParameterSpec.Exact(Keys[i],Unit(Keys[i]),values[i],p));
             return new WoundInductorModel(definition,law,settings);

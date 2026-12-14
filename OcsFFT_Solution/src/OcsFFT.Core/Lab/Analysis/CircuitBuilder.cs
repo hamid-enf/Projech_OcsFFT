@@ -167,6 +167,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     value.Passive.FilmRoll.ValidatePackage(known?.Footprint);
                     value.Passive.FilmRoll.ValidatePrimary(value.Primary);
                 }
+                if(value.Passive?.Construction!=null)
+                {
+                    value.Passive.Construction.ValidateDefinition(part.Definition.Value);
+                    value.Passive.Construction.ValidatePackage(known?.Footprint);
+                    value.Passive.Construction.ValidatePrimary(value.Primary);
+                }
                 if(value.Passive?.Winding!=null)
                 {
                     value.Passive.Winding.ValidateDefinition(part.Definition.Value);

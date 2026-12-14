@@ -47,14 +47,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Winding around a visible ferrite rod, DCR, equivalent core loss and explicit reversible saturation curve. Not hysteresis or a manufacturer B-H curve.",bounds,
                 Package("FERRITE-ROD-12X5",FootprintStyle.FerriteRod,12,5,5,17.78,.5),WoundInductorModel.Educational("inductor.ferrite.rod.educational").Primary().Typ,0,new[]{.7,0,8e-12,2e4,0,0,0},"ferrite");
             yield return new DiscreteLibraryProfile("inductor.ferrite.bobbin.educational",DiscreteFamily.Inductor,"Ferrite bobbin choke",
-                "Vertical bobbin flanges and winding, two terminals, DCR and explicit saturation. No unexposed extra winding is simulated.",bounds,
-                Package("BOBBIN-12X10X14",FootprintStyle.Bobbin,12,10,14,7.62,.7),1e-3,20,new[]{1.8,0,25e-12,3e4,0,0,0},"ferrite");
+                "Retained centre limb, yokes, closed cylindrical return and complete rectangular-wire winding. Explicit small centre gap and mean magnetic-path reluctance own low-current L; conductor inventory owns DCR. Existing reversible saturation remains separately supplied.",bounds,
+                Package("BOBBIN-12X10X14",FootprintStyle.Bobbin,12,10,14,7.62,.7),ConstructedInductorModel.Educational("inductor.ferrite.bobbin.educational").Primary().Typ,0,new[]{1.8,0,25e-12,3e4,0,0,0},"ferrite");
             yield return new DiscreteLibraryProfile("inductor.powder.toroid.educational",DiscreteFamily.Inductor,"Powdered-iron toroidal choke",
                 "Powder-core toroid with visibly distinct finish, copper DCR and a softer explicit saturation curve than the generic ferrite example.",bounds,
                 Package("POWDER-TOROID-14X7",FootprintStyle.Toroid,14,14,7,7.62,.7),WoundInductorModel.Educational("inductor.powder.toroid.educational").Primary().Typ,0,new[]{.18,0,12e-12,8e3,0,0,0},"powder");
             yield return new DiscreteLibraryProfile("inductor.laminated.choke.educational",DiscreteFamily.Inductor,"Laminated iron power choke",
-                "Stacked lamination body, bobbin and winding; finite DCR/equivalent loss and explicit saturation. No mains isolation, heating or power rating inferred.",bounds,
-                Package("LAMINATED-20X16X20",FootprintStyle.LaminatedChoke,20,16,20,12.7,1),.1,20,new[]{15.0,0,60e-12,2e4,0,0,0},"laminated");
+                "Square laminated return frame, centre limb, yokes and complete winding. Retained iron stacking fraction and small centre gap enter a common-flux mean reluctance path. No corner field, eddy-current spectrum, mains isolation or thermal/current rating inferred.",bounds,
+                Package("LAMINATED-20X16X20",FootprintStyle.LaminatedChoke,20,16,20,12.7,1),ConstructedInductorModel.Educational("inductor.laminated.choke.educational").Primary().Typ,0,new[]{15.0,0,60e-12,2e4,0,0,0},"laminated");
             yield return new DiscreteLibraryProfile("inductor.variable.slug.educational",DiscreteFamily.Inductor,"Adjustable ferrite-slug RF coil",
                 "Bobbin winding and adjustable core insertion; an explicit uniform series-reluctance approximation determines static inductance. Saturation remains a separate reversible educational law, not a measured position-dependent core curve.",bounds,
                 Package("SLUG-8X8X12",FootprintStyle.Bobbin,8,8,12,5.08,.5),MechanicalTuningModel.Educational("inductor.variable.slug.educational").Primary().Typ,0,new[]{.4,0,5e-12,3e4,0,0,0},"slug");
@@ -135,14 +135,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Polarized molded assembly with different explicit educational ESR and leakage; polymer is not a lifetime or reliability certificate.",carrier,
                 Package("POLYMER-CARRIER-12.7X7.6",FootprintStyle.SmdMoldedCarrier,12.7,7.6,4,7.62,.5),47e-6,20,new[]{.06,5e-9,0,1e6,2e5,2e-7,0},"tantalum",true);
             yield return new DiscreteLibraryProfile("inductor.smd.ferrite.carrier.educational",DiscreteFamily.Inductor,"Shielded ferrite SMD choke on explicit carrier",
-                "Shielded surface power-inductor body and real carrier pins; DCR, shunt capacitance and an explicit saturation curve.",carrier,
-                Package("SHIELDED-CARRIER-15X10",FootprintStyle.SmdShieldedCarrier,15,10,7,10.16,.6),10e-6,20,new[]{.08,0,20e-12,1e4,0,0,0},"ferrite");
+                "Closed ferrite-like return/yoke cutaway on a real leaded carrier; complete winding and gap dimensions determine reference L/DCR. Independent equivalent loss, parasitics and reversible saturation remain explicit, not manufacturer-calibrated.",carrier,
+                Package("SHIELDED-CARRIER-15X10",FootprintStyle.SmdShieldedCarrier,15,10,7,10.16,.6),ConstructedInductorModel.Educational("inductor.smd.ferrite.carrier.educational").Primary().Typ,0,new[]{.08,0,20e-12,1e4,0,0,0},"ferrite");
             yield return new DiscreteLibraryProfile("inductor.smd.composite.carrier.educational",DiscreteFamily.Inductor,"Metal-composite SMD choke on explicit carrier",
-                "Molded composite-like enclosure, visible carrier, finite DCR and softer educational current-dependent differential inductance.",carrier,
-                Package("COMPOSITE-CARRIER-15X10",FootprintStyle.SmdShieldedCarrier,15,10,7,10.16,.6),10e-6,20,new[]{.045,0,15e-12,8e3,0,0,0},"powder");
+                "Composite-like closed magnetic return and complete winding on a visible carrier. Supplied homogenized permeability differs from ferrite; any microscopic distributed gap is effective material input, not fabricated spatial pores. Separate explicit centre gap and reversible saturation remain declared.",carrier,
+                Package("COMPOSITE-CARRIER-15X10",FootprintStyle.SmdShieldedCarrier,15,10,7,10.16,.6),ConstructedInductorModel.Educational("inductor.smd.composite.carrier.educational").Primary().Typ,0,new[]{.045,0,15e-12,8e3,0,0,0},"powder");
             yield return new DiscreteLibraryProfile("inductor.multilayer.rf.carrier.educational",DiscreteFamily.Inductor,"Multilayer RF chip inductor on explicit carrier",
-                "Small chip with plated ends and a visible leaded adapter. Carrier inductance/parasitics are explicit generic equivalent coefficients, not RF fixture de-embedding.",carrier,
-                Package("RF-CHIP-CARRIER-12.7X7.6",FootprintStyle.SmdChipCarrier,12.7,7.6,3,7.62,.5),100e-9,10,new[]{.3,4e-9,.5e-12,0,0,0,0},"ceramic-class1");
+                "Nonmagnetic long axial printed-layer stack with explicit planar arcs, mid-layer bridges and interlayer vias on a visible leaded carrier. Conductor length and rectangular metal area determine DCR; bounded long-solenoid approximation determines L. Not a short planar spiral, a specific commercial RF chip reconstruction or fixture de-embedding.",carrier,
+                Package("RF-CHIP-CARRIER-12.7X7.6",FootprintStyle.SmdChipCarrier,12.7,7.6,3,7.62,.5),ConstructedInductorModel.Educational("inductor.multilayer.rf.carrier.educational").Primary().Typ,0,new[]{.3,4e-9,.5e-12,0,0,0,0},"ceramic-class1");
             yield return new DiscreteLibraryProfile("diode.schottky.smd.carrier.educational",DiscreteFamily.Diode,"SMD Schottky junction on explicit carrier",
                 "Surface rectifier body with terminal-2 cathode band, plated pads, traces and actual carrier pins; forward electrical model only.",carrier,
                 Package("DIODE-CARRIER-12.7X7.6",FootprintStyle.SmdMoldedCarrier,12.7,7.6,4,7.62,.5),1e-6,0,new double[7],"schottky",true,1.1,.08);

@@ -40,7 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 if(effect=="nonlinear storage"&&model.NonlinearStorage==null) continue;
                 if(effect=="temperature"&&model.Temperature==null) continue;
-                if(effect=="conductor ambient"&&(model.Winding==null||model.Winding["resistivityAlpha"].Typ==0)) continue;
+                if(effect=="conductor ambient"&&(model.Winding==null||model.Winding["resistivityAlpha"].Typ==0)&&(model.Construction==null||model.Construction["resistivityAlpha"].Typ==0)) continue;
                 if(effect=="absorption"&&model["absorptionC"].Typ==0) continue;
                 if(effect!="nonlinear storage"&&effect!="temperature"&&effect!="conductor ambient"&&effect!="absorption"&&effect!="all ideal"&&model[effect].Typ==0) continue;
                 var coefficients=new Dictionary<string,ParameterSpec>();
@@ -53,13 +53,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var retainedOxide=effect=="all ideal"||effect=="seriesR"||effect=="parallelR"?null:model.Oxide;
                 var retainedLayered=effect=="all ideal"||effect=="seriesR"||effect=="temperature"||effect=="nonlinear storage"?null:model.Layered;
                 var retainedFilm=effect=="all ideal"||effect=="seriesR"?null:model.FilmRoll;
+                var retainedConstruction=effect=="all ideal"||effect=="seriesR"?null:model.Construction;
+                if(effect=="conductor ambient"&&retainedConstruction!=null)
+                    retainedConstruction=retainedConstruction.With("resistivityAlpha",0,new Provenance(SourceKind.UserDefined,"Counterfactual removes explicit conductor ambient alpha only"));
                 var retainedWinding=effect=="all ideal"||effect=="seriesR"?null:model.Winding;
-                if(effect=="conductor ambient")
+                if(effect=="conductor ambient"&&model.Winding!=null)
                     retainedWinding=model.Winding.With("resistivityAlpha",0,new Provenance(SourceKind.UserDefined,
                         "Explicit counterfactual removal of winding ambient resistivity coefficient; geometry/reference DCR unchanged"));
                 var retainedTuning=effect=="all ideal"||effect=="seriesR"&&model.Tuning?.Law==MechanicalTuningKind.InsertedCoreInductor?null:model.Tuning;
                 variants.Add(new KeyValuePair<string,PassiveModel>(effect,new PassiveModel(model.Kind,model.Technology,effect=="all ideal",coefficients,
-                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning,retainedWinding,retainedFilm,retainedLayered,retainedOxide,retainedDoubleLayer)));
+                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning,retainedWinding,retainedFilm,retainedLayered,retainedOxide,retainedDoubleLayer,retainedConstruction)));
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;

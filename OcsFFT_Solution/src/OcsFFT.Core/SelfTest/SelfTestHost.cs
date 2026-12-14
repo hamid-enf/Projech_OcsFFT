@@ -572,6 +572,7 @@ namespace Enf.OcsFFT.Core
             RunCase("physical winding geometry, reference L/DCR and accepted electrical evidence", WoundInductorTests.Run);
             RunCase("physical two-foil film geometry, local field and uniform charging limits", FilmRollTests.Run);
             RunCase("physical layered capacitor inventory, material fields and accepted evidence", LayeredCapacitorTests.Run);
+            RunCase("constructed core reluctance, printed conductor inventory and accepted endpoints", ConstructedInductorTests.Run);
             RunCase("double-layer construction, matched cells and accepted aggregate evidence", DoubleLayerCapacitorTests.Run);
             RunCase("physical effective oxide geometry, transport and accepted leakage evidence", OxideCapacitorTests.Run);
             RunCase("stationary spectral photodiode geometry, collection, photovoltaic map and accepted endpoint", PhotodiodeIlluminationTests.Run);

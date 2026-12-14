@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
             SetEvidenceAction(OxideEvidenceAction,passive?.Oxide!=null);
             SetEvidenceAction(LayeredEvidenceAction,passive?.Layered!=null);
             SetEvidenceAction(FilmEvidenceAction,passive?.FilmRoll!=null);
+            SetEvidenceAction(ConstructionEvidenceAction,passive?.Construction!=null);
             SetEvidenceAction(WindingEvidenceAction,passive?.Winding!=null);
             SetEvidenceAction(TuningEvidenceAction,passive?.Tuning!=null);
             SetEvidenceAction(PassiveConfigureAction,passive!=null);

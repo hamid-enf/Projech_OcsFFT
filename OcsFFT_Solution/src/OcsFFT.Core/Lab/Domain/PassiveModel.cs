@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly SortedDictionary<string,ParameterSpec> _parameters=new SortedDictionary<string,ParameterSpec>(StringComparer.Ordinal);
         public MechanicalTuningModel Tuning { get; }
         public WoundInductorModel Winding { get; }
+        public ConstructedInductorModel Construction { get; }
         public FilmRollModel FilmRoll { get; }
         public LayeredCapacitorModel Layered { get; }
         public OxideCapacitorModel Oxide { get; }
@@ -25,7 +26,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null,LayeredCapacitorModel layered=null,OxideCapacitorModel oxide=null,DoubleLayerCapacitorModel doubleLayer=null)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null,LayeredCapacitorModel layered=null,OxideCapacitorModel oxide=null,DoubleLayerCapacitorModel doubleLayer=null,ConstructedInductorModel construction=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -53,6 +54,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Oxide=oxide;
             Layered=layered;
             FilmRoll=filmRoll;
+            if(construction!=null&&(ideal||kind!=ElementKind.Inductor||winding!=null||tuning!=null||filmRoll!=null||layered!=null||oxide!=null||doubleLayer!=null))
+                throw new ArgumentException("Constructed inductor requires one compatible magnetic/conductor geometry owner.");
+            if(construction?.IsPrinted==true&&(temperature!=null||nonlinearStorage!=null))
+                throw new ArgumentException("Nonmagnetic printed stack cannot carry a core-saturation or magnetic ambient law.");
+            Construction=construction;
             Winding=winding;
             Tuning=tuning;
             LeakageAcrossPrimary=leakageAcrossPrimary;
@@ -78,6 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             doubleLayer?.RequireResistance(this["seriesR"]);
             doubleLayer?.RequireLeakage(this["parallelR"]);
             winding?.RequireResistance(this["seriesR"]);
+            construction?.RequireResistance(this["seriesR"]);
             if(tuning?.Law==MechanicalTuningKind.InsertedCoreInductor)
                 tuning.RequireWindingResistance(this["seriesR"]);
             if((this["absorptionR"].Typ>0)!=(this["absorptionC"].Typ>0)) throw new ArgumentException("Absorption requires both R and C, or both zero.");

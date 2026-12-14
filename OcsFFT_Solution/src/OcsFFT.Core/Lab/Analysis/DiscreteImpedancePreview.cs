@@ -52,6 +52,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             value.Passive.Layered?.CheckFrequency(frequencyHz);
             value.Passive.FilmRoll?.ValidatePrimary(value.Primary);
             value.Passive.FilmRoll?.CheckFrequency(frequencyHz);
+            value.Passive.Construction?.ValidatePrimary(value.Primary);
+            value.Passive.Construction?.CheckFrequency(frequencyHz);
             value.Passive.Winding?.ValidatePrimary(value.Primary);
             value.Passive.Winding?.CheckFrequency(frequencyHz);
             value.Passive.Tuning?.ValidatePrimary(value.Primary);

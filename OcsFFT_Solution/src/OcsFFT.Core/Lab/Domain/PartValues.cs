@@ -88,6 +88,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(sourceDefinition!=null) throw new ArgumentException("Film-roll geometry cannot silently replace a source-bound equivalent.");
                 passive.FilmRoll.ValidatePrimary(primary);
             }
+            if(passive?.Construction!=null)
+            {
+                if(sourceDefinition!=null) throw new ArgumentException("Constructed inductor cannot silently replace source-bound manufacturer data.");
+                passive.Construction.ValidatePrimary(primary);
+            }
             if(passive?.Winding!=null)
             {
                 if(sourceDefinition!=null) throw new ArgumentException("Physical winding geometry cannot silently replace a source-bound equivalent.");
@@ -116,6 +121,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(Passive?.Oxide!=null) list.AddRange(Passive.Oxide.Parameters);
             if(Passive?.Layered!=null) list.AddRange(Passive.Layered.Parameters);
             if(Passive?.FilmRoll!=null) list.AddRange(Passive.FilmRoll.Parameters);
+            if(Passive?.Construction!=null) list.AddRange(Passive.Construction.Parameters);
             if(Passive?.Winding!=null) list.AddRange(Passive.Winding.Parameters);
             if(Passive?.Tuning!=null) list.AddRange(Passive.Tuning.Parameters);
             if(Junction!=null) list.AddRange(Junction.Parameters);
