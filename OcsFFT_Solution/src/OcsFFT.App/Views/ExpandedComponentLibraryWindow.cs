@@ -223,6 +223,10 @@ namespace Enf.OcsFFT.App.Views
     }
     public partial class CircuitLabWindow
     {
+        private void OnOpenCoupledFamilyWorkbench(object sender,RoutedEventArgs e)
+        {
+            new CoupledFamilyWorkbenchWindow {Owner=this}.ShowDialog();
+        }
         private void OnOpenOperationalAmplifier(object sender,RoutedEventArgs e)
         {
             new OperationalAmplifierWindow {Owner=this}.ShowDialog();
