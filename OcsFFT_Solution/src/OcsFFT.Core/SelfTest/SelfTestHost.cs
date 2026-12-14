@@ -571,6 +571,7 @@ namespace Enf.OcsFFT.Core
             RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
             RunCase("main physical operating controls, explicit harnesses and represented conservation", ProjectPhysicalOperationTests.Run);
             RunCase("main-project retained physical catalog, topology authority, persistence and publication", ProjectPhysicalTests.Run);
+            RunCase("retained nonlinear charge/flux, electrothermal and independent junction laws", PhysicalConstitutiveTests.Run);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
             RunCase("arbitrary physical graph, terminal KCL, storage, rank refusal and external RG", PhysicalAssemblyTests.Run);
             RunCase("independent sensor, connector, linear power and precision amplifier fixtures", InstrumentedFamilyTests.Run);

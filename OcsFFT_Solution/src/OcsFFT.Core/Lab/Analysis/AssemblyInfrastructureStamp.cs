@@ -15,6 +15,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 add("voltage-"+node.Id,"V",node.Initial,-1000,1000,1,1e-9);
             foreach(var branch in model.Branches.Where(b=>b.Kind==InfrastructureBranchKind.Inductance))
                 add("current-"+branch.Id,"A",0,-1000,1000,.1,1e-7);
+            foreach(var branch in model.Branches.Where(b=>b.ThermalLaw!=null))
+            {
+                var law=branch.ThermalLaw;
+                add("temperature-"+branch.Id,"K",law.InitialKelvin,law.InitialKelvin,law.CeilingKelvin,300,1e-7);
+            }
         }
         public static void Apply(AssemblyEvaluation x,AssemblyUnknownLayout layout,AssemblyComponent part,AssemblyInterval interval)
         {
@@ -41,20 +46,73 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 switch(branch.Kind)
                 {
                     case InfrastructureBranchKind.Resistance:
-                        current=volts/branch.Value;
+                        double resistance=branch.Value;
+                        if(branch.ThermalLaw!=null)
+                        {
+                            var law=branch.ThermalLaw;
+                            double kelvin=x.State(part,"temperature-"+branch.Id);
+                            double oldKelvin=layout.State(interval.Previous,part,"temperature-"+branch.Id);
+                            if(x.Strict) law.Validate(kelvin);
+                            resistance=law.Resistance(kelvin);
+                            double heat=volts*volts/resistance;
+                            x.Equation(part,"temperature-"+branch.Id,law.Residual(oldKelvin,kelvin,heat,interval.Step));
+                            x.Observe(part,branch.Id+".temperature","K",kelvin);
+                            x.Observe(part,branch.Id+".thermal-stored","J",law.Stored(kelvin));
+                            x.Observe(part,branch.Id+".thermal-ambient","W",law.AmbientWatts(kelvin));
+                            x.Observe(part,branch.Id+".thermal-balance","W",law.Residual(oldKelvin,kelvin,heat,interval.Step));
+                        }
+                        current=volts/resistance;
+                        x.Observe(part,branch.Id+".resistance","ohm",resistance);
                         x.Observe(part,branch.Id+".joule","W",volts*current);
                         break;
                     case InfrastructureBranchKind.Capacitance:
-                        current=branch.Value*(volts-previous)/interval.Step;
-                        x.Observe(part,branch.Id+".stored","J",.5*branch.Value*volts*volts);
-                        x.Observe(part,branch.Id+".method-defect","J",.5*branch.Value*Math.Pow(volts-previous,2));
+                        if(branch.StorageLaw!=null)
+                        {
+                            var law=branch.StorageLaw;
+                            if(x.Strict) law.Validate(volts);
+                            current=(law.Storage(branch.Value,volts)-law.Storage(branch.Value,previous))/interval.Step;
+                            x.Observe(part,branch.Id+".charge","C",law.Storage(branch.Value,volts));
+                            x.Observe(part,branch.Id+".differential","F",law.Differential(branch.Value,volts));
+                            x.Observe(part,branch.Id+".stored","J",law.Energy(branch.Value,volts,x.Strict));
+                            x.Observe(part,branch.Id+".method-defect","J",law.StepDefect(branch.Value,previous,volts,x.Strict));
+                        }
+                        else
+                        {
+                            current=branch.Value*(volts-previous)/interval.Step;
+                            x.Observe(part,branch.Id+".stored","J",.5*branch.Value*volts*volts);
+                            x.Observe(part,branch.Id+".method-defect","J",.5*branch.Value*Math.Pow(volts-previous,2));
+                        }
                         break;
                     case InfrastructureBranchKind.Inductance:
                         current=x.State(part,"current-"+branch.Id);
                         double old=layout.State(interval.Previous,part,"current-"+branch.Id);
-                        x.Equation(part,"current-"+branch.Id,volts-branch.Value*(current-old)/interval.Step);
-                        x.Observe(part,branch.Id+".stored","J",.5*branch.Value*current*current);
-                        x.Observe(part,branch.Id+".method-defect","J",.5*branch.Value*Math.Pow(current-old,2));
+                        if(branch.StorageLaw!=null)
+                        {
+                            var law=branch.StorageLaw;
+                            if(x.Strict) law.Validate(current);
+                            x.Equation(part,"current-"+branch.Id,volts-(law.Storage(branch.Value,current)-law.Storage(branch.Value,old))/interval.Step);
+                            x.Observe(part,branch.Id+".flux-linkage","Wb",law.Storage(branch.Value,current));
+                            x.Observe(part,branch.Id+".differential","H",law.Differential(branch.Value,current));
+                            x.Observe(part,branch.Id+".stored","J",law.Energy(branch.Value,current,x.Strict));
+                            x.Observe(part,branch.Id+".method-defect","J",law.StepDefect(branch.Value,old,current,x.Strict));
+                        }
+                        else
+                        {
+                            x.Equation(part,"current-"+branch.Id,volts-branch.Value*(current-old)/interval.Step);
+                            x.Observe(part,branch.Id+".stored","J",.5*branch.Value*current*current);
+                            x.Observe(part,branch.Id+".method-defect","J",.5*branch.Value*Math.Pow(current-old,2));
+                        }
+                        break;
+                    case InfrastructureBranchKind.Junction:
+                        var junction=branch.JunctionLaw;
+                        current=junction.Current(volts,out double conductance,x.Strict);
+                        double junctionVolts=volts-current*junction.SeriesResistance.Selected;
+                        x.Observe(part,branch.Id+".junction-voltage","V",junctionVolts);
+                        x.Observe(part,branch.Id+".conductance","S",conductance);
+                        x.Observe(part,branch.Id+".series-joule","W",current*current*junction.SeriesResistance.Selected);
+                        x.Observe(part,branch.Id+".junction-power","W",junctionVolts*current);
+                        x.Observe(part,branch.Id+".joule","W",volts*current);
+                        x.Observe(part,branch.Id+".numerical-continuation","1",junction.UsesContinuation(volts,current)?1:0);
                         break;
                     case InfrastructureBranchKind.Generator:
                         var generator=branch.Generator;

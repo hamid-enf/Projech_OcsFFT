@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             Document=document??throw new ArgumentNullException(nameof(document));
             AssemblyAnalogStates.RequireDocument(document);
+            AssemblyInfrastructureInitialization.Inspect(document);
             foreach(var node in document.Nodes.Where(n=>n.Id!="0")) Add("node."+node.Id,"V",node.InitialVolts,-1000,1000,1,1e-9);
             foreach(var part in document.Components) Register(part);
             if(Count>160) throw new ArgumentException("Coupled nodal/state system exceeds 160 unknown support budget.");

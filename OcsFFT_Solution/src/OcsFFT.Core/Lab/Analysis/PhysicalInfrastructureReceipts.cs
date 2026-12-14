@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 else
                 {
                     double v=InitialVoltage(component,branch.Positive,before)-InitialVoltage(component,branch.Negative,before);
-                    StoredBefore=.5*branch.Value*v*v;
+                    StoredBefore=branch.StorageLaw==null?.5*branch.Value*v*v:branch.StorageLaw.Energy(branch.Value,v);
                 }
                 IdentityResidual=Work-(StoredAfter.Value-StoredBefore.Value)-MethodDefect.Value;
             }

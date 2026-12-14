@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.App.Lab
             if(PhysicalParts==null||!PhysicalParts.TryGet(component.Id,out var physical))
             {
                 if(ProjectPhysicalPart.IsDefinition(component.Definition)) throw new InvalidOperationException("Main-scene physical construction is missing; refusing a generic replacement body: "+component.Id);
-                return false;
+                return TryAddAcceptedLegacyConstruction(component,placement);
             }
             physical.Validate(component);
             var construction=physical.Construction();
@@ -72,6 +72,36 @@ namespace Enf.OcsFFT.App.Lab
                 var terminal=new GeometryModel3D(Sphere(.00055,8,end),material) {BackMaterial=material};
                 _scene.Children.Add(terminal);
                 _pickables.Add(new MeshHit(terminal,component.Id,PinId.Of(component.Id,name)));
+            }
+            return true;
+        }
+        private bool TryAddAcceptedLegacyConstruction(ComponentInstance component,Placement placement)
+        {
+            if(PhysicalPublication==null||PartValues==null||!PartValues.TryGet(component.Id,out var value)||value.Passive==null) return false;
+            var owner=PhysicalPublication.Compilation.ComponentOwners.FirstOrDefault(p=>p.Value==component.Id);
+            if(owner.Key==null) return false;
+            var part=PhysicalPublication.Run.Document.Components.Single(c=>c.Id==owner.Key);
+            if(part.Infrastructure==null) return false;
+            var template=PartLibrary.Resolve(component,PartValues)??throw new ArgumentException("Actual published legacy construction lost its retained independent package.");
+            int index=Math.Clamp(PhysicalPublicationIndex,0,PhysicalPublication.Samples.Count-1);
+            var sample=PhysicalPublication.Run.Samples[index];
+            var temperatures=part.Infrastructure.Branches.Where(b=>b.ThermalLaw!=null).Select(b=>sample.HasIntervalReceipt?sample.Observations[part.Id+"."+b.Id+".temperature"].Value:b.ThermalLaw.InitialKelvin).ToArray();
+            double? kelvin=temperatures.Length==0?null:temperatures.Max();
+            var body=RetainedPassiveConstructionVisual.Create(value,template.Footprint,PhysicalCutaway,kelvin);
+            var transform=new Transform3DGroup();
+            transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),placement.RotationRadians*180/Math.PI)));
+            transform.Children.Add(new TranslateTransform3D(placement.X,placement.Y,placement.Z));
+            body.Transform=transform;
+            _scene.Children.Add(body);
+            RegisterProjectPhysicalMeshes(body,component.Id);
+            foreach(var pin in part.PinIds)
+            {
+                var point=part.LocalEnd(pin);
+                var centre=transform.Transform(new Point3D(point.X,point.Y,point.Z));
+                var material=MakeMaterial(Color.FromRgb(205,184,108),Colors.White,30);
+                var terminal=new GeometryModel3D(Sphere(.0005,8,centre),material) {BackMaterial=material};
+                _scene.Children.Add(terminal);
+                _pickables.Add(new MeshHit(terminal,component.Id,PhysicalPublication.Compilation.TerminalOwners[part.Id+":"+pin]));
             }
             return true;
         }

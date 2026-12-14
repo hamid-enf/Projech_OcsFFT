@@ -14,11 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var model=value.Passive??throw new ArgumentException("A complete retained linear passive equivalent is required.");
             if(component.Pins.Count!=2||value.Primary?.IsExact!=true||value.SourceDefinition!=null||value.Junction!=null||value.Magnetic!=null||value.Potentiometer!=null)
                 throw new ArgumentException("A retained linear two-terminal equivalent requires exact attributed primary values and no competing junction/magnetic/source network.");
-            if(model.Thermal!=null||model.NonlinearStorage!=null||model.Temperature!=null||model.Tuning!=null||model.Winding!=null||model.Construction!=null||model.DoubleLayer!=null||model.Oxide!=null||model.Layered!=null||model.FilmRoll!=null)
-                throw new ArgumentException("This legacy passive carries extra temperature/material/geometry-derived state laws not yet adapted to the shared engine. Its complete model must not be reduced to the linear equivalent.");
-            if(value.Primary.FrequencyValidity!=null) throw new ArgumentException("Frequency-qualified primary cannot silently claim unrestricted transient support.");
-            foreach(var coefficient in model.Parameters)
-                if(!coefficient.IsExact||string.IsNullOrWhiteSpace(coefficient.Provenance?.Reference)) throw new ArgumentException("Legacy passive coefficients must remain exact attributed values; nominal infrastructure permission does not authorize typical-value substitution for an actual component: "+coefficient.Name);
+            ProjectPhysicalPassiveInputs.RequireExact(value);
             var graph=new CircuitGraph();
             var a=new NetId("a");
             var b=new NetId("b");
@@ -28,7 +24,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             values.Set(component.Id,value);
             var source=new LabElement(component.Id,model.Kind,a,b,value.Primary);
             var expanded=PassiveNetwork.Compile(graph,new[] {source},values,project.AmbientCelsius);
-            if(expanded.StorageBindings.Count!=0||expanded.ThermalBindings.Count!=0) throw new ArgumentException("Expanded legacy law still requires unadapted nonlinear/thermal state bindings.");
+            var storage=expanded.StorageBindings.ToDictionary(binding=>binding.Primitive,binding=>InfrastructureStorageLaw.From(binding.Model));
+            var thermal=expanded.ThermalBindings.ToDictionary(binding=>binding.Primitive,binding=>InfrastructureThermalLaw.From(binding));
+
             var aliases=new Dictionary<NetId,string> {{a,"a"},{b,"b"}};
             var nodes=new List<InfrastructureNode> {
                 new InfrastructureNode("a",component.Id+":"+component.Pins[0].Name,"P",project.PhysicalSettings.Initial(project.Graph.NetOf(PinId.Of(component.Id,component.Pins[0].Name)))),
@@ -57,12 +55,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 };
                 if(parameter.FrequencyValidity!=null) throw new ArgumentException("Frequency-qualified legacy equivalent needs a declared supported campaign; it cannot silently claim unrestricted transient validity.");
                 branches.Add(new InfrastructureBranch("e"+branches.Count.ToString(CultureInfo.InvariantCulture),element.Owner.Value,kind,Alias(element.NetA),Alias(element.NetB),parameter.Typ,
-                    parameter.Provenance.Reference+" | "+parameter.Provenance.PageOrFigure+" | "+parameter.Provenance.Revision,parameter.Provenance.Source));
+                    parameter.Provenance.Reference+" | "+parameter.Provenance.PageOrFigure+" | "+parameter.Provenance.Revision,parameter.Provenance.Source,
+                    storageLaw:storage.TryGetValue(element.Owner,out var nonlinear)?nonlinear:null,
+                    thermalLaw:thermal.TryGetValue(element.Owner,out var heated)?heated:null,
+                    evidenceUncertaintyPercent:parameter.Provenance.UncertaintyPct));
             }
             var footprint=template.Footprint;
-            var construction=new AssemblyInfrastructure(nodes,branches,"Retained actual legacy linear passive: "+component.Id+" | "+model.Technology+". All ESR/ESL, terminal shunts, primary-side leakage and absorption topology are preserved through the existing equivalent compiler. Internal capacitor potentials and ideal series-inductor currents initialize at zero; external node initials remain explicit. No hidden series resistance, gmin or typical-value substitution.",new[] {
-                new InfrastructurePhysicalLead("P",-footprint.PinPitchM*.5,0,0,.00025,"Retained legacy footprint pitch; explicitly assumed 0.5 mm lead diameter, not manufacturer CAD"),
-                new InfrastructurePhysicalLead("N",footprint.PinPitchM*.5,0,0,.00025,"Retained legacy footprint pitch; explicitly assumed 0.5 mm lead diameter, not manufacturer CAD")
+            var construction=new AssemblyInfrastructure(nodes,branches,"Retained actual legacy passive network: "+component.Id+" | "+model.Technology+". All ESR/ESL, terminal shunts, primary-side leakage and absorption topology are preserved through the existing equivalent compiler. Internal capacitor potentials and ideal series-inductor currents initialize at zero; external node initials remain explicit. All accepted nonlinear charge/flux curves and resistor thermal/TCR laws are independent retained branch laws. Static construction/ambient adjustments are evaluated by the original compiler. No hidden series resistance, gmin or typical-value substitution.",new[] {
+                new InfrastructurePhysicalLead("P",-footprint.PinPitchM*.5,0,0,footprint.LeadDiameterM*.5,"Retained independent legacy footprint pitch and lead diameter; not manufacturer CAD"),
+                new InfrastructurePhysicalLead("N",footprint.PinPitchM*.5,0,0,footprint.LeadDiameterM*.5,"Retained independent legacy footprint pitch and lead diameter; not manufacturer CAD")
             });
             owners.Add(solver+":P",PinId.Of(component.Id,component.Pins[0].Name));
             owners.Add(solver+":N",PinId.Of(component.Id,component.Pins[1].Name));

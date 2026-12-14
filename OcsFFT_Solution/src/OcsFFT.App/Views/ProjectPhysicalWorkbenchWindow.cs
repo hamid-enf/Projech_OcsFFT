@@ -142,6 +142,21 @@ namespace Enf.OcsFFT.App.Views
             Button(settings,"Export interval KCL / work…",()=>Save("main-physical-conservation.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).IntervalsCsv()));
             Button(settings,"Export actual component terminal work…",()=>Save("main-component-work.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).ComponentsCsv()));
             Button(settings,"Review physical body / actuator envelopes",()=>_report.Text=ProjectPhysicalEnvelope.Inspect(_project));
+            Button(settings,"Review explicit nonlinear / thermal initial states",()=>_report.Text=AssemblyInfrastructureInitialization.Describe(RequireCompilation().RequireAssembly()));
+            Button(settings,"Export explicit initial storage…",()=>Save("main-initial-infrastructure-storage.csv",()=>AssemblyInfrastructureInitialization.Csv(RequireCompilation().RequireAssembly())));
+            Button(settings,"Review accepted constitutive domains",()=>_report.Text=PhysicalConstitutiveEvidence.Analyze(RequireRun()).Describe());
+            Button(settings,"Export accepted constitutive domain witnesses…",()=>Save("main-constitutive-domains.csv",()=> {
+                using var writer=new StringWriter(CultureInfo.InvariantCulture);
+                PhysicalConstitutiveEvidence.Analyze(RequireRun()).WriteCsv(writer);
+                return writer.ToString();
+            }));
+
+            Button(settings,"Inspect actual junction polarity / conduction…",()=>new PhysicalJunctionWindow(_project,_run) {Owner=this}.ShowDialog());
+            Button(settings,"Operate actual passive material / thermal model…",()=> {
+                var panel=new ProjectPhysicalPassiveWindow(_project,_run) {Owner=this};
+                if(panel.ShowDialog()==true&&panel.ResultProject!=null) Stage("Explicit retained passive model edit",p=>panel.ResultProject);
+            });
+
             Button(settings,"Edit actual rigid board seating…",()=> {
                 var dialog=new ProjectPhysicalBoardWindow(_project) {Owner=this};
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Actual rigid board seating",p=>dialog.ResultProject);
@@ -293,7 +308,7 @@ namespace Enf.OcsFFT.App.Views
             if(_compiled.Ok)
             {
                 var doc=_compiled.Assembly;
-                _preview.SetAssembly(PhysicalAssemblyVisual.Create(doc,null,null,true,null),PhysicalAssemblyVisual.Span(doc),"Compilation of the same main CircuitGraph, not a copied fixture. Wires depict actual explicit main-net identities; crossings do not connect.");
+                _preview.SetAssembly(ProjectPhysicalBoardPreview.Create(_project),ProjectPhysicalBoardPreview.Span(_project),"Compilation of the same main CircuitGraph, not a copied fixture. Wires depict actual explicit main-net identities; crossings do not connect.");
                 _status.Text="Complete main graph reviewed. No device is omitted. Initial node potentials are prescribed, not a converged DC state.";
             }
             else
@@ -346,7 +361,7 @@ namespace Enf.OcsFFT.App.Views
             foreach(var pair in sample.TerminalCurrents) rows.Add(new {Identity=pair.Key.ToString(),Kind=pair.Key.Owner==ProjectPhysicalInfrastructure.Owner?"derived infrastructure interface":"into actual main pin",Value=pair.Value,Unit="A"});
             _pins.ItemsSource=rows;
             var doc=_run.Run.Document;
-            _preview.SetAssembly(PhysicalAssemblyVisual.Create(doc,_run.Run,raw,true,null),PhysicalAssemblyVisual.Span(doc),"Actual accepted endpoint. Dynamic graphics use this sample; prescribed contact geometry can show the next state while interval currents describe the preceding step.");
+            _preview.SetAssembly(ProjectPhysicalBoardPreview.Create(_project,_run,index),ProjectPhysicalBoardPreview.Span(_project),"Actual accepted endpoint. Dynamic graphics use this sample; prescribed contact geometry can show the next state while interval currents describe the preceding step.");
         }
         private void Publish()
         {

@@ -81,10 +81,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     _=>throw new ArgumentException("Unsupported source/device returned by passive copper/load compiler.")
                 };
                 string evidence=p.Provenance.Reference+" | "+p.Provenance.PageOrFigure+" | "+p.Provenance.Revision;
-                branches.Add(new InfrastructureBranch(Id(),element.Owner.Value,kind,Node(element.NetA),Node(element.NetB),p.Typ,evidence,p.Provenance.Source,originalMinimum:p.Min,originalMaximum:p.Max));
+                branches.Add(new InfrastructureBranch(Id(),element.Owner.Value,kind,Node(element.NetA),Node(element.NetB),p.Typ,evidence,p.Provenance.Source,originalMinimum:p.Min,originalMaximum:p.Max,evidenceUncertaintyPercent:p.Provenance.UncertaintyPct));
             }
             foreach(var element in passive) Passive(element);
-            var assumption=new Provenance(SourceKind.Estimated,"Existing bench lumped contact/bond/output assumptions; not manufacturer calibration");
+            var assumption=new Provenance(SourceKind.UserDefined,"Explicit fixed bench contact/bond/output modeling assumptions; not measurements or manufacturer calibration");
             void Scalar(string origin,InfrastructureBranchKind kind,NetId a,NetId b,double value,string evidence)
             {
                 branches.Add(new InfrastructureBranch(Id(),origin,kind,Node(a),Node(b),value,evidence,assumption.Source,originalMinimum:value,originalMaximum:value));

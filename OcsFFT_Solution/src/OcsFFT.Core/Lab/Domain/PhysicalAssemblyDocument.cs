@@ -150,7 +150,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Terminals=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(links.ToDictionary(t=>t.Key,t=>t.Value,StringComparer.Ordinal));
         }
         public string Node(string pin) => Terminals.TryGetValue(pin,out var node)?node:throw new ArgumentException("Unknown physical terminal: "+Id+"."+pin);
-        public string FamilyName => Primitive?.ToString()??Instrumented?.Family.ToString()??Coupled?.Family.ToString()??Analog?.Family.ToString()??(Infrastructure?.PhysicalLeads.Count>0?"Retained linear passive equivalent":"Derived physical bench infrastructure");
+        public string FamilyName => Primitive?.ToString()??Instrumented?.Family.ToString()??Coupled?.Family.ToString()??Analog?.Family.ToString()??(Infrastructure?.Branches.Any(b=>b.JunctionLaw!=null)==true?"Retained independent junction conduction":Infrastructure?.PhysicalLeads.Count>0?"Retained physical passive equivalent":"Derived physical bench infrastructure");
         public double Span => Primitive.HasValue?Math.Max(Length+.008,Math.Max(Width,Height)):Instrumented?.Package.MaximumSpan??Coupled?.Package.MaximumSpan??(Infrastructure!=null ? Infrastructure.PhysicalLeads.Count==0?.001:Math.Max(Math.Max(Length,Math.Max(Width,Height)),Infrastructure.PhysicalLeads.Max(l=>2*Math.Max(Math.Abs(l.X),Math.Max(Math.Abs(l.Y),Math.Abs(l.Z))))) : AssemblyAnalogGeometry.MaximumSpan(Analog));
         public IsolatedPackagePoint LocalEnd(string pin,double connectorDepth=0)
         {

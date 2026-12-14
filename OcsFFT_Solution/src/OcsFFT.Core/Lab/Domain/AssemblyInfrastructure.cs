@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
-    public enum InfrastructureBranchKind { Resistance, Capacitance, Inductance, Supply, Generator }
+    public enum InfrastructureBranchKind { Resistance, Capacitance, Inductance, Supply, Generator, Junction }
     public sealed class InfrastructureNode
     {
         public string Id { get; }
@@ -74,10 +74,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public SourceKind EvidenceKind { get; }
         public double OriginalMinimum { get; }
         public double OriginalMaximum { get; }
+        public InfrastructureJunctionLaw JunctionLaw { get; }
+        public InfrastructureStorageLaw StorageLaw { get; }
+        public InfrastructureThermalLaw ThermalLaw { get; }
+        public double? EvidenceUncertaintyPercent { get; }
         public InfrastructureSupply Supply { get; }
         public GeneratorSettings Generator { get; }
         [JsonConstructor]
-        public InfrastructureBranch(string id,string origin,InfrastructureBranchKind kind,string positive,string negative,double value,string evidence,SourceKind evidenceKind,InfrastructureSupply supply=null,GeneratorSettings generator=null,double originalMinimum=-1,double originalMaximum=-1)
+        public InfrastructureBranch(string id,string origin,InfrastructureBranchKind kind,string positive,string negative,double value,string evidence,SourceKind evidenceKind,InfrastructureSupply supply=null,GeneratorSettings generator=null,double originalMinimum=-1,double originalMaximum=-1,InfrastructureStorageLaw storageLaw=null,InfrastructureThermalLaw thermalLaw=null,double? evidenceUncertaintyPercent=null,InfrastructureJunctionLaw junctionLaw=null)
         {
             PhysicalAssemblyDocument.Identifier(id,"infrastructure branch");
             PhysicalAssemblyDocument.Identifier(positive,"branch positive node");
@@ -94,6 +98,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Original physical coefficient bounds cannot be negative; only omitted bounds use the explicit constructor sentinel.");
             double low=originalMinimum==-1?value:originalMinimum,high=originalMaximum==-1?value:originalMaximum;
             if(!double.IsFinite(low)||!double.IsFinite(high)||low>value||high<value) throw new ArgumentException("Original infrastructure interval must contain the explicitly selected scalar.");
+            if(storageLaw!=null&&((kind!=InfrastructureBranchKind.Capacitance||storageLaw.Kind!=Enf.OcsFFT.Core.Lab.Solver.ElementKind.Capacitor)&&(kind!=InfrastructureBranchKind.Inductance||storageLaw.Kind!=Enf.OcsFFT.Core.Lab.Solver.ElementKind.Inductor)))
+                throw new ArgumentException("Charge-voltage and flux-current laws cannot be shared by package or attached to another branch kind.");
+            if(thermalLaw!=null&&kind!=InfrastructureBranchKind.Resistance) throw new ArgumentException("Joule-heated resistor needs its own resistive primary branch.");
+            if(evidenceUncertaintyPercent.HasValue&&(!double.IsFinite(evidenceUncertaintyPercent.Value)||evidenceUncertaintyPercent.Value<0)) throw new ArgumentException("Finite original uncertainty required.");
+            if((evidenceKind==SourceKind.Estimated||evidenceKind==SourceKind.CurveExtracted)&&!(evidenceUncertaintyPercent>0)) throw new ArgumentException("Estimated branch evidence must preserve original stated uncertainty; none is invented.");
+            if((kind==InfrastructureBranchKind.Junction)!=(junctionLaw!=null)) throw new ArgumentException("Junction current law must retain its complete independent Is/n/Rs and extension construction.");
+            if(junctionLaw!=null&&value!=0) throw new ArgumentException("Conduction law cannot also carry a competing scalar coefficient.");
+            JunctionLaw=junctionLaw;
+            StorageLaw=storageLaw;
+            ThermalLaw=thermalLaw;
+            EvidenceUncertaintyPercent=evidenceUncertaintyPercent;
             OriginalMinimum=low;
             OriginalMaximum=high;
             Id=id;
@@ -192,7 +207,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static string Write(AssemblyInfrastructure model)
         {
             if(model==null) throw new ArgumentNullException(nameof(model));
-            string json=JsonSerializer.Serialize(new Record {Version=1,Law=AssemblyInfrastructure.Law,Description=model.Description,Nodes=model.Nodes.ToList(),Branches=model.Branches.ToList(),PhysicalLeads=model.PhysicalLeads.ToList()},Options);
+            string json=JsonSerializer.Serialize(new Record {Version=2,Law=AssemblyInfrastructure.Law,Description=model.Description,Nodes=model.Nodes.ToList(),Branches=model.Branches.ToList(),PhysicalLeads=model.PhysicalLeads.ToList()},Options);
             if(json.Length>1048576) throw new ArgumentException("Infrastructure record exceeds portable bounded budget.");
             return json;
         }
@@ -203,7 +218,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 using(var document=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=20})) Unique(document.RootElement);
                 var record=JsonSerializer.Deserialize<Record>(json,Options)??throw new ArgumentException("Missing infrastructure record.");
-                if(record.Version!=1||record.Law!=AssemblyInfrastructure.Law) throw new ArgumentException("Unknown physical infrastructure law/version.");
+                if((record.Version!=1&&record.Version!=2)||record.Law!=AssemblyInfrastructure.Law) throw new ArgumentException("Unknown physical infrastructure law/version.");
+                if(record.Version<2&&record.Branches.Any(b=>b.StorageLaw!=null||b.ThermalLaw!=null||b.JunctionLaw!=null)) throw new ArgumentException("Version one cannot assert newly retained nonlinear/thermal laws.");
                 return new AssemblyInfrastructure(record.Nodes,record.Branches,record.Description,record.PhysicalLeads);
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed/incomplete infrastructure record.",ex); }

@@ -205,7 +205,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     }
                 return Analog(solver,placement,analog,links,project.AmbientCelsius);
             }
-            if(known.IsDiode||value.Junction!=null||value.Magnetic!=null) throw new ArgumentException("Legacy junction/coupled-inductor state law has no lossless shared-node adapter yet.");
+            if(known.IsDiode||value.Junction!=null) return ProjectPhysicalLegacyJunction.Compile(project,part,known,value,solver,placement,node,owners);
+            if(value.Magnetic!=null) throw new ArgumentException("Legacy coupled-inductor state law has no lossless shared-node adapter yet.");
             if(value.Passive!=null&&!value.Passive.Ideal) return ProjectPhysicalLinearPassive.Compile(project,part,known,value,solver,placement,node,owners);
             if(value.SourceDefinition!=null) throw new ArgumentException("Retained legacy source network/provenance requires its complete source adapter.");
             if(part.Pins.Count!=2) throw new ArgumentException("Only explicitly two-terminal bare legacy components can be migrated by this adapter.");
