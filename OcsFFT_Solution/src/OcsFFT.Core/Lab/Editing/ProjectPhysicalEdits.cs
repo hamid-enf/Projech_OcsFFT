@@ -100,6 +100,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static LabProject ImportAssembly(PhysicalAssemblyDocument document)
         {
             if(document==null) throw new ArgumentNullException(nameof(document));
+            if(document.Components.Any(c=>c.Infrastructure!=null)) throw new ArgumentException("A compiled infrastructure assembly cannot replace the authoritative boards/equipment project. Reopen its main .ocslab document instead.");
             var next=new LabProject {Title="Imported physical network · "+document.Id};
             foreach(var node in document.Nodes) next.Graph.AddNet(new NetId("assembly."+node.Id),node.Id=="0");
             foreach(var part in document.Components)

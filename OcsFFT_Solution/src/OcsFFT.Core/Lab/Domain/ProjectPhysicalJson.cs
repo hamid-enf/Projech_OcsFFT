@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public sealed class SettingsRecord
         {
+            public bool UseNominalInfrastructure { get; set; }
             public required double Step { get; set; }
             public required double Duration { get; set; }
             public required Dictionary<string,double> InitialVolts { get; set; }
@@ -44,7 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     var p=parts.Require(id);
                     return new PartRecord {Owner=id.Value,CatalogId=p.CatalogId,Name=p.Name,Construction=PhysicalAssemblyJson.WriteComponentConstruction(p.Construction())};
                 }).ToList(),
-                Settings=new SettingsRecord {Step=settings.Step,Duration=settings.Duration,InitialVolts=settings.InitialVolts.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)}
+                Settings=new SettingsRecord {UseNominalInfrastructure=settings.UseNominalInfrastructure,Step=settings.Step,Duration=settings.Duration,InitialVolts=settings.InitialVolts.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)}
             };
             string encoded=JsonSerializer.Serialize(record,Options);
             if(encoded.Length>4194304) throw new ArgumentException("Main-project physical records exceed four-megacharacter interchange budget.");
@@ -69,7 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         throw new ArgumentException("Physical value records cannot carry a competing placement or node topology. Main Graph and Placements remain authoritative.");
                     parts.Set(new ComponentInstanceId(row.Owner),new ProjectPhysicalPart(row.CatalogId,row.Name,construction));
                 }
-                return (parts,new ProjectPhysicalSettings(record.Settings.Step,record.Settings.Duration,record.Settings.InitialVolts));
+                return (parts,new ProjectPhysicalSettings(record.Settings.Step,record.Settings.Duration,record.Settings.InitialVolts,record.Settings.UseNominalInfrastructure));
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed or incomplete main-project physical JSON.",ex); }
         }
@@ -107,6 +108,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(root.TryGetProperty("schemaVersion",out var version)&&version.GetInt32()<45&&
                     (loaded.parts.Count>0||loaded.settings.InitialVolts.Count>0||loaded.settings.Step!=.00001||loaded.settings.Duration!=.001))
                     throw new ArgumentException("Pre-45 documents cannot assert newly introduced retained physical laws or analysis settings.");
+                if(root.TryGetProperty("schemaVersion",out var policyVersion)&&policyVersion.GetInt32()<46&&loaded.settings.UseNominalInfrastructure) throw new ArgumentException("Pre-46 documents cannot claim explicit nominal-infrastructure selection.");
                 PhysicalParts=loaded.parts;
                 PhysicalSettings=loaded.settings;
             }

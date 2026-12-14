@@ -52,6 +52,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         private void Register(AssemblyComponent part)
         {
+            if(part.Infrastructure!=null)
+                foreach(var node in part.Infrastructure.Nodes.Where(n=>n.Pin!=null))
+                    if(node.Initial!=InitialVoltage(part,node.Pin)) throw new ArgumentException("Infrastructure interface initial potential conflicts with its authoritative main node: "+part.Id+"/"+node.Pin);
+            AssemblyInfrastructureStamp.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual));
             AssemblyAnalogStates.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual),pin=>InitialVoltage(part,pin));
             var e=part.Instrumented;
             var c=part.Coupled;

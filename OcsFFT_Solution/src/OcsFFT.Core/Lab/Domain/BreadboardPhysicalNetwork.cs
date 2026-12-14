@@ -262,7 +262,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// board-local hole without deriving connectivity from geometry.
         /// </summary>
         public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph,
-            PlacementMap placements, BreadboardWorkspace workspace,ValueMap values=null)
+            PlacementMap placements, BreadboardWorkspace workspace,ValueMap values=null,ProjectPhysicalPartMap physicalParts=null)
         {
             var problems = new List<GraphProblem>(Validate(graph));
             if (graph == null || placements == null || workspace == null) return problems;
@@ -286,6 +286,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
 
+                if(physicalParts!=null&&physicalParts.TryGet(component.Id,out _))
+                {
+                    string failure=Enf.OcsFFT.Core.Lab.Editing.ProjectPhysicalSeating.Failure(graph,placements,workspace,physicalParts,seat);
+                    if(failure!=null) problems.Add(new GraphProblem {Severity="error",Object=seat.Pin.ToString(),Detail=failure,Remedy="Re-seat the actual retained lead pattern or detach the part; do not substitute a generic footprint."});
+                    continue;
+                }
                 PartTemplate template = PartLibrary.Resolve(component,values);
                 if (template == null || template.Footprint == null || (component.Pins.Count != 2&&!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)))
                 {

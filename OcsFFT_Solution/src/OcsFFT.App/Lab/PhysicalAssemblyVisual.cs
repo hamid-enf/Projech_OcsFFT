@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.App.Lab
             var endpoints=new Dictionary<string,List<Point3D>>(StringComparer.Ordinal);
             foreach(var part in document.Components)
             {
+                if(part.Infrastructure?.PhysicalLeads.Count==0) continue;
                 var body=Body(part,run,state,cutaway);
                 var pose=new Transform3DGroup();
                 pose.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),part.Pose.Degrees)));
@@ -60,6 +61,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         internal static Model3DGroup Body(AssemblyComponent part,PhysicalAssemblyRun run,PhysicalAssemblySnapshot state,bool cutaway)
         {
+            if(part.Infrastructure!=null) return part.Infrastructure.PhysicalLeads.Count==0?new Model3DGroup():Primitive(part);
             if(part.Primitive.HasValue) return Primitive(part);
             if(part.Analog!=null) return AssemblyAnalogVisual.Create(part,run,state,cutaway);
             if(part.Coupled!=null)
@@ -98,8 +100,20 @@ namespace Enf.OcsFFT.App.Lab
             var body=PotentiometerVisual.Material(color);
             double l=part.Length,w=part.Width,h=part.Height;
             PotentiometerVisual.Add(group,PotentiometerVisual.Box(0,0,0,l,w,h),body);
-            AddRod(group,new Point3D(-l*.5-.004,0,0),new Point3D(-l*.5,0,0),.00025,metal);
-            AddRod(group,new Point3D(l*.5,0,0),new Point3D(l*.5+.004,0,0),.00025,metal);
+            if(part.Infrastructure?.PhysicalLeads.Count>0)
+            {
+                foreach(var lead in part.Infrastructure.PhysicalLeads)
+                {
+                    var end=new Point3D(lead.X,lead.Y,lead.Z);
+                    var start=new Point3D(Math.Clamp(lead.X,-l*.5,l*.5),Math.Clamp(lead.Y,-w*.5,w*.5),Math.Clamp(lead.Z,-h*.5,h*.5));
+                    AddRod(group,start,end,lead.Radius,metal);
+                }
+            }
+            else
+            {
+                AddRod(group,new Point3D(-l*.5-.004,0,0),new Point3D(-l*.5,0,0),.00025,metal);
+                AddRod(group,new Point3D(l*.5,0,0),new Point3D(l*.5+.004,0,0),.00025,metal);
+            }
             if(part.Primitive==AssemblyPrimitive.Inductor)
             {
                 var previous=new Point3D(-l*.45,w*.35,0);
@@ -124,7 +138,7 @@ namespace Enf.OcsFFT.App.Lab
             var colors=new[] {Color.FromRgb(213,98,88),Color.FromRgb(82,162,208),Color.FromRgb(218,181,77),Color.FromRgb(109,184,141),Color.FromRgb(178,129,209)};
             return colors[index%colors.Length];
         }
-        private static void AddRod(Model3DGroup group,Point3D a,Point3D b,double radius,Material material)
+        internal static void AddRod(Model3DGroup group,Point3D a,Point3D b,double radius,Material material)
         {
             var axis=b-a;
             if(axis.Length<1e-12) return;

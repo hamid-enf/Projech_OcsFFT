@@ -21,6 +21,75 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             foreach(var part in document.Components)
             {
+                if(part.Infrastructure!=null)
+                {
+                    foreach(var branch in part.Infrastructure.Branches)
+                    {
+                        var source=new Provenance(branch.EvidenceKind,branch.Evidence);
+                        string unit=branch.Kind==InfrastructureBranchKind.Resistance?"ohm":branch.Kind==InfrastructureBranchKind.Capacitance?"F":branch.Kind==InfrastructureBranchKind.Inductance?"H":"model-specific";
+                        bool scalar=branch.Supply==null&&branch.Generator==null;
+                        Row(part,"derived-infrastructure",branch.Id+".selected",unit,scalar?branch.Value:null,branch.Origin+" | "+branch.Kind,source,branch.Positive+" → "+branch.Negative);
+                        if(scalar)
+                        {
+                            Row(part,"original-input-interval",branch.Id+".minimum",unit,branch.OriginalMinimum,"Original retained minimum, not an inferred manufacturer limit",source);
+                            Row(part,"original-input-interval",branch.Id+".maximum",unit,branch.OriginalMaximum,"Original retained maximum, not an inferred manufacturer limit",source);
+                        }
+                        if(branch.Supply!=null)
+                        {
+                            var supply=branch.Supply;
+                            string key=branch.Id+".";
+                            Row(part,"retained-bench-setting",key+"setpoint","V",supply.Voltage,"Explicit regulator command; not a hardware accuracy specification",source);
+                            Row(part,"retained-bench-setting",key+"current-limit","A",supply.CurrentLimit,"Single-quadrant accepted-interval current clamp",source);
+                            Row(part,"retained-bench-setting",key+"output-resistance","ohm",supply.Resistance,"Independent finite CV slope; never inferred from body geometry",source);
+                            Row(part,"retained-bench-setting",key+"overvoltage","V",supply.OverVoltage,"Protection threshold; accepted decision affects NEXT interval",source);
+                            Row(part,"retained-bench-setting",key+"enabled","1",supply.Enabled?1:0,"Retained initial output command",source);
+                            Row(part,"retained-bench-setting",key+"trip-on-overcurrent","1",supply.TripOnOverCurrent?1:0,"Next-interval latch policy, not instant event localization",source);
+                            Row(part,"retained-bench-setting",key+"initial-trip","1",(int)supply.InitialTrip,supply.InitialTrip.ToString(),source);
+                            Row(part,"retained-bench-setting",key+"range","1",(int)supply.Range,supply.Range.ToString(),source);
+                            Row(part,"retained-bench-setting",key+"noise-rms","V",supply.NoiseRms,"Retained deterministic mathematical source noise",source);
+                            Row(part,"retained-bench-setting",key+"noise-knots","Hz",supply.NoiseHz,"Declared knot rate, not vendor noise spectrum",source);
+                            Row(part,"retained-bench-setting",key+"noise-seed","1",supply.NoiseSeed,"Reproducible mathematical sequence seed",source);
+                            Row(part,"represented-assumption",key+"off-resistance","ohm",1e12,"Disclosed shared-engine off/reverse leakage law",new Provenance(SourceKind.Estimated,"Single-quadrant bench macro leakage assumption; no manufacturer qualification"));
+                        }
+                        if(branch.Generator!=null)
+                        {
+                            var generator=branch.Generator;
+                            string key=branch.Id+".";
+                            Row(part,"retained-bench-setting",key+"output-resistance","ohm",generator.OutputResistance,"Finite waveform source impedance; independent of package",source);
+                            Row(part,"retained-bench-setting",key+"enabled","1",generator.Enabled?1:0,"Retained waveform output command",source);
+                            Row(part,"retained-bench-setting",key+"waveform","1",(int)generator.Waveform,generator.Waveform.ToString(),source);
+                            Row(part,"retained-bench-setting",key+"mode","1",(int)generator.Mode,generator.Mode.ToString(),source);
+                            Row(part,"retained-bench-setting",key+"frequency","Hz",generator.FrequencyHz,"Declared mathematical carrier frequency",source);
+                            Row(part,"retained-bench-setting",key+"maximum-frequency","Hz",generator.MaximumFrequencyHz,"Declared modulation sampling bound, not manufacturer analog bandwidth",source);
+                            Row(part,"retained-bench-setting",key+"edge-percent","percent",generator.EdgePercent,"Declared finite mathematical edge fraction",source);
+                            Row(part,"retained-bench-setting",key+"output-capacitance","F",generator.OutputCapacitanceFarads,"Separate actual retained output-capacitance branch",source);
+                            Row(part,"retained-bench-setting",key+"noise-rms","V",generator.NoiseRmsVolts,"Seeded mathematical source noise",source);
+                            Row(part,"retained-bench-setting",key+"noise-knots","Hz",generator.NoiseKnotRateHz,"Noise knot rate, not measured spectrum",source);
+                            Row(part,"retained-bench-setting",key+"noise-seed","1",generator.NoiseSeed,"Reproducible source sequence seed",source);
+                            Row(part,"represented-assumption",key+"disabled-resistance","ohm",1e6,"Disclosed disabled generator output law",new Provenance(SourceKind.Estimated,"Legacy generator macro disabled-output assumption"));
+                        }
+                    }
+                    foreach(var node in part.Infrastructure.Nodes)
+                    {
+                        var evidence=new Provenance(SourceKind.UserDefined,"Authoritative retained physical node/interface identity and prescribed initial potential");
+                        Row(part,"infrastructure-node",node.Id+".initial","V",node.Initial,node.Origin,evidence,node.Pin==null?"private internal voltage unknown":part.Node(node.Pin));
+                    }
+                    if(part.Infrastructure.PhysicalLeads.Count>0)
+                    {
+                        Row(part,"physical","body-length","m",part.Length,"Independent retained legacy footprint body length; not an R/C/L-derived dimension",part.BodyEvidence);
+                        Row(part,"physical","body-width","m",part.Width,"Independent retained legacy footprint body width",part.BodyEvidence);
+                        Row(part,"physical","body-height","m",part.Height,"Independent retained legacy footprint body height",part.BodyEvidence);
+                        foreach(var lead in part.Infrastructure.PhysicalLeads)
+                        {
+                            var evidence=new Provenance(SourceKind.Estimated,lead.Evidence);
+                            Row(part,"physical-terminal",lead.Pin+".x","m",lead.X,"Independent local retained footprint terminal coordinate",evidence,part.Node(lead.Pin));
+                            Row(part,"physical-terminal",lead.Pin+".y","m",lead.Y,"Independent local retained footprint terminal coordinate",evidence,part.Node(lead.Pin));
+                            Row(part,"physical-terminal",lead.Pin+".z","m",lead.Z,"Independent local retained footprint terminal coordinate",evidence,part.Node(lead.Pin));
+                            Row(part,"physical-terminal",lead.Pin+".radius","m",lead.Radius,"Explicitly assumed lead cross section; not manufacturer CAD",evidence,part.Node(lead.Pin));
+                        }
+                    }
+                    continue;
+                }
                 if(part.Analog!=null)
                 {
                     foreach(var item in AssemblyAnalogEvidence.Rows(part)) Row(part,item.Inventory,item.Key,item.Unit,item.Value,item.Meaning,item.Source);

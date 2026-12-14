@@ -33,6 +33,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public static double Next(AssemblyUnknownLayout layout,double time,double step,AssemblyMemory memory)
         {
+            foreach(var component in layout.Document.Components)
+                if(component.Infrastructure!=null) step=component.Infrastructure.MaximumStep(step);
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
@@ -63,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var x=result.Evaluation;
             foreach(var part in layout.Document.Components)
             {
+                AssemblyInfrastructureStamp.Commit(part,interval,x,next);
                 double State(string key) => layout.State(result.Vector,part,key);
                 double Observation(string key) => x.Observations[part.Id+"."+key].Value;
                 if(part.Primitive==AssemblyPrimitive.Inductor) next[part.Id+".inductor-current"]=Observation("inductor-current");

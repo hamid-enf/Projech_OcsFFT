@@ -1,5 +1,7 @@
 # Main physical operation and incremental runtime checkpoint
 
+Later bench/contact integration is documented in [MAIN_PHYSICAL_BENCH_HANDOFF.md](MAIN_PHYSICAL_BENCH_HANDOFF.md). That later checkpoint supersedes this document’s earlier equipment-adapter limitations; neither document claims full family/manufacturer qualification.
+
 This round extends the preceding main-project bridge with **operating controls, actual main-graph harness authoring, physical group manipulation, incremental main transport and represented measurement tools**. It does not certify that all requested manufacturer families/part numbers, mechanical layouts or electrical operating domains are complete.
 
 ## Normal Start / Pause / Reset

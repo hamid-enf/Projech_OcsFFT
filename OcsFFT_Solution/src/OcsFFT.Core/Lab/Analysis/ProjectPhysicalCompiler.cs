@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             foreach(var pair in ComponentOwners) text.Append(pair.Value).Append(" → solver ").AppendLine(pair.Key);
             foreach(var pair in NodeOwners) text.Append(pair.Value).Append(" → solver node ").AppendLine(pair.Key);
+            if(Assembly.Components.Any(c=>c.Infrastructure!=null)) text.AppendLine("Derived infrastructure is a separately labelled solver multiport, not an authored MAIN component. Its NET interface pins map actual main nets; internal copper/bench branches remain independently attributed in its ledger.");
             text.AppendLine("Unnamed initial potentials default explicitly to zero; this is an initial condition, not an operating-point solve. Floating islands are not grounded automatically.");
             return text.ToString();
         }
@@ -75,11 +76,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 project.PhysicalSettings.Validate(project.Graph);
             }
             catch(ArgumentException ex) { Problem("document",ex.Message,"Repair the typed physical record before compiling."); }
+            try
+            {
+                var inventory=ProjectPhysicalContactInventory.Inspect(project);
+                foreach(var conflict in inventory.Conflicts)
+                    Problem(conflict.Location.ToString(),"Actual physical aperture is occupied by multiple independent leads/tips.","Detach or move one actual contact; shared copper never means shared aperture occupancy.");
+            }
+            catch(ArgumentException ex) { Problem("physical-contact-inventory",ex.Message,"Repair the actual persisted hole identities."); }
             foreach(var issue in project.Graph.Validate().Where(p=>p.Severity=="error")) Problem(issue.Object,issue.Detail,issue.Remedy);
-            if(project.BreadboardSeats?.Count>0) Problem("breadboard","Physical pin/hole contact network is not compiled by this adapter.","Keep the saved seats intact; do not simulate this network as ideal wires. Use an explicitly free-wired project for this solver path.");
-            if(project.Breadboards?.Boards.Any(b=>b.Jumpers.Count>0)==true) Problem("breadboard","Board copper/jumper network cannot be omitted.","Use the legacy physical-board solver until a complete shared board/contact adapter is available.");
-            if(project.DcSupply?.Channels.Any(c=>c.Positive.HasValue||c.Negative.HasValue)==true||project.Generator?.HasTips==true||project.Scope?.HasTips==true)
-                Problem("bench instruments","Attached bench terminals/loading are not supported by this compilation path.","Disconnect explicitly or retain the legacy bench solver; do not silently drop probe/source loading.");
             var active=project.Graph.Components.Where(c=>c.Definition.Value!="reference.voltage").OrderBy(c=>c.Id.Value,StringComparer.Ordinal).ToArray();
             var references=project.Graph.Nets.Where(n=>n.IsGround).Select(n=>n.Id).ToList();
             foreach(var marker in project.Graph.Components.Where(c=>c.Definition.Value=="reference.voltage"))
@@ -107,6 +111,22 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         nodes.Add(key,main);
                     }
                 }
+            ProjectPhysicalInfrastructure infrastructure=null;
+            if(references.Count==1&&ProjectPhysicalInfrastructure.Needed(project))
+            {
+                try
+                {
+                    infrastructure=ProjectPhysicalInfrastructure.Compile(project,references[0]);
+                    foreach(var main in infrastructure.Interfaces.Values)
+                        if(!netToSolver.ContainsKey(main))
+                        {
+                            string alias="n"+(netToSolver.Count+1).ToString(CultureInfo.InvariantCulture);
+                            netToSolver.Add(main,alias);
+                            nodes.Add(alias,main);
+                        }
+                }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { Problem("physical infrastructure",ex.Message,"Retain all contacts and equipment. Review explicit nominal/exact profile selection, seating fit, node budgets and attached input/output support."); }
+            }
             var parts=new List<AssemblyComponent>();
             foreach(var main in active)
             {
@@ -135,13 +155,19 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     Problem(main.Id.Value,ex.Message,"Preserve the existing model. Replace only through an explicitly selected supported complete construction, never by its nominal primary value alone.");
                 }
             }
+            if(infrastructure!=null)
+            {
+                parts.Add(infrastructure.Bind(main=>netToSolver[main]));
+                components.Add("infrastructure",ProjectPhysicalInfrastructure.Owner);
+                foreach(var pair in infrastructure.Interfaces) terminals.Add("infrastructure:"+pair.Key,PinId.Of(ProjectPhysicalInfrastructure.Owner,pair.Key));
+            }
             PhysicalAssemblyDocument assembly=null;
             if(problems.Count==0)
             {
                 try
                 {
                     var inventory=nodes.Select(pair=>new AssemblyNode(pair.Key,pair.Key=="0"?0:project.PhysicalSettings.Initial(pair.Value)));
-                    assembly=new PhysicalAssemblyDocument("compiled-main-project",project.PhysicalSettings.Step,project.PhysicalSettings.Duration,inventory,parts);
+                    assembly=new PhysicalAssemblyDocument("compiled-main-project",ProjectPhysicalBenchCampaign.Review(project).RequireStep(),project.PhysicalSettings.Duration,inventory,parts);
                     new AssemblyUnknownLayout(assembly);
                 }
                 catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
@@ -180,7 +206,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 return Analog(solver,placement,analog,links,project.AmbientCelsius);
             }
             if(known.IsDiode||value.Junction!=null||value.Magnetic!=null) throw new ArgumentException("Legacy junction/coupled-inductor state law has no lossless shared-node adapter yet.");
-            if(value.Passive!=null&&!value.Passive.Ideal) throw new ArgumentException("Nonideal legacy material/parasitic/thermal construction must not be reduced to nominal R/C/L.");
+            if(value.Passive!=null&&!value.Passive.Ideal) return ProjectPhysicalLinearPassive.Compile(project,part,known,value,solver,placement,node,owners);
             if(value.SourceDefinition!=null) throw new ArgumentException("Retained legacy source network/provenance requires its complete source adapter.");
             if(part.Pins.Count!=2) throw new ArgumentException("Only explicitly two-terminal bare legacy components can be migrated by this adapter.");
             AssemblyPrimitive primitive=known.Kind switch {

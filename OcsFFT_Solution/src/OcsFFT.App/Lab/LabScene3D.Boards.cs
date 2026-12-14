@@ -84,7 +84,7 @@ namespace Enf.OcsFFT.App.Lab
             }
         }
 
-        private static Model3DGroup CreateBoardModel(BreadboardDefinition d)
+        internal static Model3DGroup CreateBoardModel(BreadboardDefinition d)
         {
             var group = new Model3DGroup();
             Material plastic = MakeMaterial(Color.FromRgb(235, 234, 223),

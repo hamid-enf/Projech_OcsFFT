@@ -140,13 +140,51 @@ namespace Enf.OcsFFT.App.Views
             _scene.PhysicalPublication=accepted;
             _scene.PhysicalPublicationIndex=accepted.Samples.Count-1;
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-            ScopeStatusText.Text="Retained physical solver: bench scope contact/loading adapter is not active. No legacy scope capture was advanced. Actual main-pin/net receipts are separately exportable.";
+            PublishPhysicalBenchReadbacks(accepted);
+
             if(accepted.Samples.Count>1)
             {
                 var sample=accepted.Samples.Last();
                 double maximum=sample.TerminalCurrents.Count==0?0:sample.TerminalCurrents.Values.Max(v=>Math.Abs(v));
                 RuntimeBalanceText.Text=(accepted.IsComplete?"COMPLETE physical record":"ACCEPTED physical prefix")+" · "+sample.Seconds.ToString("G9",CultureInfo.InvariantCulture)+" s · max |actual pin current| "+maximum.ToString("G6",CultureInfo.InvariantCulture)+" A. Export all-terminal KCL/work for represented balance; this is not continuous energy certification.";
             }
+        }
+        private void PublishPhysicalBenchReadbacks(ProjectPhysicalRun accepted)
+        {
+            var snapshot=SnapshotBenchDocument();
+            if(!accepted.Matches(snapshot)) throw new ArgumentException("Stale physical bench readback refused.");
+            if(accepted.Samples.Count<2) return;
+            if(snapshot.DcSupply.Channels.Any(c=>c.Connected))
+            {
+                var displayed=snapshot.DcSupply.Clone();
+                ProjectPhysicalBenchReadback.Supply(snapshot,accepted,displayed);
+                // Readback trips describe next-interval accepted memory. Never mutate
+                // the authoritative supply trip and thereby rewrite run identity.
+                _scene.DcSupply=displayed;
+                _scene.RefreshSupplyDisplays();
+                var c=displayed.Channel(SupplyChannelNumber);
+                SupplyReadback.Text="PHYSICAL ACCEPTED ENDPOINT · CH "+c.Number+" · "+c.Mode+" · "+c.Trip+"\n"
+                    +(c.HasReadback?c.MeasuredVoltage.ToString("G8",CultureInfo.InvariantCulture)+" V   "+c.MeasuredCurrent.ToString("G8",CultureInfo.InvariantCulture)+" A":"No connected channel receipt");
+            }
+            if(_scope.HasTips&&!_scope.Hold)
+            {
+                try
+                {
+                    var frame=ProjectPhysicalBenchReadback.Scope(snapshot,accepted);
+                    _scope.Accept(frame);
+                    if(frame.Ok&&ScopeFollowDisplayCheck.IsChecked==true) _scope.FitCapturedVoltages();
+                    RenderScopeFrame();
+                    _scene.RefreshScopeDisplay();
+                }
+                catch(ArgumentException ex)
+                {
+                    _scope.Invalidate();
+                    RenderScopeFrame();
+                    _scene.RefreshScopeDisplay();
+                    ScopeStatusText.Text="PHYSICAL receiver capture refused: "+ex.Message;
+                }
+            }
+            else if(!_scope.HasTips) ScopeStatusText.Text="MAIN PHYSICAL · no scope electrodes attached; actual finite infrastructure receipts remain available.";
         }
         private void PauseProjectPhysical()
         {

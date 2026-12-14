@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string LeadMaterial { get; }
         public Provenance BodyEvidence { get; }
         public AssemblyAnalogConstruction Analog { get; }
+        public AssemblyInfrastructure Infrastructure { get; }
         public InstrumentedExperiment Instrumented { get; }
         public CoupledFamilyExperiment Coupled { get; }
         public AssemblyDrive Drive { get; }
@@ -100,10 +101,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IReadOnlyDictionary<string,string> Terminals { get; }
         public IReadOnlyList<string> PinIds { get; }
         public AssemblyComponent(string id,AssemblyPrimitive? primitive,ParameterSpec value,double seriesOhms,double length,double width,double height,
-            InstrumentedExperiment instrumented,CoupledFamilyExperiment coupled,AssemblyDrive drive,AssemblyDrive environment,AssemblyPose pose,IEnumerable<KeyValuePair<string,string>> terminals,string bodyMaterial="Assumed generic insulating body",string leadMaterial="Assumed copper-alloy leads",Provenance bodyEvidence=null,AssemblyAnalogConstruction analog=null)
+            InstrumentedExperiment instrumented,CoupledFamilyExperiment coupled,AssemblyDrive drive,AssemblyDrive environment,AssemblyPose pose,IEnumerable<KeyValuePair<string,string>> terminals,string bodyMaterial="Assumed generic insulating body",string leadMaterial="Assumed copper-alloy leads",Provenance bodyEvidence=null,AssemblyAnalogConstruction analog=null,AssemblyInfrastructure infrastructure=null)
         {
             PhysicalAssemblyDocument.Identifier(id,"component");
-            int choices=(primitive.HasValue?1:0)+(instrumented!=null?1:0)+(coupled!=null?1:0)+(analog!=null?1:0);
+            int choices=(primitive.HasValue?1:0)+(instrumented!=null?1:0)+(coupled!=null?1:0)+(analog!=null?1:0)+(infrastructure!=null?1:0);
             if(choices!=1) throw new ArgumentException("Exactly one independent primitive, instrumented, coupled or analog construction required.");
             if(primitive.HasValue)
             {
@@ -120,7 +121,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             else if(value!=null) throw new ArgumentException("A package-backed device cannot inherit a primitive equivalent.");
             InstrumentedInputs.Range(seriesOhms,1e-6,1e9,"Explicit winding/driver series resistance");
             foreach(double size in new[] {length,width,height}) InstrumentedInputs.Range(size,.0001,.2,"Independent primitive body dimensions");
-            var pins=primitive.HasValue?new[] {"P","N"}:instrumented!=null?instrumented.Package.Pins.Select(p=>p.Id).ToArray():coupled!=null?coupled.Package.Pins.Select(p=>p.Id).ToArray():analog.Package.Pins.Select(p=>p.Id).ToArray();
+            var pins=primitive.HasValue?new[] {"P","N"}:instrumented!=null?instrumented.Package.Pins.Select(p=>p.Id).ToArray():coupled!=null?coupled.Package.Pins.Select(p=>p.Id).ToArray():infrastructure!=null?infrastructure.Pins.ToArray():analog.Package.Pins.Select(p=>p.Id).ToArray();
             var links=terminals?.ToArray()??throw new ArgumentNullException(nameof(terminals));
             if(links.Length!=pins.Length||links.Select(t=>t.Key).Distinct(StringComparer.Ordinal).Count()!=links.Length||pins.Any(pin=>!links.Any(t=>t.Key==pin))) throw new ArgumentException("Every physical terminal must be mapped exactly once to an explicit electrical node.");
             foreach(var link in links) PhysicalAssemblyDocument.Identifier(link.Value,"terminal node");
@@ -138,6 +139,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             LeadMaterial=leadMaterial;
             BodyEvidence=bodyEvidence??new Provenance(SourceKind.UserDefined,"Independent assumed primitive body dimensions/materials entered in assembly; not inferred from electrical value or manufacturer CAD");
             if(string.IsNullOrWhiteSpace(BodyEvidence.Reference)) throw new ArgumentException("Independent physical evidence required.");
+            Infrastructure=infrastructure;
             Analog=analog;
             Instrumented=instrumented;
             Coupled=coupled;
@@ -148,10 +150,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Terminals=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(links.ToDictionary(t=>t.Key,t=>t.Value,StringComparer.Ordinal));
         }
         public string Node(string pin) => Terminals.TryGetValue(pin,out var node)?node:throw new ArgumentException("Unknown physical terminal: "+Id+"."+pin);
-        public string FamilyName => Primitive?.ToString()??Instrumented?.Family.ToString()??Coupled?.Family.ToString()??Analog.Family.ToString();
-        public double Span => Primitive.HasValue?Math.Max(Length+.008,Math.Max(Width,Height)):Instrumented?.Package.MaximumSpan??Coupled?.Package.MaximumSpan??AssemblyAnalogGeometry.MaximumSpan(Analog);
+        public string FamilyName => Primitive?.ToString()??Instrumented?.Family.ToString()??Coupled?.Family.ToString()??Analog?.Family.ToString()??(Infrastructure?.PhysicalLeads.Count>0?"Retained linear passive equivalent":"Derived physical bench infrastructure");
+        public double Span => Primitive.HasValue?Math.Max(Length+.008,Math.Max(Width,Height)):Instrumented?.Package.MaximumSpan??Coupled?.Package.MaximumSpan??(Infrastructure!=null ? Infrastructure.PhysicalLeads.Count==0?.001:Math.Max(Math.Max(Length,Math.Max(Width,Height)),Infrastructure.PhysicalLeads.Max(l=>2*Math.Max(Math.Abs(l.X),Math.Max(Math.Abs(l.Y),Math.Abs(l.Z))))) : AssemblyAnalogGeometry.MaximumSpan(Analog));
         public IsolatedPackagePoint LocalEnd(string pin,double connectorDepth=0)
         {
+            if(Infrastructure!=null)
+            {
+                var lead=Infrastructure.PhysicalLeads.SingleOrDefault(l=>l.Pin==pin);
+                return lead==null?new IsolatedPackagePoint(0,0,0):new IsolatedPackagePoint(lead.X,lead.Y,lead.Z);
+            }
             if(Primitive.HasValue) return new IsolatedPackagePoint(pin=="P"?-Length*.5-.004:Length*.5+.004,0,0);
             if(Analog!=null) return Analog.Package.Pins.Single(p=>p.Id==pin).End;
             if(Coupled!=null) return Coupled.Package.Pins.Single(p=>p.Id==pin).End;
@@ -182,7 +189,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(part.Pose.X-part.Span<-.5||part.Pose.X+part.Span>.5||part.Pose.Y-part.Span<-.5||part.Pose.Y+part.Span>.5||Math.Abs(part.Pose.Z)+part.Span>.5) throw new ArgumentException("Placed assembly must fit inside the supported one-metre physical view domain.");
             }
             if(n.Any(node=>node.Id!="0"&&!c.Any(part=>part.Terminals.Values.Contains(node.Id)))) throw new ArgumentException("Unused declared nodes are refused, not silently shunted to reference.");
-            if(c.Any(part=>part.Coupled?.Fuse!=null)&&c.Any(part=>part.Primitive==AssemblyPrimitive.Inductor||part.Instrumented?.Buck!=null||part.Coupled?.Relay!=null||part.Analog?.Transformer!=null))
+            if(c.Any(part=>part.Coupled?.Fuse!=null)&&c.Any(part=>part.Primitive==AssemblyPrimitive.Inductor||part.Instrumented?.Buck!=null||part.Coupled?.Relay!=null||part.Analog?.Transformer!=null||part.Infrastructure?.Branches.Any(b=>b.Kind==InfrastructureBranchKind.Inductance)==true))
                 throw new ArgumentException("Fuse assemblies conservatively refuse any inductive construction: no arc/inductive-clearing law is available, including unproven isolated subcircuits.");
             Id=id;
             Step=step;

@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public string Csv()
         {
-            var text=new StringBuilder("# Actual main-project net and pin identities; initial currents blank; no probe-loading network silently inserted\n");
+            var text=new StringBuilder("# Actual main nets and component pins plus explicitly labelled $physical.infrastructure NET interface currents; initial currents blank; derived copper/bench loading retained\n");
             var nodes=Compilation.NodeOwners.OrderBy(p=>p.Value.Value,StringComparer.Ordinal).ToArray();
             var pins=Compilation.TerminalOwners.OrderBy(p=>p.Value.ToString(),StringComparer.Ordinal).ToArray();
             text.Append("time_s,has_interval");
@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var text=new StringBuilder(IsComplete?"COMPLETE prescribed physical record\n":"ACCEPTED PREFIX ONLY — not a complete prescribed record\n");
             text.Append(Compilation.Describe());
+            foreach(var part in Run.Document.Components.Where(c=>c.Infrastructure!=null)) text.AppendLine(part.Infrastructure.Description);
             text.AppendLine(Run.Describe());
             text.AppendLine(AssemblyAnalogReceipts.Describe(Run));
             text.Append("Document SHA-256: ").AppendLine(DocumentFingerprint);

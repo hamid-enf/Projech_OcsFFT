@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _wirePin=new ComboBox {Margin=new Thickness(4),MinWidth=180};
         private readonly TextBox _wireNet=new TextBox {Margin=new Thickness(4),Text="node.new"};
         private readonly Dictionary<string,PinId> _pinIdentity=new Dictionary<string,PinId>(StringComparer.Ordinal);
+        private readonly CheckBox _nominalInfrastructure=new CheckBox {Content="Explicit nominal infrastructure analysis (retains original bounds)",Margin=new Thickness(4)};
         private readonly TextBox _step=new TextBox {Width=105,Margin=new Thickness(4)};
         private readonly TextBox _duration=new TextBox {Width=105,Margin=new Thickness(4)};
         private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -96,6 +97,8 @@ namespace Enf.OcsFFT.App.Views
             grid.Children.Add(new Border {Child=new ScrollViewer {Content=settings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},BorderThickness=new Thickness(1,0,0,0),BorderBrush=System.Windows.Media.Brushes.Gray});
             Grid.SetColumn(grid.Children[grid.Children.Count-1],1);
             settings.Children.Add(new TextBlock {Text="Retained physical analysis settings",FontWeight=FontWeights.Bold,Margin=new Thickness(4)});
+            settings.Children.Add(_nominalInfrastructure);
+            _nominalInfrastructure.IsChecked=_project.PhysicalSettings.UseNominalInfrastructure;
             Field(settings,"Maximum accepted step (s)",_step);
             Field(settings,"Duration (s)",_duration);
             _step.Text=N(_project.PhysicalSettings.Step);
@@ -139,6 +142,15 @@ namespace Enf.OcsFFT.App.Views
             Button(settings,"Export interval KCL / work…",()=>Save("main-physical-conservation.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).IntervalsCsv()));
             Button(settings,"Export actual component terminal work…",()=>Save("main-component-work.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).ComponentsCsv()));
             Button(settings,"Review physical body / actuator envelopes",()=>_report.Text=ProjectPhysicalEnvelope.Inspect(_project));
+            Button(settings,"Edit actual rigid board seating…",()=> {
+                var dialog=new ProjectPhysicalBoardWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Actual rigid board seating",p=>dialog.ResultProject);
+            });
+            Button(settings,"Review actual bench receipts",()=>_report.Text=ProjectPhysicalBenchReadback.Describe(RequireRun()));
+            Button(settings,"Explore actual finite network receipts…",()=>new PhysicalInfrastructureReceiptWindow(_project,RequireRun()) {Owner=this}.ShowDialog());
+            Button(settings,"Export actual infrastructure branches…",()=>Save("main-physical-branches.csv",()=>ProjectPhysicalBenchReadback.Csv(RequireRun())));
+            Button(settings,"Export actual internal copper nodes…",()=>Save("main-physical-copper.csv",()=>ProjectPhysicalBenchReadback.NodesCsv(RequireRun())));
+
             settings.Children.Add(new TextBlock {Text="Differential probe (no implicit ground)",Margin=new Thickness(4)});
             _positive.ItemsSource=_project.Graph.Nets.Select(n=>n.Id.Value).ToArray();
             _negative.ItemsSource=_project.Graph.Nets.Select(n=>n.Id.Value).ToArray();
@@ -202,7 +214,7 @@ namespace Enf.OcsFFT.App.Views
             _initial.CommitEdit(DataGridEditingUnit.Cell,true);
             _initial.CommitEdit(DataGridEditingUnit.Row,true);
             var initial=_initialRows.Select(r=>new KeyValuePair<string,double>(r.Net,Number(r.InitialVolts)));
-            var settings=new ProjectPhysicalSettings(Number(_step.Text),Number(_duration.Text),initial);
+            var settings=new ProjectPhysicalSettings(Number(_step.Text),Number(_duration.Text),initial,_nominalInfrastructure.IsChecked==true);
             _session.Apply("Retain physical timing/initial conditions",p=>ProjectPhysicalEdits.SetSettings(p,settings));
             _project=_session.Snapshot();
             ResultProject=ProjectPhysicalEdits.Copy(_project);
@@ -239,6 +251,7 @@ namespace Enf.OcsFFT.App.Views
             _pins.ItemsSource=null;
             _step.Text=N(project.PhysicalSettings.Step);
             _duration.Text=N(project.PhysicalSettings.Duration);
+            _nominalInfrastructure.IsChecked=project.PhysicalSettings.UseNominalInfrastructure;
             RefreshActualSelectors();
             _initialRows.Clear();
             foreach(var net in project.Graph.Nets.OrderBy(n=>n.Id.Value,StringComparer.Ordinal))
@@ -330,7 +343,7 @@ namespace Enf.OcsFFT.App.Views
             var raw=_run.Run.Samples[index];
             var rows=new List<object>();
             foreach(var pair in sample.NodeVolts) rows.Add(new {Identity=pair.Key.Value,Kind="actual main net",Value=pair.Value,Unit="V"});
-            foreach(var pair in sample.TerminalCurrents) rows.Add(new {Identity=pair.Key.ToString(),Kind="into actual main pin",Value=pair.Value,Unit="A"});
+            foreach(var pair in sample.TerminalCurrents) rows.Add(new {Identity=pair.Key.ToString(),Kind=pair.Key.Owner==ProjectPhysicalInfrastructure.Owner?"derived infrastructure interface":"into actual main pin",Value=pair.Value,Unit="A"});
             _pins.ItemsSource=rows;
             var doc=_run.Run.Document;
             _preview.SetAssembly(PhysicalAssemblyVisual.Create(doc,_run.Run,raw,true,null),PhysicalAssemblyVisual.Span(doc),"Actual accepted endpoint. Dynamic graphics use this sample; prescribed contact geometry can show the next state while interval currents describe the preceding step.");
@@ -379,6 +392,7 @@ namespace Enf.OcsFFT.App.Views
             _initial.IsEnabled=!busy;
             _step.IsEnabled=!busy;
             _duration.IsEnabled=!busy;
+            _nominalInfrastructure.IsEnabled=!busy;
         }
         private void Button(Panel panel,string title,Action action)
         {

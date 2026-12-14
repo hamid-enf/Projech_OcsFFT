@@ -80,7 +80,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     scale+=Math.Abs(current);
                     power+=Pin(part,pin)*current;
                 }
-                if(Math.Abs(sum)>1e-12+scale*1e-12) throw new InvalidOperationException("Component terminal currents do not conserve charge: "+part.Id);
+                if(part.Infrastructure==null&&Math.Abs(sum)>1e-12+scale*1e-12) throw new InvalidOperationException("Component terminal currents do not conserve charge: "+part.Id);
+                if(part.Infrastructure!=null&&Strict&&Math.Abs(sum)>1e-6+scale*1e-10) throw new InvalidOperationException("Accepted infrastructure interface exceeds internal KCL residual budget.");
                 Observe(part,"terminal-power","W",power);
             }
         }
@@ -98,7 +99,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var evaluation=new AssemblyEvaluation(layout,vector,strict);
             foreach(var part in layout.Document.Components)
             {
-                if(part.Primitive.HasValue) AssemblyPassiveStamp.Apply(evaluation,layout,part,interval);
+                if(part.Infrastructure!=null) AssemblyInfrastructureStamp.Apply(evaluation,layout,part,interval);
+                else if(part.Primitive.HasValue) AssemblyPassiveStamp.Apply(evaluation,layout,part,interval);
                 else if(part.Instrumented!=null) AssemblyInstrumentedStamp.Apply(evaluation,layout,part,interval);
                 else if(part.Analog!=null) AssemblyAnalogStamp.Apply(evaluation,layout,part,interval);
                 else AssemblyIsolatedStamp.Apply(evaluation,layout,part,interval);

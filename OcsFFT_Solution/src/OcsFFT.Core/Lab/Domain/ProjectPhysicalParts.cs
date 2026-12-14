@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             PhysicalAssemblyDocument.Identifier(catalogId,"physical catalog");
             if(string.IsNullOrWhiteSpace(name)||name.Length>300) throw new ArgumentException("Bounded physical part display name required.");
             if(construction==null) throw new ArgumentNullException(nameof(construction));
+            if(construction.Infrastructure!=null) throw new ArgumentException("Derived bench infrastructure cannot masquerade as a placed part. Reopen the authoritative main project with its boards/equipment instead.");
             CatalogId=catalogId;
             Name=name;
             _construction=Copy(construction,"construction",new AssemblyPose(0,0,0,0),construction.PinIds.Select(pin=>new KeyValuePair<string,string>(pin,"unbound")));
@@ -97,10 +98,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly SortedDictionary<string,double> _initial=new SortedDictionary<string,double>(StringComparer.Ordinal);
         public double Step { get; }
         public double Duration { get; }
+        public bool UseNominalInfrastructure { get; }
         public IReadOnlyDictionary<string,double> InitialVolts => new System.Collections.ObjectModel.ReadOnlyDictionary<string,double>(_initial);
-        public ProjectPhysicalSettings(double step=.00001,double duration=.001,IEnumerable<KeyValuePair<string,double>> initial=null)
+        public ProjectPhysicalSettings(double step=.00001,double duration=.001,IEnumerable<KeyValuePair<string,double>> initial=null,bool useNominalInfrastructure=false)
         {
             CoupledTimeGrid.RequireRun(step,duration,16000);
+            UseNominalInfrastructure=useNominalInfrastructure;
             Step=step;
             Duration=duration;
             foreach(var pair in initial??Array.Empty<KeyValuePair<string,double>>())
@@ -112,13 +115,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(_initial.Count>64) throw new ArgumentException("Initial-condition inventory exceeds shared nodal budget.");
         }
         public double Initial(NetId id) => _initial.TryGetValue(id.Value,out double value)?value:0;
-        public ProjectPhysicalSettings WithTiming(double step,double duration) => new ProjectPhysicalSettings(step,duration,_initial);
+        public ProjectPhysicalSettings WithTiming(double step,double duration) => new ProjectPhysicalSettings(step,duration,_initial,UseNominalInfrastructure);
         public ProjectPhysicalSettings WithInitial(NetId id,double value)
         {
             if(id.IsEmpty) throw new ArgumentException("Existing main net identity required.");
             var next=_initial.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
             next[id.Value]=value;
-            return new ProjectPhysicalSettings(Step,Duration,next);
+            return new ProjectPhysicalSettings(Step,Duration,next,UseNominalInfrastructure);
         }
         public void Validate(CircuitGraph graph)
         {
@@ -131,7 +134,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public ProjectPhysicalSettings Prune(CircuitGraph graph)
         {
-            return new ProjectPhysicalSettings(Step,Duration,_initial.Where(p=>graph.Net(new NetId(p.Key))!=null));
+            return new ProjectPhysicalSettings(Step,Duration,_initial.Where(p=>graph.Net(new NetId(p.Key))!=null),UseNominalInfrastructure);
         }
     }
 }
