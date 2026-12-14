@@ -34,6 +34,24 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("Physical scene publication failed; the previous complete main document was restored. "+publication.Message,publication);
             }
         }
+        private void OnOperateProjectPhysical(object sender,RoutedEventArgs e)
+        {
+            try
+            {
+                var dialog=new ProjectPhysicalOperationWindow(SnapshotBenchDocument(),_lastPicked) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) AdoptPhysicalProjectAtomically(dialog.ResultProject);
+            }
+            catch(Exception ex) { ResultBox.Text="Physical operation/adoption refused: "+ex.Message; }
+        }
+        private void OnHarnessProjectPhysical(object sender,RoutedEventArgs e)
+        {
+            try
+            {
+                var dialog=new ProjectPhysicalHarnessWindow(SnapshotBenchDocument()) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) AdoptPhysicalProjectAtomically(dialog.ResultProject);
+            }
+            catch(Exception ex) { ResultBox.Text="Physical harness/adoption refused: "+ex.Message; }
+        }
         private void OnPlaceProjectPhysical(object sender,RoutedEventArgs e)
         {
             try

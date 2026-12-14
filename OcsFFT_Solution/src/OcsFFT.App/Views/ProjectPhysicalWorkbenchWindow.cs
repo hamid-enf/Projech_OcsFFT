@@ -45,6 +45,11 @@ namespace Enf.OcsFFT.App.Views
         private ProjectPhysicalCompilation _compiled;
         private ProjectPhysicalRun _run;
         private ProjectPhysicalTrace _measuredTrace;
+        private readonly ProjectPhysicalTracePlot _tracePlot=new ProjectPhysicalTracePlot();
+        private ProjectPhysicalComparison _comparison;
+        private readonly TextBox _windowStart=new TextBox {Text="0",Margin=new Thickness(4)};
+        private readonly TextBox _windowEnd=new TextBox {Text="0.001",Margin=new Thickness(4)};
+        private readonly TextBox _threshold=new TextBox {Text="0",Margin=new Thickness(4)};
         private readonly ComboBox _probeComponent=new ComboBox {Margin=new Thickness(4)};
         private readonly TextBox _probeKey=new TextBox {Margin=new Thickness(4),Text="filament"};
         public LabProject ResultProject { get; private set; }
@@ -84,6 +89,7 @@ namespace Enf.OcsFFT.App.Views
             tabs.Items.Add(new TabItem {Header="Actual accepted timeline",Content=_history});
             tabs.Items.Add(new TabItem {Header="Original main-net / pin values",Content=_pins});
             tabs.Items.Add(new TabItem {Header="Explicit differential measurement",Content=_measurement});
+            tabs.Items.Add(new TabItem {Header="Represented probe plot",Content=_tracePlot});
             grid.Children.Add(tabs);
             var settings=new StackPanel {Margin=new Thickness(7)};
             Grid.SetColumn(settings,1);
@@ -119,6 +125,19 @@ namespace Enf.OcsFFT.App.Views
             Button(settings,"Disconnect selected real pin",()=>Stage("Disconnect actual main pin",p=>ProjectPhysicalEdits.Disconnect(p,SelectedPin())));
             Button(settings,"Undo staged main edit",()=>Restore(_session.Undo()));
             Button(settings,"Redo staged main edit",()=>Restore(_session.Redo()));
+            Button(settings,"Operate actual retained physical part…",()=> {
+                var dialog=new ProjectPhysicalOperationWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Retain operating controls",p=>dialog.ResultProject);
+            });
+            Button(settings,"Edit explicit harness / groups…",()=> {
+                var dialog=new ProjectPhysicalHarnessWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Retain explicit main harness",p=>dialog.ResultProject);
+            });
+            Button(settings,"Review actual main-net topology",()=>_report.Text=ProjectPhysicalTopology.Inspect(_project).Describe());
+            Button(settings,"Export same-document refinement…",()=>Save("main-refinement.csv",()=> (_comparison??throw new InvalidOperationException("Run the same snapshot at half step first.")).Csv()));
+            Button(settings,"Review all-terminal KCL / work",()=>_report.Text=ProjectPhysicalConservation.Analyze(RequireRun()).Describe());
+            Button(settings,"Export interval KCL / work…",()=>Save("main-physical-conservation.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).IntervalsCsv()));
+            Button(settings,"Export actual component terminal work…",()=>Save("main-component-work.csv",()=>ProjectPhysicalConservation.Analyze(RequireRun()).ComponentsCsv()));
             Button(settings,"Review physical body / actuator envelopes",()=>_report.Text=ProjectPhysicalEnvelope.Inspect(_project));
             settings.Children.Add(new TextBlock {Text="Differential probe (no implicit ground)",Margin=new Thickness(4)});
             _positive.ItemsSource=_project.Graph.Nets.Select(n=>n.Id.Value).ToArray();
@@ -128,6 +147,17 @@ namespace Enf.OcsFFT.App.Views
             settings.Children.Add(_positive);
             settings.Children.Add(_negative);
             Button(settings,"Measure actual node difference",Measure);
+            Field(settings,"Represented window start (s)",_windowStart);
+            Field(settings,"Represented window end (s)",_windowEnd);
+            Field(settings,"Threshold in selected probe unit",_threshold);
+            Button(settings,"Plot / measure explicit probe window",()=> {
+                var trace=ProjectPhysicalExposure.Window(RequireTrace(),Number(_windowStart.Text),Number(_windowEnd.Text));
+                _measurement.Text=ProjectPhysicalMeasurement.Describe(trace);
+                _tracePlot.SetTrace(trace);
+            });
+            Button(settings,"Review represented time above threshold",()=>_measurement.Text=Exposure(true).Describe());
+            Button(settings,"Review represented time below threshold",()=>_measurement.Text=Exposure(false).Describe());
+            Button(settings,"Export represented above-threshold intervals…",()=>Save("main-represented-exposure.csv",()=>Exposure(true).Csv()));
             _probeComponent.ItemsSource=_project.Graph.Components.Where(c=>c.Definition.Value!="reference.voltage").Select(c=>c.Id.Value).ToArray();
             _probeComponent.SelectedIndex=0;
             settings.Children.Add(_probeComponent);
@@ -178,6 +208,8 @@ namespace Enf.OcsFFT.App.Views
             ResultProject=ProjectPhysicalEdits.Copy(_project);
             _run=null;
             _measuredTrace=null;
+            _tracePlot.Clear();
+            _comparison=null;
             Publication=null;
             _history.ItemsSource=null;
             _pins.ItemsSource=null;
@@ -200,16 +232,46 @@ namespace Enf.OcsFFT.App.Views
             ResultProject=ProjectPhysicalEdits.Copy(project);
             _run=null;
             _measuredTrace=null;
+            _tracePlot.Clear();
+            _comparison=null;
             Publication=null;
             _history.ItemsSource=null;
             _pins.ItemsSource=null;
             _step.Text=N(project.PhysicalSettings.Step);
             _duration.Text=N(project.PhysicalSettings.Duration);
+            RefreshActualSelectors();
             _initialRows.Clear();
             foreach(var net in project.Graph.Nets.OrderBy(n=>n.Id.Value,StringComparer.Ordinal))
                 _initialRows.Add(new ProjectPhysicalInitialRow {Net=net.Id.Value,ExplicitGround=net.IsGround,InitialVolts=N(project.PhysicalSettings.Initial(net.Id))});
             Review();
             _status.Text="Staged main-graph edit retained; prior run invalidated. Undo/redo restores the complete graph, laws, pins and settings atomically. Close to adopt the staged main document.";
+        }
+        private void RefreshActualSelectors()
+        {
+            var selectedPin=_wirePin.SelectedItem;
+            var selectedComponent=_probeComponent.SelectedItem;
+            var selectedPositive=_positive.SelectedItem;
+            var selectedNegative=_negative.SelectedItem;
+            _pinIdentity.Clear();
+            foreach(var component in _project.Graph.Components)
+                foreach(var terminal in component.Pins)
+                {
+                    var pin=PinId.Of(component.Id,terminal.Name);
+                    _pinIdentity.Add(pin.ToString(),pin);
+                }
+            _wirePin.ItemsSource=_pinIdentity.Keys.ToArray();
+            _wirePin.SelectedItem=selectedPin;
+            if(_wirePin.SelectedIndex<0) _wirePin.SelectedIndex=0;
+            _probeComponent.ItemsSource=_project.Graph.Components.Where(c=>c.Definition.Value!="reference.voltage").Select(c=>c.Id.Value).ToArray();
+            _probeComponent.SelectedItem=selectedComponent;
+            if(_probeComponent.SelectedIndex<0) _probeComponent.SelectedIndex=0;
+            var nets=_project.Graph.Nets.Select(n=>n.Id.Value).ToArray();
+            _positive.ItemsSource=nets;
+            _negative.ItemsSource=nets;
+            _positive.SelectedItem=selectedPositive;
+            _negative.SelectedItem=selectedNegative;
+            if(_positive.SelectedIndex<0) _positive.SelectedIndex=0;
+            if(_negative.SelectedIndex<0) _negative.SelectedItem=_project.Graph.Ground?.Id.Value;
         }
         private void Review()
         {
@@ -242,8 +304,11 @@ namespace Enf.OcsFFT.App.Views
                 var run=await Task.Run(()=>ProjectPhysicalRun.Solve(project,token,prior==null?null:prior.Run.MaximumStep*.5),token);
                 _run=run;
                 _measuredTrace=null;
+                _tracePlot.Clear();
+                _comparison=null;
                 Publication=null;
-                _report.Text=(prior==null?"":prior.Run.Compare(run.Run)+"\n")+run.Describe();
+                _comparison=prior==null?null:new ProjectPhysicalComparison(prior,run);
+                _report.Text=(_comparison?.Describe()??"")+"\n"+run.Describe();
                 _history.ItemsSource=run.Run.Samples.Select((s,i)=>new {Index=i,TimeSeconds=s.Seconds,HasInterval=s.HasIntervalReceipt,NewtonIterations=s.NewtonIterations,ScaledResidual=s.ResidualNorm}).ToArray();
                 _history.SelectedIndex=run.Samples.Count-1;
                 _status.Text="Accepted endpoint history retained for this exact main-project snapshot. This is not manufacturer or continuous-time peak qualification.";
@@ -295,6 +360,16 @@ namespace Enf.OcsFFT.App.Views
             var run=RequireRun();
             _measuredTrace=probe.Extract(run);
             _measurement.Text=probe.Describe(run);
+            _tracePlot.SetTrace(_measuredTrace);
+        }
+        private ProjectPhysicalTrace RequireTrace()
+        {
+            RequireRun();
+            return _measuredTrace??throw new InvalidOperationException("Extract an actual matching main probe first.");
+        }
+        private ProjectPhysicalExposure Exposure(bool above)
+        {
+            return ProjectPhysicalExposure.Analyze(RequireTrace(),Number(_threshold.Text),above,Number(_windowStart.Text),Number(_windowEnd.Text));
         }
         private ProjectPhysicalRun RequireRun() => _run??throw new InvalidOperationException("No matching complete main-project accepted run.");
         private ProjectPhysicalCompilation RequireCompilation() => _compiled??throw new InvalidOperationException("Review the complete main graph first.");

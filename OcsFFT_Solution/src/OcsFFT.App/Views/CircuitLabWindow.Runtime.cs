@@ -32,6 +32,8 @@ namespace Enf.OcsFFT.App.Views
         }
         private void InvalidateRuntime(string reason)
         {
+            _projectPhysicalSession=null;
+            _projectPhysicalAccepted=null;
             if(_scene!=null) _scene.PhysicalPublication=null;
             LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.invalidate","epoch="+_runtimeEpoch+" reason="+reason);
             _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null; _lastAcPowerCsv=null; _lastTwoPortCsv=null; _lastCrossNoiseCsv=null; _lastTwoPortSweep=null; _lastReferenceComparisonCsv=null; _lastDiffusionNoiseCsv=null; _lastLoadedTwoPortCsv=null; _lastRebiasedTerminationCsv=null; _lastDiodeThermalCsv=null; _lastOperatingMap=null; _lastMixedNoiseMap=null; _lastThermalModulation=null; _lastDiodeCharge=null; _lastJunctionNoise=null; _lastJunctionNoiseCsv=null; _lastDiodeChargeCsv=null; _lastDiodeThermalNoiseCsv=null;
@@ -61,6 +63,7 @@ namespace Enf.OcsFFT.App.Views
         private async void OnRuntimePlay(object sender,RoutedEventArgs e)
         { LabLogOperation();
             if(_runtimeBusy) { RuntimeClockText.Text="Waiting for the current accepted-step boundary…"; return; }
+            if(HasProjectPhysicalNetwork) { await PlayProjectPhysical(); return; }
             try
             {
                 bool continuous=RuntimeRecordMode.IsChecked!=true;
@@ -138,14 +141,25 @@ namespace Enf.OcsFFT.App.Views
         }
         private void OnRuntimePause(object sender,RoutedEventArgs e)
         { LabLogOperation();
+            if(_projectPhysicalSession!=null||HasProjectPhysicalNetwork) { PauseProjectPhysical(); return; }
             _runtimePaused=true; _runtimeTimer?.Stop(); _runtimeWall.Stop(); _runtimeCancellation?.Cancel();
             if(!_runtimeBusy) _runtimeSession?.Pause();
             RuntimeClockText.Text=_runtimeBusy?"PAUSING · waiting for accepted-step boundary":"PAUSED · t = "+(_runtimeSession==null?"0":_runtimeSession.Time.ToString("G9",CultureInfo.InvariantCulture))+" s";
             RefreshRuntimeSchedule();
         }
-        private void OnRuntimeStop(object sender,RoutedEventArgs e) { LabLogOperation(); InvalidateRuntime("Reset to t = 0"); }
+        private void OnRuntimeStop(object sender,RoutedEventArgs e)
+        {
+            LabLogOperation();
+            InvalidateRuntime("Reset to t = 0");
+            if(HasProjectPhysicalNetwork)
+            {
+                try { _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+                catch(Exception ex) { LabLogException(ex); ResultBox.Text="Physical initial scene rebuild refused: "+ex.Message; }
+            }
+        }
         private async void OnRuntimeTick(object sender,EventArgs e)
         {
+            if(_projectPhysicalSession!=null) { await TickProjectPhysical(); return; }
             if(_runtimeBusy||_runtimePaused||_runtimeSession==null) return;
             var session=_runtimeSession; int epoch=_runtimeEpoch; var token=_runtimeCancellation.Token;
             double wall=_runtimeWall.Elapsed.TotalSeconds;

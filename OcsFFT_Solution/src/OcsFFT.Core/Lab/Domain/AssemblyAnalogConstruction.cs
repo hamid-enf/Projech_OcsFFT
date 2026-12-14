@@ -215,7 +215,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static void RequireSwitchGeometry(SwitchExperimentDocument document,AssemblyAnalogEnvelope package)
         {
             var body=document.Assembly.Physical;
-            if(package.BodyMaterial!=body.Material.ToString()) throw new ArgumentException("Switch rendered body material differs from retained physical evidence.");
+            if(package.BodyMaterial!=body.BodyMaterial.ToString()) throw new ArgumentException("Switch rendered body material differs from retained physical evidence.");
             RequireDimension(body.Length,package.Length);
             RequireDimension(body.Width,package.Width);
             RequireDimension(body.Height,package.Height);
@@ -249,7 +249,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var p=document.Assembly.Physical;
             var pins=p.Pins.Select(pin=>new AssemblyAnalogPin(pin.Id,new IsolatedPackagePoint(pin.BodyAnchor.X,pin.BodyAnchor.Y,pin.BodyAnchor.Z),
                 new IsolatedPackagePoint(pin.TerminalEnd.X,pin.TerminalEnd.Y,pin.TerminalEnd.Z),pin.Diameter*.5));
-            var package=new AssemblyAnalogEnvelope(p.Id,p.Length,p.Width,p.Height,p.Material.ToString(),"Assumed plated contact alloy",p.Provenance,pins);
+            var package=new AssemblyAnalogEnvelope(p.Id,p.Length,p.Width,p.Height,p.BodyMaterial.ToString(),"Assumed plated contact alloy",p.Provenance,pins);
             return new AssemblyAnalogConstruction(AssemblyAnalogFamily.ContactSwitch,package,contactSwitch:document);
         }
         public static AssemblyAnalogConstruction FromTransformer(TransformerConstruction construction)

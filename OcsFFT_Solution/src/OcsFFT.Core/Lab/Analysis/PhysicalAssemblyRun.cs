@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public AssemblyUnknownLayout Layout { get; }
         public double MaximumStep { get; }
         public IReadOnlyList<PhysicalAssemblySnapshot> Samples { get; }
-        private PhysicalAssemblyRun(PhysicalAssemblyDocument document,AssemblyUnknownLayout layout,double step,List<PhysicalAssemblySnapshot> samples)
+        internal PhysicalAssemblyRun(PhysicalAssemblyDocument document,AssemblyUnknownLayout layout,double step,List<PhysicalAssemblySnapshot> samples)
         {
             Document=document;
             Layout=layout;
@@ -50,51 +50,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public static PhysicalAssemblyRun Solve(PhysicalAssemblyDocument document,CancellationToken cancellation=default,double? maximumStep=null)
         {
-            if(document==null) throw new ArgumentNullException(nameof(document));
-            double configured=maximumStep??document.Step;
-            if(configured>document.Step) throw new ArgumentException("Retained assembly refinement may only reduce maximum interval.");
-            CoupledTimeGrid.RequireRun(configured,document.Duration,32000);
-            var layout=new AssemblyUnknownLayout(document);
-            double[] previous=layout.Initial();
-            var initialMemory=new Dictionary<string,double>(StringComparer.Ordinal);
-            foreach(var part in document.Components)
-                if(part.Instrumented?.Connector!=null) initialMemory[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(false,part.Drive.Before)?1:0;
-            var memory=new AssemblyMemory(initialMemory);
-            var samples=new List<PhysicalAssemblySnapshot> {new PhysicalAssemblySnapshot(layout,0,previous,memory,null,0)};
-            double time=0;
-            while(time<document.Duration)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if(samples.Count>=40000) throw new InvalidOperationException("Coupled assembly accepted-history budget exhausted; no truncated result returned as complete.");
-                var prepared=AssemblyHybridClock.Prepare(layout,time,previous,memory);
-                double next=AssemblyHybridClock.Next(layout,time,configured,prepared);
-                AssemblyNonlinearResult accepted=null;
-                AssemblyInterval interval=null;
-                Exception lastFailure=null;
-                for(int subdivision=0;subdivision<16;subdivision++)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if(next-time<=CoupledTimeGrid.Resolution(time,document.Duration)) break;
-                    interval=new AssemblyInterval(time,next,previous,prepared);
-                    try
-                    {
-                        accepted=AssemblyNonlinearSolve.Solve(layout,interval,cancellation);
-                        break;
-                    }
-                    catch(ArgumentException ex) { lastFailure=ex; }
-                    catch(InvalidOperationException ex) { lastFailure=ex; }
-                    next=time+(next-time)*.5;
-                }
-                if(accepted==null) throw new InvalidOperationException("Assembly interval refused at "+N(time)+" s. Subdivision is Newton/domain recovery, not LTE control. "+lastFailure?.Message,lastFailure);
-                memory=AssemblyHybridClock.Commit(layout,interval,accepted);
-                previous=accepted.Vector;
-                time=interval.End;
-                samples.Add(new PhysicalAssemblySnapshot(layout,time,previous,memory,accepted.Evaluation,accepted.Iterations));
-            }
-            return new PhysicalAssemblyRun(document,layout,configured,samples);
+            return new PhysicalAssemblySession(document,maximumStep).Complete(cancellation);
         }
+        public bool IsComplete => Samples.Count>1&&Samples.Last().Seconds==Document.Duration;
+
         public string Csv()
         {
+            if(Samples.Count<2) throw new InvalidOperationException("Initial conditions alone have no interval CSV receipts.");
             var nodes=Document.Nodes.Select(n=>n.Id).ToArray();
             var observations=Samples[1].Observations.Keys.ToArray();
             var terminals=Samples[1].TerminalCurrents.Keys.ToArray();
@@ -116,7 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public string Describe()
         {
-            var text=new StringBuilder("Arbitrary wired physical assembly: "+Document.Id+"\n");
+            var text=new StringBuilder((IsComplete?"COMPLETE RECORD: ":"ACCEPTED PREFIX ONLY: ")+"arbitrary wired physical assembly: "+Document.Id+"\n");
             text.AppendLine("Components="+Document.Components.Count+"; nodes="+Document.Nodes.Count+"; simultaneous nodal/state unknowns="+Layout.Count+"; accepted endpoints="+Samples.Count);
             text.AppendLine("Finite-difference Jacobian, row/column scaling, pivoted dense correction, domain-bounded damped Newton; backward-Euler storage. No gmin, automatic ground, implicit source resistance or topology repair.");
             text.AppendLine("Configured maximum interval="+N(MaximumStep)+" s. Newton/domain recovery subdivision is NOT local-error control. Hybrid thresholds change NEXT interval; known source/PWM edges split time.");

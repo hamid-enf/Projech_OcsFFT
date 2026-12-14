@@ -29,7 +29,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public PhysicalAssemblyRun Run { get; }
         public IReadOnlyList<ProjectPhysicalSample> Samples { get; }
         public string DocumentFingerprint { get; }
-        private ProjectPhysicalRun(ProjectPhysicalCompilation compilation,PhysicalAssemblyRun run,string fingerprint)
+        public bool IsComplete => Run.IsComplete;
+        internal ProjectPhysicalRun(ProjectPhysicalCompilation compilation,PhysicalAssemblyRun run,string fingerprint)
         {
             Compilation=compilation;
             Run=run;
@@ -87,7 +88,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public string Describe()
         {
-            var text=new StringBuilder(Compilation.Describe());
+            var text=new StringBuilder(IsComplete?"COMPLETE prescribed physical record\n":"ACCEPTED PREFIX ONLY — not a complete prescribed record\n");
+            text.Append(Compilation.Describe());
             text.AppendLine(Run.Describe());
             text.AppendLine(AssemblyAnalogReceipts.Describe(Run));
             text.Append("Document SHA-256: ").AppendLine(DocumentFingerprint);

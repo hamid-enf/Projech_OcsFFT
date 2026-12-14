@@ -3552,3 +3552,7 @@ See [ANALOG_NODE_ASSEMBLY_HANDOFF.md](ANALOG_NODE_ASSEMBLY_HANDOFF.md) for the n
 ## Main-graph retained physical integration (schema 45)
 
 See [MAIN_PHYSICAL_PROJECT_HANDOFF.md](MAIN_PHYSICAL_PROJECT_HANDOFF.md). Expanded retained packages/laws now have actual main `CircuitGraph` components, ordinary project persistence, normal physical pin picking/wiring, common solver compilation, mapped main-ID probes and accepted scene publication. Existing incompatible legacy/bench/contact state models refuse the whole shared compilation instead of being reduced to nominal values. No build/executable tests were run; manufacturer and full mixed-legacy/equipment acceptance remain open.
+
+## Main physical operations and incremental normal transport
+
+See [MAIN_PHYSICAL_OPERATION_HANDOFF.md](MAIN_PHYSICAL_OPERATION_HANDOFF.md). Normal Start now advances retained shared physical equations in worker slices, preserving accepted state across Pause and identifying incomplete prefixes. New operating controls, explicit digital-source programs, harness/net/group operations and physical endpoint ledgers change the actual retained main project. All-terminal KCL/work and union-clock refinement/exposure tools retain their explicit measurement representation. Tests authored/registered but not run; full manufacturer, bench/contact and mixed-legacy acceptance is still outstanding.

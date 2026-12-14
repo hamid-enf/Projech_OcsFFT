@@ -75,3 +75,7 @@ A reproducible review ZIP contains the authoritative `.ocslab`, named compilatio
 ## Remaining acceptance work
 
 This is not an all-scope completion claim. Compilation and combined owner-run numerical/UI verification remain outstanding. Manufacturer datasheet/CAD verification—including original capacitor/inductor/diode part-number acceptance—has not been completed. Full mixed legacy nonideal material/junction integration, physical breadboard contacts/copper, attached bench equipment/loading, and routing/mechanical safety acceptance still require lossless adapters and verification. The newly shared main-graph path refuses these gaps honestly rather than redefining them as implemented.
+
+## Subsequent operating/runtime round
+
+See [MAIN_PHYSICAL_OPERATION_HANDOFF.md](MAIN_PHYSICAL_OPERATION_HANDOFF.md). Main Start/Pause/Reset now dispatches retained physical networks to the common **incremental** accepted-step engine; explicit analysis is no longer their only executable UI path. Finite retained physical settings remain distinct from the legacy transport's continuous/DC/ambient controls. Unsupported bench/contact/material models still refuse the complete network. Operating controls, exact harness/group edits and represented measurement tools are now connected to the actual main document. Execution/manufacturer acceptance remains unverified.

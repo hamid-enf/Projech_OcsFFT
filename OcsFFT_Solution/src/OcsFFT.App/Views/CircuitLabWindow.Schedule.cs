@@ -53,6 +53,12 @@ namespace Enf.OcsFFT.App.Views
                     _runtimeGeneratorBoundaryReceipts=Array.Empty<GeneratorBoundaryReceipt>();
                     _runtimeGeneratorBoundaryPending=Array.Empty<GeneratorFiniteBoundary>();
                     RuntimeGeneratorBoundariesText.Text="No source timeline in an active trajectory.";
+                    if(_projectPhysicalSession!=null)
+                    {
+                        RuntimeEventTargetHint.Text="Retained physical trajectory: use Operate MAIN physical part for full boundary/switch source plans. Mid-run law replacement is not allowed to reset stored state silently.";
+                        RuntimeScheduleStatus.Text="MAIN PHYSICAL session; legacy source/resistor scheduling is unavailable. Accepted electrical/thermal/mechanical state is retained across Pause.";
+                        RuntimeGeneratorBoundariesText.Text="Physical source edges, contact plans, connector ramps and PWM boundaries come from the retained complete main document.";
+                    }
                     return;
                 }
                 if(editable)
