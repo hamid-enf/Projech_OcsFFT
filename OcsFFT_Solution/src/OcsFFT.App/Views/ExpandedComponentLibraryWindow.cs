@@ -60,6 +60,9 @@ namespace Enf.OcsFFT.App.Views
             var instrumented=new Button {Content="Sensors / power / connectors / precision fixtures…",Margin=new Thickness(4)};
             instrumented.Click+=(s,e)=>new InstrumentedWorkbenchWindow {Owner=this}.ShowDialog();
             buttons.Children.Add(instrumented);
+            var assembly=new Button {Content="Place / wire physical components…",Margin=new Thickness(4)};
+            assembly.Click+=(s,e)=>new PhysicalAssemblyWindow {Owner=this}.ShowDialog();
+            buttons.Children.Add(assembly);
             inventory.Click+=(s,e)=>ReviewText("Extraction source inventory",new ExpandedEvidenceInventory(_catalog).Report(),false);
             buttons.Children.Add(coverage); buttons.Children.Add(remember); buttons.Children.Add(compare);
             coverage.Click+=(s,e)=>ReviewText("Declared coverage, not readiness",ExpandedComponentCatalogStorage.CoverageReport(_catalog),false);
@@ -226,6 +229,10 @@ namespace Enf.OcsFFT.App.Views
     }
     public partial class CircuitLabWindow
     {
+        private void OnOpenPhysicalAssembly(object sender,RoutedEventArgs e)
+        {
+            new PhysicalAssemblyWindow {Owner=this}.ShowDialog();
+        }
         private void OnOpenInstrumentedWorkbench(object sender,RoutedEventArgs e)
         {
             new InstrumentedWorkbenchWindow {Owner=this}.ShowDialog();

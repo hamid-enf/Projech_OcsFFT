@@ -1,0 +1,340 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.App.Lab;
+using Enf.OcsFFT.Core.Lab.Analysis;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.App.Views
+{
+    internal sealed class AssemblyRecipeChoice
+    {
+        public string Name { get; }
+        public Func<PhysicalAssemblyDocument> Create { get; }
+        public AssemblyRecipeChoice(string name,Func<PhysicalAssemblyDocument> create) {Name=name;Create=create;}
+    }
+    internal sealed class PhysicalAssemblyWindow : Window
+    {
+        private readonly ComboBox _recipes=new ComboBox {DisplayMemberPath="Name",MinWidth=270,Margin=new Thickness(4)};
+        private readonly TextBox _search=new TextBox {Width=180,Margin=new Thickness(4)};
+        private readonly ComboBox _component=new ComboBox {DisplayMemberPath="Id",Width=150,Margin=new Thickness(4)};
+        private readonly ComboBox _pin=new ComboBox {Width=95,Margin=new Thickness(4)};
+        private readonly ComboBox _node=new ComboBox {DisplayMemberPath="Id",Width=120,Margin=new Thickness(4)};
+        private readonly TextBox _newNode=new TextBox {Text="new-node",Width=110,Margin=new Thickness(4)};
+        private readonly TextBox _initial=new TextBox {Text="0",Width=65,Margin=new Thickness(4)};
+        private readonly TextBox[] _pose=Enumerable.Range(0,4).Select(i=>new TextBox {Text="0",Width=65,Margin=new Thickness(4)}).ToArray();
+        private readonly TextBox _json=new TextBox {AcceptsReturn=true,AcceptsTab=true,FontFamily=new System.Windows.Media.FontFamily("Consolas"),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
+        private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        private readonly DataGrid _history=new DataGrid {AutoGenerateColumns=true,IsReadOnly=true,CanUserAddRows=false,CanUserSortColumns=false,EnableRowVirtualization=true};
+        private readonly DataGrid _selected=new DataGrid {AutoGenerateColumns=true,IsReadOnly=true,CanUserAddRows=false};
+        private readonly ComponentAssemblyViewport _viewport=new ComponentAssemblyViewport();
+        private readonly CheckBox _cutaway=new CheckBox {Content="Representative internals",IsChecked=true,Margin=new Thickness(4)};
+        private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
+        private readonly TextBlock _selection=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
+        private readonly ComboBox _probeKind=new ComboBox {Width=155,Margin=new Thickness(4)};
+        private readonly TextBox _probeFirst=new TextBox {Text="regulated",Width=125,Margin=new Thickness(4)};
+        private readonly TextBox _probeSecond=new TextBox {Text="0",Width=80,Margin=new Thickness(4)};
+        private readonly TextBox _probeThreshold=new TextBox {Text="0",Width=75,Margin=new Thickness(4)};
+        private readonly List<Button> _buttons=new List<Button>();
+        private readonly List<AssemblyRecipeChoice> _choices=new List<AssemblyRecipeChoice>();
+        private PhysicalAssemblyDocument _document;
+        private PhysicalAssemblyRun _run;
+        private CancellationTokenSource _worker;
+        private bool _installing;
+        public PhysicalAssemblyWindow()
+        {
+            Title="Physical wired assembly · explicit terminals / nodes / coupled states";
+            Width=1480;
+            Height=960;
+            MinWidth=1050;
+            MinHeight=720;
+            WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            _choices.Add(new AssemblyRecipeChoice("Connected connector → regulator → Hall",PhysicalAssemblyRecipes.SupplyConnectorRegulatorHall));
+            foreach(var family in Enum.GetValues<InstrumentedFamily>())
+            {
+                var captured=family;
+                _choices.Add(new AssemblyRecipeChoice("Wired "+InstrumentedIdentity.Description(family),()=>PhysicalAssemblyRecipes.Instrumented(captured)));
+            }
+            foreach(var family in Enum.GetValues<CoupledDeviceFamily>())
+            {
+                var captured=family;
+                _choices.Add(new AssemblyRecipeChoice("Wired "+family,()=>PhysicalAssemblyRecipes.Coupled(captured)));
+            }
+            var root=new DockPanel {Margin=new Thickness(10)};
+            var top=new StackPanel();
+            top.Children.Add(new TextBlock {Text="Actual editable node graph, not a fixed fixture dispatch. Every physical pin maps explicitly to a node. Representative educational models; NOT manufacturer-qualified parts or the legacy main-document serializer.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)});
+            var choice=new WrapPanel();
+            choice.Children.Add(new TextBlock {Text="Search recipes",VerticalAlignment=VerticalAlignment.Center});
+            choice.Children.Add(_search);
+            choice.Children.Add(_recipes);
+            Button(choice,"Install chosen graph",()=>Install((_recipes.SelectedItem as AssemblyRecipeChoice??throw new InvalidOperationException("Choose a recipe.")).Create()));
+            top.Children.Add(choice);
+            var wiring=new WrapPanel();
+            wiring.Children.Add(new TextBlock {Text="Component / physical pin → node",VerticalAlignment=VerticalAlignment.Center});
+            wiring.Children.Add(_component);
+            wiring.Children.Add(_pin);
+            wiring.Children.Add(_node);
+            Button(wiring,"Join terminal",Join);
+            wiring.Children.Add(_newNode);
+            wiring.Children.Add(_initial);
+            Button(wiring,"Split to new node / initial V",Split);
+            top.Children.Add(wiring);
+            var placement=new WrapPanel();
+            foreach(var pair in new[] {("X m",_pose[0]),("Y m",_pose[1]),("Z m",_pose[2]),("rotation deg",_pose[3])})
+            {
+                placement.Children.Add(new TextBlock {Text=pair.Item1,VerticalAlignment=VerticalAlignment.Center});
+                placement.Children.Add(pair.Item2);
+            }
+            Button(placement,"Move without rewiring",Move);
+            Button(placement,"Add independent part…",Add);
+            Button(placement,"Remove selected part",()=>Install(PhysicalAssemblyEdits.Remove(RequireDocument(),RequireComponent().Id)));
+            placement.Children.Add(_cutaway);
+            top.Children.Add(placement);
+            top.Children.Add(_selection);
+            DockPanel.SetDock(top,Dock.Top);
+            root.Children.Add(top);
+            var bottom=new StackPanel();
+            var actions=new WrapPanel();
+            Button(actions,"Apply complete graph JSON",Apply);
+            Button(actions,"Load assembly…",Load);
+            Button(actions,"Save reviewed assembly…",()=>Save("physical-assembly.json",()=>PhysicalAssemblyJson.Write(RequireDocument())));
+            Button(actions,"Export independent construction ledger…",()=>Save("assembly-construction-ledger.csv",()=>AssemblyConstructionLedger.Csv(RequireDocument())));
+            Button(actions,"Solve actual graph",()=>Start(false));
+            Button(actions,"Same graph / half step",()=>Start(true));
+            var cancel=new Button {Content="Cancel",Margin=new Thickness(4)};
+            cancel.Click+=(s,e)=>_worker?.Cancel();
+            actions.Children.Add(cancel);
+            Button(actions,"Export node / pin / state CSV…",()=>Save("physical-assembly-history.csv",()=>RequireRun().Csv()));
+            Button(actions,"Reconstruct KCL / work",()=>_report.Text=PhysicalAssemblyAudit.Inspect(RequireRun()));
+            bottom.Children.Add(actions);
+            var probes=new WrapPanel();
+            _probeKind.ItemsSource=Enum.GetValues<AssemblyProbeKind>();
+            _probeKind.SelectedItem=AssemblyProbeKind.DifferentialVoltage;
+            probes.Children.Add(new TextBlock {Text="Explicit probe",VerticalAlignment=VerticalAlignment.Center});
+            probes.Children.Add(_probeKind);
+            probes.Children.Add(new TextBlock {Text="node / pin / state / observation",VerticalAlignment=VerticalAlignment.Center});
+            probes.Children.Add(_probeFirst);
+            probes.Children.Add(new TextBlock {Text="minus node",VerticalAlignment=VerticalAlignment.Center});
+            probes.Children.Add(_probeSecond);
+            probes.Children.Add(new TextBlock {Text="threshold SI",VerticalAlignment=VerticalAlignment.Center});
+            probes.Children.Add(_probeThreshold);
+            Button(probes,"Probe statistics / crossing brackets",InspectProbe);
+            Button(probes,"Export selected probe…",()=>Save("assembly-probe.csv",()=>Probe().Csv()));
+            bottom.Children.Add(probes);
+            bottom.Children.Add(_status);
+            DockPanel.SetDock(bottom,Dock.Bottom);
+            root.Children.Add(bottom);
+            var grid=new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(.48,GridUnitType.Star)});
+            grid.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(6)});
+            grid.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(.52,GridUnitType.Star)});
+            var editors=new TabControl();
+            editors.Items.Add(new TabItem {Header="Full graph / model / package JSON",Content=_json});
+            editors.Items.Add(new TabItem {Header="Topology / equations / limits",Content=_report});
+            editors.Items.Add(new TabItem {Header="Selected endpoint physical currents",Content=_selected});
+            grid.Children.Add(editors);
+            var splitter=new GridSplitter {Width=6,HorizontalAlignment=HorizontalAlignment.Stretch};
+            Grid.SetColumn(splitter,1);
+            grid.Children.Add(splitter);
+            var result=new Grid();
+            result.RowDefinitions.Add(new RowDefinition {Height=new GridLength(.65,GridUnitType.Star)});
+            result.RowDefinitions.Add(new RowDefinition {Height=new GridLength(.35,GridUnitType.Star)});
+            result.Children.Add(_viewport);
+            Grid.SetRow(_history,1);
+            result.Children.Add(_history);
+            Grid.SetColumn(result,2);
+            grid.Children.Add(result);
+            root.Children.Add(grid);
+            Content=root;
+            _recipes.ItemsSource=_choices;
+            _recipes.SelectedIndex=0;
+            _search.TextChanged+=(s,e)=>_recipes.ItemsSource=_choices.Where(c=>c.Name.Contains(_search.Text.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
+            _component.SelectionChanged+=(s,e)=>SelectComponent();
+            _history.SelectionChanged+=(s,e)=>Preview();
+            _cutaway.Checked+=(s,e)=>Preview();
+            _cutaway.Unchecked+=(s,e)=>Preview();
+            _json.TextChanged+=(s,e)=> {
+                if(_installing) return;
+                _document=null;
+                _run=null;
+                _history.ItemsSource=null;
+                _selected.ItemsSource=null;
+                _viewport.Clear("Edited graph: old topology, geometry and accepted evidence invalidated.");
+                _report.Text="Apply complete graph JSON before further editing or solving.";
+                _status.Text="Unreviewed graph JSON. No stale solve or old geometry is retained as matching evidence.";
+            };
+            Closing+=(s,e)=> {
+                if(_worker==null) return;
+                _worker.Cancel();
+                e.Cancel=true;
+                _status.Text="Cancellation requested; close after coupled solve stops.";
+            };
+            Install(PhysicalAssemblyRecipes.SupplyConnectorRegulatorHall());
+        }
+        private void Button(Panel panel,string title,Action action)
+        {
+            var button=new Button {Content=title,Margin=new Thickness(4),Padding=new Thickness(6,3,6,3)};
+            button.Click+=(s,e)=>Guard(action);
+            _buttons.Add(button);
+            panel.Children.Add(button);
+        }
+        private void Install(PhysicalAssemblyDocument document)
+        {
+            _installing=true;
+            try
+            {
+                new AssemblyUnknownLayout(document);
+                _document=document;
+                _run=null;
+                _json.Text=PhysicalAssemblyJson.Write(document);
+                _component.ItemsSource=document.Components;
+                _component.SelectedIndex=0;
+                _node.ItemsSource=document.Nodes;
+                _node.SelectedIndex=0;
+                _history.ItemsSource=null;
+                _selected.ItemsSource=null;
+                _report.Text=PhysicalAssemblyAudit.Topology(document);
+                _status.Text="Reviewed arbitrary graph. Source recipes are editable starting documents, not hardwired solver fixtures. Changing any pin/placement invalidates prior results.";
+            }
+            finally { _installing=false; }
+            SelectComponent();
+            Preview();
+        }
+        private PhysicalAssemblyDocument RequireDocument() => _document??throw new InvalidOperationException("Apply a matching complete graph first.");
+        private PhysicalAssemblyRun RequireRun() => _run??throw new InvalidOperationException("No matching accepted arbitrary-graph run.");
+        private AssemblyComponent RequireComponent() => _component.SelectedItem as AssemblyComponent??throw new InvalidOperationException("Select a stable component identity.");
+        private void SelectComponent()
+        {
+            if(_component.SelectedItem is not AssemblyComponent part) return;
+            _pin.ItemsSource=part.PinIds;
+            _pin.SelectedIndex=0;
+            _pose[0].Text=N(part.Pose.X);
+            _pose[1].Text=N(part.Pose.Y);
+            _pose[2].Text=N(part.Pose.Z);
+            _pose[3].Text=N(part.Pose.Degrees);
+            _selection.Text=part.Id+" · "+part.FamilyName+" · "+string.Join(", ",part.PinIds.Select(pin=>pin+" → "+part.Node(pin)));
+            Preview();
+        }
+        private void Join()
+        {
+            string pin=_pin.SelectedItem as string??throw new InvalidOperationException("Select a physical pin.");
+            var node=_node.SelectedItem as AssemblyNode??throw new InvalidOperationException("Select an explicit target node.");
+            Install(PhysicalAssemblyEdits.Rewire(RequireDocument(),RequireComponent().Id,pin,node.Id));
+        }
+        private void Split()
+        {
+            string pin=_pin.SelectedItem as string??throw new InvalidOperationException("Select a physical pin.");
+            Install(PhysicalAssemblyEdits.SplitTerminal(RequireDocument(),RequireComponent().Id,pin,_newNode.Text.Trim(),Number(_initial.Text)));
+        }
+        private void Move() => Install(PhysicalAssemblyEdits.Move(RequireDocument(),RequireComponent().Id,new AssemblyPose(Number(_pose[0].Text),Number(_pose[1].Text),Number(_pose[2].Text),Number(_pose[3].Text))));
+        private void Add()
+        {
+            var dialog=new AssemblyPartEditorWindow(RequireDocument()) {Owner=this};
+            if(dialog.ShowDialog()==true) Install(dialog.Result);
+        }
+        private void Apply() => Install(PhysicalAssemblyJson.Read(_json.Text));
+        private void Start(bool refinement)
+        {
+            if(_worker!=null) throw new InvalidOperationException("A coupled solve is active.");
+            var document=RequireDocument();
+            var prior=refinement?RequireRun():null;
+            _=SolveAsync(document,prior);
+        }
+        private async Task SolveAsync(PhysicalAssemblyDocument document,PhysicalAssemblyRun prior)
+        {
+            _worker=new CancellationTokenSource();
+            Busy(true);
+            try
+            {
+                _status.Text="Solving actual electrical nodes and internal physical states together…";
+                var token=_worker.Token;
+                var run=await Task.Run(()=>PhysicalAssemblyRun.Solve(document,token,prior==null?null:prior.MaximumStep*.5),token);
+                _run=run;
+                _history.ItemsSource=run.Samples.Select(s=>new {Time_s=s.Seconds,Receipt=s.HasIntervalReceipt,ScaledResidual=s.ResidualNorm,Newton=s.NewtonIterations}).ToArray();
+                _history.SelectedIndex=run.Samples.Count-1;
+                _report.Text=(prior==null?"":prior.Compare(run)+"\n")+run.Describe();
+                _status.Text="Accepted numerical network history. No compilation/runtime/manufacturer validation claim; inspect full terminal KCL and method receipts.";
+                Preview();
+            }
+            catch(OperationCanceledException) { _status.Text="Coupled solve cancelled."; }
+            catch(Exception ex) { _status.Text="Coupled graph refused: "+ex.Message; }
+            finally
+            {
+                _worker.Dispose();
+                _worker=null;
+                Busy(false);
+            }
+        }
+        private void Busy(bool busy)
+        {
+            _json.IsReadOnly=busy;
+            _recipes.IsEnabled=!busy;
+            _search.IsEnabled=!busy;
+            _component.IsEnabled=!busy;
+            _node.IsEnabled=!busy;
+            _pin.IsEnabled=!busy;
+            _probeKind.IsEnabled=!busy;
+            _probeFirst.IsEnabled=!busy;
+            _probeSecond.IsEnabled=!busy;
+            _probeThreshold.IsEnabled=!busy;
+            foreach(var button in _buttons) button.IsEnabled=!busy;
+        }
+        private void Preview()
+        {
+            if(_installing||_document==null) return;
+            PhysicalAssemblySnapshot state=_run!=null&&_history.SelectedIndex>=0?_run.Samples[_history.SelectedIndex]:null;
+            string selected=(_component.SelectedItem as AssemblyComponent)?.Id;
+            _viewport.SetAssembly(PhysicalAssemblyVisual.Create(_document,_run,state,_cutaway.IsChecked==true,selected),PhysicalAssemblyVisual.Span(_document),"Wires visualize explicit node identities only; crossings are not connections. Routes are illustrative, not a clearance/manufacturing validation. Hybrid next-state graphics may differ from preceding interval current.");
+            if(state==null) return;
+            var rows=new List<object>();
+            foreach(var node in state.NodeVolts) rows.Add(new {Name="node."+node.Key,Value=node.Value,Unit="V"});
+            foreach(var pin in state.TerminalCurrents) rows.Add(new {Name="into-device."+pin.Key,Value=pin.Value,Unit="A"});
+            foreach(var observation in state.Observations) rows.Add(new {Name=observation.Key,Value=observation.Value.Value,Unit=observation.Value.Unit});
+            _selected.ItemsSource=rows;
+        }
+        private AssemblyProbeSeries Probe()
+        {
+            var run=RequireRun();
+            if(_probeKind.SelectedItem is not AssemblyProbeKind kind) throw new ArgumentException("Choose an explicit probe kind.");
+            string component=kind==AssemblyProbeKind.DifferentialVoltage?null:RequireComponent().Id;
+            var probe=new AssemblyProbeDefinition("selected-probe",kind,component,_probeFirst.Text.Trim(),_probeSecond.Text.Trim());
+            return probe.Extract(run);
+        }
+        private void InspectProbe()
+        {
+            var series=Probe();
+            _report.Text=series.Describe(Number(_probeThreshold.Text));
+            _status.Text="Probe uses actual node differences / into-device pin currents / accepted internal states. Missing initial current is blank; threshold crossings are represented brackets, not localized physical events.";
+        }
+        private void Load()
+        {
+            var dialog=new Microsoft.Win32.OpenFileDialog {Filter="Physical assembly JSON (*.json)|*.json"};
+            if(dialog.ShowDialog(this)!=true) return;
+            if(new FileInfo(dialog.FileName).Length>4194304) throw new ArgumentException("Assembly file exceeds supported byte budget.");
+            Install(PhysicalAssemblyJson.Read(File.ReadAllText(dialog.FileName)));
+        }
+        private void Save(string name,Func<string> content)
+        {
+            string text=content();
+            var dialog=new Microsoft.Win32.SaveFileDialog {FileName=name,Filter=name.EndsWith(".csv",StringComparison.Ordinal)?"CSV (*.csv)|*.csv":"JSON (*.json)|*.json"};
+            if(dialog.ShowDialog(this)==true) File.WriteAllText(dialog.FileName,text);
+        }
+        private void Guard(Action action)
+        {
+            try { action(); }
+            catch(Exception ex) { _status.Text="Refused: "+ex.Message; }
+        }
+        private static string N(double value) => value.ToString("G17",CultureInfo.InvariantCulture);
+        private static double Number(string text)
+        {
+            if(!double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var value)||!double.IsFinite(value)) throw new ArgumentException("Finite invariant-culture SI number required.");
+            return value;
+        }
+    }
+}

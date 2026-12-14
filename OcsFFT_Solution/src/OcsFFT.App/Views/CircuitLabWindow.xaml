@@ -219,6 +219,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="Wire physical components into an editable assembly…" Click="OnOpenPhysicalAssembly" Margin="0,4,0,0" />
                             <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />
                             <Button Content="Relay / thyristor / optocoupler / fuse operating workbenches…" Click="OnOpenCoupledFamilyWorkbench" Margin="0,4,0,0" />
                             <Button Content="General op-amp / closed feedback workbench…" Click="OnOpenOperationalAmplifier" Margin="0,4,0,0" />
