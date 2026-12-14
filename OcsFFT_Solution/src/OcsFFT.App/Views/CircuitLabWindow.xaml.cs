@@ -1376,6 +1376,11 @@ namespace Enf.OcsFFT.App.Views
                     ? "  (±" + spec.Provenance.UncertaintyPct.Value
                         .ToString("G3", CultureInfo.InvariantCulture) + " %)"
                     : "");
+            if(value.Potentiometer!=null||value.Magnetic?.Transformer!=null)
+            {
+                ValueTierLine.Text="Retained multi-terminal construction owns this value. Use Configure selected passive model; changing a two-terminal nominal label cannot replace the track or winding construction.";
+                return;
+            }
             if(value.Passive?.Tuning!=null)
                 ValueTierLine.Text+=" · Geometry-owned static value; use Configure selected passive model for position/geometry. Applying resets the run.";
         }

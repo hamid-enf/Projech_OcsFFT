@@ -219,6 +219,9 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="General op-amp / closed feedback workbench…" Click="OnOpenOperationalAmplifier" Margin="0,4,0,0" />
+                            <Button Content="Digital potentiometer IC / SPI workbench…" Click="OnOpenDigitalPotentiometer" Margin="0,4,0,0" />
+                            <Button Content="Incandescent lamp / electrothermal workbench…" Click="OnOpenIncandescentLamp" Margin="0,4,0,0" />
                             <Button Content="BJT / MOSFET / IGBT connected workbench…" Click="OnOpenDeviceWorkbench" Margin="0,4,0,0" />
                             <Button Content="Switch mechanics / connected RC-RL workbench…" Click="OnOpenSwitchWorkbench" Margin="0,4,0,0" />
                             <Button Content="Expanded families / datasheet catalog…" Click="OnOpenExpandedComponentLibrary" Margin="0,4,0,0" />

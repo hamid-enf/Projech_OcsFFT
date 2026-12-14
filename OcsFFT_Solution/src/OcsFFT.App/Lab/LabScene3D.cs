@@ -378,6 +378,10 @@ namespace Enf.OcsFFT.App.Lab
                         colour = Color.FromRgb(53, 62, 72);
                         break;
 
+                    case FootprintStyle.Potentiometer:
+                        mesh=LocalPackageBox(place,0,0,-footprint.BodyHeightM*.49,footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM*.02);
+                        colour=Color.FromRgb(65,68,73);
+                        break;
                     case FootprintStyle.MagneticAssembly:
                         mesh=LocalPackageBox(place,0,0,-footprint.BodyHeightM*.40,footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM*.20);
                         colour=Color.FromRgb(42,46,49);

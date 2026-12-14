@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.App.Views
             SetEvidenceAction(ConstructionEvidenceAction,passive?.Construction!=null);
             SetEvidenceAction(WindingEvidenceAction,passive?.Winding!=null);
             SetEvidenceAction(TuningEvidenceAction,passive?.Tuning!=null);
-            SetEvidenceAction(PassiveConfigureAction,passive!=null);
+            SetEvidenceAction(PassiveConfigureAction,selected&&(passive!=null||value.Magnetic!=null||value.Potentiometer!=null));
         }
         private static void SetEvidenceAction(FrameworkElement action,bool relevant)
         {

@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec Primary;
         public PassiveModel Passive { get; }
         public JunctionExtension Junction { get; }
+        public PotentiometerModel Potentiometer { get; }
         public MagneticAssemblyModel Magnetic { get; }
         public DiscreteSourceDefinition SourceDefinition { get; }
         /// <summary>V or I, for a source. Null for a passive part.</summary>
@@ -49,8 +50,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec SeriesResistance;
 
         public PartValue(ParameterSpec primary, ParameterSpec source = null,
-                         ParameterSpec seriesResistance = null, PassiveModel passive = null,DiscreteSourceDefinition sourceDefinition=null,JunctionExtension junction=null,MagneticAssemblyModel magnetic=null)
+                         ParameterSpec seriesResistance = null, PassiveModel passive = null,DiscreteSourceDefinition sourceDefinition=null,JunctionExtension junction=null,MagneticAssemblyModel magnetic=null,PotentiometerModel potentiometer=null)
         {
+            if(potentiometer!=null)
+            {
+                if(source!=null||seriesResistance!=null||passive!=null||sourceDefinition!=null||junction!=null||magnetic!=null)
+                    throw new ArgumentException("Potentiometer cannot inherit a two-terminal, junction or magnetic equivalent.");
+                potentiometer.RequirePrimary(primary);
+            }
+            Potentiometer=potentiometer;
             if(magnetic!=null&&(primary?.Name!="L"||primary.Unit!="H"||source!=null||seriesResistance!=null||passive!=null||junction!=null||sourceDefinition!=null))
                 throw new ArgumentException("Magnetic assembly needs a separate attributed L and no incompatible passive/junction/source topology.");
             magnetic?.ValidatePrimary(primary);
@@ -126,6 +134,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(Passive?.Tuning!=null) list.AddRange(Passive.Tuning.Parameters);
             if(Junction!=null) list.AddRange(Junction.Parameters);
             if(Magnetic!=null) list.AddRange(Magnetic.Parameters);
+            if(Potentiometer!=null) list.AddRange(Potentiometer.Parameters);
             if(SourceDefinition?.Network!=null) list.AddRange(SourceDefinition.Network.Parameters(SourceDefinition.NetworkProvenance()));
             if (Primary != null) list.Add(Primary);
             if (Source != null) list.Add(Source);

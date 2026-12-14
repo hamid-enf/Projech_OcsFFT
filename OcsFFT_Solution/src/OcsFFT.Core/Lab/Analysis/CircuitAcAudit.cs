@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private static bool Passive(ElementKind kind)=>kind==ElementKind.Resistor||kind==ElementKind.Capacitor||kind==ElementKind.Inductor;
         private static ValueMap Clone(ValueMap values)
         {
-            var copy=new ValueMap(); foreach(var id in values.Ids) { PartValue v; if(values.TryGet(id,out v)) copy.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive)); } return copy;
+            var copy=new ValueMap(); foreach(var id in values.Ids) { PartValue v; if(values.TryGet(id,out v)) copy.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition,v.Junction,v.Magnetic,v.Potentiometer)); } return copy;
         }
         private static AcPoint Solve(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,double ambient,double frequency,
             NetId measured,NetId reference,IList<DiodeElement> diodes,IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitation)

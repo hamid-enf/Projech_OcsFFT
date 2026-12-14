@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 PartValue value;
                 if(values.TryGet(id,out value))
-                    captured.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive));
+                    captured.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction,value.Magnetic,value.Potentiometer));
             }
             var physical=PassiveNetwork.Compile(snapshot,elements,captured,ambient);
             int branches=0;

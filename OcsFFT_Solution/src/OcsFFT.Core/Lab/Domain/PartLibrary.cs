@@ -52,7 +52,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         SupercapModule = 23,
         RadialFilmCylinder = 24,
         RgbLedRadial = 25,
-        MagneticAssembly = 26
+        MagneticAssembly = 26,
+        Potentiometer = 27
     }
 
     /// <summary>
@@ -124,7 +125,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Symbol { get; private set; }
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
-        public string LibraryName { get { return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
+        public string LibraryName { get { if(PotentiometerModel.Supports(Definition.Value)) return "Potentiometer"; return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
         private readonly string _technologyName;
         public string TechnologyName { get { if(_technologyName!=null) return _technologyName; var profile=DiscreteLibraryProfiles.Find(Definition.Value); if(profile!=null) return profile.Technology+" [generic]"; return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
         public bool IsSource { get; private set; }
@@ -153,7 +154,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
             if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
             if (defaultValue == null) throw new ArgumentNullException(nameof(defaultValue));
-            if (pins == null || (pins.Count != 2&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))&&!(MagneticAssemblyModel.IsDefinition(definition.Value)&&pins.Count==MagneticAssemblyModel.DefinitionWindings(definition.Value)*2)))
+            if (pins == null || (pins.Count != 2&&!(pins.Count==3&&PotentiometerModel.Supports(definition.Value))&&!(pins.Count==4&&RgbLedModel.IsDefinition(definition.Value))&&!(MagneticAssemblyModel.IsDefinition(definition.Value)&&pins.Count==MagneticAssemblyModel.DefinitionWindings(definition.Value)*2)))
                 throw new ArgumentException("Only two-terminal parts, explicit four-pin RGB or complete four/six-pin magnetic assemblies are supported", nameof(pins));
             if (isDiode && diodeEmission == null)
                 throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));
@@ -189,6 +190,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public PartValue NewValue()
         {
             ParameterSpec primary = Copy(Default);
+            if(PotentiometerModel.Supports(Definition.Value)) return new PartValue(primary,potentiometer:PotentiometerModel.Educational(Definition.Value));
             if(MagneticAssemblyModel.IsDefinition(Definition.Value)) return new PartValue(primary,magnetic:MagneticAssemblyModel.Educational(Definition.Value));
             if (IsDiode)
                 return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance),junction:DiscreteJunctionDefaults.For(Definition.Value));
@@ -270,7 +272,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             new PartFootprint("LED-5MM-TH", FootprintStyle.LedRadial,
                 0.0050, 0.0050, 0.0080, 0.00254, 0.0005);
 
-        public static readonly PartTemplate[] All = DiscreteLibraryProfiles.Extend(new PartTemplate[]
+        public static readonly PartTemplate[] All = PotentiometerLibrary.Extend(DiscreteLibraryProfiles.Extend(new PartTemplate[]
         {
             new PartTemplate(new ComponentDefinitionId("source.dc.ideal"),
                 "DC voltage source · 10 V", "V", "V",
@@ -335,7 +337,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 PartCategory.Semiconductors, Led5mm, true,
                 ParameterSpec.Exact("n", "", 2.0, GenericLed),
                 ParameterSpec.Exact("Rs", "ohm", 10.0, GenericLed))
-        });
+        }));
 
         private static IList<PinDefinition> TwoPins(string first, string second)
         {

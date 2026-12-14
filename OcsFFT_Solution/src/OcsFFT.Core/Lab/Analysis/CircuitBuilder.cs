@@ -98,6 +98,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Definition.Value=="reference.voltage"&&part.Pins.Count==1
                     &&!graph.NetOf(PinId.Of(part.Id,"ref")).IsEmpty) continue;
 
+                if(PotentiometerModel.Supports(part.Definition.Value))
+                {
+                    PotentiometerNetwork.Add(graph,values,part,elements,report); continue;
+                }
                 if(MagneticAssemblyModel.IsDefinition(part.Definition.Value))
                 {
                     MagneticCircuitCompiler.Add(graph,values,part,elements,report); continue;

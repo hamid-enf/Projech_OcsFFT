@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if(_values.TryGet(id,out value))
-                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction));
+                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction,value.Magnetic,value.Potentiometer));
                 }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Solving n=1 diffusion-region bias and combined shot/internal-Rs/physical-resistor spectrum; unsupported physics refuses rather than extrapolates…";

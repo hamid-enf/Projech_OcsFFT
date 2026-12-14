@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 PartValue value;
                 if (!values.TryGet(id, out value))
                     throw new ArgumentException("Operating-map values changed during snapshot.");
-                valueCopy.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                valueCopy.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive, value.SourceDefinition, value.Junction, value.Magnetic, value.Potentiometer));
             }
             var specCopy = new List<DiodeThermalSpecification>(specifications.Count);
             var specified = new HashSet<ComponentInstanceId>();

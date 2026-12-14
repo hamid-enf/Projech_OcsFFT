@@ -223,6 +223,18 @@ namespace Enf.OcsFFT.App.Views
     }
     public partial class CircuitLabWindow
     {
+        private void OnOpenOperationalAmplifier(object sender,RoutedEventArgs e)
+        {
+            new OperationalAmplifierWindow {Owner=this}.ShowDialog();
+        }
+        private void OnOpenDigitalPotentiometer(object sender,RoutedEventArgs e)
+        {
+            new DigitalPotentiometerWindow {Owner=this}.ShowDialog();
+        }
+        private void OnOpenIncandescentLamp(object sender,RoutedEventArgs e)
+        {
+            new IncandescentLampWindow {Owner=this}.ShowDialog();
+        }
         private void OnOpenDeviceWorkbench(object sender,RoutedEventArgs e)
         {
             new DeviceWorkbenchWindow {Owner=this}.ShowDialog();

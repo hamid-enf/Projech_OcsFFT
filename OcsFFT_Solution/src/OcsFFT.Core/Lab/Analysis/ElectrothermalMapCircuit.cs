@@ -84,7 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
                 else
                 {
-                    result.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                    result.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive, value.SourceDefinition, value.Junction, value.Magnetic, value.Potentiometer));
                 }
             }
             return result;

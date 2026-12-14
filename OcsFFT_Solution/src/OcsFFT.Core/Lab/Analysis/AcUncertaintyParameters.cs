@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 PartValue v;
                 if(values.TryGet(id,out v))
-                    _values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition,v.Junction));
+                    _values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition,v.Junction,v.Magnetic,v.Potentiometer));
             }
             foreach(var e in _elements)
             {

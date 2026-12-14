@@ -19,13 +19,26 @@ namespace Enf.OcsFFT.App.Views
             if(template==null||template.IsSource||template.IsDiode||!_values.TryGet(_lastPicked,out value))
             { StatusLine.Text="Select a resistor, capacitor or inductor first."; return; }
             if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused) { StatusLine.Text="Pause before changing physical tuning or passive coefficients."; return; }
-            var configured=ConfigurePassive(ref template,value,true); if(configured==null) return;
+            string potEvidence=null;
+            if(value.Potentiometer!=null&&_runtimeLastPublished?.Ok==true&&_runtimeLastPublished.Time?.Length>0)
+            {
+                try { potEvidence="Retained project track "+value.Potentiometer.Id+"; position "+value.Potentiometer.Position+"; accepted t="+_runtimeLastPublished.Time[_runtimeLastPublished.Time.Length-1]+" s.\n"+Enf.OcsFFT.Core.Lab.Analysis.PotentiometerNetwork.Inspect(component.Id,value.Potentiometer,
+                    _graph.NetOf(PinId.Of(component.Id,"A")),_graph.NetOf(PinId.Of(component.Id,"W")),_graph.NetOf(PinId.Of(component.Id,"B")),_runtimeLastPublished).Describe(); }
+                catch(ArgumentException ex) { potEvidence="Project endpoint unavailable: "+ex.Message; }
+            }
+            var configured=ConfigurePassive(ref template,value,true,potEvidence); if(configured==null) return;
             _values.Set(_lastPicked,configured); RebuildElements(); ShowValue(_lastPicked);
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             StatusLine.Text="Passive equivalent updated; the next Play initializes the changed network.";
         }
-        private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false)
+        private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false,string potentiometerEvidence=null)
         {
+            if(PotentiometerModel.Supports(template.Definition.Value))
+            {
+                var pot=new PotentiometerEditorWindow(template,initial,potentiometerEvidence) {Owner=this};
+                pot.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return pot.ShowDialog()==true?pot.ConfiguredValue:null;
+            }
             if(initial.SourceDefinition?.Network!=null)
             {
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);

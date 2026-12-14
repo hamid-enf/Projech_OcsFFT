@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 43;
+        public const int CurrentSchemaVersion = 44;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -202,6 +202,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(value.Junction!=null&&PartLibrary.Find(component.Definition)?.IsDiode!=true)
                     throw new ArgumentException("Junction extension belongs to a supported diode definition only: "+component.Id);
                 value.Junction?.Illumination?.ValidatePackage(component.Definition.Value,PartLibrary.Find(component.Definition)?.Footprint);
+                bool potDefinition=PotentiometerModel.Supports(component.Definition.Value);
+                if(potDefinition!=(value.Potentiometer!=null)) throw new ArgumentException("Physical potentiometer definition and retained electrical model disagree: "+component.Id);
+                if(potDefinition) Enf.OcsFFT.Core.Lab.Analysis.PotentiometerNetwork.Validate(component,value);
                 bool magneticDefinition=MagneticAssemblyModel.IsDefinition(component.Definition.Value);
                 if(magneticDefinition!=(value.Magnetic!=null)) throw new ArgumentException("Magnetic physical definition and model must agree: "+component.Id);
                 if(magneticDefinition)
@@ -512,6 +515,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     firstField = AppendParameter(sb, "primary", v.Primary, firstField);
                     firstField = AppendParameter(sb, "source", v.Source, firstField);
                     firstField=AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    if(v.Potentiometer!=null) sb.Append(",\"potentiometer\":").Append(PotentiometerJson.Write(v.Potentiometer));
                     if(v.Magnetic!=null)
                     {
                         if(!firstField) sb.Append(",");
@@ -1059,7 +1063,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40 || from == 41 || from == 42)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26 || from == 27 || from == 28 || from == 29 || from == 30 || from == 31 || from == 32 || from == 33 || from == 34 || from == 35 || from == 36 || from == 37 || from == 38 || from == 39 || from == 40 || from == 41 || from == 42 || from == 43)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1472,7 +1476,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     project.Values.Set(new ComponentInstanceId(entry.Name),
                         new PartValue(primary, source, series,ReadPassive(entry.Value,entry.Name),
                             entry.Value.TryGetProperty("discreteSource",out var discreteSource)?Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition.Parse(discreteSource.GetRawText()):null,
-                            ReadJunction(entry.Value,entry.Name),ReadMagnetic(entry.Value,entry.Name)));
+                            ReadJunction(entry.Value,entry.Name),ReadMagnetic(entry.Value,entry.Name),
+                            entry.Value.TryGetProperty("potentiometer",out var potRecord)?PotentiometerJson.Read(potRecord.GetRawText()):null));
                 }
             }
 

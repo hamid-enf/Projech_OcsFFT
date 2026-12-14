@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if(_values.TryGet(id,out value))
-                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction));
+                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction,value.Magnetic,value.Potentiometer));
                 }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Integrating both responses of every independent resistor-noise source; retaining shared-output cross terms and complex receiver phases…";

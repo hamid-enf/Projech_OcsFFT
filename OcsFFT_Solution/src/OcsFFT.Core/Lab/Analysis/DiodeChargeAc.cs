@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 PartValue value;
                 if (values.TryGet(id, out value))
-                    valueCopy.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                    valueCopy.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive, value.SourceDefinition, value.Junction, value.Magnetic, value.Potentiometer));
             }
             var physical = PassiveNetwork.Compile(graphCopy, elements, valueCopy, ambient);
             if (physical.ThermalBindings.Count > 0 && !request.AcceptFrozenThermalModels)

@@ -126,6 +126,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
+            if(template.Footprint.Style==FootprintStyle.Potentiometer) { AddPotentiometer(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.MagneticAssembly) { AddMagneticAssembly(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.RgbLedRadial) { AddRgbPackageFinish(component,template,pose); return true; }
             if(AddConstructedInductorFinish(component,template,pose)) return true;
