@@ -57,6 +57,9 @@ namespace Enf.OcsFFT.App.Views
             var compare=new Button {Content="Compare independent part data",Margin=new Thickness(4)};
             var inventory=new Button {Content="Datasheet source inventory",Margin=new Thickness(4)};
             buttons.Children.Add(inventory);
+            var instrumented=new Button {Content="Sensors / power / connectors / precision fixtures…",Margin=new Thickness(4)};
+            instrumented.Click+=(s,e)=>new InstrumentedWorkbenchWindow {Owner=this}.ShowDialog();
+            buttons.Children.Add(instrumented);
             inventory.Click+=(s,e)=>ReviewText("Extraction source inventory",new ExpandedEvidenceInventory(_catalog).Report(),false);
             buttons.Children.Add(coverage); buttons.Children.Add(remember); buttons.Children.Add(compare);
             coverage.Click+=(s,e)=>ReviewText("Declared coverage, not readiness",ExpandedComponentCatalogStorage.CoverageReport(_catalog),false);
@@ -223,6 +226,10 @@ namespace Enf.OcsFFT.App.Views
     }
     public partial class CircuitLabWindow
     {
+        private void OnOpenInstrumentedWorkbench(object sender,RoutedEventArgs e)
+        {
+            new InstrumentedWorkbenchWindow {Owner=this}.ShowDialog();
+        }
         private void OnOpenCoupledFamilyWorkbench(object sender,RoutedEventArgs e)
         {
             new CoupledFamilyWorkbenchWindow {Owner=this}.ShowDialog();

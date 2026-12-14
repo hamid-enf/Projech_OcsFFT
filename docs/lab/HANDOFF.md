@@ -3528,3 +3528,11 @@ Allowed source inspection parsed 50 changed/new C# syntax trees without syntax e
 ## Coupled relay / thyristor / optocoupler / fuse source checkpoint
 
 See `COUPLED_FAMILIES_HANDOFF.md` for the six-family standalone workbench, physical geometry and coupled-state implementation, strict persistence, inspection/refinement/transition exports, and exact remaining scope. Seventeen fresh production files measured at 2057 useful source lines (excluding tests/docs/launchers). New self-tests are registered but NOT RUN. Source scans are not compilation/runtime proof; no build, CI, executable tests or `tools/static_checks.py` were run. General-project placement/stamping and manufacturer-qualified part numbers are NOT delivered by this workbench. Full requested scope remains open.
+
+## Independent sensor / connector / power / precision-amplifier source checkpoint
+
+See `INSTRUMENTED_FAMILIES_HANDOFF.md` for nine new educational constructions: NTC, platinum RTD, photodiode, Hall voltage sensor, mated multipath connector, linear regulator, synchronous switched buck module, instrumentation amplifier and two-pole high-speed amplifier. Physical package/pin/material records are independent from electrical models; standalone connected fixtures include actual thermal/charge/field/control states and accepted-history graphics. The buck uses actual PWM high/low intervals and L/R/C states, not an averaged duty shortcut.
+
+Nineteen NEW production C# files measured 2301 useful nonblank/noncomment/nonbrace lines, excluding tests/docs/launcher edits. Source-only syntax scan: 22 changed/new C# files, no syntax-error nodes; XAML XML and diff whitespace checks clean. Source member-name scan: 17 historical findings plus one reviewed tuple-params parser false positive, not compiler evidence. New self-tests are authored/registered but NOT RUN. No build, CI, executable tests or `tools/static_checks.py` was run. WPF runtime is unverified.
+
+These examples broaden previously absent family coverage; they do NOT complete all requested subtypes, real-part datasheet/CAD qualification, general-project placement/stamping or broader RLC/material/equipment/routing readiness. Earlier full potentiometer integration versus other standalone families remains unchanged. See the new handoff for exact physics/graphics boundaries and remaining full scope.
