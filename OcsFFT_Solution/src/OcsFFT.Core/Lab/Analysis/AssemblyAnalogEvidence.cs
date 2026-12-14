@@ -44,6 +44,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel.Rules.Single(r=>r.Key==value.Name).Meaning);
                 Add("model-contract","finite-gate-dielectric-track-hold","",null,a.TrackHold.Describe(),a.Package.Evidence);
             }
+            if(a.MovingCoil!=null)
+            {
+                foreach(var value in a.MovingCoil.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.MovingCoilModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","reciprocal-moving-coil","",null,a.MovingCoil.Describe(),a.Package.Evidence);
+            }
             if(a.Thermoelectric!=null)
             {
                 foreach(var value in a.Thermoelectric.Inputs.Export())

@@ -96,7 +96,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public void Ambient(string id,double kelvin,string attribution)
         {
             var part=Require(id);
-            if(part.Analog?.Thermoelectric!=null) part.Analog.Thermoelectric.RequireAmbient(kelvin);
+            if(part.Analog?.MovingCoil!=null) part.Analog.MovingCoil.RequireAmbient(kelvin);
+            else if(part.Analog?.Thermoelectric!=null) part.Analog.Thermoelectric.RequireAmbient(kelvin);
             else if(part.Analog?.WeightedDac!=null) part.Analog.WeightedDac.RequireKelvin(kelvin);
             else if(part.Analog?.TrackHold!=null) part.Analog.TrackHold.RequireKelvin(kelvin);
             else if(part.Analog?.Multiplexer!=null) part.Analog.Multiplexer.RequireKelvin(kelvin);
@@ -172,7 +173,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var next=new AssemblyAnalogEnvelope(package.Id,package.Length,package.Width,package.Height,package.BodyMaterial,package.LeadMaterial,
                 Evidence(attribution),package.Pins.Select(p=>p.Id==pin?lead:p));
             AssemblyAnalogConstruction construction;
-            if(original.Thermoelectric!=null) construction=new AssemblyAnalogConstruction(original.Family,next,thermoelectric:original.Thermoelectric);
+            if(original.MovingCoil!=null) construction=new AssemblyAnalogConstruction(original.Family,next,movingCoil:original.MovingCoil);
+            else if(original.Thermoelectric!=null) construction=new AssemblyAnalogConstruction(original.Family,next,thermoelectric:original.Thermoelectric);
             else if(original.WeightedDac!=null) construction=new AssemblyAnalogConstruction(original.Family,next,weightedDac:original.WeightedDac);
             else if(original.TrackHold!=null) construction=new AssemblyAnalogConstruction(original.Family,next,trackHold:original.TrackHold);
             else if(original.Multiplexer!=null) construction=new AssemblyAnalogConstruction(original.Family,next,multiplexer:original.Multiplexer);

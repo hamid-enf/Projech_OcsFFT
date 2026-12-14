@@ -15,7 +15,8 @@ namespace Enf.OcsFFT.App.Lab
             var a=part.Analog;
             if(a==null) throw new ArgumentException("Analog physical construction required.");
             var group=new Model3DGroup();
-            if(a.Thermoelectric!=null) group.Children.Add(ThermoelectricVisual.Create(part,run,sample,cutaway));
+            if(a.MovingCoil!=null) group.Children.Add(MovingCoilVisual.Create(part,run,sample,cutaway));
+            else if(a.Thermoelectric!=null) group.Children.Add(ThermoelectricVisual.Create(part,run,sample,cutaway));
             else if(a.WeightedDac!=null) group.Children.Add(WeightedDacVisual.Create(part,run,sample,cutaway));
             else if(a.TrackHold!=null) group.Children.Add(TrackHoldVisual.Create(part,run,sample,cutaway));
             else if(a.Multiplexer!=null) group.Children.Add(MuxVisual.Create(part,run,sample,cutaway));

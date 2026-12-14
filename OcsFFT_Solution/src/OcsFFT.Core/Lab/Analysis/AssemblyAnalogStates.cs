@@ -10,7 +10,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
-            if(a.Thermoelectric!=null) AssemblyThermoelectricStamp.Register(part,add,initialPin);
+            if(a.MovingCoil!=null) AssemblyMovingCoilStamp.Register(part,add,initialPin);
+            else if(a.Thermoelectric!=null) AssemblyThermoelectricStamp.Register(part,add,initialPin);
             else if(a.WeightedDac!=null) AssemblyWeightedDacStamp.Register(part,add,initialPin);
             else if(a.TrackHold!=null) AssemblyTrackHoldStamp.Register(part,add,initialPin);
             else if(a.Multiplexer!=null) AssemblyMuxStamp.Register(part,add,initialPin);

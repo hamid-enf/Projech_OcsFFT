@@ -65,6 +65,12 @@ namespace Enf.OcsFFT.App.Views
             _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
             _choices.Add(new AssemblyRecipeChoice("Thermal generator physically powering actual brush motor",ThermoelectricBridge.GeneratorMotor));
             _choices.Add(new AssemblyRecipeChoice("Two-face passive relaxation / exact-law comparison fixture",ThermoelectricPassiveRelaxation.EducationalGraph));
+            _choices.Add(new AssemblyRecipeChoice("Finite amplifier physically loaded by moving-coil speaker",MovingCoilAudioChain.Educational));
+            foreach(var experiment in Enum.GetValues<MovingCoilExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent moving-coil speaker · "+experiment,()=>MovingCoilRecipes.Create(MovingCoilDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<ThermoelectricExperiment>())
             {
                 var captured=experiment;
@@ -228,6 +234,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new OpticalCouplerCascadeWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design reciprocal moving-coil speaker…",()=>
+            {
+                var editor=new MovingCoilDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual voice-coil physics / fixed basket…",()=>
+            {
+                var editor=new MovingCoilEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual speaker motion / acoustic energy…",()=>new MovingCoilInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design reciprocal two-face thermoelectric…",()=>
             {
                 var editor=new ThermoelectricDesignerWindow {Owner=this};

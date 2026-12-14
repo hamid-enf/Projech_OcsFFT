@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.OpticalCoupler!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.OpticalCoupler.V("maximumStep"));
             foreach(var part in document.Components)
                 if(part.Analog?.TrackHold!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.TrackHold.V("maximumStep"));
+                if(part.Analog?.MovingCoil!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.MovingCoil.V("maximumStep"));
                 if(part.Analog?.Thermoelectric!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Thermoelectric.V("maximumStep"));
                 if(part.Analog?.WeightedDac!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.WeightedDac.V("maximumStep"));
                 if(part.Analog?.Multiplexer!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Multiplexer.V("maximumStep"));

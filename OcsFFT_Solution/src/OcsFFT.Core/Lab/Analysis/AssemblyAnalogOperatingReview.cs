@@ -31,7 +31,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 text.Append(p.Id).Append(" / ").AppendLine(p.FamilyName);
                 foreach(string pin in p.PinIds)
                     text.Append("  ").Append(pin).Append(" → ").Append(p.Node(pin)).Append(" : ").Append(N(Pin(pin))).Append(" V; into device ").Append(N(sample.TerminalCurrents[p.Id+":"+pin])).AppendLine(" A");
-                if(a.Thermoelectric!=null) text.AppendLine(new ThermoelectricInterval(run,p.Id,sampleIndex).Describe());
+                if(a.MovingCoil!=null) text.AppendLine(new MovingCoilInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.Thermoelectric!=null) text.AppendLine(new ThermoelectricInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.WeightedDac!=null) text.AppendLine(new WeightedDacInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.TrackHold!=null) text.AppendLine(new TrackHoldInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.Multiplexer!=null) text.AppendLine(new MuxInterval(run,p.Id,sampleIndex).Describe());

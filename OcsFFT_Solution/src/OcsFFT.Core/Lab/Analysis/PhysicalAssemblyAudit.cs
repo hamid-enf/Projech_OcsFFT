@@ -144,6 +144,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Observe(part.Id+" hold thermal work","J",hold.Reconstructed.ThermalResidual,b.Seconds);
                         Observe(part.Id+" hold combined work","J",hold.CombinedClosure,b.Seconds);
                     }
+                    if(part.Analog?.MovingCoil!=null)
+                    {
+                        var receipt=new MovingCoilInterval(run,part.Id,index);
+                        Observe(part.Id+" moving-coil pin reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" voice-coil electrical equation","V",receipt.Reconstructed.ElectricalResidual,b.Seconds);
+                        Observe(part.Id+" diaphragm force equation","N",receipt.Reconstructed.MechanicalResidual,b.Seconds);
+                        Observe(part.Id+" diaphragm kinematic equation","m",receipt.Reconstructed.KinematicResidual,b.Seconds);
+                        Observe(part.Id+" back-cavity pressure-flow equation","m3/s",receipt.Reconstructed.PressureResidual,b.Seconds);
+                        Observe(part.Id+" voice-coil thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" moving-coil combined work","J",receipt.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.Thermoelectric!=null)
                     {
                         var receipt=new ThermoelectricInterval(run,part.Id,index);

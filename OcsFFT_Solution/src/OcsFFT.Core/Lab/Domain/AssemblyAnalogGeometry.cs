@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     int winding=int.Parse(pin.Id.Substring(1,1),System.Globalization.CultureInfo.InvariantCulture)-1;
                     meaning="Winding "+(winding+1)+(pin.Id.EndsWith("D",StringComparison.Ordinal)?" declared dot endpoint":" declared end endpoint")+"; dot sign "+a.Transformer.Dot(winding);
                 }
+                if(a.MovingCoil!=null) meaning="Independent fixed moving-coil electrical terminal "+pin.Id+"; diaphragm motion never rewires the electrical pin or changes package pose";
                 if(a.Thermoelectric!=null) meaning="Independent reciprocal module electrical "+pin.Id+"; ceramic faces are thermal states, not extra electrical pins or manufacturer numbered leads";
                 if(a.WeightedDac!=null) meaning="Independent nine-pin weighted resistor DAC "+pin.Id+"; actual reference and output energy paths, not an ideal code-voltage source or manufacturer numbered pin";
                 if(a.TrackHold!=null) meaning="Independent six-pin track/hold "+pin.Id+" terminal; H is actual hold storage and OUT a finite supply-powered resistor buffer, not an ideal forced sampled voltage";
