@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             StateUnit=stateUnit;
             State=state;
             StoredEnergy=energy;
-            Nonlinear=branch.StorageLaw!=null;
+            Nonlinear=branch.StorageLaw!=null||branch.JunctionLaw?.Dynamics!=null;
             if(!double.IsFinite(state)||!double.IsFinite(energy)||energy<0) throw new ArgumentException("Finite nonnegative initial retained field energy required.");
         }
     }
@@ -73,7 +73,23 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         if(Math.Abs(actual-branch.Value)>1e-12*Math.Max(1,actual)) throw new ArgumentException("Retained initial resistor coefficient disagrees with original nominal/TCR/ambient law: "+component.Id+"/"+branch.Id);
                     }
                     if(branch.JunctionLaw!=null)
-                        RequireFixedBoundary(component,branch.JunctionLaw.Kelvin,"junction temperature");
+                    {
+                        var law=branch.JunctionLaw;
+                        RequireFixedBoundary(component,law.Kelvin,"junction temperature");
+                        law.Dynamics?.CheckFrequency(0);
+                        law.Optics?.Model.CheckFrequency(0);
+                        if(law.PinLaw!=null)
+                        {
+                            law.PinLaw.Accepted(volts,0);
+                            storage.Add(new PhysicalInitialStorage(component.Id,branch,"C",0,0));
+                        }
+                        else if(law.Dynamics!=null)
+                        {
+                            law.Current(volts,out _,true);
+                            double energy=law.DiffusionLaw!=null?law.DiffusionLaw.Energy(law.Dynamics.Diffusion.BaseCapacitance.Typ,volts):law.Dynamics.Depletion.Energy(law.Dynamics.Depletion.ZeroBiasCapacitance.Typ,volts);
+                            storage.Add(new PhysicalInitialStorage(component.Id,branch,"V",volts,energy));
+                        }
+                    }
                 }
             }
             return storage.AsReadOnly();

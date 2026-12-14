@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 throw new ArgumentException("A real accepted bias endpoint and explicit frequency in (0,1 GHz] required.");
             var part=run.Run.Document.Components.Single(c=>c.Id==run.ComponentKey(owner));
             var model=part.Infrastructure??throw new ArgumentException("Retained independent passive/junction network required.");
+            if(model.MutualFields.Count>0) throw new ArgumentException("Mutually coupled windings require a complete complex multiport matrix; no independent-diagonal impedance substitution is allowed.");
             if(model.Pins.Count!=2||model.PhysicalLeads.Count!=2||part.Id=="infrastructure")
                 throw new ArgumentException("Incremental terminal characterization requires one actual independent two-terminal body, not an aggregate bench or silently reduced multiport.");
             if(model.Branches.Any(b=>b.Supply!=null||b.Generator!=null))
@@ -93,9 +94,34 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         y=1/new Complex(0,omega*l);
                         break;
                     case InfrastructureBranchKind.Junction:
-                        branch.JunctionLaw.Current(Observation("voltage"),out double conductance,true);
-                        y=conductance;
-                        if(branch.JunctionLaw.UsesContinuation(Observation("voltage"),Observation("current"))) continued=true;
+                        var junction=branch.JunctionLaw;
+                        junction.Dynamics?.CheckFrequency(hertz);
+                        junction.Optics?.Model.CheckFrequency(hertz);
+                        double biasVoltage=Observation("voltage");
+                        if(junction.PinLaw!=null)
+                        {
+                            double population=Observation("carrier-charge");
+                            junction.PinLaw.ValidateSmallSignalBias(biasVoltage,population);
+                            var point=junction.PinLaw.Accepted(biasVoltage,population);
+                            var populationResponse=point.RateVoltageDerivative/new Complex(-point.RateChargeDerivative,omega);
+                            y=point.TerminalVoltageDerivative+point.TerminalChargeDerivative*populationResponse;
+                        }
+                        else
+                        {
+                            double biasCurrent=junction.Current(biasVoltage,out double conductance,true);
+                            y=conductance;
+                            if(junction.Dynamics?.Depletion!=null)
+                            {
+                                var model=junction.Dynamics.Depletion;
+                                y+=new Complex(0,omega*model.Differential(model.ZeroBiasCapacitance.Typ,biasVoltage));
+                            }
+                            if(junction.DiffusionLaw!=null)
+                            {
+                                var model=junction.DiffusionLaw;
+                                y+=new Complex(0,omega*model.Differential(model.Model.BaseCapacitance.Typ,biasVoltage));
+                            }
+                            if(junction.UsesContinuation(biasVoltage,biasCurrent)) continued=true;
+                        }
                         break;
                     default:
                         throw new ArgumentException("Unsupported incremental branch; no equivalent scalar is substituted.");

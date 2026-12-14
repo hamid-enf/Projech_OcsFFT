@@ -151,11 +151,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         public const string Law="retained-bench-copper-interface-v1";
         public IReadOnlyList<InfrastructurePhysicalLead> PhysicalLeads { get; }
+        public IReadOnlyList<InfrastructureMutualField> MutualFields { get; }
         public IReadOnlyList<InfrastructureNode> Nodes { get; }
         public IReadOnlyList<InfrastructureBranch> Branches { get; }
         public IReadOnlyList<string> Pins { get; }
         public string Description { get; }
-        public AssemblyInfrastructure(IEnumerable<InfrastructureNode> nodes,IEnumerable<InfrastructureBranch> branches,string description,IEnumerable<InfrastructurePhysicalLead> physicalLeads=null)
+        public AssemblyInfrastructure(IEnumerable<InfrastructureNode> nodes,IEnumerable<InfrastructureBranch> branches,string description,IEnumerable<InfrastructurePhysicalLead> physicalLeads=null,IEnumerable<InfrastructureMutualField> mutualFields=null)
         {
             var n=nodes?.ToArray()??throw new ArgumentNullException(nameof(nodes));
             var b=branches?.ToArray()??throw new ArgumentNullException(nameof(branches));
@@ -172,6 +173,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var leads=physicalLeads?.ToArray()??Array.Empty<InfrastructurePhysicalLead>();
             if(leads.Any(l=>l==null)||leads.Length!=0&&(leads.Length!=pins.Length||leads.Select(l=>l.Pin).Distinct(StringComparer.Ordinal).Count()!=pins.Length||leads.Any(l=>!pins.Contains(l.Pin))))
                 throw new ArgumentException("An infrastructure-backed actual body must retain every independent physical terminal exactly once. Aggregate copper has no fabricated body leads.");
+            var fields=mutualFields?.ToArray()??Array.Empty<InfrastructureMutualField>();
+            if(fields.Length>32||fields.Any(f=>f==null)||fields.Select(f=>f.Id).Distinct(StringComparer.Ordinal).Count()!=fields.Length)
+                throw new ArgumentException("Distinct bounded independent mutual field inventory required.");
+            var windingOwners=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var field in fields)
+            {
+                field.RequireBranches(b);
+                foreach(string winding in field.Windings)
+                    if(!windingOwners.Add(winding)) throw new ArgumentException("A winding cannot belong to two competing shared magnetic fields.");
+            }
+            MutualFields=Array.AsReadOnly(fields);
             PhysicalLeads=Array.AsReadOnly(leads);
             Nodes=Array.AsReadOnly(n);
             Branches=Array.AsReadOnly(b);
@@ -199,6 +211,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             public required List<InfrastructureNode> Nodes { get; set; }
             public required List<InfrastructureBranch> Branches { get; set; }
             public List<InfrastructurePhysicalLead> PhysicalLeads { get; set; }
+            public List<InfrastructureMutualField> MutualFields { get; set; }
         }
         private static readonly JsonSerializerOptions Options=new JsonSerializerOptions {
             PropertyNamingPolicy=JsonNamingPolicy.CamelCase,WriteIndented=true,MaxDepth=20,
@@ -207,7 +220,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static string Write(AssemblyInfrastructure model)
         {
             if(model==null) throw new ArgumentNullException(nameof(model));
-            string json=JsonSerializer.Serialize(new Record {Version=2,Law=AssemblyInfrastructure.Law,Description=model.Description,Nodes=model.Nodes.ToList(),Branches=model.Branches.ToList(),PhysicalLeads=model.PhysicalLeads.ToList()},Options);
+            string json=JsonSerializer.Serialize(new Record {Version=model.MutualFields.Count>0?4:model.Branches.Any(b=>b.JunctionLaw?.Dynamics!=null||b.JunctionLaw?.Optics!=null)?3:2,Law=AssemblyInfrastructure.Law,Description=model.Description,Nodes=model.Nodes.ToList(),Branches=model.Branches.ToList(),PhysicalLeads=model.PhysicalLeads.ToList(),MutualFields=model.MutualFields.Count==0?null:model.MutualFields.ToList()},Options);
             if(json.Length>1048576) throw new ArgumentException("Infrastructure record exceeds portable bounded budget.");
             return json;
         }
@@ -218,9 +231,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 using(var document=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=20})) Unique(document.RootElement);
                 var record=JsonSerializer.Deserialize<Record>(json,Options)??throw new ArgumentException("Missing infrastructure record.");
-                if((record.Version!=1&&record.Version!=2)||record.Law!=AssemblyInfrastructure.Law) throw new ArgumentException("Unknown physical infrastructure law/version.");
+                if((record.Version!=1&&record.Version!=2&&record.Version!=3&&record.Version!=4)||record.Law!=AssemblyInfrastructure.Law) throw new ArgumentException("Unknown physical infrastructure law/version.");
                 if(record.Version<2&&record.Branches.Any(b=>b.StorageLaw!=null||b.ThermalLaw!=null||b.JunctionLaw!=null)) throw new ArgumentException("Version one cannot assert newly retained nonlinear/thermal laws.");
-                return new AssemblyInfrastructure(record.Nodes,record.Branches,record.Description,record.PhysicalLeads);
+                if(record.Version<3&&record.Branches.Any(b=>b.JunctionLaw?.Dynamics!=null||b.JunctionLaw?.Optics!=null)) throw new ArgumentException("Only format three can retain independent charge, PIN population or spectral collection.");
+                if(record.Version<4&&record.MutualFields?.Count>0) throw new ArgumentException("Only format four can assert retained mutual winding fields.");
+                return new AssemblyInfrastructure(record.Nodes,record.Branches,record.Description,record.PhysicalLeads,record.MutualFields);
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed/incomplete infrastructure record.",ex); }
         }

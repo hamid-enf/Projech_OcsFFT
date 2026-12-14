@@ -15,6 +15,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 add("voltage-"+node.Id,"V",node.Initial,-1000,1000,1,1e-9);
             foreach(var branch in model.Branches.Where(b=>b.Kind==InfrastructureBranchKind.Inductance))
                 add("current-"+branch.Id,"A",0,-1000,1000,.1,1e-7);
+            foreach(var branch in model.Branches.Where(b=>b.JunctionLaw?.PinLaw!=null))
+            {
+                var law=branch.JunctionLaw.PinLaw.Model;
+                add("population-"+branch.Id,"C",0,0,law.MaximumCharge.Typ,law.ChargeScale.Typ,1e-12);
+            }
             foreach(var branch in model.Branches.Where(b=>b.ThermalLaw!=null))
             {
                 var law=branch.ThermalLaw;
@@ -86,6 +91,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     case InfrastructureBranchKind.Inductance:
                         current=x.State(part,"current-"+branch.Id);
                         double old=layout.State(interval.Previous,part,"current-"+branch.Id);
+                        if(AssemblyMutualFieldStamp.Winding(x,layout,part,interval,branch,volts,current,old)) break;
                         if(branch.StorageLaw!=null)
                         {
                             var law=branch.StorageLaw;
@@ -104,15 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         }
                         break;
                     case InfrastructureBranchKind.Junction:
-                        var junction=branch.JunctionLaw;
-                        current=junction.Current(volts,out double conductance,x.Strict);
-                        double junctionVolts=volts-current*junction.SeriesResistance.Selected;
-                        x.Observe(part,branch.Id+".junction-voltage","V",junctionVolts);
-                        x.Observe(part,branch.Id+".conductance","S",conductance);
-                        x.Observe(part,branch.Id+".series-joule","W",current*current*junction.SeriesResistance.Selected);
-                        x.Observe(part,branch.Id+".junction-power","W",junctionVolts*current);
-                        x.Observe(part,branch.Id+".joule","W",volts*current);
-                        x.Observe(part,branch.Id+".numerical-continuation","1",junction.UsesContinuation(volts,current)?1:0);
+                        current=AssemblyJunctionDynamicStamp.Apply(x,layout,part,branch,interval,volts,previous);
                         break;
                     case InfrastructureBranchKind.Generator:
                         var generator=branch.Generator;
@@ -148,6 +146,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 x.Observe(part,branch.Id+".current","A",current);
                 x.Observe(part,branch.Id+".terminal-power","W",volts*current);
             }
+            AssemblyMutualFieldStamp.Observe(x,layout,part,interval);
             foreach(var node in model.Nodes)
             {
                 x.Observe(part,node.Id+".voltage","V",Voltage(node.Id));

@@ -9,18 +9,20 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     {
         public static AssemblyComponent Compile(LabProject project,ComponentInstance component,PartTemplate template,PartValue value,string solver,Placement pose,Func<string,string> node,Dictionary<string,PinId> owners)
         {
+            if(value.Junction?.Rgb!=null) return ProjectPhysicalRgbJunction.Compile(project,component,template,value,solver,pose,node,owners);
             string anode=component.HasPin("anode")?"anode":component.HasPin("A")?"A":null;
             string cathode=component.HasPin("cathode")?"cathode":component.HasPin("K")?"K":null;
             if(component.Pins.Count!=2||anode==null||cathode==null) throw new ArgumentException("Only explicitly named actual anode/cathode junctions may use the adapter; no index-inferred polarity or RGB/common-terminal flattening.");
             var law=InfrastructureJunctionLaw.From(value,project.AmbientCelsius);
+            law.Optics?.Model.ValidatePackage(component.Definition.Value,template.Footprint);
             var a=project.Graph.NetOf(PinId.Of(component.Id,anode));
             var k=project.Graph.NetOf(PinId.Of(component.Id,cathode));
             var network=new AssemblyInfrastructure(new[] {
                 new InfrastructureNode("anode",component.Id+":A","A",project.PhysicalSettings.Initial(a)),
                 new InfrastructureNode("cathode",component.Id+":K","K",project.PhysicalSettings.Initial(k))
             },new[] {
-                new InfrastructureBranch("junction",component.Id.Value,InfrastructureBranchKind.Junction,"anode","cathode",0,"Original retained independent Shockley/extended-breakdown construction; not package-inferred and not a charge-recovery model",SourceKind.UserDefined,junctionLaw:law)
-            },"Actual legacy junction conduction in the common nodal solve. Every Is/n/Rs and independent breakdown parameter retains its original exact evidence. The original continuation/voltage domain remains visible. No reverse recovery, junction charge, carrier reservoir, self-heating, optical efficiency or manufacturer qualification is fabricated.",new[] {
+                new InfrastructureBranch("junction",component.Id.Value,InfrastructureBranchKind.Junction,"anode","cathode",0,"Original retained independent junction conduction and declared charge/population/optical construction; not package-inferred",SourceKind.UserDefined,junctionLaw:law)
+            },"Actual legacy junction conduction in the common nodal solve. Every Is/n/Rs and independent breakdown parameter retains its original exact evidence. The original continuation/voltage domain remains visible. Only original explicitly declared charge, population and stationary optical collection are used; no self-heating, undeclared efficiency or manufacturer qualification is fabricated.",new[] {
                 new InfrastructurePhysicalLead("A",-template.Footprint.PinPitchM*.5,0,0,template.Footprint.LeadDiameterM*.5,"Independent retained junction footprint and actual anode identity; not manufacturer CAD"),
                 new InfrastructurePhysicalLead("K",template.Footprint.PinPitchM*.5,0,0,template.Footprint.LeadDiameterM*.5,"Independent retained junction footprint and actual cathode identity; not manufacturer CAD")
             });

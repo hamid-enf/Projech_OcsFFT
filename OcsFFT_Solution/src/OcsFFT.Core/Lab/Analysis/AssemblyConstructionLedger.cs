@@ -23,6 +23,24 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 if(part.Infrastructure!=null)
                 {
+                    foreach(var field in part.Infrastructure.MutualFields)
+                    {
+                        foreach(var coefficient in new[] {field.PrimaryInductance,field.Coupling,field.OriginalTurnsRatio}.Where(p=>p!=null))
+                            Row(part,"mutual-field-input",field.Id+"."+coefficient.Name,coefficient.Unit,coefficient.Selected,field.Basis,new Provenance(coefficient.Source,coefficient.Reference,coefficient.Page,coefficient.UncertaintyPercent,coefficient.Revision));
+                        for(int copperIndex=0;copperIndex<field.OriginalWindingResistances.Count;copperIndex++)
+                        {
+                            var coefficient=field.OriginalWindingResistances[copperIndex];
+                            Row(part,"mutual-copper-original",field.Id+"."+field.Windings[copperIndex]+"."+coefficient.Name,coefficient.Unit,coefficient.Selected,"Original exact independently evidenced series copper path",new Provenance(coefficient.Source,coefficient.Reference,coefficient.Page,coefficient.UncertaintyPercent,coefficient.Revision));
+                        }
+                        for(int row=0;row<field.Windings.Count;row++)
+                        {
+                            var source=new Provenance(SourceKind.UserDefined,"Exact independently retained winding ratios and signed dot orientation; derived matrix is not manufacturer test data");
+                            Row(part,"mutual-winding",field.Id+"."+field.Windings[row]+".ratio","1",field.Ratios[row],"Original turns ratio to winding one",source);
+                            Row(part,"mutual-winding",field.Id+"."+field.Windings[row]+".dot","1",field.DotSigns[row],"Original signed dot orientation; not imposed actual excitation",source);
+                            for(int column=0;column<field.Windings.Count;column++)
+                                Row(part,"mutual-inductance-matrix",field.Id+"."+row+"."+column,"H",field.Inductance(row,column),"Symmetric shared-field matrix element",source);
+                        }
+                    }
                     foreach(var branch in part.Infrastructure.Branches)
                     {
                         var source=new Provenance(branch.EvidenceKind,branch.Evidence,uncertaintyPct:branch.EvidenceUncertaintyPercent);

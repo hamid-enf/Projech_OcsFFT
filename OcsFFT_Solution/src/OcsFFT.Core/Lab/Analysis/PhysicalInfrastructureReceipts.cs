@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double? DissipatedWork { get; }
         public double? SourceWork { get; }
         public double? RegulatorExport { get; }
+        public double? MutualExchangeWork { get; }
         public double IdentityResidual { get; }
         public PhysicalBranchReceipt(AssemblyComponent component,InfrastructureBranch branch,
             PhysicalAssemblySnapshot before,PhysicalAssemblySnapshot after)
@@ -49,7 +50,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Current=Read("current");
             Power=Read("terminal-power");
             Work=Power*(End-Start);
-            if(branch.Kind==InfrastructureBranchKind.Capacitance||branch.Kind==InfrastructureBranchKind.Inductance)
+            if(branch.JunctionLaw?.Dynamics!=null||branch.JunctionLaw?.Optics!=null)
+            {
+                StoredAfter=Read("stored");
+                StoredBefore=branch.JunctionLaw.Dynamics==null?0:Read("storage-before");
+                MethodDefect=Read("method-defect");
+                DissipatedWork=Read("joule")*(End-Start);
+                SourceWork=Read("optical-source-work-rate")*(End-Start);
+                IdentityResidual=Work+SourceWork.Value-DissipatedWork.Value-(StoredAfter.Value-StoredBefore.Value)-MethodDefect.Value;
+            }
+            else if(branch.Kind==InfrastructureBranchKind.Capacitance||branch.Kind==InfrastructureBranchKind.Inductance)
             {
                 StoredAfter=Read("stored");
                 MethodDefect=Read("method-defect");
@@ -62,7 +72,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     double v=InitialVoltage(component,branch.Positive,before)-InitialVoltage(component,branch.Negative,before);
                     StoredBefore=branch.StorageLaw==null?.5*branch.Value*v*v:branch.StorageLaw.Energy(branch.Value,v);
                 }
-                IdentityResidual=Work-(StoredAfter.Value-StoredBefore.Value)-MethodDefect.Value;
+                if(component.Infrastructure.MutualFields.Any(field=>field.Windings.Contains(branch.Id)))
+                    MutualExchangeWork=Read("mutual-exchange-work");
+                IdentityResidual=Work-(StoredAfter.Value-StoredBefore.Value)-MethodDefect.Value-MutualExchangeWork.GetValueOrDefault();
             }
             else
             {
@@ -73,7 +85,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     RegulatorExport=Read("regulator-export")*(End-Start);
                 IdentityResidual=Work+SourceWork.GetValueOrDefault()-DissipatedWork.Value-RegulatorExport.GetValueOrDefault();
             }
-            foreach(double value in new[] {Work,IdentityResidual,StoredBefore.GetValueOrDefault(),StoredAfter.GetValueOrDefault(),MethodDefect.GetValueOrDefault(),DissipatedWork.GetValueOrDefault(),SourceWork.GetValueOrDefault(),RegulatorExport.GetValueOrDefault()})
+            foreach(double value in new[] {Work,IdentityResidual,StoredBefore.GetValueOrDefault(),StoredAfter.GetValueOrDefault(),MethodDefect.GetValueOrDefault(),DissipatedWork.GetValueOrDefault(),SourceWork.GetValueOrDefault(),RegulatorExport.GetValueOrDefault(),MutualExchangeWork.GetValueOrDefault()})
                 if(!double.IsFinite(value)) throw new ArgumentException("Infrastructure receipt exceeds finite arithmetic support.");
         }
         private static double InitialVoltage(AssemblyComponent component,string nodeId,PhysicalAssemblySnapshot sample)
@@ -150,6 +162,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double SourceWork { get; }
         public double MethodDefect { get; }
         public double RegulatorExport { get; }
+        public double MutualExchangeWork { get; }
         public double StorageChange { get; }
         public double IdentityResidual { get; }
         public double MaximumIntervalResidual { get; }
@@ -163,6 +176,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             double charge=0,work=0,v2=0,i2=0,loss=0,source=0,defect=0,regulator=0,storage=0,residual=0;
             double minV=double.PositiveInfinity,maxV=double.NegativeInfinity,minI=double.PositiveInfinity,maxI=double.NegativeInfinity,peak=0,worst=0;
             double previous=first.Start;
+            double exchange=0;
             foreach(var row in rows)
             {
                 if(row.Component!=Component||row.Branch!=Branch||row.Start!=previous)
@@ -177,6 +191,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 source+=row.SourceWork.GetValueOrDefault();
                 defect+=row.MethodDefect.GetValueOrDefault();
                 regulator+=row.RegulatorExport.GetValueOrDefault();
+                exchange+=row.MutualExchangeWork.GetValueOrDefault();
                 storage+=row.StoredAfter.GetValueOrDefault()-row.StoredBefore.GetValueOrDefault();
                 residual+=row.IdentityResidual;
                 worst=Math.Max(worst,Math.Abs(row.IdentityResidual));
@@ -201,6 +216,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             SourceWork=source;
             MethodDefect=defect;
             RegulatorExport=regulator;
+            MutualExchangeWork=exchange;
             StorageChange=storage;
             IdentityResidual=residual;
             MaximumIntervalResidual=worst;
@@ -261,6 +277,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 text.Append("  A min/max/RMS ").Append(N(summary.MinimumCurrent)).Append('/').Append(N(summary.MaximumCurrent)).Append('/').AppendLine(N(summary.RmsCurrent));
                 text.Append("  terminal work ").Append(N(summary.Work)).Append(" J; source work ").Append(N(summary.SourceWork)).Append(" J; loss ").Append(N(summary.DissipatedWork)).AppendLine(" J");
                 text.Append("  storage change ").Append(N(summary.StorageChange)).Append(" J; BE defect ").Append(N(summary.MethodDefect)).Append(" J; regulator export ").Append(N(summary.RegulatorExport)).AppendLine(" J");
+                if(summary.MutualExchangeWork!=0) text.Append("  signed inter-winding field exchange ").Append(N(summary.MutualExchangeWork)).AppendLine(" J; not dissipation or an external source; cancels only across the complete reciprocal field");
                 text.Append("  identity residual ").Append(N(summary.IdentityResidual)).Append(" J; largest interval ").Append(N(summary.MaximumIntervalResidual)).AppendLine(" J");
             }
             double worst=0;
@@ -280,7 +297,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(writer==null) throw new ArgumentNullException(nameof(writer));
             Header(run,writer);
-            writer.WriteLine("component,branch,origin,kind,start_s,end_s,voltage_V,into_positive_A,power_W,work_J,stored_before_J,stored_after_J,BE_defect_J,dissipated_J,source_work_J,regulator_export_J,identity_residual_J");
+            writer.WriteLine("component,branch,origin,kind,start_s,end_s,voltage_V,into_positive_A,power_W,work_J,stored_before_J,stored_after_J,BE_defect_J,dissipated_J,source_work_J,regulator_export_J,identity_residual_J,mutual_exchange_J");
             foreach(var r in Branches(run))
             {
                 writer.Write(Q(r.Component));
@@ -290,7 +307,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 writer.Write(Q(r.Origin));
                 writer.Write(',');
                 writer.Write(r.Kind);
-                foreach(double? value in new double?[] {r.Start,r.End,r.Voltage,r.Current,r.Power,r.Work,r.StoredBefore,r.StoredAfter,r.MethodDefect,r.DissipatedWork,r.SourceWork,r.RegulatorExport,r.IdentityResidual})
+                foreach(double? value in new double?[] {r.Start,r.End,r.Voltage,r.Current,r.Power,r.Work,r.StoredBefore,r.StoredAfter,r.MethodDefect,r.DissipatedWork,r.SourceWork,r.RegulatorExport,r.IdentityResidual,r.MutualExchangeWork})
                 {
                     writer.Write(',');
                     if(value.HasValue) writer.Write(N(value.Value));
@@ -310,9 +327,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(writer==null) throw new ArgumentNullException(nameof(writer));
             Header(run,writer);
-            writer.WriteLine("component,branch,origin,intervals,duration_s,charge_C,work_J,min_V,max_V,RMS_V,min_A,max_A,RMS_A,peak_abs_W,dissipated_J,source_J,storage_change_J,BE_defect_J,regulator_export_J,residual_J,max_interval_residual_J");
+            writer.WriteLine("component,branch,origin,intervals,duration_s,charge_C,work_J,min_V,max_V,RMS_V,min_A,max_A,RMS_A,peak_abs_W,dissipated_J,source_J,storage_change_J,BE_defect_J,regulator_export_J,residual_J,max_interval_residual_J,mutual_exchange_J");
             foreach(var r in Summaries(run))
-                writer.WriteLine(string.Join(",",Q(r.Component),Q(r.Branch),Q(r.Origin),r.Intervals.ToString(CultureInfo.InvariantCulture),N(r.Seconds),N(r.Charge),N(r.Work),N(r.MinimumVoltage),N(r.MaximumVoltage),N(r.RmsVoltage),N(r.MinimumCurrent),N(r.MaximumCurrent),N(r.RmsCurrent),N(r.PeakPower),N(r.DissipatedWork),N(r.SourceWork),N(r.StorageChange),N(r.MethodDefect),N(r.RegulatorExport),N(r.IdentityResidual),N(r.MaximumIntervalResidual)));
+                writer.WriteLine(string.Join(",",Q(r.Component),Q(r.Branch),Q(r.Origin),r.Intervals.ToString(CultureInfo.InvariantCulture),N(r.Seconds),N(r.Charge),N(r.Work),N(r.MinimumVoltage),N(r.MaximumVoltage),N(r.RmsVoltage),N(r.MinimumCurrent),N(r.MaximumCurrent),N(r.RmsCurrent),N(r.PeakPower),N(r.DissipatedWork),N(r.SourceWork),N(r.StorageChange),N(r.MethodDefect),N(r.RegulatorExport),N(r.IdentityResidual),N(r.MaximumIntervalResidual),N(r.MutualExchangeWork)));
         }
         private static void Header(ProjectPhysicalRun run,TextWriter writer)
         {

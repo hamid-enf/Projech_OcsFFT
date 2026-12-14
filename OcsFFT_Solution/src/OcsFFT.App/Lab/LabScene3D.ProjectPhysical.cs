@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool TryAddAcceptedLegacyConstruction(ComponentInstance component,Placement placement)
         {
-            if(PhysicalPublication==null||PartValues==null||!PartValues.TryGet(component.Id,out var value)||value.Passive==null) return false;
+            if(PhysicalPublication==null||PartValues==null||!PartValues.TryGet(component.Id,out var value)||(value.Passive==null&&value.Junction==null&&value.Magnetic==null&&PartLibrary.Resolve(component,PartValues)?.IsDiode!=true)) return false;
             var owner=PhysicalPublication.Compilation.ComponentOwners.FirstOrDefault(p=>p.Value==component.Id);
             if(owner.Key==null) return false;
             var part=PhysicalPublication.Run.Document.Components.Single(c=>c.Id==owner.Key);
@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.App.Lab
             var sample=PhysicalPublication.Run.Samples[index];
             var temperatures=part.Infrastructure.Branches.Where(b=>b.ThermalLaw!=null).Select(b=>sample.HasIntervalReceipt?sample.Observations[part.Id+"."+b.Id+".temperature"].Value:b.ThermalLaw.InitialKelvin).ToArray();
             double? kelvin=temperatures.Length==0?null:temperatures.Max();
-            var body=RetainedPassiveConstructionVisual.Create(value,template.Footprint,PhysicalCutaway,kelvin);
+            var body=part.Infrastructure.MutualFields.Count>0?RetainedMutualFieldVisual.Create(part,sample,PhysicalCutaway):part.Infrastructure.Branches.Any(b=>b.JunctionLaw!=null)?RetainedJunctionConstructionVisual.Create(part,template.Footprint,sample,PhysicalCutaway):RetainedPassiveConstructionVisual.Create(value,template.Footprint,PhysicalCutaway,kelvin);
             var transform=new Transform3DGroup();
             transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),placement.RotationRadians*180/Math.PI)));
             transform.Children.Add(new TranslateTransform3D(placement.X,placement.Y,placement.Z));

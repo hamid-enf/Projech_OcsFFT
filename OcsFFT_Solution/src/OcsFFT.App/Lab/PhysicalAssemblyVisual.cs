@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         internal static Model3DGroup Body(AssemblyComponent part,PhysicalAssemblyRun run,PhysicalAssemblySnapshot state,bool cutaway)
         {
+            if(part.Infrastructure?.MutualFields.Count>0) return RetainedMutualFieldVisual.Create(part,state,cutaway);
             if(part.Infrastructure!=null) return part.Infrastructure.PhysicalLeads.Count==0?new Model3DGroup():Primitive(part);
             if(part.Primitive.HasValue) return Primitive(part);
             if(part.Analog!=null) return AssemblyAnalogVisual.Create(part,run,state,cutaway);

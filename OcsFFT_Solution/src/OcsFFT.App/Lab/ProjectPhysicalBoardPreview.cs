@@ -90,7 +90,7 @@ namespace Enf.OcsFFT.App.Lab
                     var solver=compilation.ComponentOwners.Single(p=>p.Value==component.Id).Key;
                     var part=compilation.Assembly.Components.Single(c=>c.Id==solver);
                     var sample=run==null?null:run.Run.Samples[Math.Clamp(sampleIndex??run.Samples.Count-1,0,run.Samples.Count-1)];
-                    body=PhysicalAssemblyVisual.Body(part,run?.Run,sample,cutaway);
+                    body=part.Infrastructure?.Branches.Any(b=>b.JunctionLaw!=null)==true?RetainedJunctionConstructionVisual.Create(part,template.Footprint,sample,cutaway):PhysicalAssemblyVisual.Body(part,run?.Run,sample,cutaway);
                 }
                 if(body==null) continue;
                 body.Transform=Pose(pose);

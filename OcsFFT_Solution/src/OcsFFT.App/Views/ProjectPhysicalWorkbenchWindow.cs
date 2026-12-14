@@ -152,6 +152,10 @@ namespace Enf.OcsFFT.App.Views
             }));
 
             Button(settings,"Inspect actual junction polarity / conduction…",()=>new PhysicalJunctionWindow(_project,_run) {Owner=this}.ShowDialog());
+            Button(settings,"Edit actual junction charge / carrier / optical inputs…",()=> {
+                var dialog=new ProjectPhysicalJunctionEditorWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Explicit independent junction physics edit",p=>dialog.ResultProject);
+            });
             Button(settings,"Operate actual passive material / thermal model…",()=> {
                 var panel=new ProjectPhysicalPassiveWindow(_project,_run) {Owner=this};
                 if(panel.ShowDialog()==true&&panel.ResultProject!=null) Stage("Explicit retained passive model edit",p=>panel.ResultProject);
@@ -161,6 +165,8 @@ namespace Enf.OcsFFT.App.Views
                 var dialog=new ProjectPhysicalBoardWindow(_project) {Owner=this};
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Actual rigid board seating",p=>dialog.ResultProject);
             });
+            Button(settings,"Inspect every actual family / moving state / terminals…",()=>new PhysicalFamilyOperatingWindow(_project,RequireRun()) {Owner=this}.ShowDialog());
+            Button(settings,"Inspect actual coupled winding field / ports…",()=>new PhysicalMutualFieldWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(settings,"Review actual bench receipts",()=>_report.Text=ProjectPhysicalBenchReadback.Describe(RequireRun()));
             Button(settings,"Explore actual finite network receipts…",()=>new PhysicalInfrastructureReceiptWindow(_project,RequireRun()) {Owner=this}.ShowDialog());
             Button(settings,"Export actual infrastructure branches…",()=>Save("main-physical-branches.csv",()=>ProjectPhysicalBenchReadback.Csv(RequireRun())));

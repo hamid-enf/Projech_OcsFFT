@@ -24,6 +24,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double MinimumHeadroom { get; }
         public int AcceptedPoints { get; }
         public bool InsideDomain { get; }
+        public double NumericalComparisonTolerance { get; }
+        public int OutsideAcceptedPoints { get; }
         internal PhysicalDomainWitness(string component,InfrastructureBranch branch,string state,string unit,double low,double high,IReadOnlyList<(double Seconds,double Value)> points)
         {
             if(points==null||points.Count==0||!double.IsFinite(low)||!double.IsFinite(high)||high<low)
@@ -43,7 +45,22 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             MaximumAtSeconds=maximum.Seconds;
             MinimumHeadroom=Math.Min(MinimumObserved-low,high-MaximumObserved);
             AcceptedPoints=points.Count;
-            InsideDomain=points.All(p=>double.IsFinite(p.Value)&&p.Value>=low-1e-7&&p.Value<=high+1e-7);
+            NumericalComparisonTolerance=ComparisonFloor(unit)+1e-12*Math.Max(Math.Abs(low),Math.Abs(high));
+            OutsideAcceptedPoints=points.Count(p=>!double.IsFinite(p.Value)||p.Value<low-NumericalComparisonTolerance||p.Value>high+NumericalComparisonTolerance);
+            InsideDomain=OutsideAcceptedPoints==0;
+        }
+        private static double ComparisonFloor(string unit)
+        {
+            switch(unit)
+            {
+                case "K": return 1e-7;
+                case "C": return 1e-18;
+                case "A": return 1e-12;
+                case "V": return 1e-9;
+                case "V/m": return 1e-6;
+                case "J": return 1e-18;
+                default: throw new ArgumentException("An explicit dimensional numerical-comparison floor is required for a new witness unit; no unitless universal tolerance.");
+            }
         }
     }
     public sealed class PhysicalConstitutiveEvidence
@@ -107,6 +124,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             domains.Add(new PhysicalDomainWitness(component.Id,branch,"junction-terminal-voltage","V",law.Model.Extension.MinimumVoltage.Typ,law.Model.Extension.MaximumVoltage.Typ,Points("voltage",false,0)));
                         else
                             domains.Add(new PhysicalDomainWitness(component.Id,branch,"junction-reverse-validity-only","V",-5*law.Model.Nvt,2000,Points("voltage",false,0)));
+                        if(law.Dynamics?.Depletion!=null)
+                            domains.Add(new PhysicalDomainWitness(component.Id,branch,"reverse-depletion-voltage","V",law.Dynamics.Depletion.MinimumVoltage.Typ,0,Points("voltage",true,InitialVoltage(branch.Positive)-InitialVoltage(branch.Negative))));
+                        if(law.DiffusionLaw!=null)
+                            domains.Add(new PhysicalDomainWitness(component.Id,branch,"true-exponential-diffusion-voltage","V",law.Dynamics.Diffusion.MinimumVoltage.Typ,law.DiffusionLaw.AcceptedForwardCeiling,Points("voltage",true,InitialVoltage(branch.Positive)-InitialVoltage(branch.Negative))));
+                        if(law.PinLaw!=null)
+                        {
+                            domains.Add(new PhysicalDomainWitness(component.Id,branch,"independent-PIN-population","C",0,law.Dynamics.Pin.MaximumCharge.Typ,Points("carrier-charge",true,0)));
+                            domains.Add(new PhysicalDomainWitness(component.Id,branch,"lumped-PIN-intrinsic-field","V/m",-law.Dynamics.Pin.MaximumField.Typ,law.Dynamics.Pin.MaximumField.Typ,Points("intrinsic-field",false,0)));
+                        }
                         continued+=Points("numerical-continuation",false,0).Count(p=>p.Value!=0);
                     }
                 }
@@ -131,6 +157,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 text.Append(domain.InsideDomain?"INSIDE ":"OUTSIDE ").Append(domain.Component).Append('/').Append(domain.Branch).Append(" → ").AppendLine(domain.Origin);
                 text.Append("  ").Append(domain.State).Append(" | allowed ").Append(N(domain.MinimumAllowed)).Append("..").Append(N(domain.MaximumAllowed)).Append(' ').AppendLine(domain.Unit);
                 text.Append("  observed min ").Append(N(domain.MinimumObserved)).Append(" at ").Append(N(domain.MinimumAtSeconds)).Append(" s; max ").Append(N(domain.MaximumObserved)).Append(" at ").Append(N(domain.MaximumAtSeconds)).AppendLine(" s");
+                text.Append("  dimensional numerical comparison tolerance ").Append(N(domain.NumericalComparisonTolerance)).Append(' ').Append(domain.Unit).Append(" | outside accepted points ").Append(domain.OutsideAcceptedPoints).AppendLine();
                 text.Append("  closest represented boundary margin ").Append(N(domain.MinimumHeadroom)).Append(' ').Append(domain.Unit).Append(" | ").Append(domain.AcceptedPoints).AppendLine(" points");
             }
             text.AppendLine("Domain membership is only an accepted-sample witness for the retained mathematical laws. It is not a proof of intersample extrema, asynchronous crossing localization, accuracy/convergence, manufacturer absolute maximum, safe operating area, thermal lifetime or complete family qualification. The engine's numeric voltage bound is not a physical junction forward rating.");
@@ -143,9 +170,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(writer==null) throw new ArgumentNullException(nameof(writer));
             writer.WriteLine(Complete?"# COMPLETE finite history":"# ACCEPTED PREFIX ONLY");
             writer.WriteLine("# "+Fingerprint);
-            writer.WriteLine("component,branch,origin,state,unit,minimum_allowed,maximum_allowed,minimum_observed,minimum_time_s,maximum_observed,maximum_time_s,smallest_margin,accepted_points,inside_retained_domain");
+            writer.WriteLine("component,branch,origin,state,unit,minimum_allowed,maximum_allowed,minimum_observed,minimum_time_s,maximum_observed,maximum_time_s,smallest_margin,accepted_points,inside_retained_domain,numerical_comparison_tolerance,outside_accepted_points");
             foreach(var d in Domains)
-                writer.WriteLine(string.Join(",",Q(d.Component),Q(d.Branch),Q(d.Origin),Q(d.State),Q(d.Unit),N(d.MinimumAllowed),N(d.MaximumAllowed),N(d.MinimumObserved),N(d.MinimumAtSeconds),N(d.MaximumObserved),N(d.MaximumAtSeconds),N(d.MinimumHeadroom),d.AcceptedPoints.ToString(CultureInfo.InvariantCulture),d.InsideDomain.ToString(CultureInfo.InvariantCulture)));
+                writer.WriteLine(string.Join(",",Q(d.Component),Q(d.Branch),Q(d.Origin),Q(d.State),Q(d.Unit),N(d.MinimumAllowed),N(d.MaximumAllowed),N(d.MinimumObserved),N(d.MinimumAtSeconds),N(d.MaximumObserved),N(d.MaximumAtSeconds),N(d.MinimumHeadroom),d.AcceptedPoints.ToString(CultureInfo.InvariantCulture),d.InsideDomain.ToString(CultureInfo.InvariantCulture),N(d.NumericalComparisonTolerance),d.OutsideAcceptedPoints.ToString(CultureInfo.InvariantCulture)));
         }
         private static string N(double value) => value.ToString("G17",CultureInfo.InvariantCulture);
         private static string Q(string value) => "\""+value.Replace("\"","\"\"")+"\"";
