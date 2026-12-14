@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 var model=value.Passive??PassiveModel.Estimated(template,true);
                 if(model.Thermal!=null) throw new ArgumentException("Self-heating resistor needs a solved thermal operating point, not an imposed ambient-only preview.");
+                model.DoubleLayer?.ValidatePrimary(value.Primary);
                 model.Oxide?.ValidatePrimary(value.Primary);
                 model.Layered?.ValidatePrimary(value.Primary);
                 model.Layered?.CheckAmbient(ambient);
@@ -101,6 +102,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 double frequency=i==0?minimumFrequency:i==count-1?maximumFrequency:Math.Exp(logMinimum+logSpan*i/(count-1));
                 CheckCoefficients(coefficients,frequency);
+                value.Passive?.DoubleLayer?.CheckFrequency(frequency);
                 value.Passive?.Oxide?.CheckFrequency(frequency);
                 value.Passive?.Layered?.CheckFrequency(frequency);
                 value.Passive?.FilmRoll?.CheckFrequency(frequency);

@@ -3485,3 +3485,7 @@ not an anode-only extraction with an unspecified return. Added a source fixture
 for that identity. The legacy radial-can picker label/default no longer claims
 an independent 10 uF nominal after its new-instance oxide construction owns C.
 Existing saved fixed equivalents remain untouched by load/migration.
+
+## Double-layer capacitor source checkpoint
+
+Schema 41 adds matched-reference double-layer construction for coin, cylindrical and two-cell module identities, geometry-owned aggregate C/ESR/internal leakage, complete dual collectors/carbon/separators, internal module series link, review/accept editor, tables/CSV and accepted aggregate endpoint evidence. New defaults do not preserve old arbitrary nominal C; legacy saved equivalents remain explicit until reviewed conversion. New authored fixtures cover series-cell scaling, distinct electrolyte/leakage transport, geometry and interface-energy closure, persistence and synthetic accepted endpoints. They have not been executed. No build, executable tests, CI or static_checks.py run. Full-library manufacturer qualification, nonlinear spatial/high-field/thermal/aging physics and overall release readiness remain unfinished; this is a family checkpoint, not completion of the user's full scope.

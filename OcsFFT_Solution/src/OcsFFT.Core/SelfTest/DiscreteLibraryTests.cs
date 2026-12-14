@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core
                     SelfTestHost.Check(value.Passive!=null&&value.Passive.Technology.Contains(profile.Technology),"new physical subtype carries its own explicit equivalent into placement");
                     if(value.Passive.NonlinearStorage==null&&value.Passive.Temperature==null)
                     {
-                        var z=DiscreteImpedancePreview.AtFrequency(value,Math.Min(1000,value.Passive.Oxide?["maximumFrequency"].Typ??value.Passive.FilmRoll?["maximumFrequency"].Typ??1000));
+                        var z=DiscreteImpedancePreview.AtFrequency(value,Math.Min(1000,value.Passive.DoubleLayer?["maximumFrequency"].Typ??value.Passive.Oxide?["maximumFrequency"].Typ??value.Passive.FilmRoll?["maximumFrequency"].Typ??1000));
                         SelfTestHost.Check(z.OpenCircuit||z.MagnitudeOhms.HasValue,"nominal equivalent has explicit finite/open impedance representation");
                     }
                     else SelfTestHost.CheckThrows<ArgumentException>(()=>DiscreteImpedancePreview.AtFrequency(value,1000),"nonlinear/temperature models are not silently linearized in nominal preview");

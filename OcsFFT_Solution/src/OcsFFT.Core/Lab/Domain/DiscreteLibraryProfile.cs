@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             var model=new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters,
                 temperature:ideal?null:DiscreteStorageDefaults.Temperature(DefinitionId),nonlinearStorage:ideal?null:DiscreteStorageDefaults.Nonlinear(DefinitionId,Kind));
+            if(!ideal&&DoubleLayerCapacitorModel.Supports(DefinitionId)) return DoubleLayerCapacitorModel.Educational(DefinitionId).BindPassive(model,Footprint);
             if(!ideal&&OxideCapacitorModel.Supports(DefinitionId)) return OxideCapacitorModel.Educational(DefinitionId).BindPassive(model,Footprint);
             if(!ideal&&LayeredCapacitorModel.Supports(DefinitionId)) return LayeredCapacitorModel.Educational(DefinitionId).BindPassive(model,Footprint);
             if(!ideal&&FilmRollModel.Supports(DefinitionId)) return FilmRollModel.Educational(DefinitionId).BindPassive(model,Footprint);
@@ -108,6 +109,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 new PinDefinition("green",PinElectricalType.Passive,3),new PinDefinition("blue",PinElectricalType.Passive,4)}:
                 new[] {new PinDefinition(first,PinElectricalType.Passive,1),new PinDefinition(second,PinElectricalType.Passive,2)};
             var primary=IsDiode?ParameterSpec.Exact("Is",unit,Nominal,provenance):ParameterSpec.Symmetric(symbol,unit,Nominal,TolerancePct,provenance);
+            if(DoubleLayerCapacitorModel.Supports(DefinitionId)) primary=DoubleLayerCapacitorModel.Educational(DefinitionId).Primary();
             if(OxideCapacitorModel.Supports(DefinitionId)) primary=OxideCapacitorModel.Educational(DefinitionId).Primary();
             if(LayeredCapacitorModel.Supports(DefinitionId)) primary=LayeredCapacitorModel.Educational(DefinitionId).Primary();
             if(FilmRollModel.Supports(DefinitionId)) primary=FilmRollModel.Educational(DefinitionId).Primary();

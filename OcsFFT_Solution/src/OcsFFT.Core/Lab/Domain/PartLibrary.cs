@@ -196,6 +196,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(IsSource) return new PartValue(null,primary);
             var passive=profile?.CreatePassive();
             if(passive==null&&OxideCapacitorModel.Supports(Definition.Value)) passive=OxideCapacitorModel.Educational(Definition.Value).BindPassive(PassiveModel.Estimated(this),Footprint);
+            if(passive?.DoubleLayer!=null) { passive.DoubleLayer.ValidatePackage(Footprint); primary=passive.DoubleLayer.Primary(); }
             if(passive?.Oxide!=null) { passive.Oxide.ValidatePackage(Footprint); primary=passive.Oxide.Primary(); }
             if(passive?.Layered!=null) { passive.Layered.ValidatePackage(Footprint); primary=passive.Layered.Primary(); }
             if(passive?.FilmRoll!=null) { passive.FilmRoll.ValidatePackage(Footprint); primary=passive.FilmRoll.Primary(); }

@@ -201,7 +201,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PassiveModel BindPassive(PassiveModel source,PartFootprint footprint)
         {
-            if(source==null||source.Oxide!=null||source.Ideal||source.Kind!=ElementKind.Capacitor||source.FilmRoll!=null||source.Tuning!=null||source.Winding!=null)
+            if(source==null||source.DoubleLayer!=null||source.Oxide!=null||source.Ideal||source.Kind!=ElementKind.Capacitor||source.FilmRoll!=null||source.Tuning!=null||source.Winding!=null)
                 throw new ArgumentException("Layered construction needs an unsourced nonideal capacitor without another geometry owner.");
             ValidatePackage(footprint);
             source.Layered?.ValidateDefinition(Definition);

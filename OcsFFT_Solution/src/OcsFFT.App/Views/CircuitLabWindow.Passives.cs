@@ -31,6 +31,14 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
                 return null;
             }
+            if(DoubleLayerCapacitorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+                { StatusLine.Text="Pause before changing double-layer construction."; return null; }
+                var doubleLayer=new DoubleLayerCapacitorEditorWindow(template,initial) {Owner=this};
+                doubleLayer.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return doubleLayer.ShowDialog()==true?doubleLayer.ConfiguredValue:null;
+            }
             if(OxideCapacitorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
             {
                 if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)

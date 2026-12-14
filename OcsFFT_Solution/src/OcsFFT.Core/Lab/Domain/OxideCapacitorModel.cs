@@ -177,7 +177,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PassiveModel BindPassive(PassiveModel source,PartFootprint footprint)
         {
-            if(source==null||source.Ideal||source.Kind!=ElementKind.Capacitor||source.Layered!=null||source.FilmRoll!=null||source.Tuning!=null||source.Winding!=null||source.Temperature!=null||source.NonlinearStorage!=null)
+            if(source==null||source.DoubleLayer!=null||source.Ideal||source.Kind!=ElementKind.Capacitor||source.Layered!=null||source.FilmRoll!=null||source.Tuning!=null||source.Winding!=null||source.Temperature!=null||source.NonlinearStorage!=null)
                 throw new ArgumentException("Oxide storage needs a linear reference-temperature nonideal capacitor without another geometry owner.");
             source.Oxide?.ValidateDefinition(Definition);
             ValidatePackage(footprint);

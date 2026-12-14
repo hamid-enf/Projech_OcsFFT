@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Pitch=N(template.Footprint.PinPitchM*1000)+" mm";
             IsSelected=Definition==selected;
             var value=template.NewValue();
-            GeometryOwned=value.Passive?.Oxide!=null||value.Passive?.Layered!=null||value.Passive?.FilmRoll!=null||value.Passive?.Tuning!=null||value.Passive?.Winding!=null;
+            GeometryOwned=value.Passive?.DoubleLayer!=null||value.Passive?.Oxide!=null||value.Passive?.Layered!=null||value.Passive?.FilmRoll!=null||value.Passive?.Tuning!=null||value.Passive?.Winding!=null;
             if(commonPrimary.HasValue&&!GeometryOwned)
             {
                 CommonPrimaryApplied=true;

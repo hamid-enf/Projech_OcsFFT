@@ -29,11 +29,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Small radial dipped rectangular body, explicit high leakage resistance and low absorption; stability is an educational comparison, not a manufacturer tolerance.",bounds,
                 Package("MICA-8X3X7",FootprintStyle.RadialBox,8,3,7,5.08,.5),100e-12,2,new[]{.04,5e-9,0,1e12,1e8,1e-15,0},"mica");
             yield return new DiscreteLibraryProfile("capacitor.supercap.coin.educational",DiscreteFamily.Capacitor,"Coin-style supercapacitor",
-                "Wide short polarized can. High capacitance, finite ESR/leakage and slow absorption explicitly reach the same storage solver; no cell balancing or life model.",bounds,
-                Package("COIN-20X6",FootprintStyle.CoinCan,20,20,6,10.16,.6),.1,20,new[]{20.0,15e-9,0,1e5,2000,.01,0},"supercap",true);
+                "Short wide single-cell carbon/electrolyte double-layer roll. Retained opposing interfaces own C; separator transport, both collectors and contact inputs own ESR. No pore spectrum, chemistry or lifetime qualification.",bounds,
+                Package("COIN-20X6",FootprintStyle.CoinCan,20,20,6,10.16,.6),DoubleLayerCapacitorModel.Educational("capacitor.supercap.coin.educational").Primary().Typ,0,new[]{20.0,15e-9,0,1e5,2000,.01,0},"supercap",true);
             yield return new DiscreteLibraryProfile("capacitor.supercap.cylindrical.educational",DiscreteFamily.Capacitor,"Cylindrical supercapacitor",
-                "Polarized radial cylindrical storage cell with finite ESR and leakage. Not an internally balanced multi-cell module.",bounds,
-                Package("SUPERCAP-10X20",FootprintStyle.RadialCan,10,10,20,5.08,.6),1,20,new[]{.5,20e-9,0,5e4,1000,.05,0},"supercap",true);
+                "Tall single-cell carbon/electrolyte double-layer roll with retained SI coating inventory, accessible area and ionic transport. Not a balanced multi-cell module or a manufacturer-calibrated pore model.",bounds,
+                Package("SUPERCAP-10X20",FootprintStyle.RadialCan,10,10,20,5.08,.6),DoubleLayerCapacitorModel.Educational("capacitor.supercap.cylindrical.educational").Primary().Typ,0,new[]{.5,20e-9,0,5e4,1000,.05,0},"supercap",true);
             yield return new DiscreteLibraryProfile("capacitor.variable.air.educational",DiscreteFamily.Capacitor,"Air variable capacitor",
                 "Interleaved annular rotor/stator plates; explicit static angle, plate gap and dielectric geometry determine solver capacitance. No fringing, mechanical dynamics or manufacturer calibration.",bounds,
                 Package("AIR-VARIABLE-18X14X12",FootprintStyle.AirVariable,18,14,12,10.16,.8),MechanicalTuningModel.Educational("capacitor.variable.air.educational").Primary().Typ,0,new[]{.02,12e-9,0,1e13,0,0,0},"air-variable");
@@ -77,9 +77,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Surface diode with cathode band and visible carrier, pads and traces. Same explicit reverse charge law as the leaded educational varactor; no bare SMD or commercial package qualification.",
                 bounds+" Explicit SMD-on-leaded-carrier ASSEMBLY; dimensions describe the complete adapter.",
                 Package("VARACTOR-CARRIER-12.7X7.6",FootprintStyle.SmdMoldedCarrier,12.7,7.6,4,7.62,.5),1e-12,0,new double[7],"switching",true,1.5,0);
-            yield return new DiscreteLibraryProfile("capacitor.supercap.module.educational",DiscreteFamily.Capacitor,"Two-cell supercapacitor module equivalent",
+            yield return new DiscreteLibraryProfile("capacitor.supercap.module.educational",DiscreteFamily.Capacitor,"Two matched-cell double-layer module",
                 "Visible pair of cylindrical cells, carrier and end-terminal marks. Configured C/ESR/leakage describe the aggregate two-terminal module; individual-cell imbalance, balancing electronics and per-cell safety are not inferred.",bounds,
-                Package("SUPERCAP-MODULE-30X17X22",FootprintStyle.SupercapModule,30,17,22,22.86,.8),1,20,new[]{.08,25e-9,0,1e5,1e4,.02,0},"supercap",true);
+                Package("SUPERCAP-MODULE-30X17X22",FootprintStyle.SupercapModule,30,17,22,22.86,.8),DoubleLayerCapacitorModel.Educational("capacitor.supercap.module.educational").Primary().Typ,0,new[]{.08,25e-9,0,1e5,1e4,.02,0},"supercap",true);
             yield return new DiscreteLibraryProfile("capacitor.film.radial.pet.educational",DiscreteFamily.Capacitor,"Radial wound polyester film",
                 "Horizontal wound-film body with both pins emerging downward, unlike opposite-end axial film leads; explicit terminal ESR/ESL, leakage and absorption.",bounds,
                 Package("RADIAL-PET-9X6",FootprintStyle.RadialFilmCylinder,9,6,6,5.08,.5),100e-9,10,new[]{.12,8e-9,0,1e10,1e6,1e-9,0},"film");

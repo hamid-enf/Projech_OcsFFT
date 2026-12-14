@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(value?.Passive==null)
                     continue;
                 var model=value.Passive;
+                if(model.DoubleLayer!=null) held.Add(e.Owner+": double-layer construction/cell matching held fixed; no independent pore or cell-imbalance tolerance invented.");
                 if(model.Oxide!=null) held.Add(e.Owner+": effective oxide geometry/C/ESR/leakage held fixed; no manufacturing pore tolerance invented.");
                 if(model.Layered!=null) held.Add(e.Owner+": layered geometry and material inputs held fixed; no independent construction tolerance invented.");
                 if(model.FilmRoll!=null) held.Add(e.Owner+": film roll geometry/C/ESR held fixed; no independent material/manufacturing tolerance is invented.");
@@ -166,7 +167,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var old=original.NonlinearStorage;
                 storage=new NonlinearStorageModel(old.Kind,Pick(owner,"storage/knee",old.Knee,assignments),Pick(owner,"storage/floor",old.ResidualFraction,assignments),Pick(owner,"storage/maximum",old.MaximumAbsoluteState,assignments));
             }
-            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary,original.Tuning,original.Winding,original.FilmRoll,original.Layered,original.Oxide);
+            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary,original.Tuning,original.Winding,original.FilmRoll,original.Layered,original.Oxide,original.DoubleLayer);
         }
         public AcUncertaintyCircuit Instantiate(IReadOnlyDictionary<string,double> assignments)
         {
