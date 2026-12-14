@@ -47,6 +47,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components)
                 if(part.Instrumented?.Connector!=null)
                     initial[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(false,part.Drive.At(0))?1:0;
+            foreach(var part in document.Components)
+                if(part.Analog?.LinearPass!=null)
+                {
+                    var model=part.Analog.LinearPass;
+                    double input=model.Sign*(_layout.Pin(_previous,part,"IN")-_layout.Pin(_previous,part,"RETURN"));
+                    initial[part.Id+".linear-pass-enabled"]=model.NextEnabled(false,input)?1:0;
+                    initial[part.Id+".linear-pass-shutdown"]=model.NextShutdown(false,model.V("initialKelvin"))?1:0;
+                }
             _memory=new AssemblyMemory(initial);
             _samples.Add(new PhysicalAssemblySnapshot(_layout,0,_previous,_memory,null,0));
             _state=PhysicalAssemblySessionState.Ready;

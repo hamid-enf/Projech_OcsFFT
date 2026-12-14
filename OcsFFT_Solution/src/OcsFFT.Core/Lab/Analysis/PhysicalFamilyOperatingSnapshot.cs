@@ -108,6 +108,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var result=new List<string>();
             var a=part.Analog;
+            if(a?.LinearPass!=null) result.Add(a.LinearPass.Describe());
             var e=part.Instrumented;
             var c=part.Coupled;
             if(a?.Semiconductor!=null)

@@ -57,7 +57,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     double storage=0,loss=0,defect=0;
                     bool identity=true;
                     string contract;
-                    if(a.Instrumentation!=null)
+                    if(a.LinearPass!=null)
+                    {
+                        var pass=new LinearPassInterval(run,p.Id,index);
+                        storage=pass.ThermalIncrement;
+                        loss=pass.AmbientWork;
+                        contract="Independent signed finite-pass regulator terminal work into retained junction thermal storage and signed ambient export; external capacitor/divider remain independent components; no manufacturer qualification";
+                    }
+                    else if(a.Instrumentation!=null)
                     {
                         storage=O("terminal-capacitor-stored")-O("terminal-capacitor-previous");
                         defect=O("terminal-capacitor-defect");

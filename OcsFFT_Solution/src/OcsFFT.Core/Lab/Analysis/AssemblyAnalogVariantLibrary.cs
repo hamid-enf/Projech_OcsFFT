@@ -46,6 +46,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 var captured=family;
                 result.Add(new AssemblyAnalogVariant("analog."+family.ToString().ToLowerInvariant(),family.ToString(),"Educational arbitrary-node constitutive construction with independently retained physical package",()=>AssemblyAnalogConstruction.Educational(captured)));
             }
+            foreach(var polarity in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity>())
+                foreach(bool adjustable in new[] {false,true})
+                {
+                    var capturedPolarity=polarity;
+                    bool capturedAdjustable=adjustable;
+                    string identity="linear-pass."+polarity.ToString().ToLowerInvariant()+"."+(adjustable?"adjustable":"fixed");
+                    string name="Educational "+polarity+" "+(adjustable?"adjustable feedback regulator":"fixed linear regulator");
+                    string description="Independent signed finite-pass macro, startup/current-limit/foldback and solved junction thermal state; NOT a manufacturer PN or three-pin adjustable package";
+                    result.Add(new AssemblyAnalogVariant(identity,name,description,()=>LinearPassRecipes.Construction(capturedPolarity,capturedAdjustable)));
+                }
             foreach(var style in Enum.GetValues<SwitchPackageStyle>())
             {
                 var captured=style;

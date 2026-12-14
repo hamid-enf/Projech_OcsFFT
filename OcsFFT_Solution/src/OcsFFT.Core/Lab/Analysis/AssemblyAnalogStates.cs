@@ -49,6 +49,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components.Where(p=>p.Analog!=null))
             {
                 var a=part.Analog;
+                if(a.LinearPass!=null)
+                {
+                    a.LinearPass.RequireKelvin(part.Environment.Before);
+                    a.LinearPass.RequireKelvin(part.Environment.During);
+                    if(part.Environment.Timeline!=null) foreach(var edge in part.Environment.Timeline.Edges) a.LinearPass.RequireKelvin(edge.ValueAfter);
+                }
                 if(a.Switch!=null&&a.Switch.Plan.EndSeconds>=document.Duration)
                     throw new ArgumentException("Assembly duration must include the full prescribed switch actuation/bounce plan.");
                 if(a.Lamp!=null)

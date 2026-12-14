@@ -57,6 +57,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required NamedValues Amplifier { get; set; }
             public required NamedValues DigitalPot { get; set; }
             public string Instrumentation { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public string LinearPass { get; set; }
         }
         private const string Law="retained-analog-construction-nodal-charge-v1";
         private static readonly JsonSerializerOptions Options=new JsonSerializerOptions {
@@ -107,7 +109,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(a==null) throw new ArgumentNullException(nameof(a));
             var p=a.Package;
             var record=new Record {
-                Version=a.Instrumentation==null?1:2,Law=Law,Family=a.Family.ToString(),
+                Version=a.LinearPass!=null?3:a.Instrumentation==null?1:2,Law=Law,Family=a.Family.ToString(),
                 Package=new PackageRecord {
                     Id=p.Id,Dimensions=new[] {p.Length,p.Width,p.Height},BodyMaterial=p.BodyMaterial,LeadMaterial=p.LeadMaterial,Evidence=Evidence(p.Evidence),
                     Pins=p.Pins.Select(pin=>new PinRecord {Id=pin.Id,Anchor=Point(pin.Anchor),End=Point(pin.End),Radius=pin.Radius}).ToList()
@@ -121,7 +123,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 LampBody=WriteLampBody(a.LampBody),
                 Amplifier=WriteAmplifier(a.Amplifier),
                 DigitalPot=WriteDigital(a.DigitalPot),
-                Instrumentation=a.Instrumentation==null?null:ThreeStageInstrumentationJson.Write(a.Instrumentation)
+                Instrumentation=a.Instrumentation==null?null:ThreeStageInstrumentationJson.Write(a.Instrumentation),
+                LinearPass=a.LinearPass==null?null:LinearPassJson.Write(a.LinearPass)
             };
             string text=JsonSerializer.Serialize(record,Options);
             if(text.Length>524288) throw new ArgumentException("Analog construction exceeds strict interchange size budget.");
@@ -165,8 +168,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 using(var parsed=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=20})) Unique(parsed.RootElement);
                 var r=JsonSerializer.Deserialize<Record>(text,Options)??throw new ArgumentException("Missing analog record.");
-                if((r.Version!=1&&r.Version!=2)||r.Law!=Law) throw new ArgumentException("Unknown analog interchange law/version.");
+                if((r.Version!=1&&r.Version!=2&&r.Version!=3)||r.Law!=Law) throw new ArgumentException("Unknown analog interchange law/version.");
                 if(r.Package==null||r.Package.Pins==null||r.Package.Pins.Count>32||r.Package.Pins.Any(p=>p==null)) throw new ArgumentException("Complete bounded physical inventory required.");
+                if((r.Version==3)!=(r.LinearPass!=null)) throw new ArgumentException("Independent pass regulator requires nested analog format three; version downgrade cannot discard behavior.");
                 if((r.Version==2)!=(r.Instrumentation!=null)) throw new ArgumentException("Three-stage instrumentation requires nested analog format two; a macro must not masquerade as its older unrelated law.");
                 var p=r.Package;
                 Tuple(p.Dimensions,3);
@@ -177,7 +181,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     contactSwitch:r.ContactSwitch==null?null:SwitchExperimentDocument.FromJson(r.ContactSwitch),
                     transformer:r.Transformer==null?null:TransformerConstructionJson.Read(r.Transformer),
                     potentiometer:r.Potentiometer==null?null:PotentiometerJson.Read(r.Potentiometer),
-                    potentiometerBody:ReadPotBody(r.PotentiometerBody),lamp:ReadLamp(r.Lamp),lampBody:ReadLampBody(r.LampBody),amplifier:ReadAmplifier(r.Amplifier),digitalPot:ReadDigital(r.DigitalPot),instrumentation:r.Instrumentation==null?null:ThreeStageInstrumentationJson.Read(r.Instrumentation));
+                    potentiometerBody:ReadPotBody(r.PotentiometerBody),lamp:ReadLamp(r.Lamp),lampBody:ReadLampBody(r.LampBody),amplifier:ReadAmplifier(r.Amplifier),digitalPot:ReadDigital(r.DigitalPot),instrumentation:r.Instrumentation==null?null:ThreeStageInstrumentationJson.Read(r.Instrumentation),linearPass:r.LinearPass==null?null:LinearPassJson.Read(r.LinearPass));
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed or incomplete analog interchange JSON.",ex); }
         }

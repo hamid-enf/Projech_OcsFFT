@@ -77,6 +77,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     bool before=interval.Memory.Get(part.Id+".engaged")!=0;
                     next[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(before,part.Drive.At(interval.End))?1:0;
                 }
+                if(part.Analog?.LinearPass!=null)
+                {
+                    var m=part.Analog.LinearPass;
+                    next[part.Id+".linear-pass-shutdown"]=m.NextShutdown(next.TryGetValue(part.Id+".linear-pass-shutdown",out var oldOff)&&oldOff!=0,State(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel.TemperatureState))?1:0;
+                    double input=m.Sign*(layout.Pin(result.Vector,part,"IN")-layout.Pin(result.Vector,part,"RETURN"));
+                    next[part.Id+".linear-pass-enabled"]=m.NextEnabled(next.TryGetValue(part.Id+".linear-pass-enabled",out var wasEnabled)&&wasEnabled!=0,input)?1:0;
+                }
                 if(part.Instrumented?.Regulator!=null)
                 {
                     bool before=interval.Memory.Get(part.Id+".shutdown")!=0;

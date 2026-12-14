@@ -38,6 +38,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.LinearPass!=null)
+            {
+                foreach(var value in a.LinearPass.Inputs.Export()) Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","linear-pass","",null,a.LinearPass.Describe(),a.Package.Evidence);
+            }
             var body=a.Package;
             Add("physical","body-material","",null,body.BodyMaterial,body.Evidence);
             Add("physical","lead-material","",null,body.LeadMaterial,body.Evidence);

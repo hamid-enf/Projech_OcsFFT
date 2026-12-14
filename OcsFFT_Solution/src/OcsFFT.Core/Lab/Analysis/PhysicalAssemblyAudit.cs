@@ -134,6 +134,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.LinearPass!=null)
+                    {
+                        var pass=new LinearPassInterval(run,part.Id,index);
+                        Observe(part.Id+" signed linear pass electrical reconstruction","J",pass.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" signed linear pass combined work","J",pass.CombinedClosure,b.Seconds);
+                    }
                     if(part.Coupled?.RelayContacts!=null)
                     {
                         var relay=new RelayContactInterval(run,part.Id,index);

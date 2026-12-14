@@ -114,6 +114,8 @@ namespace Enf.OcsFFT.App.Views
             _initial.Height=205;
             settings.Children.Add(_initial);
             Button(settings,"Retain settings in the main document",RetainSettings);
+            Button(settings,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun().Run) {Owner=this}.ShowDialog());
+            Button(settings,"Power / general IC evidence library…",()=>new IntegratedCircuitLibraryWindow {Owner=this}.ShowDialog());
             settings.Children.Add(new TextBlock {Text="Staged MAIN graph wiring (explicit node ID)",Margin=new Thickness(4)});
             foreach(var component in _project.Graph.Components)
                 foreach(var pin in component.Pins)

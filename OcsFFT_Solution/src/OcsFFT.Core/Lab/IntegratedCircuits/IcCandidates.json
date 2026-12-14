@@ -1,0 +1,2086 @@
+{
+  "Version": 1,
+  "Scope": "power-management-and-general-ic-candidates",
+  "Sources": [
+    {
+      "Id": "st.fixed-positive.0",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management/l78.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.fixed-negative.1",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management/l79.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.adjustable.2",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management/lm317.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.adjustable.3",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM337",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.general-ldo.4",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM1117",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.general-ldo.5",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management/ld1117.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.low-iq-ldo.6",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/mcp1700",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.low-iq-ldo.7",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS7A05",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.low-noise-ldo.8",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/lt1763.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.low-noise-ldo.9",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS7A20",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck.10",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM2596",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck.11",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM2576",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck.12",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS5430",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck.13",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LMR33630",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.boost.14",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM2577",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.boost.15",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS61023",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.boost.16",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS61040",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck-boost.17",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS63060",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck-boost.18",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS55288",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.buck-boost.19",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TPS63802",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.buck-boost.20",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/ltc3440.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.charge-pump.21",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM2662",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.charge-pump.22",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/ltc3260.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.pwm-controller.23",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/UC3842A",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.pwm-controller.24",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/UC3843A",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.pwm-controller.25",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TL494",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.pwm-controller.26",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management/sg3525a.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.offline-controller.27",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.offline-controller.28",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.offline-controller.29",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/power-management.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "on.offline-controller.30",
+      "Manufacturer": "onsemi",
+      "Url": "https://www.onsemi.com/pdf/datasheet/ncp1251-d.pdf",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.timer.31",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/NE555",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.timer.32",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM555",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.timer.33",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TLC555",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.timer.34",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/NE556",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.timer.35",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4047B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.36",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM393",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.37",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM393B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.38",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM339",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.39",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM339B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.40",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM311",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.comparator.41",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TLV1702",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.42",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC00",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.43",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC02",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.44",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC04",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.45",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC08",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.46",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC14",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.47",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC32",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.48",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC74",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.49",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC86",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.50",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC138",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.51",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC151",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.52",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC165",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-hc.53",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74HC595",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.54",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS00",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.55",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS04",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.56",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS08",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.57",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS32",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.58",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS74",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-ls.59",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN74LS138",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-cd4000.60",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4011B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-cd4000.61",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4013B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-cd4000.62",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4017B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-cd4000.63",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4040B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.logic-cd4000.64",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4093B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.65",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4066B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.66",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD74HC4066",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.67",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4051B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.68",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4052B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.69",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD4053B",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.analog-switch.70",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/CD74HC4051",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.adc.71",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/ADC0804",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.adc.72",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/ADS1115",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.adc.73",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/ADS1015",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.adc.74",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP3008",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.adc.75",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP3208",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.dac.76",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/DAC0808",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.dac.77",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP4725",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.dac.78",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP4921",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.dac.79",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP4922",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.dac.80",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/ad5683r.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.motor-driver.81",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/ULN2003A",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.motor-driver.82",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/ULN2803A",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.motor-driver.83",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/DRV8833",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.motor-driver.84",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/DRV8825",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.motor-driver.85",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/motor-drivers.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.motor-driver.86",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/motor-drivers.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "al.motor-driver.87",
+      "Manufacturer": "Allegro MicroSystems",
+      "Url": "https://www.allegromicro.com/",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.rs232.88",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/MAX232",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.rs232.89",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/MAX3232",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.rs485.90",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/max485.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "adi.rs485.91",
+      "Manufacturer": "Analog Devices",
+      "Url": "https://www.analog.com/en/products/max3485.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.rs485.92",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN65HVD75",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.can.93",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP2551",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.can.94",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/MCP2562",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.can.95",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/SN65HVD230",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.memory.96",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/AT24C02",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.memory.97",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/AT24C32",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.memory.98",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/AT24C256",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "mc.memory.99",
+      "Manufacturer": "Microchip Technology",
+      "Url": "https://www.microchip.com/en-us/product/24LC256",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "wb.memory.100",
+      "Manufacturer": "Winbond",
+      "Url": "https://www.winbond.com/",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "is.memory.101",
+      "Manufacturer": "ISSI",
+      "Url": "https://www.issi.com/",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "am.memory.102",
+      "Manufacturer": "Alliance Memory",
+      "Url": "https://www.alliancememory.com/",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.reference.103",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TL431",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.reference.104",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TL432",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.reference.105",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/TLV431",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.reference.106",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM4040",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.reference.107",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM4050",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "ti.audio.108",
+      "Manufacturer": "Texas Instruments",
+      "Url": "https://www.ti.com/product/LM386",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "st.audio.109",
+      "Manufacturer": "STMicroelectronics",
+      "Url": "https://www.st.com/en/audio-ics.html",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    },
+    {
+      "Id": "di.audio.110",
+      "Manufacturer": "Diodes Incorporated",
+      "Url": "https://www.diodes.com/",
+      "Note": "Research target retained from requested scope or manufacturer-domain entry point; exact product/datasheet applicability and lifecycle have NOT been verified."
+    }
+  ],
+  "Candidates": [
+    {
+      "Id": "st.l7805cv",
+      "PartNumber": "L7805CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-positive",
+      "SourceId": "st.fixed-positive.0",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-positive IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7809cv",
+      "PartNumber": "L7809CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-positive",
+      "SourceId": "st.fixed-positive.0",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-positive IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7812cv",
+      "PartNumber": "L7812CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-positive",
+      "SourceId": "st.fixed-positive.0",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-positive IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7815cv",
+      "PartNumber": "L7815CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-positive",
+      "SourceId": "st.fixed-positive.0",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-positive IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7905cv",
+      "PartNumber": "L7905CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-negative",
+      "SourceId": "st.fixed-negative.1",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-negative IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7912cv",
+      "PartNumber": "L7912CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-negative",
+      "SourceId": "st.fixed-negative.1",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-negative IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l7915cv",
+      "PartNumber": "L7915CV",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "fixed-negative",
+      "SourceId": "st.fixed-negative.1",
+      "Priority": "VeryHigh",
+      "IntendedUse": "fixed-negative IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.lm317t",
+      "PartNumber": "LM317T",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "adjustable",
+      "SourceId": "st.adjustable.2",
+      "Priority": "VeryHigh",
+      "IntendedUse": "adjustable IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Legacy educational candidate; neither current ordering availability nor suitability for a new design is asserted."
+      ]
+    },
+    {
+      "Id": "st.lm317k",
+      "PartNumber": "LM317K",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "adjustable",
+      "SourceId": "st.adjustable.2",
+      "Priority": "VeryHigh",
+      "IntendedUse": "adjustable IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Legacy educational candidate; neither current ordering availability nor suitability for a new design is asserted."
+      ]
+    },
+    {
+      "Id": "ti.lm337t",
+      "PartNumber": "LM337T",
+      "Manufacturer": "Texas Instruments",
+      "Category": "LinearRegulator",
+      "Family": "adjustable",
+      "SourceId": "ti.adjustable.3",
+      "Priority": "VeryHigh",
+      "IntendedUse": "adjustable IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm1117-3.3",
+      "PartNumber": "LM1117-3.3",
+      "Manufacturer": "Texas Instruments",
+      "Category": "LinearRegulator",
+      "Family": "general-ldo",
+      "SourceId": "ti.general-ldo.4",
+      "Priority": "VeryHigh",
+      "IntendedUse": "general-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm1117-5.0",
+      "PartNumber": "LM1117-5.0",
+      "Manufacturer": "Texas Instruments",
+      "Category": "LinearRegulator",
+      "Family": "general-ldo",
+      "SourceId": "ti.general-ldo.4",
+      "Priority": "VeryHigh",
+      "IntendedUse": "general-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.ld1117s33ctr",
+      "PartNumber": "LD1117S33CTR",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "general-ldo",
+      "SourceId": "st.general-ldo.5",
+      "Priority": "VeryHigh",
+      "IntendedUse": "general-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.ld1117s50ctr",
+      "PartNumber": "LD1117S50CTR",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "LinearRegulator",
+      "Family": "general-ldo",
+      "SourceId": "st.general-ldo.5",
+      "Priority": "VeryHigh",
+      "IntendedUse": "general-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp1700-3302",
+      "PartNumber": "MCP1700-3302",
+      "Manufacturer": "Microchip Technology",
+      "Category": "LinearRegulator",
+      "Family": "low-iq-ldo",
+      "SourceId": "mc.low-iq-ldo.6",
+      "Priority": "VeryHigh",
+      "IntendedUse": "low-iq-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps7a05",
+      "PartNumber": "TPS7A05",
+      "Manufacturer": "Texas Instruments",
+      "Category": "LinearRegulator",
+      "Family": "low-iq-ldo",
+      "SourceId": "ti.low-iq-ldo.7",
+      "Priority": "High",
+      "IntendedUse": "low-iq-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "adi.lt1763",
+      "PartNumber": "LT1763",
+      "Manufacturer": "Analog Devices",
+      "Category": "LinearRegulator",
+      "Family": "low-noise-ldo",
+      "SourceId": "adi.low-noise-ldo.8",
+      "Priority": "High",
+      "IntendedUse": "low-noise-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps7a20",
+      "PartNumber": "TPS7A20",
+      "Manufacturer": "Texas Instruments",
+      "Category": "LinearRegulator",
+      "Family": "low-noise-ldo",
+      "SourceId": "ti.low-noise-ldo.9",
+      "Priority": "High",
+      "IntendedUse": "low-noise-ldo IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm2596",
+      "PartNumber": "LM2596",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck",
+      "SourceId": "ti.buck.10",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm2576",
+      "PartNumber": "LM2576",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck",
+      "SourceId": "ti.buck.11",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps5430",
+      "PartNumber": "TPS5430",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck",
+      "SourceId": "ti.buck.12",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lmr33630",
+      "PartNumber": "LMR33630",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck",
+      "SourceId": "ti.buck.13",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm2577",
+      "PartNumber": "LM2577",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "boost",
+      "SourceId": "ti.boost.14",
+      "Priority": "VeryHigh",
+      "IntendedUse": "boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps61023",
+      "PartNumber": "TPS61023",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "boost",
+      "SourceId": "ti.boost.15",
+      "Priority": "VeryHigh",
+      "IntendedUse": "boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps61040",
+      "PartNumber": "TPS61040",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "boost",
+      "SourceId": "ti.boost.16",
+      "Priority": "VeryHigh",
+      "IntendedUse": "boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps63060",
+      "PartNumber": "TPS63060",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck-boost",
+      "SourceId": "ti.buck-boost.17",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck-boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps55288",
+      "PartNumber": "TPS55288",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck-boost",
+      "SourceId": "ti.buck-boost.18",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck-boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tps63802",
+      "PartNumber": "TPS63802",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "buck-boost",
+      "SourceId": "ti.buck-boost.19",
+      "Priority": "VeryHigh",
+      "IntendedUse": "buck-boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "adi.ltc3440",
+      "PartNumber": "LTC3440",
+      "Manufacturer": "Analog Devices",
+      "Category": "SwitchingRegulator",
+      "Family": "buck-boost",
+      "SourceId": "adi.buck-boost.20",
+      "Priority": "High",
+      "IntendedUse": "buck-boost IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm2662",
+      "PartNumber": "LM2662",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "charge-pump",
+      "SourceId": "ti.charge-pump.21",
+      "Priority": "High",
+      "IntendedUse": "charge-pump IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Charge pump, not an inductor-based buck/boost. External flying/storage capacitors must remain independent."
+      ]
+    },
+    {
+      "Id": "adi.ltc3260",
+      "PartNumber": "LTC3260",
+      "Manufacturer": "Analog Devices",
+      "Category": "SwitchingRegulator",
+      "Family": "charge-pump",
+      "SourceId": "adi.charge-pump.22",
+      "Priority": "High",
+      "IntendedUse": "charge-pump IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.uc3842a",
+      "PartNumber": "UC3842A",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "pwm-controller",
+      "SourceId": "ti.pwm-controller.23",
+      "Priority": "High",
+      "IntendedUse": "pwm-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.uc3843a",
+      "PartNumber": "UC3843A",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "pwm-controller",
+      "SourceId": "ti.pwm-controller.24",
+      "Priority": "High",
+      "IntendedUse": "pwm-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tl494",
+      "PartNumber": "TL494",
+      "Manufacturer": "Texas Instruments",
+      "Category": "SwitchingRegulator",
+      "Family": "pwm-controller",
+      "SourceId": "ti.pwm-controller.25",
+      "Priority": "High",
+      "IntendedUse": "pwm-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.sg3525a",
+      "PartNumber": "SG3525A",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "SwitchingRegulator",
+      "Family": "pwm-controller",
+      "SourceId": "st.pwm-controller.26",
+      "Priority": "High",
+      "IntendedUse": "pwm-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.viper22a-e",
+      "PartNumber": "VIPER22A-E",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "SwitchingRegulator",
+      "Family": "offline-controller",
+      "SourceId": "st.offline-controller.27",
+      "Priority": "High",
+      "IntendedUse": "offline-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Offline high-voltage controller candidate. No mains safety, insulation, creepage/clearance or fault qualification is implied by catalog inclusion."
+      ]
+    },
+    {
+      "Id": "st.viper27",
+      "PartNumber": "VIPER27",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "SwitchingRegulator",
+      "Family": "offline-controller",
+      "SourceId": "st.offline-controller.28",
+      "Priority": "High",
+      "IntendedUse": "offline-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Offline high-voltage controller candidate. No mains safety, insulation, creepage/clearance or fault qualification is implied by catalog inclusion."
+      ]
+    },
+    {
+      "Id": "st.viper28",
+      "PartNumber": "VIPER28",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "SwitchingRegulator",
+      "Family": "offline-controller",
+      "SourceId": "st.offline-controller.29",
+      "Priority": "High",
+      "IntendedUse": "offline-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Offline high-voltage controller candidate. No mains safety, insulation, creepage/clearance or fault qualification is implied by catalog inclusion."
+      ]
+    },
+    {
+      "Id": "on.ncp1251",
+      "PartNumber": "NCP1251",
+      "Manufacturer": "onsemi",
+      "Category": "SwitchingRegulator",
+      "Family": "offline-controller",
+      "SourceId": "on.offline-controller.30",
+      "Priority": "High",
+      "IntendedUse": "offline-controller IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.ne555",
+      "PartNumber": "NE555",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "timer",
+      "SourceId": "ti.timer.31",
+      "Priority": "VeryHigh",
+      "IntendedUse": "timer IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm555",
+      "PartNumber": "LM555",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "timer",
+      "SourceId": "ti.timer.32",
+      "Priority": "VeryHigh",
+      "IntendedUse": "timer IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tlc555",
+      "PartNumber": "TLC555",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "timer",
+      "SourceId": "ti.timer.33",
+      "Priority": "VeryHigh",
+      "IntendedUse": "timer IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.ne556",
+      "PartNumber": "NE556",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "timer",
+      "SourceId": "ti.timer.34",
+      "Priority": "VeryHigh",
+      "IntendedUse": "timer IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4047b",
+      "PartNumber": "CD4047B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "timer",
+      "SourceId": "ti.timer.35",
+      "Priority": "VeryHigh",
+      "IntendedUse": "timer IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm393",
+      "PartNumber": "LM393",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.36",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm393b",
+      "PartNumber": "LM393B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.37",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm339",
+      "PartNumber": "LM339",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.38",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm339b",
+      "PartNumber": "LM339B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.39",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm311",
+      "PartNumber": "LM311",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.40",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tlv1702",
+      "PartNumber": "TLV1702",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "comparator",
+      "SourceId": "ti.comparator.41",
+      "Priority": "VeryHigh",
+      "IntendedUse": "comparator IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.sn74hc00",
+      "PartNumber": "SN74HC00",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.42",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc02",
+      "PartNumber": "SN74HC02",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.43",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc04",
+      "PartNumber": "SN74HC04",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.44",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc08",
+      "PartNumber": "SN74HC08",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.45",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc14",
+      "PartNumber": "SN74HC14",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.46",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc32",
+      "PartNumber": "SN74HC32",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.47",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc74",
+      "PartNumber": "SN74HC74",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.48",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc86",
+      "PartNumber": "SN74HC86",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.49",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc138",
+      "PartNumber": "SN74HC138",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.50",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc151",
+      "PartNumber": "SN74HC151",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.51",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc165",
+      "PartNumber": "SN74HC165",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.52",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74hc595",
+      "PartNumber": "SN74HC595",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-hc",
+      "SourceId": "ti.logic-hc.53",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-hc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls00",
+      "PartNumber": "SN74LS00",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.54",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls04",
+      "PartNumber": "SN74LS04",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.55",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls08",
+      "PartNumber": "SN74LS08",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.56",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls32",
+      "PartNumber": "SN74LS32",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.57",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls74",
+      "PartNumber": "SN74LS74",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.58",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.sn74ls138",
+      "PartNumber": "SN74LS138",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-ls",
+      "SourceId": "ti.logic-ls.59",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-ls IC candidate; exact orderable package and electrical profile pending",
+      "Notes": [
+        "Logic family thresholds, supply range, delay and drive must be extracted independently; this is not a package variant of another logic family."
+      ]
+    },
+    {
+      "Id": "ti.cd4011b",
+      "PartNumber": "CD4011B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-cd4000",
+      "SourceId": "ti.logic-cd4000.60",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-cd4000 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4013b",
+      "PartNumber": "CD4013B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-cd4000",
+      "SourceId": "ti.logic-cd4000.61",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-cd4000 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4017b",
+      "PartNumber": "CD4017B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-cd4000",
+      "SourceId": "ti.logic-cd4000.62",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-cd4000 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4040b",
+      "PartNumber": "CD4040B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-cd4000",
+      "SourceId": "ti.logic-cd4000.63",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-cd4000 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4093b",
+      "PartNumber": "CD4093B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "logic-cd4000",
+      "SourceId": "ti.logic-cd4000.64",
+      "Priority": "VeryHigh",
+      "IntendedUse": "logic-cd4000 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4066b",
+      "PartNumber": "CD4066B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.65",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd74hc4066",
+      "PartNumber": "CD74HC4066",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.66",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4051b",
+      "PartNumber": "CD4051B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.67",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4052b",
+      "PartNumber": "CD4052B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.68",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd4053b",
+      "PartNumber": "CD4053B",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.69",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.cd74hc4051",
+      "PartNumber": "CD74HC4051",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "analog-switch",
+      "SourceId": "ti.analog-switch.70",
+      "Priority": "Medium",
+      "IntendedUse": "analog-switch IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.adc0804",
+      "PartNumber": "ADC0804",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "adc",
+      "SourceId": "ti.adc.71",
+      "Priority": "High",
+      "IntendedUse": "adc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.ads1115",
+      "PartNumber": "ADS1115",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "adc",
+      "SourceId": "ti.adc.72",
+      "Priority": "High",
+      "IntendedUse": "adc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.ads1015",
+      "PartNumber": "ADS1015",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "adc",
+      "SourceId": "ti.adc.73",
+      "Priority": "High",
+      "IntendedUse": "adc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp3008",
+      "PartNumber": "MCP3008",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "adc",
+      "SourceId": "mc.adc.74",
+      "Priority": "High",
+      "IntendedUse": "adc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp3208",
+      "PartNumber": "MCP3208",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "adc",
+      "SourceId": "mc.adc.75",
+      "Priority": "High",
+      "IntendedUse": "adc IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.dac0808",
+      "PartNumber": "DAC0808",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "dac",
+      "SourceId": "ti.dac.76",
+      "Priority": "High",
+      "IntendedUse": "dac IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp4725",
+      "PartNumber": "MCP4725",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "dac",
+      "SourceId": "mc.dac.77",
+      "Priority": "High",
+      "IntendedUse": "dac IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp4921",
+      "PartNumber": "MCP4921",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "dac",
+      "SourceId": "mc.dac.78",
+      "Priority": "High",
+      "IntendedUse": "dac IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp4922",
+      "PartNumber": "MCP4922",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "dac",
+      "SourceId": "mc.dac.79",
+      "Priority": "High",
+      "IntendedUse": "dac IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "adi.ad5683r",
+      "PartNumber": "AD5683R",
+      "Manufacturer": "Analog Devices",
+      "Category": "GeneralPurpose",
+      "Family": "dac",
+      "SourceId": "adi.dac.80",
+      "Priority": "High",
+      "IntendedUse": "dac IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.uln2003a",
+      "PartNumber": "ULN2003A",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "ti.motor-driver.81",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.uln2803a",
+      "PartNumber": "ULN2803A",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "ti.motor-driver.82",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.drv8833",
+      "PartNumber": "DRV8833",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "ti.motor-driver.83",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.drv8825",
+      "PartNumber": "DRV8825",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "ti.motor-driver.84",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l293d",
+      "PartNumber": "L293D",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "st.motor-driver.85",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.l298n",
+      "PartNumber": "L298N",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "st.motor-driver.86",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "al.a4988",
+      "PartNumber": "A4988",
+      "Manufacturer": "Allegro MicroSystems",
+      "Category": "GeneralPurpose",
+      "Family": "motor-driver",
+      "SourceId": "al.motor-driver.87",
+      "Priority": "High",
+      "IntendedUse": "motor-driver IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.max232",
+      "PartNumber": "MAX232",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "rs232",
+      "SourceId": "ti.rs232.88",
+      "Priority": "High",
+      "IntendedUse": "rs232 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.max3232",
+      "PartNumber": "MAX3232",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "rs232",
+      "SourceId": "ti.rs232.89",
+      "Priority": "High",
+      "IntendedUse": "rs232 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "adi.max485",
+      "PartNumber": "MAX485",
+      "Manufacturer": "Analog Devices",
+      "Category": "GeneralPurpose",
+      "Family": "rs485",
+      "SourceId": "adi.rs485.90",
+      "Priority": "High",
+      "IntendedUse": "rs485 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "adi.max3485",
+      "PartNumber": "MAX3485",
+      "Manufacturer": "Analog Devices",
+      "Category": "GeneralPurpose",
+      "Family": "rs485",
+      "SourceId": "adi.rs485.91",
+      "Priority": "High",
+      "IntendedUse": "rs485 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.sn65hvd75",
+      "PartNumber": "SN65HVD75",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "rs485",
+      "SourceId": "ti.rs485.92",
+      "Priority": "High",
+      "IntendedUse": "rs485 IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp2551",
+      "PartNumber": "MCP2551",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "can",
+      "SourceId": "mc.can.93",
+      "Priority": "High",
+      "IntendedUse": "can IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.mcp2562",
+      "PartNumber": "MCP2562",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "can",
+      "SourceId": "mc.can.94",
+      "Priority": "High",
+      "IntendedUse": "can IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.sn65hvd230",
+      "PartNumber": "SN65HVD230",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "can",
+      "SourceId": "ti.can.95",
+      "Priority": "High",
+      "IntendedUse": "can IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.at24c02",
+      "PartNumber": "AT24C02",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "mc.memory.96",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.at24c32",
+      "PartNumber": "AT24C32",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "mc.memory.97",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.at24c256",
+      "PartNumber": "AT24C256",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "mc.memory.98",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "mc.24lc256",
+      "PartNumber": "24LC256",
+      "Manufacturer": "Microchip Technology",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "mc.memory.99",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "wb.w25q16jv",
+      "PartNumber": "W25Q16JV",
+      "Manufacturer": "Winbond",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "wb.memory.100",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "wb.w25q32jv",
+      "PartNumber": "W25Q32JV",
+      "Manufacturer": "Winbond",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "wb.memory.100",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "wb.w25q64jv",
+      "PartNumber": "W25Q64JV",
+      "Manufacturer": "Winbond",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "wb.memory.100",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "wb.w25q128jv",
+      "PartNumber": "W25Q128JV",
+      "Manufacturer": "Winbond",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "wb.memory.100",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "is.is62c256al",
+      "PartNumber": "IS62C256AL",
+      "Manufacturer": "ISSI",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "is.memory.101",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "am.as6c62256",
+      "PartNumber": "AS6C62256",
+      "Manufacturer": "Alliance Memory",
+      "Category": "GeneralPurpose",
+      "Family": "memory",
+      "SourceId": "am.memory.102",
+      "Priority": "Medium",
+      "IntendedUse": "memory IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tl431",
+      "PartNumber": "TL431",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "reference",
+      "SourceId": "ti.reference.103",
+      "Priority": "Medium",
+      "IntendedUse": "reference IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tl432",
+      "PartNumber": "TL432",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "reference",
+      "SourceId": "ti.reference.104",
+      "Priority": "Medium",
+      "IntendedUse": "reference IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.tlv431",
+      "PartNumber": "TLV431",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "reference",
+      "SourceId": "ti.reference.105",
+      "Priority": "Medium",
+      "IntendedUse": "reference IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm4040",
+      "PartNumber": "LM4040",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "reference",
+      "SourceId": "ti.reference.106",
+      "Priority": "Medium",
+      "IntendedUse": "reference IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm4050",
+      "PartNumber": "LM4050",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "reference",
+      "SourceId": "ti.reference.107",
+      "Priority": "Medium",
+      "IntendedUse": "reference IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "ti.lm386",
+      "PartNumber": "LM386",
+      "Manufacturer": "Texas Instruments",
+      "Category": "GeneralPurpose",
+      "Family": "audio",
+      "SourceId": "ti.audio.108",
+      "Priority": "Medium",
+      "IntendedUse": "audio IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.tda2003",
+      "PartNumber": "TDA2003",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "GeneralPurpose",
+      "Family": "audio",
+      "SourceId": "st.audio.109",
+      "Priority": "Medium",
+      "IntendedUse": "audio IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.tda2030a",
+      "PartNumber": "TDA2030A",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "GeneralPurpose",
+      "Family": "audio",
+      "SourceId": "st.audio.109",
+      "Priority": "Medium",
+      "IntendedUse": "audio IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "st.tda7297",
+      "PartNumber": "TDA7297",
+      "Manufacturer": "STMicroelectronics",
+      "Category": "GeneralPurpose",
+      "Family": "audio",
+      "SourceId": "st.audio.109",
+      "Priority": "Medium",
+      "IntendedUse": "audio IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    },
+    {
+      "Id": "di.pam8403",
+      "PartNumber": "PAM8403",
+      "Manufacturer": "Diodes Incorporated",
+      "Category": "GeneralPurpose",
+      "Family": "audio",
+      "SourceId": "di.audio.110",
+      "Priority": "Medium",
+      "IntendedUse": "audio IC candidate; exact orderable package and electrical profile pending",
+      "Notes": []
+    }
+  ]
+}

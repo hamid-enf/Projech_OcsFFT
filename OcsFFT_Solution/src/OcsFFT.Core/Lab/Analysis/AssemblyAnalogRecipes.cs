@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(family<=AssemblyAnalogFamily.Igbt) return Transistor(family);
             return family switch {
+                AssemblyAnalogFamily.LinearPassRegulator=>LinearPassRecipes.Wired(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Positive,true),
                 AssemblyAnalogFamily.ContactSwitch=>Switch(),
                 AssemblyAnalogFamily.Transformer=>Transformer(),
                 AssemblyAnalogFamily.ManualPotentiometer=>Potentiometer(),

@@ -160,6 +160,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 var d=analog.Semiconductor;
                 analog=AssemblyAnalogConstruction.FromDevice(new DeviceExperiment(d.Model.With(key,value,evidence),d.Package,d.Fixture));
             }
+            else if(analog.LinearPass!=null) analog=new AssemblyAnalogConstruction(analog.Family,analog.Package,linearPass:analog.LinearPass.With(key,value,evidence));
             else if(analog.Instrumentation!=null) analog=new AssemblyAnalogConstruction(analog.Family,analog.Package,instrumentation:analog.Instrumentation.With(key,value,evidence));
             else if(analog.Transformer!=null) analog=AssemblyAnalogConstruction.FromTransformer(analog.Transformer.With(key,value,evidence));
             else if(analog.Potentiometer!=null)
@@ -180,6 +181,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(c.Instrumented!=null) inputs=c.Instrumented.Model.Export();
             else if(c.Coupled!=null) inputs=c.Coupled.ModelInputs;
             else if(c.Primitive.HasValue) inputs=new[] {c.Value};
+            else if(c.Analog?.LinearPass!=null) inputs=c.Analog.LinearPass.Inputs.Export();
             else if(c.Analog?.Instrumentation!=null) inputs=c.Analog.Instrumentation.Inputs.Export();
             var text=new StringBuilder("Exact retained editable coefficients (no inferred manufacturer limits):\n");
             foreach(var p in inputs) text.Append(p.Name).Append(" = ").Append(p.Typ.ToString("G17",CultureInfo.InvariantCulture)).Append(' ').Append(p.Unit).Append(" | ").AppendLine(p.Provenance.Reference);

@@ -19,7 +19,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         IncandescentLamp,
         OperationalAmplifier,
         DigitalPotentiometer,
-        ThreeStageInstrumentationAmplifier
+        ThreeStageInstrumentationAmplifier,
+        LinearPassRegulator
     }
     public sealed class AssemblyAnalogPin
     {
@@ -91,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     }
     public sealed class AssemblyAnalogConstruction
     {
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel LinearPass { get; }
         public DigitalPotentiometerSpecification DigitalPot { get; }
         public ThreeStageInstrumentationModel Instrumentation { get; }
         public AssemblyAnalogFamily Family { get; }
@@ -105,11 +107,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public AssemblyAnalogEnvelope Package { get; }
         public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
             SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
-            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null)
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null)
         {
             if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
-            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0);
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0);
             if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
+            LinearPass=linearPass;
             DigitalPot=digitalPot;
             Instrumentation=instrumentation;
             Family=family;
@@ -122,6 +125,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Lamp=lamp;
             LampBody=lampBody;
             Amplifier=amplifier;
+            if(linearPass!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.LinearPassRegulator);
+                package.RequirePins(linearPass.Pins);
+            }
             if(instrumentation!=null)
             {
                 RequireFamily(AssemblyAnalogFamily.ThreeStageInstrumentationAmplifier);
@@ -275,6 +283,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static AssemblyAnalogConstruction Educational(AssemblyAnalogFamily family)
         {
+            if(family==AssemblyAnalogFamily.LinearPassRegulator) return Enf.OcsFFT.Core.Lab.Analysis.LinearPassRecipes.Construction(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Positive,true);
             var evidence=new Provenance(SourceKind.UserDefined,"Explicit educational analog assembly body and model assumptions; not manufacturer CAD, ordering code or calibrated limits");
             if(family<=AssemblyAnalogFamily.Igbt)
             {
