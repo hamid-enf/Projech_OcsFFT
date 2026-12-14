@@ -8,7 +8,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static void Apply(AssemblyEvaluation x,AssemblyUnknownLayout layout,AssemblyComponent part,AssemblyInterval interval)
         {
             var e=part.Coupled;
-            if(e.Relay!=null) Relay(x,layout,part,interval);
+            if(e.RelayContacts!=null) AssemblyRelayContactStamp.Apply(x,layout,part,interval);
+            else if(e.Relay!=null) Relay(x,layout,part,interval);
             else if(e.Thyristor!=null) Thyristor(x,part,interval);
             else if(e.Optocoupler!=null) Optical(x,layout,part,interval);
             else Fuse(x,layout,part,interval);

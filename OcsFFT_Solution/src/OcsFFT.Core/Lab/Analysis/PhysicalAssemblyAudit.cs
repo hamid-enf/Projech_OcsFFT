@@ -134,6 +134,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Coupled?.RelayContacts!=null)
+                    {
+                        var relay=new RelayContactInterval(run,part.Id,index);
+                        Observe(part.Id+" compliant relay core combined closure","J",relay.Closure,b.Seconds);
+                        Observe(part.Id+" compliant relay kinematic residual","m/s",relay.KinematicResidual,b.Seconds);
+                        Observe(part.Id+" compliant relay coil thermal residual","W",relay.CoilThermalResidual,b.Seconds);
+                        Observe(part.Id+" compliant relay NO thermal residual","W",relay.NoThermalResidual,b.Seconds);
+                        Observe(part.Id+" compliant relay NC thermal residual","W",relay.NcThermalResidual,b.Seconds);
+                    }
                     if(part.Coupled?.Dielectrics!=null)
                         foreach(var path in part.Coupled.Dielectrics.Paths)
                         {

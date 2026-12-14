@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public IsolatedFamilyPackage Package { get; }
         public DielectricPackageNetwork Dielectrics { get; }
         public RelayConstruction Relay { get; }
+        public RelayContactPhysics RelayContacts { get; }
         public ThyristorModel Thyristor { get; }
         public PhototransistorOptocouplerModel Optocoupler { get; }
         public ProtectiveFuseModel Fuse { get; }
@@ -40,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double DurationSeconds => FixtureValue("duration");
         public IEnumerable<ParameterSpec> ModelInputs => Relay!=null?Relay.Parameters:Thyristor!=null?Thyristor.Parameters:Optocoupler!=null?Optocoupler.Parameters:Fuse.Parameters;
         public IEnumerable<ParameterSpec> FixtureInputs => FixtureRules(Family).Select(r=>Copy(_fixture[r.Key]));
-        public CoupledFamilyExperiment(string id,CoupledDeviceFamily family,IEnumerable<ParameterSpec> modelInputs,IEnumerable<ParameterSpec> fixtureInputs,IsolatedFamilyPackage package,DielectricPackageNetwork dielectrics=null)
+        public CoupledFamilyExperiment(string id,CoupledDeviceFamily family,IEnumerable<ParameterSpec> modelInputs,IEnumerable<ParameterSpec> fixtureInputs,IsolatedFamilyPackage package,DielectricPackageNetwork dielectrics=null,RelayContactPhysics relayContacts=null)
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>100||id.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='.'&&c!='-'&&c!='_')||!Enum.IsDefined(typeof(CoupledDeviceFamily),family)||package?.Family!=family)
                 throw new ArgumentException("Explicit bounded experiment identity, legal family and independent matching physical package required.");
@@ -60,6 +61,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Package=package;
             dielectrics?.RequirePackage(package);
             Dielectrics=dielectrics;
+            if(relayContacts!=null&&family!=CoupledDeviceFamily.Relay) throw new ArgumentException("Compliant relay contact physics cannot be attached to an unrelated package family.");
+            RelayContacts=relayContacts;
             if(StepSeconds<=0||DurationSeconds<=0||DurationSeconds>10||Math.Ceiling(DurationSeconds/StepSeconds)>20000)
                 throw new ArgumentException("Positive bounded duration and at most 20000 nominal intervals required before any worker starts.");
             if(family==CoupledDeviceFamily.PhototransistorOptocoupler&&DurationSeconds>1) throw new ArgumentException("This optocoupler charge fixture is bounded to one second.");
@@ -69,6 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 case CoupledDeviceFamily.Relay:
                     Relay=new RelayConstruction(id+".relay",modelInputs);
                     package.RequireRelayFit(Relay);
+                    relayContacts?.RequireRelay(Relay,package);
                     RelayFixture=new RelayFixtureSettings(FixtureValue("coilV"),FixtureValue("coilRs"),FixtureValue("contactV"),FixtureValue("contactRs"),FixtureValue("noLoad"),FixtureValue("ncLoad"),FixtureValue("on"),FixtureValue("off"));
                     break;
                 case CoupledDeviceFamily.Scr:
@@ -97,6 +101,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double FixtureValue(string key) => _fixture.TryGetValue(key,out var p)?p.Typ:throw new ArgumentException("Unknown fixture input: "+key);
         public CoupledFamilyResult Solve(CancellationToken cancellation=default(CancellationToken),double? smallerStep=null)
         {
+            if(RelayContacts!=null) throw new ArgumentException("Compliant pressure-contact and solved relay thermal states require the common editable physical assembly; the older standalone relay fixture cannot silently omit them.");
             if(Dielectrics!=null) throw new ArgumentException("Retained dielectric paths require the common editable node/state assembly. The older independent family fixture cannot silently omit displacement/leakage/thermal paths; open this construction in the physical assembly workbench.");
             double step=smallerStep??StepSeconds;
             if(!double.IsFinite(step)||step<=0||step>StepSeconds) throw new ArgumentException("Explicit positive maximum step may only be reduced from the retained experiment.");

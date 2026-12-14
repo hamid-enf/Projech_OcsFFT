@@ -34,7 +34,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static double Next(AssemblyUnknownLayout layout,double time,double step,AssemblyMemory memory)
         {
             foreach(var component in layout.Document.Components)
+            {
                 if(component.Infrastructure!=null) step=component.Infrastructure.MaximumStep(step);
+                if(component.Coupled?.RelayContacts!=null) step=Math.Min(step,component.Coupled.RelayContacts.Value("maximumStep"));
+            }
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {

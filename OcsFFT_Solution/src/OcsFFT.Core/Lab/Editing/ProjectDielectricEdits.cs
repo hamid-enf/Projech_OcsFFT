@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var original=project.PhysicalParts.Require(id);
             var component=original.Construction();
             var c=Require(project,id);
-            var replacement=new CoupledFamilyExperiment(c.Id,c.Family,c.ModelInputs,c.FixtureInputs,c.Package,network);
+            var replacement=new CoupledFamilyExperiment(c.Id,c.Family,c.ModelInputs,c.FixtureInputs,c.Package,network,c.RelayContacts);
             var part=new AssemblyComponent(component.Id,null,null,component.SeriesOhms,component.Length,component.Width,component.Height,null,replacement,component.Drive,component.Environment,component.Pose,component.Terminals,component.BodyMaterial,component.LeadMaterial,component.BodyEvidence);
             return ProjectPhysicalEdits.Replace(project,id,original.WithConstruction(part));
         }

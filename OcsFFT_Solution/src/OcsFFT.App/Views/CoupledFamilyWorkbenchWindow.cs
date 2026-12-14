@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.App.Views
                 bool sameBody=D("length")==p.Length&&D("width")==p.Width&&D("height")==p.Height&&D("leadDiameter")==p.LeadDiameter&&D("motionClearance")==p.MotionClearance;
                 var source=samePins&&sameBody?p.Provenance:new Provenance(SourceKind.UserDefined,"Explicit edited independent educational physical dimensions and pin positions; not manufacturer CAD");
                 var package=new IsolatedFamilyPackage(p.Id,choice.Family,p.Style,D("length"),D("width"),D("height"),D("leadDiameter"),D("motionClearance"),pins,source);
-                _reviewed=new CoupledFamilyExperiment(_original.Id,choice.Family,Edited(_modelRows,_original.ModelInputs),Edited(_fixtureRows,_original.FixtureInputs),package,_original.Dielectrics);
+                _reviewed=new CoupledFamilyExperiment(_original.Id,choice.Family,Edited(_modelRows,_original.ModelInputs),Edited(_fixtureRows,_original.FixtureInputs),package,_original.Dielectrics,_original.RelayContacts);
                 _report.Text=package.Describe()+"\n"+(_reviewed.Relay?.Describe()??_reviewed.Thyristor?.Describe()??_reviewed.Optocoupler?.Describe()??_reviewed.Fuse.Describe())+
                     "\n"+CoupledTimeGrid.Describe()+"\nReview constructed the exact model and actual fixture settings, but performed no solve. Running remains standalone and does not invent general-project connectivity or certified operating limits.";
                 Preview();
@@ -275,6 +275,14 @@ namespace Enf.OcsFFT.App.Views
                 if(_samples.SelectedItem is ProtectiveFuseSample fuse) opened=fuse.Opened;
             }
             var package=_reviewed.Package;
+            if(_reviewed.RelayContacts!=null||_reviewed.Dielectrics!=null)
+            {
+                var links=package.Pins.Select(pin=>new KeyValuePair<string,string>(pin.Id,"unbound"));
+                var construction=new AssemblyComponent("reviewed-construction",null,null,.1,.01,.01,.01,null,_reviewed,AssemblyDrive.Constant(0),AssemblyDrive.Constant(298.15),new AssemblyPose(0,0,0,0),links);
+                _viewport.SetAssembly(PhysicalAssemblyVisual.Body(construction,null,null,_cutaway.IsChecked==true),package.MaximumSpan+.004,"Complete retained extension/package geometry and explicit INITIAL states only. The older standalone fixture cannot solve these additional coupled states; use the common physical assembly for actual operating evidence.");
+                _accepted.Text="Initial construction only; no standalone accepted pressure/contact/thermal or dielectric trajectory is substituted.";
+                return;
+            }
             _viewport.SetAssembly(IsolatedFamilyVisual.Create(package,_reviewed.Relay,x,operated,led,opened,_cutaway.IsChecked==true),package.MaximumSpan+.004,
                 "Same independent package record and explicit lead coordinates as the review/import. Representative internal winding turns and die geometry are not manufacturer CAD. Relay armature translation uses actual accepted SI travel; contact transfer is the computed hysteretic state. Optocoupler emitter color is an artistic current indicator, not photometry; the optical barrier has no conductive bridge. Tab electrical connection is not qualified. These fixtures are not general-project placement parts.");
             _accepted.Text=text;

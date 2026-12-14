@@ -168,10 +168,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Row(part,ignoredFixtureGain?"standalone-fixture-only":"electrical",value.Name,value.Unit,value.Typ,ignoredFixtureGain?"NOT stamped: actual external RG network controls this assembly":rule.Meaning,value.Provenance);
                     }
                 }
+                if(part.Coupled?.RelayContacts!=null)
+                    foreach(var item in RelayContactEvidence.Rows(part)) Row(part,item.Inventory,item.Key,item.Unit,item.Value,item.Meaning,item.Source);
                 if(part.Coupled?.Dielectrics!=null)
                     foreach(var item in DielectricEvidence.Rows(part)) Row(part,item.Inventory,item.Key,item.Unit,item.Value,item.Meaning,item.Source);
                 if(part.Coupled!=null)
-                    foreach(var value in part.Coupled.ModelInputs) Row(part,"electrical",value.Name,value.Unit,value.Typ,"Retained coupled-family educational coefficient",value.Provenance);
+                    foreach(var value in part.Coupled.ModelInputs)
+                    {
+                        bool unused=part.Coupled.RelayContacts!=null&&new[] {"closedOhms","coilCelsius","pickupFraction","releaseFraction"}.Contains(value.Name);
+                        Row(part,unused?"preserved-original-not-stamped":"electrical",value.Name,value.Unit,value.Typ,unused?"Not used by compliant contact conduction/solved coil temperature; retained for lossless interchange":"Retained coupled-family educational coefficient",value.Provenance);
+                    }
                 Row(part,"boundary","drive-before","model-specific SI",part.Drive.Before,"Primitive EMF, optical W, signed field T, or prescribed connector depth m, as declared by family",part.Drive.Evidence);
                 Row(part,"boundary","drive-during","model-specific SI",part.Drive.During,"Only declared family drive is used; no former fixture circuit is inserted",part.Drive.Evidence);
                 Row(part,"boundary","environment-before","K",part.Environment.Before,"Explicit external ambient where the stamp declares thermal exchange",part.Environment.Evidence);

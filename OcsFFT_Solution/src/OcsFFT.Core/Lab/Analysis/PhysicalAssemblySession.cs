@@ -37,6 +37,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             MaximumStep=maximumStep??document.Step;
             if(MaximumStep>document.Step) throw new ArgumentException("Retained assembly refinement may only reduce maximum interval.");
             CoupledTimeGrid.RequireRun(MaximumStep,document.Duration,32000);
+            double relayConstitutiveStep=MaximumStep;
+            foreach(var part in document.Components)
+                if(part.Coupled?.RelayContacts!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Coupled.RelayContacts.Value("maximumStep"));
+            CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();
             var initial=new Dictionary<string,double>(StringComparer.Ordinal);

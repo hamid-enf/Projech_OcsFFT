@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            _choices.Add(new AssemblyRecipeChoice("Compliant relay pressure / thermal feedback",RelayContactRecipes.Wired));
             _choices.Add(new AssemblyRecipeChoice("Explicit optocoupler dielectric / common-mode displacement",DielectricAssemblyRecipes.OptocouplerCommonMode));
             _choices.Add(new AssemblyRecipeChoice("Wired digital IC · four SPI frames",AssemblyDigitalFrameProgram.Example));
             foreach(var family in Enum.GetValues<AssemblyAnalogFamily>())
@@ -122,6 +123,7 @@ namespace Enf.OcsFFT.App.Views
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
             Button(actions,"Review accepted analog operating point",()=>_report.Text=AssemblyAnalogOperatingReview.Describe(RequireRun(),Math.Max(0,_history.SelectedIndex))+"\n"+AssemblyAnalogOperatingReview.Extremes(RequireRun()));
+            Button(actions,"Inspect actual compliant relay contacts…",()=>new PhysicalRelayContactWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual dielectric / thermal paths…",()=>new PhysicalDielectricWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Export analog interval receipts…",()=>Save("assembly-analog-receipts.csv",()=>AssemblyAnalogReceipts.Csv(RequireRun())));
             Button(actions,"Export analog model/package evidence…",()=>Save("assembly-analog-evidence.csv",()=>AssemblyAnalogEvidence.Csv(RequireDocument())));

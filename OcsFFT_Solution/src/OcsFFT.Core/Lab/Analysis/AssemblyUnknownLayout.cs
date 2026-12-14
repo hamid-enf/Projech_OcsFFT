@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 foreach(var node in part.Infrastructure.Nodes.Where(n=>n.Pin!=null))
                     if(node.Initial!=InitialVoltage(part,node.Pin)) throw new ArgumentException("Infrastructure interface initial potential conflicts with its authoritative main node: "+part.Id+"/"+node.Pin);
             AssemblyInfrastructureStamp.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual));
+            AssemblyRelayContactStamp.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual));
             AssemblyDielectricStamp.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual),pin=>InitialVoltage(part,pin));
             AssemblyAnalogStates.Register(part,(key,unit,initial,lo,hi,probe,residual)=>State(part,key,unit,initial,lo,hi,probe,residual),pin=>InitialVoltage(part,pin));
             var e=part.Instrumented;
@@ -95,9 +96,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 var r=c.Relay;
                 double lambdaLimit=r.Value("maximumTesla")*r.Value("turns")*r.Value("coreArea");
-                State(part,"linkage","V.s",0,-lambdaLimit,lambdaLimit,lambdaLimit,1e-7);
-                State(part,"position","m",0,0,r.Value("travel"),r.Value("travel"),1e-10);
-                State(part,"velocity","m/s",0,-100,100,.1,1e-7);
+                State(part,"linkage","V.s",c.RelayContacts?.InitialLinkage(r)??0,-lambdaLimit,lambdaLimit,lambdaLimit,1e-7);
+                State(part,"position","m",c.RelayContacts?.InitialPosition(r)??0,0,r.Value("travel"),r.Value("travel"),1e-10);
+                State(part,"velocity","m/s",c.RelayContacts?.Value("initialVelocity")??0,-100,100,.1,1e-7);
             }
             if(c?.Optocoupler!=null)
             {

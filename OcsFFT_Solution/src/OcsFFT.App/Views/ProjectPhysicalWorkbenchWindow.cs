@@ -171,6 +171,11 @@ namespace Enf.OcsFFT.App.Views
                 var dialog=new ProjectInstrumentationEditorWindow(_project) {Owner=this};
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent instrumentation construction edit",p=>dialog.ResultProject);
             });
+            Button(settings,"Edit actual compliant relay contacts / thermal physics…",()=> {
+                var dialog=new ProjectRelayContactEditorWindow(_project) {Owner=this};
+                if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent compliant relay contact physics",p=>dialog.ResultProject);
+            });
+            Button(settings,"Inspect actual compliant relay contact / heat work…",()=>new PhysicalRelayContactWindow(RequireRun().Run,_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(settings,"Edit actual dielectric / absorption / thermal paths…",()=> {
                 var dialog=new ProjectDielectricEditorWindow(_project) {Owner=this};
                 if(dialog.ShowDialog()==true&&dialog.ResultProject!=null) Stage("Independent dielectric package physics",p=>dialog.ResultProject);

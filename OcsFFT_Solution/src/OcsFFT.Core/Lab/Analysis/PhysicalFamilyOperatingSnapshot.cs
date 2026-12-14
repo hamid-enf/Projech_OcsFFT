@@ -170,6 +170,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 result.Add("Actual coil terminals drive linkage, armature position/velocity and accepted contact state. The moving armature is separate from fixed body/core. No driver command directly forces contact operation.");
                 result.Add("The original relay core keeps coil and contact circuits galvanically distinct. Explicit added dielectric paths, when retained, independently contribute displacement and optional conductive leakage. Contact bounce/arcing/welding beyond the retained relay law is not invented.");
             }
+            if(c?.RelayContacts!=null) result.Add(c.RelayContacts.Describe()+" The legacy operated hybrid flag is retained compatibility metadata only; inspect actual NO/NC compression, normal force and pressure conductance instead.");
             if(c?.Dielectrics!=null) result.Add(c.Dielectrics.Describe()+" Retained added-path displacement/leakage currents already contribute to these complete actual terminal currents; do not sum them a second time. Individual dielectric thermal states do not replace original coil/semiconductor/fuse thermal laws.");
             if(c?.Optocoupler!=null)
                 result.Add("Actual LED current drives the independent optocoupler carrier reservoir. Receiver current follows actual output wiring and charge extraction; an isolation package is not an automatic electrical short.");

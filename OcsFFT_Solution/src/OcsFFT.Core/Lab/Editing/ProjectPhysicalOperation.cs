@@ -154,7 +154,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 instrumented=new InstrumentedExperiment(instrumented.Id,instrumented.Family,model,instrumented.Fixture.Export(),instrumented.Package,instrumented.Connector?.Paths);
             }
             else if(coupled!=null)
-                coupled=new CoupledFamilyExperiment(coupled.Id,coupled.Family,ReplaceInput(coupled.ModelInputs,key,value,evidence),coupled.FixtureInputs,coupled.Package,coupled.Dielectrics);
+                coupled=new CoupledFamilyExperiment(coupled.Id,coupled.Family,ReplaceInput(coupled.ModelInputs,key,value,evidence),coupled.FixtureInputs,coupled.Package,coupled.Dielectrics,coupled.RelayContacts);
             else if(analog.Semiconductor!=null)
             {
                 var d=analog.Semiconductor;

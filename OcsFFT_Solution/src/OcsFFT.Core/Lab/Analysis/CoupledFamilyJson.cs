@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required PackageRecord Package { get; set; }
             [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
             public string DielectricNetwork { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public string RelayContacts { get; set; }
         }
         private static readonly JsonSerializerOptions Options=new JsonSerializerOptions {
             PropertyNamingPolicy=JsonNamingPolicy.CamelCase,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,MaxDepth=16,WriteIndented=true
@@ -72,7 +74,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(experiment==null) throw new ArgumentNullException(nameof(experiment));
             var p=experiment.Package;
             string text=JsonSerializer.Serialize(new ExperimentRecord {
-                Version=experiment.Dielectrics==null?1:2,DielectricNetwork=experiment.Dielectrics==null?null:DielectricNetworkJson.Write(experiment.Dielectrics),Law=Law,Id=experiment.Id,Family=experiment.Family.ToString(),Model=experiment.ModelInputs.Select(Input).ToList(),Fixture=experiment.FixtureInputs.Select(Input).ToList(),
+                Version=experiment.RelayContacts!=null?3:experiment.Dielectrics==null?1:2,RelayContacts=experiment.RelayContacts==null?null:RelayContactPhysicsJson.Write(experiment.RelayContacts),DielectricNetwork=experiment.Dielectrics==null?null:DielectricNetworkJson.Write(experiment.Dielectrics),Law=Law,Id=experiment.Id,Family=experiment.Family.ToString(),Model=experiment.ModelInputs.Select(Input).ToList(),Fixture=experiment.FixtureInputs.Select(Input).ToList(),
                 Package=new PackageRecord {
                     Id=p.Id,Style=p.Style.ToString(),Length=p.Length,Width=p.Width,Height=p.Height,LeadDiameter=p.LeadDiameter,MotionClearance=p.MotionClearance,Source=Source(p.Provenance),
                     Pins=p.Pins.Select(pin=>new PinRecord {Id=pin.Id,Number=pin.Number,Anchor=new[] {pin.BodyAnchor.X,pin.BodyAnchor.Y,pin.BodyAnchor.Z},End=new[] {pin.End.X,pin.End.Y,pin.End.Z}}).ToList()
@@ -86,15 +88,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(string.IsNullOrWhiteSpace(text)||text.Length>262144) throw new ArgumentException("Bounded nonempty connected experiment record required.");
             using(var document=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=16})) Duplicates(document.RootElement);
             var record=JsonSerializer.Deserialize<ExperimentRecord>(text,Options)??throw new ArgumentException("Missing experiment record.");
-            if((record.Version!=1&&record.Version!=2)||record.Law!=Law||record.Package==null||record.Model==null||record.Fixture==null||record.Model.Count>30||record.Fixture.Count>16)
+            if((record.Version!=1&&record.Version!=2&&record.Version!=3)||record.Law!=Law||record.Package==null||record.Model==null||record.Fixture==null||record.Model.Count>30||record.Fixture.Count>16)
                 throw new ArgumentException("Unknown connected fixture schema/law or excessive input inventory.");
-            if((record.Version==2)!=(record.DielectricNetwork!=null)) throw new ArgumentException("Retained dielectric extension requires coupled format two, with no hidden dropping of network physics.");
+            if((record.Version==3)!=(record.RelayContacts!=null)||record.Version==1&&record.DielectricNetwork!=null||record.Version==2&&record.DielectricNetwork==null)
+                throw new ArgumentException("Pressure contacts require coupled format three; dielectric-only constructions require format two; no retained physics may be dropped by a version downgrade.");
             var family=Named<CoupledDeviceFamily>(record.Family);
             var p=record.Package;
             if(p.Pins==null||p.Pins.Count>8||p.Pins.Any(pin=>pin==null)) throw new ArgumentException("Bounded explicit physical terminal inventory required.");
             var package=new IsolatedFamilyPackage(p.Id,family,Named<IsolatedBodyStyle>(p.Style),p.Length,p.Width,p.Height,p.LeadDiameter,p.MotionClearance,
                 p.Pins.Select(pin=>new IsolatedPackagePin(pin.Id,pin.Number,Point(pin.Anchor),Point(pin.End))),ReadSource(p.Source));
-            return new CoupledFamilyExperiment(record.Id,family,record.Model.Select(ReadInput),record.Fixture.Select(ReadInput),package,record.DielectricNetwork==null?null:DielectricNetworkJson.Read(record.DielectricNetwork));
+            return new CoupledFamilyExperiment(record.Id,family,record.Model.Select(ReadInput),record.Fixture.Select(ReadInput),package,record.DielectricNetwork==null?null:DielectricNetworkJson.Read(record.DielectricNetwork),record.RelayContacts==null?null:RelayContactPhysicsJson.Read(record.RelayContacts));
         }
         private static IsolatedPackagePoint Point(double[] coordinates)
         {
