@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public static PhysicalAssemblyDocument Wired(GeneralIcFunction function)
         {
+            if(PeripheralIcDefinition.IsPeripheral(function)) return PeripheralIcRecipes.Wired(function);
             if(function==GeneralIcFunction.TimerLatch) return Timer();
             if(function==GeneralIcFunction.OpenDrainComparator) return Comparator();
             if(function==GeneralIcFunction.DFlipFlop) return FlipFlop();

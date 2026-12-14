@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.App.Lab
             {
                 Box(group,0,0,-h*.20,l*.65,w*.60,h*.12,copper);
                 Box(group,0,0,-h*.06,l*.42,w*.42,h*.16,die);
-                int cells=model.Function==GeneralIcFunction.ShiftRegister8?8:1;
+                int cells=PeripheralIcDefinition.IsPeripheral(model.Function)?0:model.Function==GeneralIcFunction.ShiftRegister8?8:1;
                 for(int index=0;index<cells;index++)
                 {
                     bool on=((state.CommittedDrivenWord>>index)&1)!=0;
@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.App.Lab
                     var indicator=sample==null?ColorMaterial(111,119,134):on?ColorMaterial(80,204,151):ColorMaterial(76,98,133);
                     Box(group,x,0,h*.07,l*(cells==1?.08:.025),w*.09,h*.05,indicator);
                 }
+                PeripheralIcVisual.Add(group,part,run,sample);
                 foreach(var pin in state.Pins)
                     Rod(group,new Point3D(pin.Anchor.X,pin.Anchor.Y,pin.Anchor.Z),new Point3D(pin.Anchor.X*.32,0,h*.02),pin.Radius*.18,copper);
             }

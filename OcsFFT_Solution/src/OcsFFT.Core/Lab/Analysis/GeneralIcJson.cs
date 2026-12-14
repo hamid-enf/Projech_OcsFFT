@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
                 var r=JsonSerializer.Deserialize<Record>(text,Options)??throw new ArgumentException("Missing general IC record.");
                 if(r.Version!=1||r.Law!=GeneralIcModel.Law||!Enum.TryParse<GeneralIcFunction>(r.Function,out var function)||!Enum.IsDefined(function)||function.ToString()!=r.Function) throw new ArgumentException("Unknown exact general IC law/function/version.");
-                if(r.Coefficients==null||r.Coefficients.Count!=GeneralIcModel.Rules.Count||r.Coefficients.Any(p=>p?.Scalar==null)) throw new ArgumentException("Complete distinct actual general IC coefficient set required.");
+                if(r.Coefficients==null||r.Coefficients.Count!=GeneralIcModel.RulesFor(function).Count||r.Coefficients.Any(p=>p?.Scalar==null)) throw new ArgumentException("Complete distinct actual general IC coefficient set required.");
                 var values=new List<ParameterSpec>();
                 foreach(var item in r.Coefficients)
                 {

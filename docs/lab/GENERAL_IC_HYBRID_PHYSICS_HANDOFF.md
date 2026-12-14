@@ -99,3 +99,7 @@ This checkpoint does not complete the requested commercial library:
 Final source-only results and counts are appended at commit checkpoint. Tests/docs/blanks/comments and all previous rounds are excluded from new useful production additions.
 
 Checkpoint source inspection: 40 changed/new C# files parsed with tree-sitter with zero grammar errors; 59 App XAML files parsed as XML; `git diff --check` clean. The source-only member heuristic scanned 51 selected files and reported 11 known namespace/`params`/tuple-return-parser findings; it is not a compiler/binding check and does not establish missing-member absence. New production additions against `59046b2`: **2004** noncomment identifier-bearing lines (2474 nonblank/noncomment additions including brace-only lines). Excludes SelfTest, documentation and all prior checkpoint code. No executable validation was performed.
+
+## Next round
+
+The following checkpoint is documented in `PERIPHERAL_IC_PHYSICS_HANDOFF.md`: five additional educational peripheral functions with actual finite electrical paths and accepted protocol/conversion/controller state, independent audits and physical-state graphics. The earlier twelve functions retain their existing exact coefficient inventories. Original commercial evidence and owner-run validation are still pending.

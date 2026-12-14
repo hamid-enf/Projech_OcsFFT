@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Pins=Array.AsReadOnly(part.Analog.Package.Pins.Select(pin=>new GeneralIcPinSnapshot(pin,
                 sample==null?null:sample.NodeVolts[part.Node(pin.Id)]-sample.NodeVolts[part.Node("VSS")],
                 HasAcceptedInterval?sample.TerminalCurrents[part.Id+":"+pin.Id]:null,
-                model.DigitalInputs.Contains(pin.Id)||model.AnalogPins.Contains(pin.Id),model.OutputPins.Contains(pin.Id))).ToArray());
+                model.DigitalInputs.Contains(pin.Id)||model.AnalogPins.Contains(pin.Id),model.OutputPins.Contains(pin.Id)||(model.Function==GeneralIcFunction.ParallelDac8&&pin.Id=="OUT"))).ToArray());
         }
         public string Describe()
         {

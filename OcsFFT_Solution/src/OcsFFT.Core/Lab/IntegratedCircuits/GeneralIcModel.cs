@@ -19,7 +19,12 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         DFlipFlop,
         ShiftRegister8,
         BilateralSwitch,
-        AnalogMux4
+        AnalogMux4,
+        ParallelAdc8,
+        ParallelDac8,
+        SpiSram256,
+        ExternalRampPwm,
+        HBridgeDriver
     }
     public sealed class GeneralIcModel
     {
@@ -76,8 +81,9 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         public GeneralIcModel(string id,GeneralIcFunction function,IEnumerable<ParameterSpec> values)
         {
             IcGuard.Enum(function);
-            Inputs=new InstrumentedInputs(id,Rules,values);
+            Inputs=new InstrumentedInputs(id,RulesFor(function),values);
             Function=function;
+            PeripheralIcDefinition.Validate(this);
             foreach(var p in Inputs.Export())
             {
                 RetainedPhysicalScalar.Exact(p);
@@ -88,7 +94,7 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             RequireKelvin(V("initialKelvin"));
             if(function==GeneralIcFunction.OpenDrainComparator&&V("commonModeLow")+V("commonModeHigh")>V("minimumSupply")) throw new ArgumentException("Comparator common-mode headroom must leave a nonempty input interval at every supported powered supply.");
             foreach(double value in new[] {V("initialOutputWord"),V("initialShiftWord")}) if(value!=Math.Truncate(value)) throw new ArgumentException("Explicit integral initial digital words required.");
-            if(function!=GeneralIcFunction.ShiftRegister8&&V("initialOutputWord")>1) throw new ArgumentException("Only the explicitly eight-bit register has a multi-bit output state.");
+            if(function!=GeneralIcFunction.ShiftRegister8&&!PeripheralIcDefinition.IsPeripheral(function)&&V("initialOutputWord")>1) throw new ArgumentException("Only the explicitly eight-bit register has a multi-bit output state.");
             foreach(double kelvin in new[] {V("minimumKelvin"),V("maximumKelvin")})
                 if(1+V("switchAlpha")*(kelvin-V("referenceKelvin"))<=0) throw new ArgumentException("Analog channel R(T) must stay strictly positive throughout thermal support.");
             var inputs=new List<string>();
@@ -96,6 +102,13 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             var analog=new List<string>();
             switch(function)
             {
+                case GeneralIcFunction.ParallelAdc8:
+                case GeneralIcFunction.ParallelDac8:
+                case GeneralIcFunction.SpiSram256:
+                case GeneralIcFunction.ExternalRampPwm:
+                case GeneralIcFunction.HBridgeDriver:
+                    PeripheralIcDefinition.Pins(function,inputs,outputs,analog);
+                    break;
                 case GeneralIcFunction.TimerLatch:
                     analog.AddRange(new[] {"TRIG","THRESH","RESET","CTRL","DISCH"});
                     outputs.Add("OUT");
@@ -136,6 +149,9 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             AnalogPins=Array.AsReadOnly(analog.ToArray());
             Pins=Array.AsReadOnly(new[] {"VDD","VSS"}.Concat(inputs).Concat(analog).Concat(outputs).ToArray());
         }
+        public IReadOnlyList<InstrumentedRule> EffectiveRules => Inputs.Rules;
+        public static IReadOnlyList<InstrumentedRule> RulesFor(GeneralIcFunction function)
+            => PeripheralIcDefinition.IsPeripheral(function)?Array.AsReadOnly(Rules.Concat(PeripheralIcDefinition.Rules(function)).ToArray()):Rules;
         public double V(string key) => Inputs[key];
         public double SwitchResistance(double kelvin) => V("switchOhms")*(1+V("switchAlpha")*(kelvin-V("referenceKelvin")));
         public void RequireKelvin(double value) => Range(value,V("minimumKelvin"),V("maximumKelvin"),"Actual general IC junction/ambient support");
@@ -157,18 +173,18 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         }
         public GeneralIcModel With(string key,double value,Provenance evidence)
         {
-            var rule=Rules.SingleOrDefault(r=>r.Key==key)??throw new ArgumentException("Existing general IC coefficient required.");
+            var rule=EffectiveRules.SingleOrDefault(r=>r.Key==key)??throw new ArgumentException("Existing general IC coefficient required.");
             if(evidence?.Source!=SourceKind.UserDefined||string.IsNullOrWhiteSpace(evidence.Reference)) throw new ArgumentException("A changed educational coefficient needs new explicit UserDefined evidence.");
             return new GeneralIcModel(Id,Function,Inputs.Export().Select(p=>p.Name==key?ParameterSpec.Exact(key,rule.Unit,value,evidence):p));
         }
         public static GeneralIcModel Educational(GeneralIcFunction function)
         {
             var evidence=new Provenance(SourceKind.UserDefined,"Explicit educational "+function+" finite-pin hybrid/thermal model; NOT NE555/LM393/74HC/CD4000 or any manufacturer-numbered pinout/profile");
-            return new GeneralIcModel("general-ic."+function.ToString().ToLowerInvariant(),function,Rules.Select(r=>ParameterSpec.Exact(r.Key,r.Unit,r.EducationalValue,evidence)));
+            return new GeneralIcModel("general-ic."+function.ToString().ToLowerInvariant(),function,RulesFor(function).Select(r=>ParameterSpec.Exact(r.Key,r.Unit,r.EducationalValue,evidence)));
         }
         public string Describe()
         {
-            return "Independent "+Function+" educational pin model. All supply, input/output leakage, pin C and output rail-path currents are actual common-network branches. Timing decisions use only accepted endpoints and declared inertial delays; future scheduled events are included in the common time grid. Digital gray-band inputs retain prior sampled state and carry an ambiguity witness; no analog metastability/noise resolution is fabricated. Setup/hold/clock support checks concern represented endpoints, not hidden crossings. Thermal state receives branch resistor/idle heat; pin-capacitor storage and BE defects are separate. No manufacturer PN, ESD/back-power protection, calibrated propagation/noise, package pinout, hidden RC timer oscillator or manufacturer power-up guarantee is asserted.";
+            return (PeripheralIcDefinition.IsPeripheral(Function)?PeripheralIcDefinition.Scope(Function)+" ":"")+"Independent "+Function+" educational pin model. All supply, input/output leakage, pin C and output rail-path currents are actual common-network branches. Timing decisions use only accepted endpoints and declared inertial delays; future scheduled events are included in the common time grid. Digital gray-band inputs retain prior sampled state and carry an ambiguity witness; no analog metastability/noise resolution is fabricated. Setup/hold/clock support checks concern represented endpoints, not hidden crossings. Thermal state receives branch resistor/idle heat; pin-capacitor storage and BE defects are separate. No manufacturer PN, ESD/back-power protection, calibrated propagation/noise, package pinout, hidden RC timer oscillator or manufacturer power-up guarantee is asserted.";
         }
     }
 }

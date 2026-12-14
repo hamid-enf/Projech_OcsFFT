@@ -59,7 +59,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var function in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction>())
             {
                 var captured=function;
-                result.Add(new AssemblyAnalogVariant("general-ic."+function.ToString().ToLowerInvariant(),"Educational IC · "+function,"Actual finite-pin hybrid/thermal macro; not a manufacturer-numbered commercial package or calibrated timing profile",()=>GeneralIcRecipes.Construction(captured)));
+                string description=Enf.OcsFFT.Core.Lab.IntegratedCircuits.PeripheralIcDefinition.IsPeripheral(function)
+                    ?Enf.OcsFFT.Core.Lab.IntegratedCircuits.PeripheralIcDefinition.Scope(function)
+                    :"Actual finite-pin hybrid/thermal macro; not a manufacturer-numbered commercial package or calibrated timing profile";
+                result.Add(new AssemblyAnalogVariant("general-ic."+function.ToString().ToLowerInvariant(),"Educational IC · "+function,description,()=>GeneralIcRecipes.Construction(captured)));
             }
             foreach(var style in Enum.GetValues<SwitchPackageStyle>())
             {

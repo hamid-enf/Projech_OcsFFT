@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.App.Views
             tabs.Items.Add(new TabItem {Header="Actual history / pin traces",Content=_plot});
             tabs.Items.Add(new TabItem {Header="Actual physical pin / state visualization",Content=_preview});
             tabs.Items.Add(new TabItem {Header="Separate LOCAL explicit terminations",Content=_terminations});
+            tabs.Items.Add(new TabItem {Header="Actual peripheral words / SRAM map",Content=_peripheralPanel});
             root.Children.Add(tabs);
             Heading(settings,"Actual retained IC / accepted endpoint");
             settings.Children.Add(_component);
@@ -96,6 +97,26 @@ namespace Enf.OcsFFT.App.Views
             Add(settings,"Inspect independent physical state snapshot",()=>_report.Text=Physical().Describe());
             Add(settings,"Inspect actual same-document refinement",()=>_report.Text=Refinement().Describe());
             Add(settings,"Inspect original independent coefficient evidence",()=>_report.Text=GeneralIcEvidence.Describe(Part));
+            Heading(settings,"Actual peripheral conversion / protocol / power state");
+            Add(settings,"Inspect committed peripheral state / SRAM cells",()=>_report.Text=new PeripheralIcSnapshot(_run,Id,Index).Describe());
+            Add(settings,"Export selected actual SRAM cells…",()=>Save("actual-sram-cells.csv",new PeripheralIcSnapshot(_run,Id,Index).MemoryCsv()));
+            Add(settings,"Inspect independent ADC apertures / completion",()=>_report.Text=new PeripheralConversionReview(_run,Id).Describe());
+            Add(settings,"Export actual ADC apertures…",()=>Save("actual-adc-apertures.csv",new PeripheralConversionReview(_run,Id).Csv()));
+            Add(settings,"Inspect actual ADC code occupancy",()=>_report.Text=new AdcCodeOccupancy(_run,Id).Describe());
+            Add(settings,"Export actual ADC code occupancy…",()=>Save("actual-adc-code-occupancy.csv",new AdcCodeOccupancy(_run,Id).Csv()));
+            Add(settings,"Inspect independent DAC branch currents / loading",()=>_report.Text=new PeripheralDacReview(_run,Id).Describe());
+            Add(settings,"Export actual DAC branch reconstruction…",()=>Save("actual-dac-network.csv",new PeripheralDacReview(_run,Id).Csv()));
+            Add(settings,"Inspect independently decoded actual SPI bus",()=>_report.Text=new SpiSramBusReview(_run,Id).Describe());
+            Add(settings,"Export decoded actual SPI bytes…",()=>Save("actual-spi-bytes.csv",new SpiSramBusReview(_run,Id).BytesCsv()));
+            Add(settings,"Export independently checked SRAM changes…",()=>Save("actual-spi-cell-changes.csv",new SpiSramBusReview(_run,Id).CellsCsv()));
+            Add(settings,"Inspect same-document peripheral memory refinement",()=>_report.Text=new PeripheralMemoryRefinement(_coarse,_run,Id).Describe());
+            Add(settings,"Export exact peripheral refinement differences…",()=>Save("actual-peripheral-memory-refinement.csv",new PeripheralMemoryRefinement(_coarse,_run,Id).Csv()));
+            Add(settings,"Inspect peripheral state / deadline / coast audit",()=>_report.Text=new PeripheralStateAudit(_run,Id).Describe());
+            Add(settings,"Export peripheral state / coast witnesses…",()=>Save("actual-peripheral-states.csv",new PeripheralStateAudit(_run,Id).Csv()));
+            Add(settings,"Inspect represented peripheral timing",()=>_report.Text=new PeripheralTimingReview(_run,Id).Describe());
+            Add(settings,"Export represented peripheral timing…",()=>Save("actual-peripheral-timing.csv",new PeripheralTimingReview(_run,Id).Csv()));
+            Add(settings,"Inspect actual PWM / bridge exposure",()=>_report.Text=new PeripheralPowerReview(_run,Id).Describe());
+            Add(settings,"Export actual PWM / bridge intervals…",()=>Save("actual-peripheral-power.csv",new PeripheralPowerReview(_run,Id).Csv()));
             Heading(settings,"Selected actual pin / plotted quantity");
             settings.Children.Add(_pin);
             settings.Children.Add(_quantity);
@@ -142,6 +163,7 @@ namespace Enf.OcsFFT.App.Views
             _component.ItemsSource=ids;
             _component.SelectedIndex=0;
         }
+        private readonly PeripheralStatePanel _peripheralPanel=new PeripheralStatePanel();
         private string Id => _component.SelectedItem as string??throw new ArgumentException("Select an actual retained general IC.");
         private int Index => Math.Clamp((int)Math.Round(_index.Value),1,_run.Samples.Count-1);
         private AssemblyComponent Part => _run.Document.Components.Single(p=>p.Id==Id);
@@ -167,6 +189,7 @@ namespace Enf.OcsFFT.App.Views
             if(_component.SelectedItem==null) return;
             _report.Text=new GeneralIcInterval(_run,Id,Index).Describe();
             _preview.SetAssembly(PhysicalAssemblyVisual.Body(Part,_run,_run.Samples[Index],true),Part.Span*1.2,"Actual accepted pin voltages/temperature and next committed logical state; explanatory macro internals, not manufacturer CAD or transistor activity.");
+            _peripheralPanel.Set(_run,Id,Index);
             _status.Text=Id+" / accepted endpoint "+Index+" at "+_run.Samples[Index].Seconds.ToString("G10",CultureInfo.InvariantCulture)+" s; complete run = "+_run.IsComplete;
         }
         private void Plot()

@@ -20,13 +20,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("Body L/W/H: "+N(package.Length)+" / "+N(package.Width)+" / "+N(package.Height)+" m; original package evidence: "+package.Evidence);
             foreach(var p in model.Inputs.Export())
             {
-                var rule=GeneralIcModel.Rules.Single(r=>r.Key==p.Name);
+                var rule=model.EffectiveRules.Single(r=>r.Key==p.Name);
                 text.AppendLine(p.Name+" = "+N(p.Typ)+" "+p.Unit+" | "+rule.Meaning);
                 text.AppendLine("  original attribution: "+p.Provenance+"; scalar validity = "+(p.Validity==null?"not supplied":(p.Validity.Min.HasValue?N(p.Validity.Min.Value):"unknown")+" .. "+(p.Validity.Max.HasValue?N(p.Validity.Max.Value):"unknown")));
             }
             foreach(var pin in package.Pins)
             {
-                string role=model.DigitalInputs.Contains(pin.Id)?"sampled input":model.OutputPins.Contains(pin.Id)?"finite electrical output":model.AnalogPins.Contains(pin.Id)?"analog/control signal":"supply/reference";
+                string role=PeripheralIcDefinition.IsPeripheral(model.Function)?PeripheralIcDefinition.Role(model,pin.Id):model.DigitalInputs.Contains(pin.Id)?"sampled input":model.OutputPins.Contains(pin.Id)?"finite electrical output":model.AnalogPins.Contains(pin.Id)?"analog/control signal":"supply/reference";
                 text.AppendLine(pin.Id+" → actual node "+part.Node(pin.Id)+" | "+role+" | physical lead radius = "+N(pin.Radius)+" m");
             }
             text.AppendLine("Digital output/control state is not a physical energy reservoir. Thermal and pin-capacitor states have separate explicit energy accounting. Unused generic coefficients are retained independently for lossless interchange, not taken as manufacturer specifications or proof of an unmodeled feature.");

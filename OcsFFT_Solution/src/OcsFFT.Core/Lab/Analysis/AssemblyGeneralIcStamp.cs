@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     for(int channel=0;channel<4;channel++)
                         Resistance("COM","X"+channel,enabled&&(word&4)!=0&&(word&3)==channel?resistance:model.V("offOhms"),"channel.COM-X"+channel);
             }
+            PeripheralIcOutputs.DacBranches(model,word,enabled,Resistance);
             int ambiguities=0;
             foreach(string pin in model.DigitalInputs)
             {

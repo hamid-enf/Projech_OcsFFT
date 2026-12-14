@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             target[Key(id,"decisions")]=0;
             target[Key(id,"events")]=0;
             target[Key(id,"ambiguous-count")]=0;
+            PeripheralIcHybrid.Initialize(model,id,target);
             foreach(string pin in model.DigitalInputs)
             {
                 bool value=Logic(relativePin(pin),supply,model.V("inputLowFraction"),model.V("inputHighFraction"),false,out _);
@@ -51,9 +52,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public static double? NextEvent(AssemblyMemory memory,string id,double time)
         {
-            if(memory.Get(Key(id,"pending"))==0) return null;
+            double? peripheral=PeripheralIcHybrid.NextEvent(memory,id,time);
+            if(memory.Get(Key(id,"pending"))==0) return peripheral;
             double due=memory.Get(Key(id,"due"));
-            return due>time?due:null;
+            if(due<=time) return peripheral;
+            return peripheral.HasValue?Math.Min(due,peripheral.Value):due;
         }
         public static void Commit(GeneralIcModel model,string id,double seconds,Func<string,double> relativePin,double kelvin,Dictionary<string,double> next)
         {
@@ -73,6 +76,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 Write("shift",0);
                 Write("pending",0);
                 Write("hold-until",0);
+                PeripheralIcHybrid.Disable(model,id,next);
                 foreach(string pin in model.DigitalInputs)
                 {
                     bool input=Logic(relativePin(pin),supply,model.V("inputLowFraction"),model.V("inputHighFraction"),Read("input."+pin)!=0,out _);
@@ -119,7 +123,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             int latch=(int)Read("latch"),shift=(int)Read("shift");
             int requested=latch;
-            switch(model.Function)
+            if(PeripheralIcDefinition.IsPeripheral(model.Function))
+            {
+                requested=PeripheralIcHybrid.Commit(model,id,seconds,relativePin,before,inputs,next);
+                latch=(int)Read("latch");
+                shift=(int)Read("shift");
+            }
+            else switch(model.Function)
             {
                 case GeneralIcFunction.TimerLatch:
                     double control=relativePin("CTRL"),trigger=relativePin("TRIG"),threshold=relativePin("THRESH");
@@ -202,11 +212,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public static bool OutputHigh(GeneralIcModel model,string pin,int word)
         {
+            if(PeripheralIcDefinition.IsPeripheral(model.Function)) return PeripheralIcOutputs.High(model,pin,word);
             if(model.Function==GeneralIcFunction.DFlipFlop) return pin=="Q"?Bit(word,0):!Bit(word,0);
             if(model.Function==GeneralIcFunction.ShiftRegister8) return pin=="SEROUT"?Bit(word,8):Bit(word,int.Parse(pin.Substring(1),System.Globalization.CultureInfo.InvariantCulture));
             return Bit(word,0);
         }
         public static bool OutputEnabled(GeneralIcModel model,string pin,int word)
-            => model.Function!=GeneralIcFunction.ShiftRegister8||pin=="SEROUT"||!Bit(word,9);
+            => PeripheralIcDefinition.IsPeripheral(model.Function)?PeripheralIcOutputs.Enabled(model,pin,word):model.Function!=GeneralIcFunction.ShiftRegister8||pin=="SEROUT"||!Bit(word,9);
     }
 }

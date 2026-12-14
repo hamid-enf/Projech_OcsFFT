@@ -21,6 +21,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("Relative input thresholds: low <= "+N(model.V("inputLowFraction"))+" * actual supply; high >= "+N(model.V("inputHighFraction"))+" * actual supply");
             text.AppendLine("Declared rising/falling inertial delays = "+N(model.V("delayRise"))+" / "+N(model.V("delayFall"))+" s from an accepted decision, not from an unresolved physical input crossing.");
             text.AppendLine("A vector word change is bundled at the maximum applicable rising/falling delay, with no fabricated per-bit skew. Narrow requests may cancel pending output changes. Endpoint word ordering and event receipts are inspectable.");
+            if(PeripheralIcDefinition.IsPeripheral(model.Function))
+            {
+                text.AppendLine(PeripheralIcContract.Describe(model));
+                return text.ToString();
+            }
             switch(model.Function)
             {
                 case GeneralIcFunction.TimerLatch:

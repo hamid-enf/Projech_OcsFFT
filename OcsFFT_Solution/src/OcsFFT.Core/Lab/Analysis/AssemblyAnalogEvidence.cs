@@ -40,7 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
             if(a.GeneralIc!=null)
             {
-                foreach(var value in a.GeneralIc.Inputs.Export()) Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                foreach(var value in a.GeneralIc.Inputs.Export()) Parameter(value,a.GeneralIc.EffectiveRules.Single(r=>r.Key==value.Name).Meaning);
                 Add("model-contract","general-ic","",null,a.GeneralIc.Describe(),a.Package.Evidence);
             }
             if(a.LinearPass!=null)
