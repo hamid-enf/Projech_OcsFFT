@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
+            if(a.Multiplexer!=null) AssemblyMuxStamp.Register(part,add,initialPin);
             if(a.OpticalCoupler!=null) AssemblyOpticalCouplerStamp.Register(part,add,initialPin);
             if(a.DifferentialLink!=null) AssemblyDifferentialLinkStamp.Register(part,add,initialPin);
             if(a.ChargePump!=null) AssemblyChargePumpStamp.Register(part,add,initialPin);

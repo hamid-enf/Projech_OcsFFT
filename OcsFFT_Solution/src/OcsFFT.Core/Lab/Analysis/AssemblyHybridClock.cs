@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var edges=new List<double>();
             foreach(var part in layout.Document.Components)
             {
+                if(part.Analog?.Multiplexer!=null) step=Math.Min(step,part.Analog.Multiplexer.V("maximumStep"));
                 if(part.Analog?.OpticalCoupler!=null) step=Math.Min(step,part.Analog.OpticalCoupler.V("maximumStep"));
                 if(part.Analog?.DifferentialLink!=null)
                 {
@@ -97,6 +98,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     bool before=interval.Memory.Get(part.Id+".engaged")!=0;
                     next[part.Id+".engaged"]=part.Instrumented.Connector.Engaged(before,part.Drive.At(interval.End))?1:0;
                 }
+                if(part.Analog?.Multiplexer!=null)
+                    MuxHybrid.Commit(part.Analog.Multiplexer,part.Id,interval.End,pin=>layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS"),next);
                 if(part.Analog?.GeneralIc!=null)
                 {
                     double Relative(string pin) => layout.Pin(result.Vector,part,pin)-layout.Pin(result.Vector,part,"VSS");

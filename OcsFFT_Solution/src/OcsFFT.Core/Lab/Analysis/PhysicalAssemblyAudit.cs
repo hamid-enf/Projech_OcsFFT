@@ -134,6 +134,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.Multiplexer!=null)
+                    {
+                        var mux=new MuxInterval(run,part.Id,index);
+                        Observe(part.Id+" mux internal gate KCL","A",mux.MaximumGateResidual,b.Seconds);
+                        Observe(part.Id+" mux pin reconstruction","A",mux.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" mux electrical work","J",mux.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" mux thermal work","J",mux.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" mux combined work","J",mux.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.OpticalCoupler!=null)
                     {
                         var optical=new OpticalCouplerInterval(run,part.Id,index);

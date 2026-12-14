@@ -38,6 +38,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.Multiplexer!=null)
+            {
+                foreach(var value in a.Multiplexer.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","finite-gate-analog-mux","",null,a.Multiplexer.Describe(),a.Package.Evidence);
+            }
             if(a.OpticalCoupler!=null)
             {
                 foreach(var value in a.OpticalCoupler.Inputs.Export())

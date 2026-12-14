@@ -62,6 +62,11 @@ namespace Enf.OcsFFT.App.Views
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
             _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
+            foreach(var experiment in Enum.GetValues<MuxExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Finite gate-charge analog mux · "+experiment,()=>MuxRecipes.Create(MuxDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<OpticalCouplerExperiment>())
             {
                 var captured=experiment;
@@ -205,6 +210,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new OpticalCouplerCascadeWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design finite gate-charge analog multiplexer…",()=>
+            {
+                var editor=new MuxDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual mux / independent fixed package…",()=>
+            {
+                var editor=new MuxEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual mux / gate charge / loading…",()=>new MuxInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design independent two-die optical coupling…",()=>
             {
                 var editor=new OpticalCouplerDesignerWindow {Owner=this};
