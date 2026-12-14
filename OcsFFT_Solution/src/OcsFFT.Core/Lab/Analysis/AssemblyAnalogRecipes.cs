@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(family<=AssemblyAnalogFamily.Igbt) return Transistor(family);
             return family switch {
+                AssemblyAnalogFamily.ThermoelectricModule=>ThermoelectricRecipes.Create(ThermoelectricDesign.Educational()),
                 AssemblyAnalogFamily.WeightedResistorDac=>WeightedDacRecipes.Create(WeightedDacDesign.Educational()),
                 AssemblyAnalogFamily.TrackAndHold=>TrackHoldRecipes.Create(TrackHoldDesign.Educational()),
                 AssemblyAnalogFamily.AnalogMultiplexer=>MuxRecipes.Create(MuxDesign.Educational()),

@@ -69,6 +69,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 MethodDefect=receipt.FieldDefect;
                 return;
             }
+            if(part.Analog?.Thermoelectric!=null)
+            {
+                var receipt=new ThermoelectricInterval(run,part.Id,index).Reconstructed;
+                FieldIncrement=receipt.FieldIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MethodDefect=receipt.FieldDefect;
+                return;
+            }
             if(part.Analog?.WeightedDac!=null)
             {
                 var receipt=new WeightedDacInterval(run,part.Id,index).Reconstructed;

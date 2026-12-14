@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in layout.Document.Components)
             {
                 if(part.Analog?.TrackHold!=null) step=Math.Min(step,part.Analog.TrackHold.V("maximumStep"));
+                if(part.Analog?.Thermoelectric!=null) step=Math.Min(step,part.Analog.Thermoelectric.V("maximumStep"));
                 if(part.Analog?.WeightedDac!=null) step=Math.Min(step,part.Analog.WeightedDac.V("maximumStep"));
                 if(part.Analog?.Multiplexer!=null) step=Math.Min(step,part.Analog.Multiplexer.V("maximumStep"));
                 if(part.Analog?.OpticalCoupler!=null) step=Math.Min(step,part.Analog.OpticalCoupler.V("maximumStep"));

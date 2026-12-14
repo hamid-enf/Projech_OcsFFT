@@ -144,6 +144,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Observe(part.Id+" hold thermal work","J",hold.Reconstructed.ThermalResidual,b.Seconds);
                         Observe(part.Id+" hold combined work","J",hold.CombinedClosure,b.Seconds);
                     }
+                    if(part.Analog?.Thermoelectric!=null)
+                    {
+                        var receipt=new ThermoelectricInterval(run,part.Id,index);
+                        Observe(part.Id+" thermoelectric pin reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" thermoelectric branch equation","V",receipt.Reconstructed.ElectricalResidual,b.Seconds);
+                        Observe(part.Id+" hot-face heat equation","W",receipt.Reconstructed.HotResidual,b.Seconds);
+                        Observe(part.Id+" cold-face heat equation","W",receipt.Reconstructed.ColdResidual,b.Seconds);
+                        Observe(part.Id+" thermoelectric combined work","J",receipt.CombinedClosure,b.Seconds);
+                        Observe(part.Id+" thermoelectric entropy equation","J/K",receipt.Reconstructed.EntropyClosure,b.Seconds);
+                    }
                     if(part.Analog?.WeightedDac!=null)
                     {
                         var dac=new WeightedDacInterval(run,part.Id,index);

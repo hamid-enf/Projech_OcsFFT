@@ -63,6 +63,13 @@ namespace Enf.OcsFFT.App.Views
             }
             _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
             _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
+            _choices.Add(new AssemblyRecipeChoice("Thermal generator physically powering actual brush motor",ThermoelectricBridge.GeneratorMotor));
+            _choices.Add(new AssemblyRecipeChoice("Two-face passive relaxation / exact-law comparison fixture",ThermoelectricPassiveRelaxation.EducationalGraph));
+            foreach(var experiment in Enum.GetValues<ThermoelectricExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent reciprocal two-face thermoelectric · "+experiment,()=>ThermoelectricRecipes.Create(ThermoelectricDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<WeightedDacExperiment>())
             {
                 var captured=experiment;
@@ -221,6 +228,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new OpticalCouplerCascadeWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design reciprocal two-face thermoelectric…",()=>
+            {
+                var editor=new ThermoelectricDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual thermoelectric physics and ceramic package…",()=>
+            {
+                var editor=new ThermoelectricEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual thermoelectric heat/entropy…",()=>new ThermoelectricInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design independent finite-gate weighted resistor DAC…",()=>
             {
                 var editor=new WeightedDacDesignerWindow {Owner=this};
