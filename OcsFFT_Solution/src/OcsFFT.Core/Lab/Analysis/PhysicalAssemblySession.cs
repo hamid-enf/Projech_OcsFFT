@@ -42,6 +42,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Coupled?.RelayContacts!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Coupled.RelayContacts.Value("maximumStep"));
             foreach(var part in document.Components)
                 if(part.Analog?.GeneralIc!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.GeneralIc.V("maximumStep"));
+            foreach(var part in document.Components)
+                if(part.Analog?.Motor!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Motor.Model.V("maximumStep"));
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();

@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
+            if(a.Motor!=null) AssemblyBrushMotorStamp.Register(part,add);
             if(a.Instrumentation!=null)
             {
                 var m=a.Instrumentation;
@@ -49,6 +50,21 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components.Where(p=>p.Analog!=null))
             {
                 var a=part.Analog;
+                if(a.Motor!=null)
+                {
+                    var m=a.Motor.Model;
+                    foreach(double value in new[] {part.Drive.Before,part.Drive.During})
+                        InstrumentedInputs.Range(value,-m.Load.V("maximumTorque"),m.Load.V("maximumTorque"),"Explicit motor shaft-source support");
+                    if(part.Drive.Timeline!=null)
+                        foreach(var edge in part.Drive.Timeline.Edges)
+                            InstrumentedInputs.Range(edge.ValueAfter,-m.Load.V("maximumTorque"),m.Load.V("maximumTorque"),"Explicit motor shaft-source edge support");
+                    foreach(double value in new[] {part.Environment.Before,part.Environment.During})
+                        InstrumentedInputs.Range(value,m.V("minimumKelvin"),m.V("maximumKelvin"),"Motor environment support");
+                    if(part.Environment.Timeline!=null)
+                        foreach(var edge in part.Environment.Timeline.Edges)
+                            InstrumentedInputs.Range(edge.ValueAfter,m.V("minimumKelvin"),m.V("maximumKelvin"),"Motor environment edge support");
+                    if(document.Step>m.V("maximumStep")) throw new ArgumentException("Shared graph step exceeds independently declared motor support.");
+                }
                 if(a.LinearPass!=null)
                 {
                     a.LinearPass.RequireKelvin(part.Environment.Before);

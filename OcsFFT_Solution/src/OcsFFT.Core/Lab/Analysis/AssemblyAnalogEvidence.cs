@@ -38,6 +38,16 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 => rows.Add(new AssemblyAnalogEvidenceRow(p.Id,inventory,key,unit,value,meaning,source));
             void Parameter(ParameterSpec value,string meaning)
                 => Add("electrical",value.Name,value.Unit,value.Typ,meaning,value.Provenance);
+            if(a.Motor!=null)
+            {
+                foreach(var value in a.Motor.Model.Inputs.Export())
+                    Parameter(value,BrushMotorModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                foreach(var value in a.Motor.Model.Load.Inputs.Export())
+                    Add("shaft-load",value.Name,value.Unit,value.Typ,MotorShaftLoad.Rules.Single(r=>r.Key==value.Name).Meaning,value.Provenance);
+                foreach(var value in a.Motor.Body.Inputs.Export())
+                    Add("motor-body",value.Name,value.Unit,value.Typ,BrushMotorBody.Rules.Single(r=>r.Key==value.Name).Meaning,value.Provenance);
+                Add("model-contract","brush-motor","",null,a.Motor.Model.Describe(),a.Package.Evidence);
+            }
             if(a.GeneralIc!=null)
             {
                 foreach(var value in a.GeneralIc.Inputs.Export()) Parameter(value,a.GeneralIc.EffectiveRules.Single(r=>r.Key==value.Name).Meaning);

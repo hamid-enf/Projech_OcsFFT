@@ -10,7 +10,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static void Apply(AssemblyEvaluation e,AssemblyUnknownLayout l,AssemblyComponent p,AssemblyInterval t)
         {
             var a=p.Analog??throw new ArgumentException("Retained analog construction required.");
-            if(a.GeneralIc!=null) AssemblyGeneralIcStamp.Apply(e,l,p,t);
+            if(a.Motor!=null) AssemblyBrushMotorStamp.Apply(e,l,p,t);
+            else if(a.GeneralIc!=null) AssemblyGeneralIcStamp.Apply(e,l,p,t);
             else if(a.LinearPass!=null) AssemblyLinearPassStamp.Apply(e,l,p,t);
             else if(a.Instrumentation!=null) AssemblyInstrumentationStageStamp.Apply(e,l,p,t);
             else if(a.DigitalPot!=null) AssemblyDigitalPotAdapter.Stamp(e,p,t);

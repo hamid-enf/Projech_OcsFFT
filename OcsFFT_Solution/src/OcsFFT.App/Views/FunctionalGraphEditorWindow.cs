@@ -54,6 +54,11 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(scroll,Dock.Right);
             root.Children.Add(scroll);
             Label(controls,"Actual component",_component);
+            Add(controls,"Edit selected actual motor/load/body…",()=>
+            {
+                var editor=new BrushMotorEditorWindow(_session.Current,Id()) {Owner=this};
+                if(editor.ShowDialog()==true) Change(()=>_session.Adopt(editor.Result));
+            });
             Label(controls,"Existing named pin",_pin);
             Label(controls,"Target / initial node",_node);
             Label(controls,"Changed-assumption attribution",_attribution);

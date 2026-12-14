@@ -61,6 +61,11 @@ namespace Enf.OcsFFT.App.Views
                 var captured=variant;
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
+            foreach(var experiment in Enum.GetValues<MotorDriveExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Actual motor / shaft experiment · "+experiment,()=>MotorDriveRecipes.Create(MotorDriveDesign.Educational(captured))));
+            }
             foreach(var kind in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.FunctionalCircuitKind>())
             {
                 var captured=kind;
@@ -151,6 +156,17 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new FunctionalCircuitDesignerWindow {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design actual motor / independent shaft load…",()=>
+            {
+                var editor=new MotorDriveDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual motor / load / fixed-moving body…",()=>
+            {
+                var editor=new BrushMotorEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual motor / shaft / regeneration…",()=>new BrushMotorInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual functional circuit signals / feedback…",()=>new FunctionalCircuitInspectorWindow(RequireRun()) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual general IC pins / events / heat…",()=>new PhysicalGeneralIcWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual signed linear regulator…",()=>new PhysicalLinearPassWindow(RequireRun()) {Owner=this}.ShowDialog());

@@ -134,6 +134,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             Observe(part.Id+" actual driver source/series-R law","V",v-emf-part.SeriesOhms*i,b.Seconds);
                         }
                     }
+                    if(part.Analog?.Motor!=null)
+                    {
+                        var motor=new BrushMotorInterval(run,part.Id,index);
+                        Observe(part.Id+" motor pin reconstruction","A",motor.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" motor electrical work","J",motor.ElectricalClosure,b.Seconds);
+                        Observe(part.Id+" motor mechanical work","J",motor.MechanicalClosure,b.Seconds);
+                        Observe(part.Id+" motor combined field/shaft/thermal work","J",motor.CombinedClosure,b.Seconds);
+                        Observe(part.Id+" motor voltage residual","V",motor.VoltageLawResidual,b.Seconds);
+                        Observe(part.Id+" motor shaft torque residual","N*m",motor.TorqueLawResidual,b.Seconds);
+                        Observe(part.Id+" motor thermal residual","J",motor.ThermalResidual,b.Seconds);
+                    }
                     if(part.Analog?.GeneralIc!=null)
                     {
                         var ic=new GeneralIcInterval(run,part.Id,index);

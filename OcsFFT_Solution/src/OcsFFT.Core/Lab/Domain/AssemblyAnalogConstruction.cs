@@ -21,7 +21,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         DigitalPotentiometer,
         ThreeStageInstrumentationAmplifier,
         LinearPassRegulator,
-        GeneralPurposeIc
+        GeneralPurposeIc,
+        BrushMotor
     }
     public sealed class AssemblyAnalogPin
     {
@@ -106,14 +107,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IncandescentLampModel Lamp { get; }
         public LampPackage LampBody { get; }
         public OperationalAmplifierModel Amplifier { get; }
+        public BrushMotorConstruction Motor { get; }
         public AssemblyAnalogEnvelope Package { get; }
         public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
             SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
-            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null)
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null,BrushMotorConstruction motor=null)
         {
             if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
-            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0);
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0)+(motor!=null?1:0);
             if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
+            Motor=motor;
             GeneralIc=generalIc;
             LinearPass=linearPass;
             DigitalPot=digitalPot;
@@ -128,6 +131,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Lamp=lamp;
             LampBody=lampBody;
             Amplifier=amplifier;
+            if(motor!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.BrushMotor);
+                motor.RequireEnvelope(package);
+            }
             if(generalIc!=null)
             {
                 RequireFamily(AssemblyAnalogFamily.GeneralPurposeIc);
@@ -291,6 +299,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static AssemblyAnalogConstruction Educational(AssemblyAnalogFamily family)
         {
+            if(family==AssemblyAnalogFamily.BrushMotor) return BrushMotorConstruction.Educational().Analog();
             if(family==AssemblyAnalogFamily.GeneralPurposeIc) return Enf.OcsFFT.Core.Lab.Analysis.GeneralIcRecipes.Construction(Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction.TimerLatch);
             if(family==AssemblyAnalogFamily.LinearPassRegulator) return Enf.OcsFFT.Core.Lab.Analysis.LinearPassRecipes.Construction(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Positive,true);
             var evidence=new Provenance(SourceKind.UserDefined,"Explicit educational analog assembly body and model assumptions; not manufacturer CAD, ordering code or calibrated limits");

@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     int winding=int.Parse(pin.Id.Substring(1,1),System.Globalization.CultureInfo.InvariantCulture)-1;
                     meaning="Winding "+(winding+1)+(pin.Id.EndsWith("D",StringComparison.Ordinal)?" declared dot endpoint":" declared end endpoint")+"; dot sign "+a.Transformer.Dot(winding);
                 }
+                if(a.Motor!=null) meaning="Fixed "+pin.Id+" armature terminal; rotating shaft is a separate mechanical state, not an electrical pin or forced-speed command";
                 if(a.Potentiometer!=null) meaning=pin.Id=="W"?"External wiper through separate finite contact resistance":"External resistive track end; no automatic wiper strap";
                 if(a.Lamp!=null) meaning=pin.Id=="P"?"Attached base centre-contact lead":"Attached metal-shell return lead; polarity not an incandescent rectification law";
                 if(a.DigitalPot!=null) meaning=pin.Id=="CS"||pin.Id=="SCLK"||pin.Id=="SDI"?"Actual external logic node; sampled threshold with no input-clamp/back-power model":"Independent IC analog or power terminal; supply domain enforced";

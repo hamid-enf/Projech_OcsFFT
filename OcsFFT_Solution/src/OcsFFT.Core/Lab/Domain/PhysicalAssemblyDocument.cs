@@ -189,7 +189,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(part.Pose.X-part.Span<-.5||part.Pose.X+part.Span>.5||part.Pose.Y-part.Span<-.5||part.Pose.Y+part.Span>.5||Math.Abs(part.Pose.Z)+part.Span>.5) throw new ArgumentException("Placed assembly must fit inside the supported one-metre physical view domain.");
             }
             if(n.Any(node=>node.Id!="0"&&!c.Any(part=>part.Terminals.Values.Contains(node.Id)))) throw new ArgumentException("Unused declared nodes are refused, not silently shunted to reference.");
-            if(c.Any(part=>part.Coupled?.Fuse!=null)&&c.Any(part=>part.Primitive==AssemblyPrimitive.Inductor||part.Instrumented?.Buck!=null||part.Coupled?.Relay!=null||part.Analog?.Transformer!=null||part.Infrastructure?.Branches.Any(b=>b.Kind==InfrastructureBranchKind.Inductance)==true))
+            if(c.Any(part=>part.Coupled?.Fuse!=null)&&c.Any(part=>part.Primitive==AssemblyPrimitive.Inductor||part.Instrumented?.Buck!=null||part.Coupled?.Relay!=null||part.Analog?.Transformer!=null||part.Analog?.Motor!=null||part.Infrastructure?.Branches.Any(b=>b.Kind==InfrastructureBranchKind.Inductance)==true))
                 throw new ArgumentException("Fuse assemblies conservatively refuse any inductive construction: no arc/inductive-clearing law is available, including unproven isolated subcircuits.");
             Id=id;
             Step=step;

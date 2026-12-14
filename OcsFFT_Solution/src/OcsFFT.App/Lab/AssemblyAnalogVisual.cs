@@ -15,7 +15,8 @@ namespace Enf.OcsFFT.App.Lab
             var a=part.Analog;
             if(a==null) throw new ArgumentException("Analog physical construction required.");
             var group=new Model3DGroup();
-            if(a.GeneralIc!=null) group.Children.Add(GeneralIcVisual.Create(part,run,sample,cutaway));
+            if(a.Motor!=null) group.Children.Add(BrushMotorVisual.Create(part,run,sample,cutaway));
+            else if(a.GeneralIc!=null) group.Children.Add(GeneralIcVisual.Create(part,run,sample,cutaway));
             else if(a.LinearPass!=null) group.Children.Add(LinearPassIcVisual.Create(part,run,sample,cutaway));
             else if(a.Instrumentation!=null) group.Children.Add(InstrumentationStageVisual.Create(part,run,sample,cutaway));
             else if(a.Semiconductor!=null) Device(group,a.Semiconductor.Package);
@@ -40,7 +41,7 @@ namespace Enf.OcsFFT.App.Lab
             var silver=Material(173,184,193);
             foreach(var pin in a.Package.Pins)
             {
-                if(a.Semiconductor==null) Rod(group,Point(pin.Anchor),Point(pin.End),pin.Radius,silver);
+                if(a.Semiconductor==null&&a.Motor==null) Rod(group,Point(pin.Anchor),Point(pin.End),pin.Radius,silver);
                 var color=pin.Id=="V+"||pin.Id=="P"?Material(197,70,57):pin.Id=="V-"||pin.Id=="N"?Material(51,66,83):Material(201,174,86);
                 Box(group,pin.End.X,pin.End.Y,pin.End.Z,pin.Radius*2.6,pin.Radius*2.6,pin.Radius*2.6,color);
             }

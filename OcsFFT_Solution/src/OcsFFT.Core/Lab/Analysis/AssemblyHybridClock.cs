@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             foreach(var component in layout.Document.Components)
             {
+                if(component.Analog?.Motor!=null) step=Math.Min(step,component.Analog.Motor.Model.V("maximumStep"));
                 if(component.Infrastructure!=null) step=component.Infrastructure.MaximumStep(step);
                 if(component.Coupled?.RelayContacts!=null) step=Math.Min(step,component.Coupled.RelayContacts.Value("maximumStep"));
             }
