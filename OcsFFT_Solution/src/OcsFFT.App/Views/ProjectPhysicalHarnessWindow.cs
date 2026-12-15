@@ -14,6 +14,8 @@ namespace Enf.OcsFFT.App.Views
 {
     internal sealed class ProjectPhysicalHarnessWindow : Window
     {
+        private readonly FriendlyTerminalPanel _friendly = new FriendlyTerminalPanel();
+        private bool _applyingFriendly;
         private LabProject _project;
         private readonly ProjectPhysicalEditSession _session;
         private readonly TextBox _assignments=Editor();
@@ -48,9 +50,10 @@ namespace Enf.OcsFFT.App.Views
             var root=new DockPanel {Margin=new Thickness(8)};
             Content=root;
             var bar=new StackPanel {Orientation=Orientation.Horizontal};
-            Button(bar,"Undo",()=>Restore(_session.Undo()));
-            Button(bar,"Redo",()=>Restore(_session.Redo()));
+            Button(bar,"Undo",()=> { if (_friendly.ConfirmDiscard(this)) Restore(_session.Undo()); });
+            Button(bar,"Redo",()=> { if (_friendly.ConfirmDiscard(this)) Restore(_session.Redo()); });
             Button(bar,"Adopt staged document",()=> {
+                if (!_friendly.ConfirmDiscard(this)) return;
                 ResultProject=_session.Snapshot();
                 DialogResult=true;
             });
@@ -64,7 +67,13 @@ namespace Enf.OcsFFT.App.Views
             grid.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(355)});
             root.Children.Add(grid);
             var tabs=new TabControl();
-            tabs.Items.Add(new TabItem {Header="Explicit actual-pin assignments",Content=_assignments});
+            tabs.Items.Add(new TabItem {Header="Choose terminals / nets",Content=_friendly});
+            tabs.Items.Add(new TabItem {Header="Advanced actual-pin assignments",Content=_assignments});
+            _friendly.StageRequested += (label, edit) => {
+                _applyingFriendly = true;
+                try { Stage(label, edit); }
+                finally { _applyingFriendly = false; }
+            };
             tabs.Items.Add(new TabItem {Header="Topology / operation preview",Content=_review});
             tabs.Items.Add(new TabItem {Header="Selected group / split pins",Content=_group});
             grid.Children.Add(tabs);
@@ -110,6 +119,7 @@ namespace Enf.OcsFFT.App.Views
             Button(settings,"Export actual net/pin inventory…",()=>Save("main-topology.csv",ProjectPhysicalTopology.Inspect(_project).Csv()));
             Button(settings,"Export authored route geometry…",()=>Save("main-route-geometry.csv",ProjectPhysicalTopology.Inspect(_project).RoutesCsv()));
             _assignments.Text=ProjectPhysicalHarness.Export(_project);
+            _friendly.Load(_project);
             RefreshComponents();
             Review();
         }
@@ -145,6 +155,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void Stage(string label,Func<LabProject,LabProject> edit)
         {
+            if (!_applyingFriendly && !_friendly.ConfirmDiscard(this)) return;
             _session.Apply(label,edit);
             Restore(_session.Snapshot());
             _status.Text=label+" staged as one complete undoable document. Nothing is adopted until you explicitly choose Adopt.";
@@ -152,6 +163,7 @@ namespace Enf.OcsFFT.App.Views
         private void Restore(LabProject project)
         {
             _project=project;
+            _friendly.Load(_project);
             RefreshComponents();
             Review();
         }

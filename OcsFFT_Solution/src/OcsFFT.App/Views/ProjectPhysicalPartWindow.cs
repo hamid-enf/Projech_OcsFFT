@@ -14,6 +14,10 @@ namespace Enf.OcsFFT.App.Views
 {
     internal sealed class ProjectPhysicalPartWindow : Window
     {
+        private readonly RetainedParameterPanel _parameters = new RetainedParameterPanel();
+        private string _parameterRecord = "";
+        private ProjectPhysicalCatalogEntry _shownEntry;
+        private bool _restoringSelection;
         private readonly ProjectPhysicalCatalog _catalog=new ProjectPhysicalCatalog();
         private readonly DataGrid _entries=new DataGrid {AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,SelectionMode=DataGridSelectionMode.Single};
         private readonly TextBox _search=new TextBox {Margin=new Thickness(5),MinWidth=200};
@@ -88,13 +92,35 @@ namespace Enf.OcsFFT.App.Views
             split.Children.Add(library);
             var tabs=new TabControl {Margin=new Thickness(4)};
             tabs.Items.Add(new TabItem {Header="Physical preview",Content=_preview});
-            tabs.Items.Add(new TabItem {Header="Complete electrical / package / boundary record",Content=_record});
+            tabs.Items.Add(new TabItem {Header="Optional parameters",Content=_parameters});
+            tabs.Items.Add(new TabItem {Header="Advanced complete record",Content=_record});
+            _parameters.Applied += construction => {
+                if (_record.Text != _parameterRecord)
+                    throw new ArgumentException("The advanced record changed after these fields were loaded. Reload its fields before applying parameters.");
+                _record.Text = PhysicalAssemblyJson.WriteComponentConstruction(construction);
+                _parameterRecord = _record.Text;
+            };
+            Button(actions,"Reload parameters from advanced record",()=> {
+                if (!_parameters.ConfirmDiscard(this)) return;
+                var current = ReadStaged(false);
+                _parameters.Load(current.Construction());
+                _parameterRecord = _record.Text;
+            });
             Grid.SetColumn(tabs,1);
             split.Children.Add(tabs);
             _entries.ItemsSource=AnalogEntries("");
             _search.TextChanged+=(s,e)=>_entries.ItemsSource=AnalogEntries(_search.Text);
             _entries.SelectionChanged+=(s,e)=>Guard(()=> {
-                if(_entries.SelectedItem is ProjectPhysicalCatalogEntry entry) ShowPart(entry.Create(),entry.Description);
+                if (_restoringSelection || _entries.SelectedItem is not ProjectPhysicalCatalogEntry entry) return;
+                if (!_parameters.ConfirmDiscard(this))
+                {
+                    _restoringSelection = true;
+                    try { _entries.SelectedItem = _shownEntry; }
+                    finally { _restoringSelection = false; }
+                    return;
+                }
+                ShowPart(entry.Create(),entry.Description);
+                _shownEntry = entry;
             });
             if(existing!=null) ShowPart(existing,"Existing retained main-project construction. External pin inventory must remain compatible with its real main-graph wiring.");
             else _entries.SelectedIndex=0;
@@ -109,11 +135,15 @@ namespace Enf.OcsFFT.App.Views
             _catalogId.Text=part.CatalogId;
             _name.Text=part.Name;
             _record.Text=PhysicalAssemblyJson.WriteComponentConstruction(part.Construction());
+            _parameters.Load(part.Construction());
+            _parameterRecord = _record.Text;
             _notice.Text=description+" No nominal primary/source placeholder is placed in ValueMap. Every pin will be a real main-graph terminal.";
             Preview();
         }
-        private ProjectPhysicalPart ReadStaged()
+        private ProjectPhysicalPart ReadStaged(bool requireApplied = true)
         {
+            if (requireApplied && _parameters.HasPendingChanges)
+                throw new ArgumentException("Apply or reset the optional parameter entries before preview, export or placement.");
             var construction=PhysicalAssemblyJson.ReadComponentConstruction(_record.Text);
             if(!CircuitLabScope.Includes(construction.Analog))
                 throw new ArgumentException(CircuitLabScope.DeferredReason);
@@ -140,6 +170,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var dialog=new Microsoft.Win32.OpenFileDialog {Filter="Retained physical part JSON (*.json)|*.json"};
             if(dialog.ShowDialog(this)!=true) return;
+            if (!_parameters.ConfirmDiscard(this)) return;
             if(new FileInfo(dialog.FileName).Length>8388608) throw new ArgumentException("Physical part file exceeds byte budget.");
             var record=ProjectPhysicalJson.Read(File.ReadAllText(dialog.FileName));
             if(record.parts.Count!=1) throw new ArgumentException("Import exactly one data-defined law/package record; this is not a graph-import operation.");
