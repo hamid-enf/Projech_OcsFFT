@@ -94,6 +94,15 @@ namespace Enf.OcsFFT.App.Views
             };
             Refresh(null);
         }
+        internal void SelectIdentity(string identity)
+        {
+            var entry=_shelf.Find(identity);
+            if(entry==null) return;
+            _query.Text="";
+            _family.SelectedItem=entry.Definition.Family;
+            Refresh(identity);
+        }
+
         private static void AddAction(Panel panel,string label,Action action)
         {
             var button=new Button {Content=label,Margin=new Thickness(4)};

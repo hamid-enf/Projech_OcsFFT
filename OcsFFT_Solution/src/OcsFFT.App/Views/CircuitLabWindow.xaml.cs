@@ -1180,19 +1180,17 @@ namespace Enf.OcsFFT.App.Views
             string query = (filter ?? "").Trim();
             PaletteCombo.Items.Clear();
             int select = -1;
-            var passiveFamilies=new HashSet<ElementKind>();
-            var diodeFamilies=new HashSet<bool>();
 
             for (int i = 0; i < PartLibrary.All.Length; i++)
             {
                 PartTemplate template = PartLibrary.All[i];
                 bool matches = query.Length == 0
                     || template.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || template.TechnologyName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || template.Footprint.PackageId.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                     || template.Definition.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                     || template.Category.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!matches) continue;
-                if(!template.IsSource&&!template.IsDiode&&!passiveFamilies.Add(template.Kind)) continue;
-                if(template.IsDiode&&!diodeFamilies.Add(template.Definition.Value.StartsWith("led.",StringComparison.Ordinal))) continue;
                 PaletteCombo.Items.Add(template);
                 if (string.Equals(template.Definition.Value, keep, StringComparison.Ordinal))
                     select = PaletteCombo.Items.Count - 1;
@@ -1201,7 +1199,7 @@ namespace Enf.OcsFFT.App.Views
             if (select < 0 && PaletteCombo.Items.Count > 0) select = 0;
             PaletteCombo.SelectedIndex = select;
             if (PaletteCountLine != null)
-                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching family/source entries · "
+                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching templates · "
                     + PartLibrary.All.Length + " supported templates";
             if (PlacePartButton != null)
                 PlacePartButton.IsEnabled = PaletteCombo.SelectedItem != null;
@@ -1225,8 +1223,23 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
-            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition=null;
-            if(!template.IsSource)
+            ConfigureAndPlaceTemplate(template, null, true);
+        }
+
+        private void OnBrowseSupportedLibrary(object sender, RoutedEventArgs e)
+        {
+            LabLogOperation();
+            var browser = new SupportedLibraryWindow(_discreteSourceShelf,
+                PaletteCombo?.SelectedItem as PartTemplate) { Owner = this };
+            if (browser.ShowDialog() != true || browser.SelectedTemplate == null) return;
+            ConfigureAndPlaceTemplate(browser.SelectedTemplate, browser.SelectedSourceDefinition, false);
+        }
+
+        private void ConfigureAndPlaceTemplate(PartTemplate template,
+            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition, bool chooseTechnology)
+        {
+            if (template == null) return;
+            if(chooseTechnology&&!template.IsSource&&sourceDefinition==null)
             {
                 var picker=new DiscretePartPickerWindow(template,_discreteSourceShelf) {Owner=this};
                 picker.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");

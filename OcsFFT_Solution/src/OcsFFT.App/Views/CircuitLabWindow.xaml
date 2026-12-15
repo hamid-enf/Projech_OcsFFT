@@ -219,38 +219,44 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
-                            <Button Content="Place physical part on MAIN graph…" Click="OnPlaceProjectPhysical" Margin="0,4,0,0" />
-                            <Button Content="Edit selected MAIN physical part…" Click="OnEditProjectPhysical" Margin="0,4,0,0" />
-                            <Button Content="Analyze MAIN physical graph…" Click="OnAnalyzeProjectPhysical" Margin="0,4,0,0" />
-                            <Button Content="Export MAIN physical accepted runtime…" Click="OnExportProjectPhysicalRuntime" Margin="0,4,0,0" />
-                            <Button Content="Review MAIN physical runtime KCL / work" Click="OnReviewProjectPhysicalRuntime" Margin="0,4,0,0" />
-                        <Button Content="Operate MAIN physical part" Click="OnOperateProjectPhysical" Margin="3" Padding="5"/>
-                        <Button Content="Wire / group MAIN physical parts" Click="OnHarnessProjectPhysical" Margin="3" Padding="5"/>
-                            <Button Content="Import complete physical network into MAIN project…" Click="OnImportProjectPhysical" Margin="0,4,0,0" />
-                            <Button Content="Wire physical components into an editable assembly…" Click="OnOpenPhysicalAssembly" Margin="0,4,0,0" />
-                            <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />
-                            <Button Content="Relay / thyristor / optocoupler / fuse operating workbenches…" Click="OnOpenCoupledFamilyWorkbench" Margin="0,4,0,0" />
-                            <Button Content="General op-amp / closed feedback workbench…" Click="OnOpenOperationalAmplifier" Margin="0,4,0,0" />
-                            <Button Content="Digital potentiometer IC / SPI workbench…" Click="OnOpenDigitalPotentiometer" Margin="0,4,0,0" />
-                            <Button Content="Incandescent lamp / electrothermal workbench…" Click="OnOpenIncandescentLamp" Margin="0,4,0,0" />
-                            <Button Content="BJT / MOSFET / IGBT connected workbench…" Click="OnOpenDeviceWorkbench" Margin="0,4,0,0" />
-                            <Button Content="Switch mechanics / connected RC-RL workbench…" Click="OnOpenSwitchWorkbench" Margin="0,4,0,0" />
-                            <Button Content="Expanded families / datasheet catalog…" Click="OnOpenExpandedComponentLibrary" Margin="0,4,0,0" />
-                            <Button Content="Inspect library model / evidence boundaries…" Click="OnInspectPartLibraryEvidence" Margin="0,4,0,0" />
-                            <Button Content="Exact part-number references / pin maps…" Click="OnPartNumberReferences" Margin="0,4,0,5" />
-                            <TextBlock Text="Reference CAD entries are separate from supported solver parts; exact ordering codes do not imply a verified electrical model." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
-                            <TextBlock Text="Only parts connected to an implemented solver model appear here."
-                                       Style="{StaticResource LabHint}" Margin="0,0,0,7" />
+                            <TextBlock Text="1 · Find a supported model, 2 · Configure, 3 · Place on this graph."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <TextBox x:Name="PaletteSearchBox" Margin="0,0,0,7"
                                      ToolTip="Search by part name, category or definition id"
                                      TextChanged="OnPaletteSearchChanged" />
-                            <ComboBox x:Name="PaletteCombo" DisplayMemberPath="LibraryName"
+                            <ComboBox x:Name="PaletteCombo" DisplayMemberPath="TechnologyName"
                                       Margin="0,0,0,4" />
                             <TextBlock x:Name="PaletteCountLine" Style="{StaticResource LabHint}"
                                        Margin="0,0,0,8" />
-                            <Button x:Name="PlacePartButton" Content="Configure and place…"
+                            <Button x:Name="PlacePartButton" Content="Configure selected model and place…"
                                     MinHeight="32" Click="OnPlacePart" />
-                            <Button Content="Placed source identities / audit" Margin="0,4,0,4" Click="OnDiscreteSourceAudit" />
+                            <Button Content="Browse all supported models and exact identities…" Click="OnBrowseSupportedLibrary" Margin="0,6,0,0" />
+                            <Button Content="Place physical construction on MAIN graph…" Click="OnPlaceProjectPhysical" Margin="0,6,0,0" />
+                            <TextBlock Text="Generic templates are not manufacturer-qualified parts. Exact identities require a reviewed source entry; reference-only records never become solver models automatically."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6,0,6" />
+                            <Expander Header="Advanced workbenches, references and evidence" IsExpanded="False">
+                                <StackPanel>
+                                    <Button Content="Edit selected MAIN physical part…" Click="OnEditProjectPhysical" Margin="0,4,0,0" />
+                                    <Button Content="Analyze MAIN physical graph…" Click="OnAnalyzeProjectPhysical" Margin="0,4,0,0" />
+                                    <Button Content="Export MAIN physical accepted runtime…" Click="OnExportProjectPhysicalRuntime" Margin="0,4,0,0" />
+                                    <Button Content="Review MAIN physical runtime KCL / work" Click="OnReviewProjectPhysicalRuntime" Margin="0,4,0,0" />
+                                    <Button Content="Operate MAIN physical part" Click="OnOperateProjectPhysical" Margin="3" Padding="5"/>
+                                    <Button Content="Wire / group MAIN physical parts" Click="OnHarnessProjectPhysical" Margin="3" Padding="5"/>
+                                    <Button Content="Import complete physical network into MAIN project…" Click="OnImportProjectPhysical" Margin="0,4,0,0" />
+                                    <Button Content="Wire physical components into an editable assembly…" Click="OnOpenPhysicalAssembly" Margin="0,4,0,0" />
+                                    <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />
+                                    <Button Content="Relay / thyristor / optocoupler / fuse operating workbenches…" Click="OnOpenCoupledFamilyWorkbench" Margin="0,4,0,0" />
+                                    <Button Content="General op-amp / closed feedback workbench…" Click="OnOpenOperationalAmplifier" Margin="0,4,0,0" />
+                                    <Button Content="Digital potentiometer IC / SPI workbench…" Click="OnOpenDigitalPotentiometer" Margin="0,4,0,0" />
+                                    <Button Content="Incandescent lamp / electrothermal workbench…" Click="OnOpenIncandescentLamp" Margin="0,4,0,0" />
+                                    <Button Content="BJT / MOSFET / IGBT connected workbench…" Click="OnOpenDeviceWorkbench" Margin="0,4,0,0" />
+                                    <Button Content="Switch mechanics / connected RC-RL workbench…" Click="OnOpenSwitchWorkbench" Margin="0,4,0,0" />
+                                    <Button Content="Expanded families / datasheet catalog…" Click="OnOpenExpandedComponentLibrary" Margin="0,4,0,0" />
+                                    <Button Content="Inspect library model / evidence boundaries…" Click="OnInspectPartLibraryEvidence" Margin="0,4,0,0" />
+                                    <Button Content="Exact part-number references / pin maps…" Click="OnPartNumberReferences" Margin="0,4,0,5" />
+                                    <Button Content="Placed source identities / audit" Margin="0,4,0,4" Click="OnDiscreteSourceAudit" />
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Border>
 

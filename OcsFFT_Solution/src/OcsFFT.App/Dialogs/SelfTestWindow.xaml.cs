@@ -34,6 +34,10 @@ namespace Enf.OcsFFT.App.Dialogs
         // dispatcher (and growing the TextBox per line) made the runner
         // itself a cost of the suite. Lines queue here; a 120 ms timer
         // flushes them in ONE append.
+        // Stopwatch timestamps are monotonic; a clock adjustment must not imply a stalled run.
+        private readonly System.Diagnostics.Stopwatch _runClock = new System.Diagnostics.Stopwatch();
+        private long _lastActivityTicks;
+        private string _activeOperation = "Waiting for first runner message";
         private readonly Queue<string> _pending = new Queue<string>();
         private readonly object _pendingGate = new object();
         private DispatcherTimer _flushTimer;
@@ -161,6 +165,12 @@ namespace Enf.OcsFFT.App.Dialogs
                 : "Running section '" + filter + "'…";
             Output.Clear();
             lock (_pendingGate) { _pending.Clear(); }
+            _runClock.Restart();
+            lock (_pendingGate)
+            {
+                _lastActivityTicks = 0;
+                _activeOperation = "Waiting for first runner message";
+            }
             _flushTimer.Start();
             _running = true;
 
@@ -175,7 +185,15 @@ namespace Enf.OcsFFT.App.Dialogs
                 {
                     result = SelfTestHost.RunAll(delegate(string line)
                     {
-                        lock (_pendingGate) { _pending.Enqueue(line); }
+                        lock (_pendingGate)
+                        {
+                            _pending.Enqueue(line);
+                            _lastActivityTicks = _runClock.ElapsedTicks;
+                            string operation = line?.TrimStart();
+                            if (operation != null && (operation.StartsWith("[RUN]", StringComparison.Ordinal)
+                                || operation.StartsWith("[WORK]", StringComparison.Ordinal)))
+                                _activeOperation = operation;
+                        }
                     }, filter);
                 }
                 catch (Exception ex)
@@ -190,6 +208,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _running = false;
+                    _runClock.Stop();
                     FlushPending();
                     RunButton.IsEnabled = true;
                     if (final == null)
@@ -221,6 +240,21 @@ namespace Enf.OcsFFT.App.Dialogs
         private void OnFlushTimer(object sender, EventArgs e)
         {
             FlushPending();
+            if (_running)
+            {
+                string operation;
+                long lastActivity;
+                lock (_pendingGate)
+                {
+                    operation = _activeOperation;
+                    lastActivity = _lastActivityTicks;
+                }
+                double quietSeconds = Math.Max(0, (_runClock.ElapsedTicks - lastActivity)
+                    / (double)System.Diagnostics.Stopwatch.Frequency);
+                SummaryText.Text = "Running · elapsed " + _runClock.Elapsed.ToString(@"hh\:mm\:ss")
+                    + " · last log " + quietSeconds.ToString("F0") + " s ago · " + operation
+                    + " · elapsed time is not solver progress";
+            }
             lock (_pendingGate)
             {
                 if (!_running && _pending.Count == 0) _flushTimer.Stop();

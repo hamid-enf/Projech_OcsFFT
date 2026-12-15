@@ -23,7 +23,9 @@ namespace Enf.OcsFFT.App.Views
         private DiscretePartCard _card;
         public DiscretePartDetailsView()
         {
-            var root=new DockPanel {Margin=new Thickness(8)};
+            Background=Surface;
+            Foreground=ForegroundText;
+            var root=new DockPanel {Margin=new Thickness(8),Background=Surface};
             var search=new StackPanel();
             search.Children.Add(new TextBlock {Text="مشخصات قطعه",FontSize=15,FontWeight=FontWeights.Bold,Foreground=ForegroundText,FlowDirection=FlowDirection.RightToLeft});
             search.Children.Add(_filter);

@@ -849,6 +849,16 @@ namespace Enf.OcsFFT.Core
         // ------------------------------------------------------------------
         // Assert helpers (same semantics as the former console Program)
         // ------------------------------------------------------------------
+        /// <summary>
+        /// Reports an operation boundary without changing pass/fail/skip accounting.
+        /// START without END localizes an exception or a still-running operation;
+        /// it is deliberately not a percentage or a promise of forward solver progress.
+        /// </summary>
+        internal static void Operation(string message)
+        {
+            _log?.Invoke("[WORK] " + message);
+        }
+
         public static void Check(bool condition, string name, string detail = null)
         {
             if (condition)

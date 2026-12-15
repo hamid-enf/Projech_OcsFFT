@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core
         {
             foreach(var kind in Enum.GetValues<FunctionalCircuitKind>())
             {
+                SelfTestHost.Operation("START functional construction " + kind);
                 var design=FunctionalCircuitDesign.Educational(kind);
                 string json=FunctionalCircuitJson.Write(design);
                 SelfTestHost.Check(FunctionalCircuitJson.Write(FunctionalCircuitJson.Read(json))==json,"complete independent functional assumptions preserve exact attributed interchange");
@@ -23,6 +24,7 @@ namespace Enf.OcsFFT.Core
                 foreach(var part in graph.Components.Where(p=>p.Analog!=null))
                     SelfTestHost.Check(part.PinIds.All(pin=>part.Analog.Package.Pins.Count(p=>p.Id==pin)==1),"independent body exposes the complete exact electrical named terminal inventory");
                 EditUndo(graph);
+                SelfTestHost.Operation("END functional construction " + kind);
             }
             var signal=FunctionalCircuitDesign.Educational(FunctionalCircuitKind.AudioAcCoupled);
             SelfTestHost.Check(signal.Supply==8,"audio starts with real supply margin above the independent amplifier minimum, not a nominal rail that collapses out of support under load");
@@ -64,7 +66,13 @@ namespace Enf.OcsFFT.Core
             foreach(var kind in Enum.GetValues<FunctionalCircuitKind>())
             {
                 var design=FunctionalCircuitDesign.Educational(kind);
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                SelfTestHost.Operation("START functional solve " + kind
+                    + " duration_s=" + design.Duration.ToString("R",System.Globalization.CultureInfo.InvariantCulture));
                 var run=PhysicalAssemblyRun.Solve(FunctionalCircuitRecipes.Create(design));
+                SelfTestHost.Operation("END functional solve " + kind + " elapsed_ms=" + clock.ElapsedMilliseconds
+                    + " samples=" + run.Samples.Count + " complete=" + run.IsComplete);
+                SelfTestHost.Operation("START functional receipt/support/signal review " + kind);
                 SelfTestHost.Check(run.IsComplete,"owner-run functional construction must complete before full-run evidence acceptance");
                 var receipts=new FunctionalCircuitReceipts(run,0,run.Samples.Count-1);
                 SelfTestHost.Check(receipts.MaximumNodeResidual<1e-7,"actual installed multiunit circuit closes common-node KCL");
@@ -77,13 +85,16 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(output.Rms>=output.AcRms&&output.Maximum>=output.Minimum,"accepted right-held finite-window signal RMS and extrema remain ordered");
                 var pulses=new FunctionalPulseReview(run,"output","0",0,run.Samples.Count-1,design.Supply*.3,design.Supply*.7,false);
                 SelfTestHost.Check(Math.Abs(pulses.HighSeconds+pulses.LowSeconds-design.Duration)<1e-12,"explicit threshold state dwell partitions the actual retained window");
+                SelfTestHost.Operation("START functional sampled decision review " + kind);
                 foreach(var unit in run.Document.Components.Where(p=>p.Analog?.GeneralIc?.Function==GeneralIcFunction.TimerLatch||p.Analog?.GeneralIc?.Function==GeneralIcFunction.OpenDrainComparator))
                     SelfTestHost.Check(new GeneralIcAnalogDecisionReview(run,unit.Id).MismatchCount==0,"real RC/positive feedback/window wiring obeys actual pin-based sampled decision contracts");
                 if(kind==FunctionalCircuitKind.AdcDacLoop)
                 {
+                    SelfTestHost.Operation("START functional conversion link review " + kind);
                     var link=new FunctionalConversionLinkReview(run,"adc","dac");
                     SelfTestHost.Check(link.Captures>0&&link.InputMismatchCount==0&&link.CaptureMismatchCount==0,"actual loaded ADC bit voltages, sampled DAC inputs and LOADN captures agree independently");
                 }
+                SelfTestHost.Operation("END functional reviews " + kind + " elapsed_ms=" + clock.ElapsedMilliseconds);
             }
         }
         private static void Reject(Action action)
