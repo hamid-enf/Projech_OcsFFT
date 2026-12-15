@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core
             InputIsolation();
             ExportIsolation();
             Reorder();
-            Evidence();
+            EvidenceRetention();
             FamilyBoundary();
             NullProducer();
         }
@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.Core
                 Check(next.ModelInputs.Select(x=>x.Typ).SequenceEqual(p.ModelInputs.Select(x=>x.Typ)),"reorder cannot exchange independent coefficient values");
             }
         }
-        private static void Evidence()
+        private static void EvidenceRetention()
         {
             var p=Experiment(CoupledDeviceFamily.Fuse);
             var values=p.ModelInputs.ToArray();

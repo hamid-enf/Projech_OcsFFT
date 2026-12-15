@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Analysis;
 using static Enf.OcsFFT.Core.FunctionalEditFixture;
 
 namespace Enf.OcsFFT.Core

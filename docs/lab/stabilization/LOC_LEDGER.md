@@ -389,3 +389,12 @@ Independent base `29e01a927501ba853b29e7a90d6c5209632ae65e`. Normalized whitespa
 | **S14 total** | **3009** | **9** |
 
 Original-base recomputed cumulative **24271 additions / 204 removals** against `515363f9987a0bd87b98dd7ffd80875a560e75f8`. No prior-batch sum used. Twenty-two suites registered and NotRun. Grammar inspection only, no compiler binding or evaluation. Source-created test fixtures are unexecuted specifications, not simulation results.
+
+## Reported compile-error hotfix (2026-12-06)
+
+Parent `242db070651814f0e8f6384ede2e9c6d9b5abcae`. Narrow correction requested by owner build log, not another >=3000-line batch. Useful source delta **3 additions / 2 removals** (two local method-name references and one namespace import); documentation excluded. No compile/test execution by agent; two-file grammar zero errors, whitespace clean. Build success remains unverified.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| SelfTest/CoupledModelInventoryBoundaryTests.cs | 2 | 2 |
+| SelfTest/AssemblyDriveBoundaryTests.cs | 1 | 0 |
