@@ -49,11 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double? RetainedHarmonicRatio { get; }
         public FunctionalSignalReview(PhysicalAssemblyRun run,string positive,string negative,double start,double end,double fundamental,int harmonicCount=8)
         {
-            if(run==null||run.Samples.Count<2) throw new ArgumentException("Actual accepted trajectory required.");
-            if(!run.Document.Nodes.Any(n=>n.Id==positive)||!run.Document.Nodes.Any(n=>n.Id==negative))
-                throw new ArgumentException("Explicit existing differential nodes required.");
-            if(!double.IsFinite(start)||!double.IsFinite(end)||start<0||end<=start||end>run.Samples.Last().Seconds)
-                throw new ArgumentException("Finite nonempty retained signal window required.");
+            FunctionalReviewWindow.Signal(run,positive,negative,start,end);
             if(!double.IsFinite(fundamental)||fundamental<0||fundamental>1e8||harmonicCount<1||harmonicCount>32)
                 throw new ArgumentException("Explicit bounded analysis frequency and harmonic inventory required.");
             PositiveNode=positive;
@@ -62,7 +58,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             End=end;
             var points=new List<FunctionalSignalPoint>();
             var harmonics=new Complex[harmonicCount];
-            double integral=0,square=0,minimum=double.PositiveInfinity,maximum=double.NegativeInfinity,slew=0;
+            double integral=0,minimum=double.PositiveInfinity,maximum=double.NegativeInfinity,slew=0;
+            double origin=0;
+            bool hasOrigin=false;
             double V(PhysicalAssemblySnapshot sample) => sample.NodeVolts[positive]-sample.NodeVolts[negative];
             for(int index=1;index<run.Samples.Count;index++)
             {
@@ -71,26 +69,41 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 double a=Math.Max(start,prior.Seconds),b=Math.Min(end,now.Seconds);
                 if(b<=a) continue;
                 double dt=b-a,value=V(now);
-                integral+=dt*value;
-                square+=dt*value*value;
+                if(!hasOrigin)
+                {
+                    origin=value;
+                    hasOrigin=true;
+                }
+                integral+=dt*(value-origin);
                 minimum=Math.Min(minimum,value);
                 maximum=Math.Max(maximum,value);
                 slew=Math.Max(slew,Math.Abs((value-V(prior))/(now.Seconds-prior.Seconds)));
                 if(points.Count==0) points.Add(new FunctionalSignalPoint(a,value));
                 points.Add(new FunctionalSignalPoint(b,value));
+            }
+            if(points.Count<2) throw new ArgumentException("No represented interval in selected signal window.");
+            double span=end-start;
+            double meanOffset=integral/span;
+            Mean=origin+meanOffset;
+            double centeredSquare=0;
+            for(int index=1;index<run.Samples.Count;index++)
+            {
+                var prior=run.Samples[index-1];
+                var now=run.Samples[index];
+                double a=Math.Max(start,prior.Seconds),b=Math.Min(end,now.Seconds);
+                if(b<=a) continue;
+                double centered=(V(now)-origin)-meanOffset;
+                centeredSquare+=(b-a)*centered*centered;
                 for(int order=1;order<=harmonicCount;order++)
                 {
                     double omega=2*Math.PI*fundamental*order;
                     if(omega==0) continue;
-                    Complex kernel=Kernel(omega,a,b);
-                    harmonics[order-1]+=value*kernel;
+                    harmonics[order-1]+=centered*Kernel(omega,a,b);
                 }
             }
-            if(points.Count<2) throw new ArgumentException("No represented interval in selected signal window.");
-            double span=end-start;
-            Mean=integral/span;
-            Rms=Math.Sqrt(Math.Max(0,square/span));
-            AcRms=Math.Sqrt(Math.Max(0,square/span-Mean*Mean));
+            double variance=Math.Max(0,centeredSquare/span);
+            AcRms=Math.Sqrt(variance);
+            Rms=Math.Sqrt(Mean*Mean+variance);
             Minimum=minimum;
             Maximum=maximum;
             MaximumEndpointSlew=slew;
@@ -99,8 +112,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for(int order=1;order<=harmonicCount;order++)
             {
                 double omega=2*Math.PI*fundamental*order;
-                Complex dcKernel=omega==0?Complex.Zero:Kernel(omega,start,end);
-                Complex phasor=omega==0?Complex.Zero:2*(harmonics[order-1]-Mean*dcKernel)/span;
+                Complex phasor=omega==0?Complex.Zero:2*harmonics[order-1]/span;
                 result.Add(new FunctionalSignalHarmonic(order,order*fundamental,phasor));
             }
             Harmonics=result.AsReadOnly();

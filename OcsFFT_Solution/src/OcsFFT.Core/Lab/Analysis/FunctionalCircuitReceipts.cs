@@ -146,8 +146,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public IReadOnlyList<FunctionalUnitReceipt> Units { get; }
         public FunctionalCircuitReceipts(PhysicalAssemblyRun run,int first,int last)
         {
-            if(run==null||first<0||last<=first||last>=run.Samples.Count)
-                throw new ArgumentException("Actual increasing retained endpoint indices required; no invented window-boundary states.");
+            FunctionalReviewWindow.Endpoints(run,first,last);
             Start=run.Samples[first].Seconds;
             End=run.Samples[last].Seconds;
             var passives=new List<FunctionalPassiveReceipt>();

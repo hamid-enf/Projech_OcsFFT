@@ -60,10 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double? EstimatedHertz => MeanRisingPeriod.HasValue?1/MeanRisingPeriod.Value:null;
         public FunctionalPulseReview(PhysicalAssemblyRun run,string positive,string negative,int first,int last,double low,double high,bool initialHigh)
         {
-            if(run==null||first<0||last<=first||last>=run.Samples.Count)
-                throw new ArgumentException("Actual retained increasing endpoint window required.");
-            if(!run.Document.Nodes.Any(n=>n.Id==positive)||!run.Document.Nodes.Any(n=>n.Id==negative))
-                throw new ArgumentException("Existing explicit differential nodes required.");
+            FunctionalReviewWindow.Nodes(run,positive,negative,first,last);
             if(!double.IsFinite(low)||!double.IsFinite(high)||low>=high)
                 throw new ArgumentException("Ordered explicit low/high thresholds required; no rail/family threshold is inferred.");
             PositiveNode=positive;

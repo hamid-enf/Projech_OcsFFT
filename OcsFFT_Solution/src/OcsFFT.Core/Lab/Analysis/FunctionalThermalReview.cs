@@ -73,8 +73,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public IReadOnlyList<string> WithoutThermalModel { get; }
         public FunctionalThermalReview(PhysicalAssemblyRun run,int first,int last)
         {
-            if(run==null||first<0||last<=first||last>=run.Samples.Count)
-                throw new ArgumentException("Actual retained nonempty thermal window required.");
+            FunctionalReviewWindow.Endpoints(run,first,last);
             var modeled=run.Document.Components.Where(p=>p.Analog?.GeneralIc!=null||p.Analog?.LinearPass!=null).ToArray();
             Junctions=Array.AsReadOnly(modeled.Select(p=>new FunctionalJunctionWitness(run,p,first,last)).ToArray());
             WithoutThermalModel=Array.AsReadOnly(run.Document.Components.Where(p=>p.Analog!=null&&!modeled.Contains(p)).Select(p=>p.Id).ToArray());

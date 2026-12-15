@@ -588,6 +588,7 @@ namespace Enf.OcsFFT.Core
             RunCase("independent ADC DAC and SPI SRAM state contracts", PeripheralIcTests.RunDigital, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
             RunCase("analog PWM and finite bridge state network and persistence contracts", PeripheralIcTests.RunAnalogPower);
             RunCase("analog PWM hysteresis protection and bridge dead-time boundary contracts", PeripheralPowerBoundaryTests.Run);
+            RunCase("functional centered signal integration and retained-window boundary contracts", FunctionalSignalBoundaryTests.Run);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);

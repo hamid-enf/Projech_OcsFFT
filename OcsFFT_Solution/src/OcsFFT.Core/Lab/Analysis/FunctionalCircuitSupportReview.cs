@@ -14,8 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public int OutsideCount { get; }
         public FunctionalCircuitSupportReview(PhysicalAssemblyRun run,int first,int last)
         {
-            if(run==null||first<0||last<=first||last>=run.Samples.Count)
-                throw new ArgumentException("Actual retained endpoint support window required.");
+            FunctionalReviewWindow.Endpoints(run,first,last);
             var rows=new List<DielectricDomainWitness>();
             for(int index=first;index<=last;index++)
             {

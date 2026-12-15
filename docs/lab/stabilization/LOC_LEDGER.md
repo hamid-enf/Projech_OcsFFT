@@ -47,3 +47,21 @@ Parent: `3f85ec7`; subject `Add power boundary regressions and reject vacuous pa
 Base-to-current cumulative substantive C# diff recomputed against `515363f`: **470 additions / 15 removals**, credited **470 / 3000** (455 net-new + 15 coarse paired changes). The prior 125 is not double-counted. This round introduces no moved assertion body or generated tests. Blank/comment/directive/brace-only/punctuation-only lines, all Markdown, CSV metadata/line-number refreshes and historical changes are excluded using the same conservative diff-line method. Multi-line expressions count as source lines, not as independent behaviors; the behavior inventory is the sixteen scenarios, not 341 features.
 
 No executable verification: tests **NotRun**. Grammar-only inspection of the three changed/new C# files reported no parse errors; this is neither compilation nor a passing regression result. WP acceptance percentages remain unchanged. Publication must use `[skip ci]` while the no-test instruction stands.
+
+## S04 partial continuation — centered finite-window analysis
+
+Parent `9d49f6c`; subject `Stabilize centered signal measurements and review windows [skip ci]`. This continuation's owner output condition is **3000 meaningful source lines**. This sub-batch is **371**, not 3000; condition remains unmet, 2629 short. No repeated scenario expansion, generated source, formatting inflation or historical changes are credited.
+
+| Source | Substantive additions | Removals | Requirement |
+| --- | ---: | ---: | --- |
+| `FunctionalCircuitReceipts.cs` | 1 | 2 | REL-009: common strictly increasing finite clock requirement |
+| `FunctionalCircuitSupportReview.cs` | 1 | 2 | REL-009: prevent malformed endpoint support windows |
+| `FunctionalPulseReview.cs` | 1 | 4 | REL-009: finite ordered times and explicit finite differential values |
+| `FunctionalReviewWindow.cs` | 41 | 0 | REL-009: internal input checks, no solver/physics acceptance claim |
+| `FunctionalSignalReview.cs` | 25 | 17 | REL-008: centered mean-offset, variance and harmonic integral |
+| `FunctionalThermalReview.cs` | 1 | 2 | REL-009: positive finite thermal integration intervals |
+| `FunctionalSignalBoundaryTests.cs` | 300 | 0 | WP03/04: 23 analytic and refusal scenarios; no physical solve claim |
+| `SelfTestHost.cs` | 1 | 0 | Independent analog case registration |
+| S04 total | **371** | **27** | 71 implementation/guard/registration + 300 regression lines |
+
+Recomputed original-base-to-current substantive C# diff: **841 additions / 42 removals**, target credit **841 / 3000**. Count uses unchanged conservative diff-line method; removed lines are not credited again. Program volume and this continuation's minimum use different baselines and must not be confused. All test cases are **NotRun**; source parsing is not runtime evidence. Eight changed/new C# files receive grammar-only inspection, no executable static battery.
