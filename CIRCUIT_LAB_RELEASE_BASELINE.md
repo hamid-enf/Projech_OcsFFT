@@ -151,3 +151,44 @@ Inventory CSV refreshed to **156** Circuit Laboratory registrations. Source-deri
 - Files: four C# sources, refreshed inventory CSV, baseline and LOC ledger. S02 substantive diff **46 additions / 8 removals**; cumulative base diff **125 / 3000** credited, not a stability measure.
 - CI: prior baseline run remains infrastructure-blocked; no new run requested. Publish with `[skip ci]`; no runtime or green-CI claim.
 - Next: finish assertion audit of assembly/functional mixed cases and per-case baseline requirements; inspect workflow failure propagation and Release gate from source; then source-level numerical/reference-state defects with independent authored regression witnesses. Owner-side execution and actual Windows/WPF evidence remain required before acceptance.
+
+## S03 update — power boundary regressions and passive evidence non-vacuity
+
+Parent: `3f85ec7`. Requested batch minimum: 300 useful source lines, excluding documentation/blank/comment/brace-only lines. Source changes are limited to the existing self-test harness; no new product capability, part, physics law or architecture is introduced.
+
+`PeripheralPowerBoundaryTests` authors sixteen distinct low-level state-contract scenarios. They intentionally call the existing `PeripheralIcHybrid` transition layer directly with prescribed pin inputs and independent dictionaries. This isolates state-boundary regressions from solver behavior and from generic delayed-output scheduling; the existing network and full hybrid cases remain separately registered and unchanged. These new tests do **not** demonstrate actual voltage/current/heat, generic output latency, thermal protection, WPF behavior or complete transient correctness.
+
+| Scenario | Independent expected boundary |
+| --- | --- |
+| PWM thresholds | Strict comparator inequalities; equality holds previous latch on both sides |
+| PWM external ramp | Demand-minus-ramp crossing changes request; no invented converter/bridge state |
+| PWM held band | Zero error preserves either prior latch value |
+| PWM current trip | Equality trips; sense recovery alone cannot clear fault |
+| PWM reset | Reset dominates sense, release with sense high retrips, explicit recovery |
+| PWM enable | Gate suppression does not falsely implement the bridge fault-reset contract |
+| PWM power loss | Volatile latch/fault clear, power-reset counting edge-idempotent |
+| PWM isolation | Separate unit memories, receipt counts, faults and power state |
+| Bridge deadline | Coast before deadline, release at equality, unchanged command cannot postpone deadline |
+| Bridge reversal | Immediate coast clears stale generic pending request; direction releases after fresh wait |
+| Bridge retarget | New command gets new deadline; obsolete deadline cannot release it |
+| Bridge brake words | Both-low and both-high represented brake commands each pass through coast |
+| Bridge sense trip | Equality requests coast/fault; enable-low independently clears fault |
+| Bridge disable during wait | Cancelled deadline cannot energize disabled bridge; reenable waits afresh |
+| Bridge power loss | Pending wait and target cleared; restored command requires new dead time |
+| Bridge isolation | Independent targets, deadlines, current faults and releases |
+
+The assertion audit also identified **REL-007 (P2)**: `AssemblyAnalogTests.PassiveEnergyReceipts` compared receipt count with sample count minus one and iterated receipt assertions without explicitly requiring a complete run or a nonempty interval/receipt inventory. A one-sample trajectory with no receipts could satisfy the count/foreach checks without proving conservation. Added explicit complete-run, accepted-interval and nonempty-receipt assertions. Existing closure tolerance is unchanged. This is an assertion adequacy repair, not a reproduced solver failure, and remains NotRun.
+
+Workflow source audit: current Windows job explicitly builds Debug, then gates core/master and App-planar execution on build outcome. `continue-on-error` is paired with a final `Fail honestly` step checking each outcome; this source pattern does not justify claiming swallowed failures. Linux similarly checks static/verifier/ledger/firmware outcomes. No explicit Release configuration gate was found in the inspected workflow. This missing gate remains WP02 work, not an explanation of the historical billing-blocked jobs. Active workflow and template were left unchanged to avoid enabling any execution during the owner's no-test instruction.
+
+S03 current source inventory: 157 Circuit Laboratory registrations; three remaining whole-case scope exclusions. Source-derived .NET10 projection: 446 compiled core registrations; 447 textual calls include both CodeDom preprocessor alternatives. These are not observed runtime counts.
+
+### S03 mandatory status
+
+- Implementation completed: boundary regression suite authored and registered; passive acceptance non-vacuity assertions added; inventory refreshed. All changes remain executable-verification pending.
+- Known open **P0 0 / P1 5 / P2 2 / P3 0**, now including REL-007. Source-repaired items remain open until evidence. No claim of zero unknown defects.
+- WP01 25%, WP02 25%, WP03 25%; WP04 0%, WP05 0%, WP06 0%, WP07 0%, WP08 0%, WP09 0%, WP10 0%, WP11 0%. Weighted discovery-inclusive progress remains **7.5%**; newly verified executable acceptance remains **0%**.
+- No build/test/regression/solver/static battery/benchmark/CI dispatch/runtime substitute executed. All authored/changed tests **NotRun** by explicit owner instruction. Source grammar inspection is not compilation or physical validation.
+- Source files: new `PeripheralPowerBoundaryTests.cs`; changed `SelfTestHost.cs`, `AssemblyAnalogTests.cs`. Documentation: baseline, inventory, LOC ledger. Final source counts are recorded in the ledger.
+- CI remains baseline infrastructure-blocked; no fresh green result. Publication uses `[skip ci]`.
+- Next: inspect remaining functional retained-solve completion/refusal handling and time-window evidence; finish per-case assertion inventory rather than assuming active registration proves adequacy. Continue source repairs with authored independent regressions. Release build, master/analog/integration execution, actual WPF rendering, persistence, performance and packaging all remain unverified gates requiring authorized owner evidence.

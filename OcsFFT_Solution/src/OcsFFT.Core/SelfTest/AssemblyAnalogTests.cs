@@ -94,7 +94,10 @@ namespace Enf.OcsFFT.Core
             foreach(var graph in new[] {AssemblyAnalogRecipes.Potentiometer(),AssemblyAnalogRecipes.Transformer(),AssemblyAnalogRecipes.Lamp()})
             {
                 var run=PhysicalAssemblyRun.Solve(graph);
+                SelfTestHost.Check(run.IsComplete,"passive energy evidence requires a complete analog trajectory");
+                SelfTestHost.Check(run.Samples.Count>=2,"passive energy evidence requires at least one accepted interval");
                 var receipts=AssemblyAnalogReceipts.Reconstruct(run);
+                SelfTestHost.Check(receipts.Count>0,"empty passive receipt collections cannot certify conservation");
                 SelfTestHost.Check(receipts.Count==run.Samples.Count-1,"each actual accepted analog interval has an independent energy receipt");
                 foreach(var row in receipts)
                 {

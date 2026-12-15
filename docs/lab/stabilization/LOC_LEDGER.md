@@ -32,3 +32,18 @@ Parent: `c937bbcb7c3295793420d710046e210667556faa`. Commit subject: `Separate an
 | `SelfTest/SelfTestHost.cs` | 2 | 1 | Independently register active analog power and deferred converter/SPI cases |
 
 Batch diff: 46 substantive additions / 8 removals, including moved/reused call lines; these are not all new behavior. **Cumulative base-to-current Git diff**, recomputed rather than summing file sizes: **125 added / 15 removed** substantive C# lines. Credited volume: **125 / 3000** (110 net-new + 15 coarse paired modifications). No docs, CSV line-number refreshes or moved assertion bodies counted as extra source. Method is unchanged from S01. No tests/builds executed; all new/changed regressions NotRun.
+
+## S03 — power-state boundary witnesses and non-vacuous passive receipts
+
+Parent: `3f85ec7`; subject `Add power boundary regressions and reject vacuous passive evidence [skip ci]`. Owner minimum for this batch: **300 meaningful source lines**.
+
+| Source file | Added substantive | Removed substantive | Requirement |
+| --- | ---: | ---: | --- |
+| `SelfTest/PeripheralPowerBoundaryTests.cs` | 341 | 0 | WP03/04, REL-004: sixteen direct hybrid boundary scenarios, isolated fixtures, protection/deadline/isolation assertions |
+| `SelfTest/AssemblyAnalogTests.cs` | 3 | 0 | WP03, REL-007: require complete run, accepted interval and nonempty passive energy receipts |
+| `SelfTest/SelfTestHost.cs` | 1 | 0 | Register the new analog-only power regression case independently of digital exclusions |
+| S03 total | **345** | **0** | Exceeds requested 300; entirely harness/regression source, not new production capability |
+
+Base-to-current cumulative substantive C# diff recomputed against `515363f`: **470 additions / 15 removals**, credited **470 / 3000** (455 net-new + 15 coarse paired changes). The prior 125 is not double-counted. This round introduces no moved assertion body or generated tests. Blank/comment/directive/brace-only/punctuation-only lines, all Markdown, CSV metadata/line-number refreshes and historical changes are excluded using the same conservative diff-line method. Multi-line expressions count as source lines, not as independent behaviors; the behavior inventory is the sixteen scenarios, not 341 features.
+
+No executable verification: tests **NotRun**. Grammar-only inspection of the three changed/new C# files reported no parse errors; this is neither compilation nor a passing regression result. WP acceptance percentages remain unchanged. Publication must use `[skip ci]` while the no-test instruction stands.
