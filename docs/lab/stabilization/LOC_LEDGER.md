@@ -205,3 +205,42 @@ Independent source delta **3008 useful additions / 27 useful removals**; **3008/
 Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** cumulative source delta recomputed by the same normalized-pair method: **9247 useful additions / 97 removals**. Overlapping file edits make this a recomputed diff, not a sum of past entries. No cumulative credit substitutes for S09's independent requirement.
 
 Source-only inspection: **27 changed/new C# files**, tree-sitter grammar errors **0**. Member/constructor contracts were read, including the stable-ID alphabet, exact SI units, positive frequency lower bound, board definition/placement, seating, history and provenance signatures. This is NOT C# compilation or type binding. Whitespace inspection is separate. Fourteen registered suites are **NotRun**. No build, regression, solver, runtime substitute, static battery, benchmark or CI dispatch was executed. Untracked historical `deliverables/` preserved.
+
+## S10 — independent retained scalar/support continuation
+
+Parent **754972677522a441024a99ddb6a4e8636e3f4215**. Publication subject `Preserve retained scalar support and reject nonrepresentable inputs [skip ci]`.
+
+Independent source output **3008 useful additions / 35 useful removals**. **3008/3000; independent minimum met quantitatively**. Normalized per-file source-line multiset subtraction excludes paired unchanged/moved source, blank/comment/directive/brace-only/punctuation-only lines. No old batch, document, generated file or formatting-only movement is credited. Breakdown: **95 production**, **2899 authored regression/fixture**, **14 host registrations**. This is not 3008 production-functionality lines or passing evidence.
+
+| C# file | Useful additions | Useful removals |
+| --- | ---: | ---: |
+| Lab/Analysis/InstrumentedJson.cs | 4 | 5 |
+| Lab/Analysis/PhysicalAssemblyJson.cs | 4 | 3 |
+| Lab/Analysis/ScalarValidityRecord.cs | 37 | 0 |
+| Lab/Domain/InstrumentedContract.cs | 13 | 6 |
+| Lab/Domain/PhysicalAssemblyDocument.cs | 2 | 3 |
+| Lab/Domain/Provenance.cs | 18 | 4 |
+| Lab/Domain/WoundInductorModel.cs | 1 | 6 |
+| Lab/Editing/RetainedConstructionRoutes.cs | 1 | 4 |
+| Lab/Editing/RetainedParameterDraft.cs | 15 | 4 |
+| SelfTest/SelfTestHost.cs | 14 | 0 |
+| SelfTest/EngineeringRepresentabilityTests.cs | 194 | 0 |
+| SelfTest/InstrumentedInputSnapshotTests.cs | 182 | 0 |
+| SelfTest/InstrumentedSupportPersistenceTests.cs | 206 | 0 |
+| SelfTest/PrimitiveScalarContractBoundaryTests.cs | 272 | 0 |
+| SelfTest/PrimitiveSupportPersistenceTests.cs | 212 | 0 |
+| SelfTest/RetainedDraftTransactionBoundaryTests.cs | 234 | 0 |
+| SelfTest/RetainedFieldSupportBoundaryTests.cs | 185 | 0 |
+| SelfTest/RetainedInputBudgetTests.cs | 187 | 0 |
+| SelfTest/RetainedScalarAtomicEditorTests.cs | 198 | 0 |
+| SelfTest/RetainedScalarFixture.cs | 44 | 0 |
+| SelfTest/ScalarFiniteBoundaryTests.cs | 180 | 0 |
+| SelfTest/ScalarReplacementBoundaryTests.cs | 212 | 0 |
+| SelfTest/ScalarSupportBoundaryTests.cs | 177 | 0 |
+| SelfTest/ScalarSupportMalformedRecordTests.cs | 175 | 0 |
+| SelfTest/ScalarValidityCodecTests.cs | 241 | 0 |
+| **S10 total** | **3008** | **35** |
+
+Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** cumulative diff by the same method: **12255 useful additions / 132 useful removals**. This recomputed overlapping-file diff is not substituted for the independent continuation requirement.
+
+Source inspection: **25 changed/new C# files**, tree-sitter grammar errors **0**, whitespace clean. Member/constructor contracts inspected as source, including primitive bounds/driver support, exact instrumented law rules, fixture/package pins, strict JSON options, provenance, draft and field APIs. No C# compiler/type binding or executable validation. All fourteen suites **NotRun**. No build/test/regression/static battery/solver/runtime substitute/benchmark/CI dispatch. New input iterators and numerical assertions were authored but not evaluated. Historical untracked `deliverables/` preserved.

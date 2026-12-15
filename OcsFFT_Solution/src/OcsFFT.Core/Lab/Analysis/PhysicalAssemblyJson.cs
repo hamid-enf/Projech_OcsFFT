@@ -26,6 +26,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required double Value { get; set; }
             public required double? ValidityMinimum { get; set; }
             public required double? ValidityMaximum { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public ScalarValidityRecord ValiditySupport { get; set; }
             public required InstrumentedJson.SourceDto Source { get; set; }
         }
         public sealed class NodeRecord
@@ -113,7 +115,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             return new ComponentRecord {
                     Id=c.Id,
                     Primitive=c.Primitive?.ToString(),
-                    Value=c.Value==null?null:new ScalarRecord {Name=c.Value.Name,Unit=c.Value.Unit,Value=c.Value.Typ,ValidityMinimum=c.Value.Validity?.Min,ValidityMaximum=c.Value.Validity?.Max,Source=Source(c.Value.Provenance)},
+                    Value=c.Value==null?null:new ScalarRecord {Name=c.Value.Name,Unit=c.Value.Unit,Value=c.Value.Typ,ValidityMinimum=c.Value.Validity?.Min,ValidityMaximum=c.Value.Validity?.Max,ValiditySupport=ScalarValidityJson.Capture(c.Value),Source=Source(c.Value.Provenance)},
                     SeriesOhms=c.SeriesOhms,
                     PrimitiveBodyMetres=new[] {c.Length,c.Width,c.Height},
                     PrimitiveBodyMaterial=c.BodyMaterial,
@@ -174,8 +176,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var value=c.Value==null?null:ParameterSpec.Exact(c.Value.Name,c.Value.Unit,c.Value.Value,ReadSource(c.Value.Source));
             if(c.Value!=null)
             {
-                if(c.Value.ValidityMinimum.HasValue!=c.Value.ValidityMaximum.HasValue) throw new ArgumentException("Complete primitive value validity interval required.");
-                if(c.Value.ValidityMinimum.HasValue) value.ValidWithin(c.Value.ValidityMinimum,c.Value.ValidityMaximum);
+                ScalarValidityJson.Restore(value,c.Value.ValidityMinimum,c.Value.ValidityMaximum,c.Value.ValiditySupport);
             }
             var instrumented=c.InstrumentedJson==null?null:InstrumentedJson.Read(c.InstrumentedJson);
             var coupled=c.CoupledJson==null?null:CoupledFamilyJson.Read(c.CoupledJson);

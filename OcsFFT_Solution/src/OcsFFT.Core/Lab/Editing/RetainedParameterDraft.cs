@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             double? uncertainty = null;
             if (!string.IsNullOrWhiteSpace(UncertaintyText))
             {
-                if (!double.TryParse(UncertaintyText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
+                if (UncertaintyText.Length > 120 || !double.TryParse(UncertaintyText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
                     || !double.IsFinite(parsed) || parsed < 0 || parsed > 100)
                     throw new ArgumentException("Enter uncertainty as a plain percentage between zero and 100, or leave it blank.");
                 uncertainty = parsed;
@@ -148,7 +148,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (candidate.Contains(','))
                 return Fail("Use a decimal point and no thousands separator, for example 4.7k.", out error);
             if (double.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return Finite(value, out error);
+                return Representable(value, candidate, out error);
             string suffix = unit == "ohm" && candidate.EndsWith("Ω", StringComparison.Ordinal)
                 ? "Ω" : unit;
             bool explicitUnit = suffix.Length > 0 && suffix != "1"
@@ -158,7 +158,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (candidate.Length == 0)
                 return Fail("A unit alone is not a value.", out error);
             if (double.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return Finite(value, out error);
+                return Representable(value, candidate, out error);
             char prefix = candidate[candidate.Length - 1];
             if (!Multiplier(prefix, out double multiplier))
                 return Fail("Expected a number in " + unit + "; optional SI prefix p, n, u, µ, m, k, M, or G.", out error);
@@ -166,7 +166,25 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double scalar))
                 return Fail("Use forms such as 4.7k or 100n, not an expression or an embedded unit.", out error);
             value = scalar * multiplier;
-            return Finite(value, out error);
+            return Representable(value, number, out error);
+        }
+
+        private static bool Representable(double value, string number, out string error)
+        {
+            if (!Finite(value, out error))
+                return false;
+            if (value != 0)
+                return true;
+            // Double.TryParse rounds tiny nonzero significands to zero. A
+            // coefficient editor must not turn that into a deliberate zero.
+            foreach (char digit in number)
+            {
+                if (digit == 'e' || digit == 'E')
+                    break;
+                if (digit >= '1' && digit <= '9')
+                    return Fail("Nonzero input is below the representable numeric range; zero must be explicit.", out error);
+            }
+            return true;
         }
 
         private static bool Finite(double value, out string error)

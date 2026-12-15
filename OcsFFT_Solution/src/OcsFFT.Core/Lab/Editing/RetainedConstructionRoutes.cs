@@ -122,10 +122,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
 
         private static ParameterSpec Replacement(ParameterSpec original, double value, Provenance source)
         {
-            var replacement = ParameterSpec.Exact(original.Name, original.Unit, value, source);
-            if (original.Validity != null)
-                replacement.ValidWithin(original.Validity.Min, original.Validity.Max);
-            return replacement;
+            return original.WithExactValue(value, source);
         }
 
         private static InstrumentedJson.SourceDto Evidence(Provenance source)

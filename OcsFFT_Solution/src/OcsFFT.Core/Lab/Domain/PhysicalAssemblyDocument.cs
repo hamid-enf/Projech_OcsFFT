@@ -122,14 +122,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             InstrumentedInputs.Range(seriesOhms,1e-6,1e9,"Explicit winding/driver series resistance");
             foreach(double size in new[] {length,width,height}) InstrumentedInputs.Range(size,.0001,.2,"Independent primitive body dimensions");
             var pins=primitive.HasValue?new[] {"P","N"}:instrumented!=null?instrumented.Package.Pins.Select(p=>p.Id).ToArray():coupled!=null?coupled.Package.Pins.Select(p=>p.Id).ToArray():infrastructure!=null?infrastructure.Pins.ToArray():analog.Package.Pins.Select(p=>p.Id).ToArray();
-            var links=terminals?.ToArray()??throw new ArgumentNullException(nameof(terminals));
+            var links=terminals?.Take(pins.Length+1).ToArray()??throw new ArgumentNullException(nameof(terminals));
             if(links.Length!=pins.Length||links.Select(t=>t.Key).Distinct(StringComparer.Ordinal).Count()!=links.Length||pins.Any(pin=>!links.Any(t=>t.Key==pin))) throw new ArgumentException("Every physical terminal must be mapped exactly once to an explicit electrical node.");
             foreach(var link in links) PhysicalAssemblyDocument.Identifier(link.Value,"terminal node");
             if(instrumented?.Buck!=null&&links.Single(t=>t.Key=="EN").Value!=links.Single(t=>t.Key=="VIN").Value) throw new ArgumentException("This buck macro requires EN explicitly wired to VIN; inductive disabled operation is not modeled.");
             Id=id;
             Primitive=primitive;
-            Value=value==null?null:ParameterSpec.Exact(value.Name,value.Unit,value.Typ,value.Provenance);
-            if(value?.Validity!=null) Value.ValidWithin(value.Validity.Min,value.Validity.Max);
+            Value=value?.Clone();
             SeriesOhms=seriesOhms;
             Length=length;
             Width=width;

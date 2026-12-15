@@ -149,7 +149,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (provenance == null)
                 throw new ArgumentNullException(nameof(provenance),
                     "parameter '" + name + "' has no provenance; Law 3 forbids an unattributed number");
-            if (double.IsNaN(typ) || double.IsInfinity(typ))
+            if (!double.IsFinite(min) || !double.IsFinite(typ) || !double.IsFinite(max))
                 throw new ArgumentException("parameter '" + name + "' is not a finite number", nameof(typ));
             if (min > typ || typ > max)
                 throw new ArgumentException(
@@ -174,6 +174,22 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 copy.FrequencyValidity = new ValidityRange(FrequencyValidity.Quantity, FrequencyValidity.Unit,
                     FrequencyValidity.Min, FrequencyValidity.Max);
             return copy;
+        }
+
+        /// <summary>Explicit scalar replacement retaining support dimensions, not original numerical uncertainty.</summary>
+        public ParameterSpec WithExactValue(double value, Provenance provenance)
+        {
+            if (value == Typ)
+                return Clone();
+            if (provenance == null)
+                throw new ArgumentNullException(nameof(provenance));
+            var result = new ParameterSpec(Name, Unit, value, value, value, provenance);
+            if (Validity != null)
+                result.Validity = new ValidityRange(Validity.Quantity, Validity.Unit, Validity.Min, Validity.Max);
+            if (FrequencyValidity != null)
+                result.FrequencyValidity = new ValidityRange(FrequencyValidity.Quantity, FrequencyValidity.Unit,
+                    FrequencyValidity.Min, FrequencyValidity.Max);
+            return result;
         }
 
         /// <summary>A single-valued parameter: min = typ = max. Still needs provenance.</summary>
@@ -213,12 +229,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public ParameterSpec ValidWithinFrequency(double minHz, double maxHz)
         {
-            if (!(minHz > 0.0))
+            if (!double.IsFinite(minHz) || !(minHz > 0.0))
                 throw new ArgumentException(
                     "a frequency range must start above 0 Hz; a model that claims "
                     + "validity at exactly DC is making a claim about the limit, not "
                     + "about a frequency", nameof(minHz));
-            if (!(maxHz > minHz))
+            if (!double.IsFinite(maxHz) || !(maxHz > minHz))
                 throw new ArgumentException(
                     "a frequency range must be a range; got " + minHz.ToString("G6", CultureInfo.InvariantCulture)
                     + " Hz to " + maxHz.ToString("G6", CultureInfo.InvariantCulture) + " Hz",
@@ -258,6 +274,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public ValidityRange(string quantity, string unit, double? min, double? max)
         {
+            if (min.HasValue && !double.IsFinite(min.Value) || max.HasValue && !double.IsFinite(max.Value))
+                throw new ArgumentException("Validity bounds must be finite; use null for an open boundary.");
             if (min.HasValue && max.HasValue && min.Value > max.Value)
                 throw new ArgumentException(
                     "validity range for '" + quantity + "' has min above max");
@@ -273,7 +291,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             => new ValidityRange(quantity, unit, null, max);
 
         public bool Contains(double value)
-            => (!Min.HasValue || value >= Min.Value) && (!Max.HasValue || value <= Max.Value);
+            => double.IsFinite(value) && (!Min.HasValue || value >= Min.Value) && (!Max.HasValue || value <= Max.Value);
 
         /// <summary>The message a caller shows when the model is asked outside
         /// its range. Names the quantity, the range and the value asked for.</summary>

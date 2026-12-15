@@ -24,6 +24,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required double Value { get; set; }
             public required double? ValidityMinimum { get; set; }
             public required double? ValidityMaximum { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public ScalarValidityRecord ValiditySupport { get; set; }
             public required SourceDto Source { get; set; }
         }
         public sealed class PinDto
@@ -87,6 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Value=input.Typ,
             ValidityMinimum=input.Validity?.Min,
             ValidityMaximum=input.Validity?.Max,
+            ValiditySupport=ScalarValidityJson.Capture(input),
             Source=Source(input.Provenance)
         };
         public static string Write(InstrumentedExperiment experiment)
@@ -175,13 +178,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(dto.Name?.Length>100||dto.Unit?.Length>40) throw new ArgumentException("Bounded input identity and unit required.");
             var p=ParameterSpec.Exact(dto.Name,dto.Unit,dto.Value,ReadSource(dto.Source));
-            if(dto.ValidityMinimum.HasValue!=dto.ValidityMaximum.HasValue) throw new ArgumentException("Validity must be an explicit complete pair.");
-            if(dto.ValidityMinimum.HasValue)
-            {
-                double lo=dto.ValidityMinimum.Value,hi=dto.ValidityMaximum.Value;
-                if(!double.IsFinite(lo)||!double.IsFinite(hi)||lo>hi) throw new ArgumentException("Finite ordered validity interval required.");
-                p.ValidWithin(lo,hi);
-            }
+            ScalarValidityJson.Restore(p,dto.ValidityMinimum,dto.ValidityMaximum,dto.ValiditySupport);
             return p;
         }
         private static void Unique(JsonElement element)

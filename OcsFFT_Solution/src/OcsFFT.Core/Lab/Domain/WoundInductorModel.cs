@@ -266,12 +266,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static ParameterSpec Replacement(ParameterSpec original,double value,Provenance provenance)
         {
             if(original==null) throw new ArgumentNullException(nameof(original));
-            if(value==original.Typ) return original;
-            var result=ParameterSpec.Exact(original.Name,original.Unit,value,provenance);
-            result.Validity=original.Validity;
-            if(original.FrequencyValidity!=null)
-                result.ValidWithinFrequency(original.FrequencyValidity.Min??double.Epsilon,original.FrequencyValidity.Max??double.MaxValue);
-            return result;
+            return original.WithExactValue(value,provenance);
         }
         public static WoundInductorModel Educational(string definition)
         {

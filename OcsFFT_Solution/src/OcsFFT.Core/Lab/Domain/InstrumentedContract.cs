@@ -46,8 +46,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>120) throw new ArgumentException("Bounded model identity required.");
             Id=id;
-            _rules=rules?.ToArray()??throw new ArgumentNullException(nameof(rules));
-            var list=values?.ToArray()??throw new ArgumentNullException(nameof(values));
+            _rules=Bounded(rules,100,nameof(rules));
+            var list=Bounded(values,100,nameof(values));
             if(_rules.Length==0||_rules.Length>100||_rules.Any(r=>r==null)||_rules.Select(r=>r.Key).Distinct(StringComparer.Ordinal).Count()!=_rules.Length) throw new ArgumentException("Unique bounded dimensional law inventory required.");
             if(list.Length!=_rules.Length||list.Any(p=>p==null)||list.Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=list.Length) throw new ArgumentException("Exact complete attributed input inventory required.");
             _values=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
@@ -60,18 +60,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             Rules=Array.AsReadOnly(_rules);
         }
+        private static T[] Bounded<T>(IEnumerable<T> source,int maximum,string name)
+        {
+            if(source==null) throw new ArgumentNullException(name);
+            var values=new List<T>();
+            foreach(var value in source)
+            {
+                if(values.Count==maximum) throw new ArgumentException("Input inventory exceeds its supported budget.",name);
+                values.Add(value);
+            }
+            return values.ToArray();
+        }
         private static ParameterSpec Clone(ParameterSpec p)
         {
-            var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-            if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-            return copy;
+            return p.Clone();
         }
         public double this[string key] => _values.TryGetValue(key,out var value)?value.Typ:throw new ArgumentException("No such coefficient in this independent law: "+key);
         public IReadOnlyList<ParameterSpec> Export() => Array.AsReadOnly(_rules.Select(r=>Clone(_values[r.Key])).ToArray());
         public static IEnumerable<ParameterSpec> Educational(IEnumerable<InstrumentedRule> rules)
         {
             var source=new Provenance(SourceKind.UserDefined,"Educational assumed construction; not a manufacturer part, calibrated sensor, or certified connector/regulator");
-            return rules.Select(r=>ParameterSpec.Exact(r.Key,r.Unit,r.EducationalValue,source)).ToArray();
+            var bounded=Bounded(rules,100,nameof(rules));
+            if(bounded.Any(r=>r==null)) throw new ArgumentException("Educational rules cannot contain null.");
+            return bounded.Select(r=>ParameterSpec.Exact(r.Key,r.Unit,r.EducationalValue,source)).ToArray();
         }
         public static InstrumentedRule Rule(string key,string unit,double lo,double hi,double value,string meaning) => new InstrumentedRule(key,unit,lo,hi,value,meaning);
         public static void Finite(double value,string name)
