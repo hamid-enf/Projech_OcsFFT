@@ -7,6 +7,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     {
         private readonly BreadboardWorkspace _workspace;
         private readonly List<BreadboardInstance> _boards = new List<BreadboardInstance>();
+        private readonly Dictionary<BoardId,BreadboardElectricalProfile> _profiles = new Dictionary<BoardId,BreadboardElectricalProfile>();
         private readonly List<BreadboardJumper> _jumpers = new List<BreadboardJumper>();
         private readonly BreadboardSeatMap _seats;
         private readonly int _sceneRevision;
@@ -17,7 +18,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             _workspace = context.Workspace;
             _sceneRevision = sceneRevision;
             foreach (var board in context.Workspace.Boards)
+            {
                 _boards.Add(board.Clone());
+                _profiles.Add(board.Id,board.ElectricalProfile);
+            }
             foreach (var wire in context.Workspace.Jumpers)
                 _jumpers.Add(JumperEditValue.Copy(wire));
             _seats = context.Seats.Clone();
@@ -32,7 +36,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 BreadboardInstance current;
                 if (!_workspace.TryGet(saved.Id, out current) || !ReferenceEquals(saved.Definition, current.Definition) ||
-                    !ReferenceEquals(saved.ElectricalProfile, current.ElectricalProfile) ||
+                    !ReferenceEquals(_profiles[saved.Id], current.ElectricalProfile) ||
+                    !SameProfile(saved.ElectricalProfile,current.ElectricalProfile) ||
                     saved.Placement.X != current.Placement.X || saved.Placement.Y != current.Placement.Y ||
                     saved.Placement.Z != current.Placement.Z || saved.Placement.RotationRadians != current.Placement.RotationRadians)
                     throw new InvalidOperationException("A board moved, was resized or changed profile since clearance capture.");
@@ -46,6 +51,14 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if (!context.Seats.TryGet(seat.Pin, out actual) || !actual.Equals(seat.Location))
                     throw new InvalidOperationException("A physical part seating changed since clearance capture.");
             }
+        }
+        private static bool SameProfile(BreadboardElectricalProfile a,BreadboardElectricalProfile b)
+        {
+            return a.RailSecondSegmentStartsAtColumn==b.RailSecondSegmentStartsAtColumn
+                &&JumperEditValue.Same(a.ContactResistance,b.ContactResistance)
+                &&JumperEditValue.Same(a.CopperResistancePerPitch,b.CopperResistancePerPitch)
+                &&JumperEditValue.Same(a.CopperInductancePerPitch,b.CopperInductancePerPitch)
+                &&JumperEditValue.Same(a.AdjacentContactCapacitance,b.AdjacentContactCapacitance);
         }
         internal static BreadboardWorkspace Snapshot(BreadboardWorkspace workspace)
         {

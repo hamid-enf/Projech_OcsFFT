@@ -27,12 +27,22 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if (context == null || string.IsNullOrWhiteSpace(reason) || reason.Length > 512)
                 throw new ArgumentException("Batch edit needs context and bounded reason.");
-            context.ValidateBatchCandidates(replacements);
+            if (replacements == null || replacements.Count < 1 || replacements.Count > 64)
+                throw new ArgumentException("Batch edit supports 1..64 replacements.");
+            var stable = new List<BreadboardJumper>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var replacement in replacements)
+            {
+                if (replacement == null || !ids.Add(replacement.Id) ||
+                    JumperEditValue.Find(context.Workspace, replacement.Id) == null)
+                    throw new ArgumentException("Batch contains a null, duplicate or absent identity.");
+                stable.Add(JumperEditValue.Copy(replacement));
+            }
             _workspace = context.Workspace;
             Reason = reason.Trim();
             bool changed = false, electrical = false;
             int contacts = 0;
-            foreach (var replacement in replacements)
+            foreach (var replacement in stable)
             {
                 var old = JumperEditValue.Find(_workspace, replacement.Id);
                 var before = JumperEditValue.Copy(old);
@@ -49,6 +59,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             if (!changed)
                 throw new ArgumentException("Batch edit contains no actual change.");
+            context.ValidateBatchCandidates(_after.AsReadOnly());
+            foreach (var guard in _guards)
+                guard.Validate(_workspace);
+            foreach (var wire in _before)
+                if (!JumperEditValue.Same(JumperEditValue.Find(_workspace, wire.Id), wire))
+                    throw new InvalidOperationException("Batch source changed during preparation.");
             ChangesElectricalModel = electrical;
             ContactChanges = contacts;
         }
@@ -62,6 +78,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if (!JumperEditValue.Same(JumperEditValue.Find(_workspace, wire.Id), wire))
                     throw new InvalidOperationException("One or more batch source jumpers changed or were deleted; no partial replay.");
             context.ValidateBatchCandidates(replacement);
+            foreach(var guard in _guards) guard.Validate(_workspace);
+            foreach(var wire in expected)
+                if(!JumperEditValue.Same(JumperEditValue.Find(_workspace,wire.Id),wire))
+                    throw new InvalidOperationException("Batch source changed during occupancy validation; no replacement was applied.");
         }
         public void Apply(JumperEditContext context, bool acknowledgeElectricalChange)
         {

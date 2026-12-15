@@ -164,3 +164,44 @@ Breakdown: **65 implementation**, **2950 authored regression**, **16 registratio
 Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** to current diff, recomputed with paired-line subtraction: **6238 useful additions / 70 removals**. Comparable basic filtering without paired-line subtraction gives **6269 / 101**. Earlier ledger historical measurements are retained, not silently rewritten; neither cumulative number substitutes for the independent S08 minimum.
 
 Source-only checks: all **26 changed/new C# files** parsed with no grammar errors; ordinary multiline-literal inspection reported none; staged whitespace diff clean. Member/constructor references were inspected in source, not compiled. No build, test, regression, static battery, solver, runtime substitute, benchmark or CI dispatch. All sixteen suites **NotRun**. No generated datasets or outputs added. Historical untracked `deliverables/` preserved. Publish with hooks disabled and `[skip ci]`.
+
+## S09 — independent jumper lifecycle/snapshot continuation
+
+Parent **bd72b2fe7fed1c68d8043d1a6bcb847cc649a143**. Publication subject `Isolate jumper snapshots and revalidate callback transactions [skip ci]`.
+
+Independent source delta **3008 useful additions / 27 useful removals**; **3008/3000, minimum met quantitatively**. Counting compares normalized source-line multisets per file, subtracting paired unchanged/moved lines, and excludes blank, comment, directive, brace-only and punctuation-only lines. Documentation, old batches, generated artifacts and formatting movement are not credited. **86 production + 2908 authored regression/fixture + 14 registrations**. This is not 3008 production-functionality lines and supplies no passing evidence.
+
+| C# file | Useful additions | Useful removals |
+| --- | ---: | ---: |
+| Lab/Domain/BreadboardJumper.cs | 10 | 3 |
+| Lab/Domain/BreadboardPhysicalNetwork.cs | 7 | 0 |
+| Lab/Domain/BreadboardWorkspace.cs | 3 | 2 |
+| Lab/Domain/Provenance.cs | 8 | 0 |
+| Lab/Editing/JumperBatchChange.cs | 19 | 1 |
+| Lab/Editing/JumperBatchText.cs | 1 | 1 |
+| Lab/Editing/JumperClearanceGuard.cs | 10 | 1 |
+| Lab/Editing/JumperEditChange.cs | 8 | 1 |
+| Lab/Editing/JumperEditContext.cs | 17 | 0 |
+| Lab/Editing/JumperEditValue.cs | 2 | 17 |
+| Lab/Editing/JumperGeometryText.cs | 1 | 1 |
+| SelfTest/SelfTestHost.cs | 14 | 0 |
+| SelfTest/BoardProfileSnapshotTests.cs | 137 | 0 |
+| SelfTest/JumperBatchTextBoundaryTests.cs | 245 | 0 |
+| SelfTest/JumperBendSnapshotTests.cs | 239 | 0 |
+| SelfTest/JumperClearanceSnapshotInventoryTests.cs | 226 | 0 |
+| SelfTest/JumperConductorSnapshotBoundaryTests.cs | 311 | 0 |
+| SelfTest/JumperConstructionBoundaryTests.cs | 164 | 0 |
+| SelfTest/JumperContextBoundaryTests.cs | 215 | 0 |
+| SelfTest/JumperHistoryBoundaryTests.cs | 219 | 0 |
+| SelfTest/JumperLifecycleFixture.cs | 44 | 0 |
+| SelfTest/JumperOccupancyCallbackTests.cs | 170 | 0 |
+| SelfTest/JumperPreparationCallbackTests.cs | 202 | 0 |
+| SelfTest/JumperSnapshotBoundaryTests.cs | 177 | 0 |
+| SelfTest/JumperTextBoundaryTests.cs | 178 | 0 |
+| SelfTest/JumperWorkspaceTransactionTests.cs | 176 | 0 |
+| SelfTest/ParameterSnapshotBoundaryTests.cs | 205 | 0 |
+| **S09 total** | **3008** | **27** |
+
+Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** cumulative source delta recomputed by the same normalized-pair method: **9247 useful additions / 97 removals**. Overlapping file edits make this a recomputed diff, not a sum of past entries. No cumulative credit substitutes for S09's independent requirement.
+
+Source-only inspection: **27 changed/new C# files**, tree-sitter grammar errors **0**. Member/constructor contracts were read, including the stable-ID alphabet, exact SI units, positive frequency lower bound, board definition/placement, seating, history and provenance signatures. This is NOT C# compilation or type binding. Whitespace inspection is separate. Fourteen registered suites are **NotRun**. No build, regression, solver, runtime substitute, static battery, benchmark or CI dispatch was executed. Untracked historical `deliverables/` preserved.

@@ -7,21 +7,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     {
         public static ParameterSpec Copy(ParameterSpec parameter)
         {
-            if (parameter == null)
-                return null;
-            var copy = new ParameterSpec(parameter.Name, parameter.Unit, parameter.Min, parameter.Typ,
-                parameter.Max, parameter.Provenance);
-            if (parameter.Validity != null)
-                copy.Validity = new ValidityRange(parameter.Validity.Quantity, parameter.Validity.Unit,
-                    parameter.Validity.Min, parameter.Validity.Max);
-            if (parameter.FrequencyValidity != null)
-            {
-                var range = parameter.FrequencyValidity;
-                if (!range.Min.HasValue || !range.Max.HasValue)
-                    throw new ArgumentException("Cannot snapshot an incomplete parameter frequency range.");
-                copy.ValidWithinFrequency(range.Min.Value, range.Max.Value);
-            }
-            return copy;
+            return parameter?.Clone();
         }
         public static JumperConductorModel Copy(JumperConductorModel conductor)
         {
@@ -31,11 +17,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         }
         public static BreadboardJumper Copy(BreadboardJumper wire)
         {
-            if (wire == null)
-                return null;
-            return new BreadboardJumper(wire.Id, wire.Start, wire.End, wire.Role, wire.ColorHex,
-                Copy(wire.Resistance), wire.Bends, Copy(wire.Conductor), wire.ExactPolyline);
+            return wire?.Clone();
         }
+
         private static bool Same(ValidityRange a, ValidityRange b)
         {
             if (a == null || b == null)

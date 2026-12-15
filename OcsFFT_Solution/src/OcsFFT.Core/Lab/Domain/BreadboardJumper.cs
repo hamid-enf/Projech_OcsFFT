@@ -38,18 +38,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 || double.IsNaN(resistance.Max) || double.IsInfinity(resistance.Max)
                 || double.IsNaN(resistance.Min) || double.IsInfinity(resistance.Min))
                 throw new ArgumentException("jumper resistance must be finite, non-negative and in ohms");
-            _bends = bends == null ? new List<WireRoutePoint>() : new List<WireRoutePoint>(bends);
-            if (_bends.Count > 256) throw new ArgumentException("a jumper may have at most 256 bends");
-            foreach (var point in _bends)
-                if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z) ||
-                    Math.Abs(point.X) > 10 || Math.Abs(point.Y) > 10 || Math.Abs(point.Z) > 10)
-                    throw new ArgumentException("Jumper coordinates must be finite within the local 10 m envelope.");
+            _bends = new List<WireRoutePoint>();
+            if(bends!=null)
+                foreach(var point in bends)
+                {
+                    if(_bends.Count==256) throw new ArgumentException("a jumper may have at most 256 bends");
+                    if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z) ||
+                        Math.Abs(point.X) > 10 || Math.Abs(point.Y) > 10 || Math.Abs(point.Z) > 10)
+                        throw new ArgumentException("Jumper coordinates must be finite within the local 10 m envelope.");
+                    _bends.Add(point);
+                }
             ExactPolyline = exactPolyline;
             Conductor=conductor;
             Id = id; Start = start; End = end; Role = role;
             ColorHex = colorHex.ToUpperInvariant(); Resistance = resistance;
         }
 
+        public BreadboardJumper Clone()
+        {
+            var conductor=Conductor==null?null:new JumperConductorModel(Conductor.Material,
+                Conductor.Length.Clone(),Conductor.Diameter.Clone(),Conductor.Resistivity25.Clone(),
+                Conductor.TemperatureCoefficient.Clone(),Conductor.Inductance.Clone());
+            return new BreadboardJumper(Id,Start,End,Role,ColorHex,Resistance.Clone(),_bends,conductor,ExactPolyline);
+        }
         public static string NormalizeColor(string colorHex)
         {
             if (colorHex == null || colorHex.Length != 7 || colorHex[0] != '#')

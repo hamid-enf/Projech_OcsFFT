@@ -381,6 +381,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             RailSecondSegmentStartsAtColumn = railSecondSegmentStartsAtColumn;
         }
 
+        public BreadboardElectricalProfile Clone()
+        {
+            return new BreadboardElectricalProfile(
+                ContactResistance?.Clone(),
+                CopperResistancePerPitch?.Clone(),
+                RailSecondSegmentStartsAtColumn,
+                CopperInductancePerPitch?.Clone(),
+                AdjacentContactCapacitance?.Clone());
+        }
+
         private static void ValidateResistance(ParameterSpec value, string name)
         {
             if (value == null) throw new ArgumentNullException(nameof(value), name + " is required");

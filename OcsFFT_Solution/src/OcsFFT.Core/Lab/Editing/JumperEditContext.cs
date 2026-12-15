@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     Math.Abs(bend.X) > 10 || Math.Abs(bend.Y) > 10 || Math.Abs(bend.Z) > 10)
                     throw new ArgumentException("Jumper bend outside supported finite 10 m local-coordinate envelope.");
             }
+            ValidateFinalContacts(new[] { candidate });
         }
         public void ValidateBatchCandidates(IReadOnlyList<BreadboardJumper> candidates)
         {
@@ -78,6 +79,30 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     if (!double.IsFinite(bend.X) || !double.IsFinite(bend.Y) || !double.IsFinite(bend.Z) ||
                         Math.Abs(bend.X) > 10 || Math.Abs(bend.Y) > 10 || Math.Abs(bend.Z) > 10)
                         throw new ArgumentException("Batch jumper control outside finite 10 m support envelope.");
+            }
+            ValidateFinalContacts(candidates);
+        }
+        // Callback-free final pass: a provider may seat a part in an endpoint
+        // that was already queried, or add a peer after the initial inventory pass.
+        internal void ValidateFinalContacts(IReadOnlyList<BreadboardJumper> candidates)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in candidates)
+                ids.Add(candidate.Id);
+            var occupied = new HashSet<BreadboardContactLocation>();
+            foreach (var wire in Workspace.Jumpers)
+                if (!ids.Contains(wire.Id))
+                {
+                    occupied.Add(wire.Start);
+                    occupied.Add(wire.End);
+                }
+            foreach (var candidate in candidates)
+            {
+                ValidateHole(candidate.Start);
+                ValidateHole(candidate.End);
+                foreach (var hole in new[] { candidate.Start, candidate.End })
+                    if (!occupied.Add(hole) || Seats.IsOccupied(hole))
+                        throw new InvalidOperationException("Final jumper contacts changed during occupancy validation.");
             }
         }
         public WireRoutePoint Resolve(BreadboardContactLocation location)

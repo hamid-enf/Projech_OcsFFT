@@ -96,7 +96,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if (text == null || text.Length > 131072)
                 throw new ArgumentException("Jumper geometry text must fit 128 Ki characters.");
-            string[] lines = text.Replace("\r", "").Split('\n');
+            string[] lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
             if (lines.Length > 280)
                 throw new ArgumentException("Jumper geometry text must fit 280 lines.");
             var seen = new HashSet<string>(StringComparer.Ordinal);

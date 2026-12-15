@@ -138,7 +138,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public BreadboardInstance Clone()
         {
-            return new BreadboardInstance(Id, Name, Definition, Placement, ElectricalProfile);
+            return new BreadboardInstance(Id, Name, Definition, Placement, ElectricalProfile.Clone());
         }
 
         private static void RequireFinite(double value, string name)
@@ -215,6 +215,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public void ReplaceJumper(BreadboardJumper replacement)
         {
+            if(replacement==null) throw new ArgumentNullException(nameof(replacement));
             int index = _jumpers.FindIndex(wire => wire.Id == replacement.Id);
             if (index < 0) throw new ArgumentException("jumper does not exist");
             BreadboardJumper old = _jumpers[index];
@@ -346,7 +347,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             BreadboardWorkspace copy = CreateEmpty();
             foreach (BreadboardInstance board in _byId.Values)
                 copy.Add(board.Clone());
-            foreach (BreadboardJumper wire in _jumpers) copy.AddJumper(wire);
+            foreach (BreadboardJumper wire in _jumpers) copy.AddJumper(wire.Clone());
             foreach (KeyValuePair<ComponentInstanceId,BoardId> mount in _mounts) copy.Mount(mount.Key,mount.Value);
             return copy;
         }

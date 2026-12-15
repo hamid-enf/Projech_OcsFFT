@@ -164,6 +164,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Provenance = provenance;
         }
 
+        /// <summary>Independent snapshot of mutable support metadata; immutable evidence is retained.</summary>
+        public ParameterSpec Clone()
+        {
+            var copy = new ParameterSpec(Name, Unit, Min, Typ, Max, Provenance);
+            if (Validity != null)
+                copy.Validity = new ValidityRange(Validity.Quantity, Validity.Unit, Validity.Min, Validity.Max);
+            if (FrequencyValidity != null)
+                copy.FrequencyValidity = new ValidityRange(FrequencyValidity.Quantity, FrequencyValidity.Unit,
+                    FrequencyValidity.Min, FrequencyValidity.Max);
+            return copy;
+        }
+
         /// <summary>A single-valued parameter: min = typ = max. Still needs provenance.</summary>
         public static ParameterSpec Exact(string name, string unit, double value, Provenance provenance)
             => new ParameterSpec(name, unit, value, value, value, provenance);

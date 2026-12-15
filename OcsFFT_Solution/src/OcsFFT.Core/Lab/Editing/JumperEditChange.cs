@@ -27,11 +27,15 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var current = JumperEditValue.Find(context.Workspace, before.Id);
             if (!JumperEditValue.Same(current, before))
                 throw new InvalidOperationException("Jumper changed before edit preparation.");
-            context.ValidateCandidate(after, before.Id);
-            _workspace = context.Workspace;
             _before = JumperEditValue.Copy(before);
             _after = JumperEditValue.Copy(after);
             _guards = JumperBoardGuard.Capture(context.Workspace, _before, _after);
+            context.ValidateCandidate(_after, before.Id);
+            foreach (var guard in _guards)
+                guard.Validate(context.Workspace);
+            if (!JumperEditValue.Same(JumperEditValue.Find(context.Workspace, before.Id), _before))
+                throw new InvalidOperationException("Jumper changed during edit preparation.");
+            _workspace = context.Workspace;
             Reason = reason.Trim();
         }
         private void Validate(JumperEditContext context, BreadboardJumper expected, BreadboardJumper replacement)
@@ -45,6 +49,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (!JumperEditValue.Same(JumperEditValue.Find(context.Workspace, Id), expected))
                 throw new InvalidOperationException("Jumper deleted or changed after preparation; refusing to overwrite intervening work.");
             context.ValidateCandidate(replacement, Id);
+            // Occupancy providers are callbacks. Never overwrite a source or
+            // board that they changed while answering the validation query.
+            foreach(var guard in _guards) guard.Validate(context.Workspace);
+            if(!JumperEditValue.Same(JumperEditValue.Find(_workspace,Id),expected))
+                throw new InvalidOperationException("Jumper changed during occupancy validation; reprepare before replay.");
         }
         public void Apply(JumperEditContext context, bool acknowledgeElectricalChange)
         {

@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if (text == null || text.Length > 524288)
                 throw new ArgumentException("Jumper batch text must fit 512 Ki characters.");
-            var lines = text.Replace("\r", "").Split('\n');
+            var lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
             if (lines.Length > 8192)
                 throw new ArgumentException("Jumper batch must fit 8192 lines.");
             var drafts = new List<JumperGeometryDraft>();
