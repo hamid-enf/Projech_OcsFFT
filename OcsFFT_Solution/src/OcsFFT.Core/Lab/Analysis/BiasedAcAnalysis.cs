@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     { linear[i]=pin.StateElement(); replaced=true; break; }
                     if(!replaced) throw new ArgumentException("PIN AC numerical carrier state was lost during linearization.");
                     var pinResistance=ParameterSpec.Exact("PIN_fixed_Q_R","ohm",1/evaluation.TerminalVoltageDerivative,pin.Law.Model.ContactResistance.Provenance);
-                    pinResistance.ValidWithinFrequency(0,pin.Law.Model.MaximumFrequency.Typ);
+                    pinResistance.ValidWithinFrequency(double.Epsilon,pin.Law.Model.MaximumFrequency.Typ);
                     linear.Add(new LabElement(diode.Owner,ElementKind.Resistor,diode.Anode,diode.Cathode,pinResistance));
                     readbacks.Add(new DiodeBiasReadback(diode,voltage,evaluation.TerminalAmps,evaluation.TerminalVoltageDerivative));
                     continue;

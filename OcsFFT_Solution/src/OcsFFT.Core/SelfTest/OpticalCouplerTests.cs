@@ -12,6 +12,11 @@ namespace Enf.OcsFFT.Core
         public static void Construction()
         {
             var evidence=new Provenance(SourceKind.UserDefined,"Explicit optical model test assumption; not manufacturer validation");
+            const double cap=1e-6,allowance=cap*1e-10;
+            var roundedStep=new OpticalCouplerSupportRow("step","s",1,cap,Math.BitIncrement(cap),0,cap,allowance);
+            Check(roundedStep.Margin<0&&roundedStep.Inside,"raw negative step-roundoff margin remains visible while matching acceptance allowance");
+            Check(!new OpticalCouplerSupportRow("step","s",1,cap,cap+2*allowance,0,cap,allowance).Inside,"step beyond disclosed allowance still fails support review");
+            Check(!new OpticalCouplerSupportRow("optical-energy","J",1,cap,-double.Epsilon,0,1).Inside,"physical support rows retain exact lower limits");
             var model=OpticalCouplerModel.Educational();
             string json=OpticalCouplerJson.Write(model);
             Check(OpticalCouplerJson.Write(OpticalCouplerJson.Read(json))==json,"complete attributed optical model round trip");
@@ -61,7 +66,8 @@ namespace Enf.OcsFFT.Core
             Check(history.Intervals.Max(p=>p.MaximumPinResidual)<1e-5,"independent four-pin conduction/displacement reconstruction");
             Check(history.Intervals.Max(p=>Math.Abs(p.OpticalClosure))<1e-10,"explicit optical reservoir energy balance");
             Check(history.Intervals.Max(p=>Math.Abs(p.CombinedClosure))<1e-6,"actual electrical optical thermal combined work balance");
-            Check(new OpticalCouplerSupportReview(run,"optical-link").AllInside,"actual declared support margins");
+            var support=new OpticalCouplerSupportReview(run,"optical-link");
+            Check(support.AllInside,"actual declared support margins: "+support.Describe());
             Check(new OpticalCouplerBarrierReview(run,"optical-link").MaximumSideCurrentResidual<1e-5,"separate-side currents include actual barrier leakage/displacement");
             Check(new OpticalCouplerClockReview(run).CapViolations==0,"common actual optical step support");
             Check(Math.Abs(new OpticalCouplerNetworkReview(run).Closure)<1e-5,"actual all-source network energy balance");

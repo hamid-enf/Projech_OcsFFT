@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core
                 var linear=NonlinearStorageSolver.LinearizeAtBias(compiled.Elements,compiled.StorageBindings,op);
                 foreach(var element in linear) if(element.Owner==binding.Primitive)
                     SelfTestHost.Check(Near(element.Primary.Typ,binding.Model.Depletion.Differential(30e-12,-2))
+                        &&element.Primary.FrequencyValidity.Min==double.Epsilon
                         &&element.Primary.FrequencyValidity.Max==1e9,"varactor: biased AC uses dQ/dV and retains charge frequency ceiling");
             }
             var session=new TransientSession(compiled.Elements,compiled.Graph,null,1e-8,1e-7,diodes:report.Diodes,storage:compiled.StorageBindings);

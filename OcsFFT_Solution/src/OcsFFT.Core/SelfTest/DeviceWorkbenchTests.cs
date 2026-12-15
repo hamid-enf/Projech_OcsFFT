@@ -82,8 +82,10 @@ namespace Enf.OcsFFT.Core
             var model=EducationalDevices.Create(DeviceFamily.Bipolar,DevicePolarity.N);
             double knot=.0001;
             var drive=new DeviceWaveform(new[] {new DeviceWavePoint(0,0),new DeviceWavePoint(knot,1)});
-            var circuit=new DeviceCircuit(new[] {new DeviceNode("g",DeviceWaveform.Constant(0)),new DeviceNode("v",drive)},
-                Array.Empty<DevicePassiveBranch>(),new[] {new DevicePlacement("q",model,new[] {"v","g","g"})});
+            var circuit=new DeviceCircuit(new[] {new DeviceNode("g",DeviceWaveform.Constant(0)),new DeviceNode("v",drive),new DeviceNode("out")},
+                new[] {new DevicePassiveBranch("load","out","g",1000,0,
+                    new Enf.OcsFFT.Core.Lab.Domain.Provenance(Enf.OcsFFT.Core.Lab.Domain.SourceKind.UserDefined,"Synthetic boundary-roundoff fixture"))},
+                new[] {new DevicePlacement("q",model,new[] {"out","v","g"})});
             double below=Math.BitDecrement(knot);
             SelfTestHost.Check(circuit.NextBoundary(0,below)==knot,"step end one ulp below drive knot lands on exact knot, not a subsequent roundoff sliver");
             SelfTestHost.Check(circuit.NextBoundary(0,knot-1e-9)==knot-1e-9,"distinct physical intervals are not merged by knot roundoff handling");

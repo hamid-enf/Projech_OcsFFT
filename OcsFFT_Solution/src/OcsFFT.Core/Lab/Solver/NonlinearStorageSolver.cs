@@ -209,7 +209,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     { hasBand=true; upper=Math.Min(upper,binding.Model.Depletion.MaximumFrequency.Typ); }
                     if(binding.Model.Diffusion!=null)
                     { hasBand=true; upper=Math.Min(upper,binding.Model.Diffusion.Model.MaximumFrequency.Typ); }
-                    if(lower>upper) throw new ArgumentException("Nonlinear curve and primary have disjoint frequency validity windows.");
+                    // A ceiling-only AC band covers positive frequencies, not
+                    // DC itself. Preserve the upper bound without inventing a
+                    // finite lower cutoff or relaxing ParameterSpec's contract.
+                    if(hasBand) lower=Math.Max(lower,double.Epsilon);
+                    if(hasBand&&lower>=upper) throw new ArgumentException("Nonlinear curve and primary have disjoint or empty positive-frequency validity windows.");
                     if(hasBand) p.ValidWithinFrequency(lower,upper);
                     result[i]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p); break;
                 }

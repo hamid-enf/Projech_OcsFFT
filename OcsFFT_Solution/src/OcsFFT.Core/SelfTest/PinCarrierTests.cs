@@ -77,6 +77,12 @@ namespace Enf.OcsFFT.Core
             if(dc.Ok)
                 SelfTestHost.Check(Near(pin.Charge(dc.System,dc.X),curve.EquilibriumChargeCoulombs,1e-5),"PIN connected DC carrier state agrees with independently bounded imposed-bias equilibrium");
             var biased=BiasedAcCircuit.Create(compiled.Graph,compiled.Elements,report.Diodes);
+            bool boundedTangent=false;
+            foreach(var element in biased.Elements)
+                if(element.Owner==owner&&element.Kind==ElementKind.Resistor&&element.Primary.Name=="PIN_fixed_Q_R")
+                    boundedTangent=element.Primary.FrequencyValidity.Min==double.Epsilon
+                        &&element.Primary.FrequencyValidity.Max==pin.Law.Model.MaximumFrequency.Typ;
+            SelfTestHost.Check(boundedTangent,"PIN frozen-carrier tangent retains a positive-frequency band and its original ceiling");
             var ac=AcAnalysis.Assemble(new List<LabElement>(biased.Elements),compiled.Graph,curve.Points[8].FrequencyHz,out var failure,out var detail,
                 new Dictionary<ComponentInstanceId,AcExcitation> {{drive,new AcExcitation(1,0)}});
             SelfTestHost.Check(ac!=null,"PIN biased AC retains full numerical carrier pole and cross-coupling stamps",detail);
