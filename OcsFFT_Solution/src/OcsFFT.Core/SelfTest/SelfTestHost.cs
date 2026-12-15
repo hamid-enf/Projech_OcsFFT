@@ -595,6 +595,12 @@ namespace Enf.OcsFFT.Core
             RunCase("functional independent lead geometry and persistence boundaries", FunctionalGraphGeometryTests.Run);
             RunCase("physical assembly infrastructure-preserving graph edits", PhysicalAssemblyEditPreservationTests.Run);
             RunCase("assembly drive right-sided timeline and ramp boundaries", AssemblyDriveBoundaryTests.Run);
+            RunCase("physical review archive authority and deterministic restoration", PhysicalReviewPackageTests.Run);
+            RunCase("physical review manifest schema digest and artifact inventory", PhysicalPackageManifestTests.Run);
+            RunCase("physical portable component persistence and strict construction fields", PhysicalComponentPersistenceTests.Run);
+            RunCase("physical export evidence and reader-budget symmetry", PhysicalExportBoundaryTests.Run);
+            RunCase("physical review archive byte and expansion budgets", PhysicalPackageBudgetTests.Run);
+            RunCase("physical infrastructure null inventory and legacy persistence boundaries", InfrastructurePersistenceBoundaryTests.Run);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);

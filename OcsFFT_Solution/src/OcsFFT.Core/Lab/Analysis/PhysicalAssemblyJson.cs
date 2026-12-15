@@ -70,9 +70,15 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
             MaxDepth=16
         };
-        private static InstrumentedJson.SourceDto Source(Provenance p) => new InstrumentedJson.SourceDto {
-            Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,UncertaintyPercent=p.UncertaintyPct
-        };
+        private static InstrumentedJson.SourceDto Source(Provenance p)
+        {
+            if(p==null) throw new ArgumentException("Explicit attributed assembly source required for export.");
+            var record=new InstrumentedJson.SourceDto {
+                Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,UncertaintyPercent=p.UncertaintyPct
+            };
+            ReadSource(record);
+            return record;
+        }
         private static DriveRecord Drive(AssemblyDrive p) => new DriveRecord {
             Timeline=p.Timeline?.Edges.Select(e=>new[] {e.Seconds,e.ValueAfter}).ToList(),Before=p.Before,During=p.During,On=p.On,Off=p.Off,RampSeconds=p.RampSeconds,Source=Source(p.Evidence)
         };
@@ -90,11 +96,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             };
             foreach(var component in dto.Components)
             {
-                if(component.InstrumentedJson?.Length>524288||component.CoupledJson?.Length>262144) throw new ArgumentException("Embedded construction exceeds its strict import budget; no unreadable project is exported.");
+                RequireEmbeddedBudgets(component);
             }
             string encoded=JsonSerializer.Serialize(dto,Options);
             if(encoded.Length>2097152) throw new ArgumentException("Assembly exceeds strict persisted-document size budget.");
             return encoded;
+        }
+        private static void RequireEmbeddedBudgets(ComponentRecord component)
+        {
+            if(component.InstrumentedJson?.Length>524288||component.CoupledJson?.Length>262144
+                ||component.AnalogJson?.Length>524288||component.InfrastructureJson?.Length>1048576)
+                throw new ArgumentException("Embedded construction exceeds its strict import budget; no unreadable project is exported.");
         }
         private static ComponentRecord ComponentRecordOf(AssemblyComponent c)
         {
@@ -120,7 +132,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static string WriteComponentConstruction(AssemblyComponent component)
         {
             if(component==null) throw new ArgumentNullException(nameof(component));
-            string text=JsonSerializer.Serialize(ComponentRecordOf(component),Options);
+            var record=ComponentRecordOf(component);
+            RequireEmbeddedBudgets(record);
+            string text=JsonSerializer.Serialize(record,Options);
             if(text.Length>1048576) throw new ArgumentException("Component construction exceeds portable size budget.");
             return text;
         }

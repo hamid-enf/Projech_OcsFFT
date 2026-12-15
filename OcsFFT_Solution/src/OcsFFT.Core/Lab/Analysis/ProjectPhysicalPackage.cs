@@ -28,6 +28,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required List<FileRecord> Files { get; set; }
         }
         private static readonly JsonSerializerOptions Options=new JsonSerializerOptions {WriteIndented=true,MaxDepth=12,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
+        internal const int MaximumArchiveBytes=16777216;
+        internal const int MaximumEntryBytes=8388608;
         private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
         public static byte[] Write(LabProject source)
         {
@@ -47,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 Files=files.Select(pair=>new FileRecord {Name=pair.Key,Bytes=pair.Value.Length,Sha256=Digest(pair.Value)}).ToList()
             };
             Text("manifest.json",JsonSerializer.Serialize(manifest,Options));
-            if(files.Values.Sum(b=>(long)b.Length)>16777216) throw new ArgumentException("Review package exceeds sixteen-megabyte uncompressed budget.");
+            RequireExportBudget(files);
             using(var memory=new MemoryStream())
             {
                 using(var archive=new ZipArchive(memory,ZipArchiveMode.Create,true))
@@ -60,6 +62,26 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(memory.Length>16777216) throw new ArgumentException("Compressed physical review package exceeds strict import size budget.");
                 return memory.ToArray();
             }
+        }
+        internal static void RequireExportBudget(IReadOnlyDictionary<string,byte[]> files)
+        {
+            if(files==null||files.Count<3||files.Count>5)
+                throw new ArgumentException("Bounded complete review package inventory required.");
+            long total=0;
+            foreach(var pair in files)
+            {
+                if(pair.Value==null||pair.Value.Length>MaximumEntryBytes)
+                    throw new ArgumentException("Review package entry exceeds strict eight-megabyte import budget: "+pair.Key);
+                total+=pair.Value.Length;
+                if(total>MaximumArchiveBytes)
+                    throw new ArgumentException("Review package exceeds sixteen-megabyte uncompressed budget.");
+            }
+        }
+        private static void RequireDerivedText(byte[] stored,string expected,string name)
+        {
+            string actual=new UTF8Encoding(false,true).GetString(stored);
+            if(!string.Equals(actual.Replace("\r\n","\n"),expected.Replace("\r\n","\n"),StringComparison.Ordinal))
+                throw new ArgumentException("Stored "+name+" differs from the authoritative project compilation.");
         }
         public static LabProject Read(byte[] bytes)
         {
@@ -98,18 +120,21 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 using(var parsed=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=12})) Unique(parsed.RootElement);
                 var manifest=JsonSerializer.Deserialize<Manifest>(text,Options)??throw new ArgumentException("Missing review manifest.");
                 if(manifest.Version!=1||manifest.Kind!="ocsfft.main-physical-review-package"||manifest.Compilation!="complete"&&manifest.Compilation!="refused") throw new ArgumentException("Unknown physical review package law/status.");
-                if(manifest.Files==null||manifest.Files.Any(f=>f==null)||manifest.Files.Count!=files.Count-1||manifest.Files.Select(f=>f.Name).Distinct(StringComparer.Ordinal).Count()!=manifest.Files.Count) throw new ArgumentException("Review digest inventory does not match exact archive entries.");
+                if(manifest.Files==null||manifest.Files.Any(f=>f==null||string.IsNullOrWhiteSpace(f.Name)||f.Bytes<0||f.Bytes>MaximumEntryBytes
+                    ||f.Sha256==null||f.Sha256.Length!=64||f.Sha256.Any(ch=>!char.IsAsciiHexDigit(ch)))||manifest.Files.Count!=files.Count-1||manifest.Files.Select(f=>f.Name).Distinct(StringComparer.Ordinal).Count()!=manifest.Files.Count) throw new ArgumentException("Review digest inventory does not match exact archive entries.");
                 foreach(var file in manifest.Files)
                     if(file.Name=="manifest.json"||!files.TryGetValue(file.Name,out var actual)||file.Bytes!=actual.Length||file.Sha256!=Digest(actual)) throw new ArgumentException("Physical review archive digest/length mismatch: "+file.Name);
                 var loaded=LabProject.FromJson(new UTF8Encoding(false,true).GetString(files["project.ocslab"]));
                 if(!loaded.Ok) throw new ArgumentException("Contained main project is not valid: "+loaded.Detail);
                 var compiled=ProjectPhysicalCompiler.Compile(loaded.Project);
                 if(compiled.Ok!=(manifest.Compilation=="complete")) throw new ArgumentException("Contained graph no longer reproduces its stated compilation capability.");
+                RequireDerivedText(files["compilation.txt"],compiled.Describe(),"compilation report");
                 if(compiled.Ok)
                 {
                     if(!files.TryGetValue("compiled-assembly.json",out var assembly)||!files.ContainsKey("construction-evidence.csv")) throw new ArgumentException("Missing complete physical compilation/evidence.");
                     var stored=PhysicalAssemblyJson.Read(new UTF8Encoding(false,true).GetString(assembly));
                     if(PhysicalAssemblyJson.Write(stored)!=PhysicalAssemblyJson.Write(compiled.Assembly)) throw new ArgumentException("Stored solver graph differs from actual authoritative main-project compilation.");
+                    RequireDerivedText(files["construction-evidence.csv"],AssemblyConstructionLedger.Csv(compiled.Assembly),"construction evidence");
                 }
                 else if(files.ContainsKey("compiled-assembly.json")||files.ContainsKey("construction-evidence.csv")) throw new ArgumentException("Refused projects cannot carry a claimed complete solver graph/evidence export.");
                 return loaded.Project;

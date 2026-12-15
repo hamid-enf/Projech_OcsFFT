@@ -88,7 +88,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         };
         private static EvidenceRecord Evidence(Provenance p)
         {
-            return new EvidenceRecord {Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,Uncertainty=p.UncertaintyPct};
+            if(p==null) throw new ArgumentException("Explicit attributed analog source required for export.");
+            var record=new EvidenceRecord {Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,Uncertainty=p.UncertaintyPct};
+            Evidence(record);
+            return record;
         }
         private static Provenance Evidence(EvidenceRecord p)
         {

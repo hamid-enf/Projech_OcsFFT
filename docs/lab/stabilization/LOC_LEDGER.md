@@ -87,3 +87,29 @@ Parent `b8865a4`; subject `Preserve infrastructure and atomic functional edit bo
 Latest user continuation minimum: **3000** useful source lines from b8865a4. Achieved **1182 / 3000**; **1818 short**, condition **not met**. Prior S04 output is not recounted toward this new independent continuation. Program base-to-current diff from 515363f recomputed separately: **2023 useful additions / 44 removals**, credited **2023 / 3000**. Deleted lines are not added again. Same conservative diff-line method as S01; docs/CSV/comment/blank/brace-only/generated/vendor/formatting-only lines excluded. Imports and method signatures are counted only in new or substantively changed source files. The volume includes test witness code and is not equivalent to new production functionality or validation.
 
 Source-only checks: grammar parses of ten changed/new C# files reported no syntax-tree errors; ordinary multiline-string scan reported none; whitespace diff inspected. None of these checks compiles C# or runs the fixture/test body. No build, regression, solver, benchmark, static-test battery, runtime probe or CI dispatch was performed. All relevant tests **NotRun**. Publish with `[skip ci]`.
+
+## S06 partial continuation — persistence symmetry and derived archive authority
+
+Parent `3113add`; subject `Enforce persistence and physical review package consistency [skip ci]`.
+
+| Source file | Useful additions/changes | Removed useful | Requirement |
+| --- | ---: | ---: | --- |
+| `Lab/Analysis/AssemblyAnalogJson.cs` | 4 | 1 | REL-015: export evidence must satisfy the matching reader |
+| `Lab/Analysis/PhysicalAssemblyJson.cs` | 14 | 4 | REL-015: source metadata and portable/full nested-budget symmetry |
+| `Lab/Analysis/ProjectPhysicalPackage.cs` | 21 | 2 | REL-013/014: per-entry export ceiling, bounded manifest, reproduced report/ledger |
+| `Lab/Domain/AssemblyInfrastructure.cs` | 3 | 0 | REL-016: bounded nonnull inventories before legacy branch queries |
+| `SelfTest/InfrastructurePersistenceBoundaryTests.cs` | 122 | 0 | Strict infrastructure and legacy/null refusal witnesses |
+| `SelfTest/PhysicalComponentPersistenceTests.cs` | 245 | 0 | Portable retained construction schema and dimensional/provenance boundaries |
+| `SelfTest/PhysicalExportBoundaryTests.cs` | 98 | 0 | Reader/writer evidence-budget equality and preservation on export refusal |
+| `SelfTest/PhysicalPackageBudgetTests.cs` | 68 | 0 | Exact byte budgets, expansion and off-by-one boundaries |
+| `SelfTest/PhysicalPackageManifestTests.cs` | 179 | 0 | Exact archive manifest/digest/type/duplicate-property contracts |
+| `SelfTest/PhysicalPersistenceFixture.cs` | 68 | 0 | Attributed archive/JSON mutation helpers; never executed here |
+| `SelfTest/PhysicalReviewPackageTests.cs` | 214 | 0 | Project-derived report/CSV/assembly authority and cross-platform newline witnesses |
+| `SelfTest/SelfTestHost.cs` | 6 | 0 | Six independently active analog persistence cases |
+| S06 total | **1042** | **7** | 42 implementation + 994 fixture/regression + six registration lines |
+
+Latest continuation minimum from 3113add: **1042 / 3000**, **1958 short**, condition **not met**. Original stabilization base-to-current Git diff from 515363f, recomputed rather than summing file sizes: **3065 useful additions / 51 removals**, credited **3065 / 3000**. Thus the original program's cumulative quantitative threshold is exceeded, but the latest independent continuation minimum is not. No stability/readiness/verification percentage derives from either volume.
+
+Same conservative diff-line method: exclude blank/comment/directive/brace-only/punctuation-only/generated/vendor/formatting-only lines and all docs/CSV/API evidence. Removed lines are disclosed, not credited a second time. No large ZIP artifacts, generated datasets or test outputs were committed. All test bodies **NotRun**; no allocations/ZIP round trips in the authored boundary tests were executed by the agent.
+
+Twelve changed/new C# files inspected with source grammar and ordinary-string scanning, with no parse errors/multiline ordinary literals reported. Whitespace diff inspected. No build, regression, solver, benchmark, static battery, runtime substitute or CI dispatch. Publish `[skip ci]`.

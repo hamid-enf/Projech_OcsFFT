@@ -232,6 +232,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 using(var document=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=20})) Unique(document.RootElement);
                 var record=JsonSerializer.Deserialize<Record>(json,Options)??throw new ArgumentException("Missing infrastructure record.");
                 if((record.Version!=1&&record.Version!=2&&record.Version!=3&&record.Version!=4)||record.Law!=AssemblyInfrastructure.Law) throw new ArgumentException("Unknown physical infrastructure law/version.");
+                if(record.Nodes==null||record.Nodes.Count<1||record.Nodes.Count>160||record.Nodes.Any(n=>n==null)
+                    ||record.Branches==null||record.Branches.Count<1||record.Branches.Count>512||record.Branches.Any(b=>b==null))
+                    throw new ArgumentException("Complete bounded infrastructure node and branch inventories required.");
                 if(record.Version<2&&record.Branches.Any(b=>b.StorageLaw!=null||b.ThermalLaw!=null||b.JunctionLaw!=null)) throw new ArgumentException("Version one cannot assert newly retained nonlinear/thermal laws.");
                 if(record.Version<3&&record.Branches.Any(b=>b.JunctionLaw?.Dynamics!=null||b.JunctionLaw?.Optics!=null)) throw new ArgumentException("Only format three can retain independent charge, PIN population or spectral collection.");
                 if(record.Version<4&&record.MutualFields?.Count>0) throw new ArgumentException("Only format four can assert retained mutual winding fields.");

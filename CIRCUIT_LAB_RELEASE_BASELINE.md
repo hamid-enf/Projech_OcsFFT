@@ -263,3 +263,46 @@ Source inventory: **164 Circuit Laboratory registrations**, three whole-case own
 - Publication commit subject `Preserve infrastructure and atomic functional edit boundaries [skip ci]`; the exact resulting SHA is reported after publication, not inserted self-referentially.
 - CI: baseline run remains infrastructure-blocked by billing/spending limit; no new run requested and no green claim. Publish with `[skip ci]`.
 - Remaining / next: current continuation's 3000-line minimum remains unmet by 1818 lines. Continue substantive repairs rather than duplicating assertions to fill volume. Remaining release work includes incomplete assertion-by-assertion inventory, supported physical graph workflow integration, numerical reference evidence, whole-project persistence/compatibility, same-SHA Debug/Release/master/analog/integration, actual WPF rendering, performance and packaging. Owner-side authorized execution remains necessary for acceptance.
+
+## S06 partial continuation — persisted construction and review-archive consistency
+
+Parent: `3113addf75e244f25f72aa092e88265118bb397a`. Latest continuation minimum: **3000 useful source lines** measured independently from this parent. S06 supplies **1042**, leaving **1958**; that output condition is **not met**. The original stabilization program cumulative base-to-current diff is now **3065** useful additions from 515363f, so the original program's quantitative 3000-line threshold is exceeded. These are different denominators. Neither volume establishes stability, acceptance, test success or Point B.
+
+### Concrete source defects and repairs
+
+| ID | Priority | Source finding | Implemented correction / remaining evidence |
+| --- | --- | --- | --- |
+| REL-013 | P1 | Archive writer checked aggregate 16 MiB but not reader's per-entry 8 MiB ceiling; it could emit an archive its own reader refuses. | Existing per-entry and aggregate byte ceilings now enforced before ZIP creation. Internal budget helper shares exact limits for authored boundary witnesses. Tests NotRun. |
+| REL-014 | P1 | Reader verified listed SHA/length and recompiled solver graph, but did not compare stored compilation report or construction CSV with independently regenerated artifacts. A rewritten report/CSV plus rewritten self-consistent manifest could retain misleading derived evidence. | Verify report for both complete/refused compilations and ledger for complete ones against authoritative project-derived content. Normalize CRLF/LF only to avoid rejecting ordinary cross-platform line endings. No trimming or arbitrary whitespace relaxation. Tests NotRun. |
+| REL-015 | P1 | Assembly/analog export could serialize source metadata (long reference/page/revision, invalid source enum or uncertainty) which matching import explicitly rejects. Portable component export also did not invoke the shared nested-budget check. | Reuse existing source/evidence input checks when producing export DTOs; apply embedded-record budgets consistently to portable and complete exports. Unsupported metadata is refused, never silently truncated or downgraded. Tests NotRun. |
+| REL-016 | P2 | Infrastructure reader queried version-dependent branch properties before checking explicit null branch/node arrays and null array entries. Valid JSON with null inventories could escape as NullReferenceException rather than controlled refusal. | Check complete bounded inventories before compatibility queries. Basic legacy schema remains supported; nested state cannot be silently dropped. Tests NotRun. |
+
+No schema versions, physical laws, part families, protocols, source coefficients or solver tolerances changed. Package digests remain **integrity checks, not authenticated signatures or proof of author identity**. An independently consistent changed project is not prohibited by this format. Source-level artifact comparison prevents unrelated derived evidence being accepted as a reproduction of the included authoritative project; it does not qualify manufacturer claims or certify the project is physically correct.
+
+Compatibility limitations remain explicit: CRLF/LF comparison has authored tests but has not been executed on Windows/Linux. Historical packages with genuinely different regenerated diagnostics/ledger formatting have not been validated; real historical fixture acceptance remains an outstanding WP09 gate. No importer test executed here.
+
+### Authored cases
+
+Six new active analog cases and one shared fixture:
+
+- `PhysicalReviewPackageTests`: deterministic complete/refused review inventories, independent restoration, original-project isolation, malformed/truncated/duplicate/path-bearing/unknown archive entries, missing mandatory files, digest changes, capability inconsistencies, strict UTF8, independently rehashed misleading report/CSV/assembly, refused diagnostics and cross-platform line endings.
+- `PhysicalPackageManifestTests`: schema/version/kind/status, missing/unknown/null fields, exact digest records and names, duplicate/unlisted/absent/self records, lengths/hashes, duplicate JSON properties, root grammar and explicit property types.
+- `PhysicalComponentPersistenceTests`: portable primitive/infrastructure/analog round trips; required fields; exact body/pose tuples; terminal and law inventories; dimensional values/validity; drive/timeline ambiguity; physical/electrical provenance; nested duplicates and malformed roots.
+- `PhysicalExportBoundaryTests`: matching import/export metadata boundaries, preservation on refusal, package/coefficient/drive evidence, exact source enum, uncertainty, page/revision budgets and portable/full consistency.
+- `PhysicalPackageBudgetTests`: exact 8/16 MiB boundaries, one-byte overflow, per-entry versus aggregate budgets, null/inventory handling, compressed input cap and highly compressible oversized entry. Large byte arrays exist **only in authored code**; none were allocated/executed by a test in this round or written into Git.
+- `InfrastructurePersistenceBoundaryTests`: deterministic internal-node/branch/interface inventory; null/empty/missing arrays/records; legacy compatibility; duplicate identities/properties; missing incidence; unknown laws and malformed documents.
+
+The shared fixture edits ZIP/JSON bytes only when owner-run tests are eventually executed. It is not an external fuzzer, runtime substitute or newly executed validation. It does not invoke the solver. Review archive code recompiles the included graph to a retained assembly, which is construction compilation, not solving, and is exercised only by the unexecuted test bodies.
+
+Source inventory: **170 Circuit Laboratory registrations**; three whole-case owner scope exclusions; **167 eligible** Lab registrations. Source-derived .NET10 projection: **459 compiled core cases**, 460 textual calls including mutually exclusive CodeDom alternatives. These are not observed pass totals.
+
+### S06 mandatory status
+
+- Completed implementation: four local persistence/packaging input/output consistency repairs; six regression suites plus fixture authored and registered; baseline/inventory/LOC ledger updated. No executable effect verified.
+- Known open **P0 0 / P1 11 / P2 5 / P3 0**. Four new findings above remain open after source repair pending evidence. Uninvestigated defects remain unknown.
+- WP01 **25%**, WP02 **25%**, WP03 **25%**; WP04 **0%**, WP05 **0%**, WP06 **0%**, WP07 **0%**, WP08 **0%**, WP09 **0%**, WP10 **0%**, WP11 **0%**. Weighted discovery-inclusive progress **7.5%**, unchanged; newly verified executable acceptance **0%**. Source repair and line-volume milestones do not advance runtime acceptance.
+- Builds/tests/regressions/solver/static battery/benchmarks/runtime substitutes/CI dispatch executed: **zero** by explicit owner instruction. All new/changed cases **NotRun**. Grammar/ordinary-string/whitespace source inspection is not compilation, numerical validation, rendered WPF evidence or actual archive roundtrip execution.
+- Files: **12 C#** (four production files, six suites, shared fixture, host registration) and three baseline/inventory/ledger artifacts. Source useful diff **1042 additions / 7 removals**: 42 implementation lines, 994 fixture/regression lines, six registrations. Original-base cumulative **3065 additions / 51 removals**, credited 3065; docs/blanks/comments/generated/padding excluded.
+- SHA: commit containing this S06 ledger entry, subject `Enforce persistence and physical review package consistency [skip ci]`; exact published SHA reported after commit.
+- CI remains the historical infrastructure-blocked baseline result, not a demonstrated compiler failure or a green gate. No rerun requested. Publish with `[skip ci]`.
+- Remaining/next: the latest continuation's independent 3000-line output minimum remains short by 1958. Continue requirement-driven persistence/workflow repairs without inventing volume. Finish method-level inventory, independent physical/numerical witnesses and supported graph workflows. Full same-SHA Debug/Release/analog/master/integration, real Windows/WPF visuals, historical project/archive fixtures, cancellation/lifecycle/performance and packaging still require authorized owner evidence; no 100% release claim is possible from current source-only work.
