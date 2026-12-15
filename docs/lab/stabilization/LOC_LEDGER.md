@@ -113,3 +113,12 @@ Latest continuation minimum from 3113add: **1042 / 3000**, **1958 short**, condi
 Same conservative diff-line method: exclude blank/comment/directive/brace-only/punctuation-only/generated/vendor/formatting-only lines and all docs/CSV/API evidence. Removed lines are disclosed, not credited a second time. No large ZIP artifacts, generated datasets or test outputs were committed. All test bodies **NotRun**; no allocations/ZIP round trips in the authored boundary tests were executed by the agent.
 
 Twelve changed/new C# files inspected with source grammar and ordinary-string scanning, with no parse errors/multiline ordinary literals reported. Whitespace diff inspected. No build, regression, solver, benchmark, static battery, runtime substitute or CI dispatch. Publish `[skip ci]`.
+
+
+## S07 partial — terminal ownership and placement edit boundaries
+
+Parent `530762406f0af039c39812c15e2df310770a6c77`; publication subject `Guard physical terminal edits and finite placement storage [skip ci]`.
+
+Six C# files: `BreadboardPhysicalNetwork.cs`, `BreadboardWorkspace.cs`, `Placement.cs`, `ProjectPhysicalEdits.cs`, `PhysicalEditBoundaryTests.cs`, `SelfTestHost.cs`. Source-only diff: **149 useful additions / 9 removals**. Independent continuation requirement **149 / 3000**, **2851 short; NOT MET**. Original-base cumulative diff: **3213 additions / 60 removals**, not substituted for this continuation. Difference from summing earlier batch additions reflects overlapping edits. Same exclusion of docs, comments, blank/brace-only lines, generated files and padding; removed lines are disclosed, not credited.
+
+Implemented decoded owner matching for seating lookup/removal; finite-value revalidation at mutable placement storage boundaries; seated terminal disconnect/reassignment refusal; unknown-terminal preflight; retained seated movement refusal; post-edit physical seating validation including replacement. Seven targeted witness methods authored in one suite, registered, **NotRun**. Source grammar inspection of six changed/new C# files found no parse errors; whitespace diff clean. Neither check establishes C# type correctness. No build/test/regression/static battery/solver/runtime probe/CI dispatch. No generated artifacts added; historical untracked deliverables preserved.

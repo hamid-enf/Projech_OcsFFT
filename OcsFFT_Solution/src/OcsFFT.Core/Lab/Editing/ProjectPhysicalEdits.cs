@@ -43,6 +43,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             var next=Copy(before);
             next.PhysicalParts.Require(id);
+            if(next.BreadboardSeats.ContainsOwner(id)
+                &&(!next.Placements.TryGet(id,out var current)||!current.Equals(placement)))
+                throw new ArgumentException("Detach actual breadboard seats before free-space movement of a retained part.");
             next.Placements.Set(id,placement);
             return Finish(next);
         }
@@ -63,6 +66,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static LabProject Connect(LabProject before,PinId pin,NetId node,bool create=false,bool ground=false)
         {
             var next=Copy(before);
+            RequirePin(next,pin);
             if(next.Graph.Net(node)==null)
             {
                 if(!create) throw new ArgumentException("Target main net does not exist.");
@@ -70,6 +74,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             else if(ground&&!next.Graph.Net(node).IsGround) throw new ArgumentException("Existing net ground status must be edited explicitly.");
             if(next.Graph.NetOf(pin)==node) return next;
+            RequireFreeTerminal(next,pin);
             RemoveTerminalRoutes(next,pin);
             next.Graph.Disconnect(pin);
             next.Graph.Connect(pin,node);
@@ -78,6 +83,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static LabProject Disconnect(LabProject before,PinId pin)
         {
             var next=Copy(before);
+            RequirePin(next,pin);
+            RequireFreeTerminal(next,pin);
             RemoveTerminalRoutes(next,pin);
             if(!next.Graph.Disconnect(pin)) throw new ArgumentException("Selected actual pin has no main-net connection.");
             return Finish(next);
@@ -116,6 +123,17 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             next.PhysicalSettings=new ProjectPhysicalSettings(document.Step,document.Duration,document.Nodes.Select(n=>new KeyValuePair<string,double>("assembly."+n.Id,n.InitialVolts)));
             return Finish(next);
         }
+        private static void RequirePin(LabProject project,PinId pin)
+        {
+            var owner=project.Graph.Component(pin.Owner);
+            if(pin.IsEmpty||owner==null||!owner.HasPin(pin.PinName))
+                throw new ArgumentException("Existing exact main-project terminal identity required.");
+        }
+        private static void RequireFreeTerminal(LabProject project,PinId pin)
+        {
+            if(project.BreadboardSeats.Contains(pin))
+                throw new ArgumentException("Detach the actual breadboard seat before free-wire terminal reassignment.");
+        }
         private static void RemoveTerminalRoutes(LabProject project,PinId pin)
         {
             foreach(var route in project.WireRoutes.Routes.Where(r=>r.StartPin.Equals(pin)||r.EndPin.Equals(pin)).ToArray()) project.WireRoutes.Remove(route.Id);
@@ -127,6 +145,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             project.DcSupply?.InvalidateReadbacks();
             project.PhysicalParts.Validate(project.Graph,project.Values);
             project.PhysicalSettings.Validate(project.Graph);
+            var invalidSeat=project.BreadboardSeats.Validate(project.Graph,project.Placements,project.Breadboards,
+                project.Values,project.PhysicalParts).FirstOrDefault(problem=>!string.Equals(problem.Severity,"warning",StringComparison.Ordinal));
+            if(invalidSeat!=null)
+                throw new ArgumentException("Edited document would invalidate retained physical seating: "+invalidSeat.Object+"; "+invalidSeat.Detail);
             return project;
         }
     }

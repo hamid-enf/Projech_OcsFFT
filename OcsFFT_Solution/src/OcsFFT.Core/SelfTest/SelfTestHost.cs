@@ -600,6 +600,7 @@ namespace Enf.OcsFFT.Core
             RunCase("physical portable component persistence and strict construction fields", PhysicalComponentPersistenceTests.Run);
             RunCase("physical export evidence and reader-budget symmetry", PhysicalExportBoundaryTests.Run);
             RunCase("physical review archive byte and expansion budgets", PhysicalPackageBudgetTests.Run);
+            RunCase("physical edit terminal ownership and finite placement boundaries", PhysicalEditBoundaryTests.Run);
             RunCase("physical infrastructure null inventory and legacy persistence boundaries", InfrastructurePersistenceBoundaryTests.Run);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);

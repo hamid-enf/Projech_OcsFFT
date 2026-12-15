@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Name = name.Trim();
             Definition = definition;
             DefinitionId = definition.Id;
-            Placement = placement;
+            Placement = new Placement(placement.X,placement.Y,placement.Z,placement.RotationRadians);
             ElectricalProfile = electricalProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
         }
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public void SetPlacement(Placement placement)
         {
-            Placement = placement;
+            Placement = new Placement(placement.X,placement.Y,placement.Z,placement.RotationRadians);
         }
 
         public void Rename(string name)

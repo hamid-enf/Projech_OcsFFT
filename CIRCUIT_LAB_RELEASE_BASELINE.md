@@ -306,3 +306,25 @@ Source inventory: **170 Circuit Laboratory registrations**; three whole-case own
 - SHA: commit containing this S06 ledger entry, subject `Enforce persistence and physical review package consistency [skip ci]`; exact published SHA reported after commit.
 - CI remains the historical infrastructure-blocked baseline result, not a demonstrated compiler failure or a green gate. No rerun requested. Publish with `[skip ci]`.
 - Remaining/next: the latest continuation's independent 3000-line output minimum remains short by 1958. Continue requirement-driven persistence/workflow repairs without inventing volume. Finish method-level inventory, independent physical/numerical witnesses and supported graph workflows. Full same-SHA Debug/Release/analog/master/integration, real Windows/WPF visuals, historical project/archive fixtures, cancellation/lifecycle/performance and packaging still require authorized owner evidence; no 100% release claim is possible from current source-only work.
+
+
+## S07 partial continuation — physical edit storage and terminal boundaries
+
+New source findings, repaired in source but still open pending authorized execution:
+
+- **REL-017 / P1**: seat owner lookup/removal used raw textual prefixes although PinId.Of encodes dotted/reserved-prefix owners. Compare decoded owner identities, preserving dotted terminal labels and sibling owners. Particularly relevant to imported `assembly.*` identities and explicit detach.
+- **REL-018 / P1**: direct physical edit APIs could disconnect/reassign seated terminals, move a seated retained body, or replace its geometry without validating resulting contacts. Require existing terminal identities, explicit detach for free-wire reassignment/movement, and validate resulting actual seating before returning edits. Exact same-net connection remains idempotent. Replacement may retain seating only if the actual retained endpoint/envelope validator accepts it.
+- **REL-019 / P2**: public mutable Placement fields could bypass constructor finite checks at map/board storage boundaries. Reconstruct the value before changing storage; failed overwrites retain prior state. This does not impose a new workspace range or silently clamp valid coordinates.
+
+Authored `PhysicalEditBoundaryTests`: encoded owner discovery/removal, parent/dotted-pin/sibling isolation, all four mutable placement fields with NaN/+Infinity/-Infinity for map insert/overwrite and board constructor/setter, actual legacy breadboard insertion fixture for seated disconnect/reassignment refusal and same-net identity, transactional free-terminal reassignment/disconnect, unknown owner/pin refusals. **NotRun**; fixture, insertion, serialization and exception expectations were not executed. All new executable claims await owner evidence.
+
+### S07 mandatory status
+
+- Completed: four production file repairs and one registered regression suite; source grammar/whitespace inspection only. Remaining: independent 3000 useful-line requirement is **NOT MET: 149/3000, short 2851**. Prior cumulative work is not recounted. No acceptance increase claimed.
+- Open severity inventory: **P0=0 / P1=13 / P2=6 / P3=0**. Three new findings remain open after source repair. Unknown/uninvestigated defects are not implied absent.
+- WP01=25%, WP02=25%, WP03=25%; WP04=0%, WP05=0%, WP06=0%, WP07=0%, WP08=0%, WP09=0%, WP10=0%, WP11=0%. Weighted progress **7.5%**, unchanged; newly executable-verified acceptance **0%**.
+- Source inventory: **171 Lab registrations / 168 eligible after three owner whole-case exclusions**; projected compiled core **460**, textual calls **461** including mutually exclusive CodeDom branches. Not pass counts. Assertion-level inventory remains incomplete.
+- Six C# files changed; three tracking artifacts updated. Useful source **149 additions / 9 removals**; original base cumulative **3213 additions / 60 removals**. These are quantitative source deltas, not production-only volume or stability evidence.
+- Executed: source grammar parse and whitespace inspection. Skipped by explicit owner prohibition: all builds, tests, regressions, static battery, solver, runtime substitutes, benchmarks and CI dispatch. Actual Windows/WPF screenshots, same-SHA runtime/numerical validation, packaging and performance gates remain outstanding.
+- SHA: commit containing this entry, subject `Guard physical terminal edits and finite placement storage [skip ci]`; exact pushed SHA in response. CI not dispatched; prior billing-blocked baseline does not establish current compilation or passing tests.
+- Next: continue requirement-driven edit/route/history repairs and independent regression witnesses without padding; complete assertion inventory. Full same-SHA acceptance remains pending authorized execution and real WPF evidence.

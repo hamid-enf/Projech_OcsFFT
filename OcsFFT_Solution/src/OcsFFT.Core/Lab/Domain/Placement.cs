@@ -116,7 +116,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public void Set(ComponentInstanceId id, Placement placement)
         {
             if (id.IsEmpty) throw new ArgumentException("a placement needs a component id", nameof(id));
-            _byId[id.Value] = placement;
+            _byId[id.Value] = new Placement(placement.X,placement.Y,placement.Z,placement.RotationRadians);
         }
 
         public bool TryGet(ComponentInstanceId id, out Placement placement)

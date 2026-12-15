@@ -154,9 +154,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public bool ContainsOwner(ComponentInstanceId owner)
         {
             if (owner.IsEmpty) return false;
-            string prefix = owner.Value + ".";
-            foreach (string pin in _byPin.Keys)
-                if (pin.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            foreach (BreadboardSeat seat in _byPin.Values)
+                if (seat.Pin.Owner == owner) return true;
             return false;
         }
 
@@ -168,10 +167,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int RemoveComponent(ComponentInstanceId owner)
         {
             if (owner.IsEmpty) return 0;
-            string prefix = owner.Value + ".";
             var remove = new List<string>();
-            foreach (string pin in _byPin.Keys)
-                if (pin.StartsWith(prefix, StringComparison.Ordinal)) remove.Add(pin);
+            foreach (KeyValuePair<string,BreadboardSeat> pair in _byPin)
+                if (pair.Value.Pin.Owner == owner) remove.Add(pair.Key);
             for (int i = 0; i < remove.Count; i++) _byPin.Remove(remove[i]);
             return remove.Count;
         }
