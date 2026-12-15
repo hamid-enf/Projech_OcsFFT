@@ -23,6 +23,9 @@ namespace Enf.OcsFFT.App.Views
                 double rate=RuntimeNumber(RuntimeRateBox.Text);
                 if(rate<=0) throw new ArgumentException("Positive physical seconds per wall second required.");
                 var snapshot=SnapshotBenchDocument();
+                foreach(var owner in snapshot.PhysicalParts.Ids)
+                    if(!CircuitLabScope.Includes(snapshot.PhysicalParts.Require(owner).Construction().Analog))
+                        throw new ArgumentException(CircuitLabScope.DeferredReason+" Saved digital records remain intact, but are not active in this analog workflow.");
                 if(_projectPhysicalSession!=null)
                 {
                     if(!_projectPhysicalSession.Matches(snapshot)) throw new ArgumentException("Physical trajectory differs from the current main document. Reset before starting a new physical history.");

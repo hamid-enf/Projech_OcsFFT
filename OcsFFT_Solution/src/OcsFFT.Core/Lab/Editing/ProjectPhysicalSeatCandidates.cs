@@ -86,6 +86,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     holes.Add(new Hole {Location=location,X=wx,Y=wy,Z=wz});
                 }
             if(holes.Count>2048) throw new ArgumentException("Candidate discovery supports at most 2048 available holes on one board; use explicit manual assignments for larger boards.");
+            var apertureIndex=new PhysicalApertureIndex(holes.Select(h=>(h.X,h.Y,h.Z)),ProjectPhysicalSeating.PositionTolerance);
             var names=part.Pins.ToArray();
             if(names.Length<2) throw new ArgumentException("At least two fixed actual package leads required to determine candidate orientation.");
             var points=names.Select(pin=>part.LocalEndpoint(pin)).ToArray();
@@ -131,13 +132,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                         double x=px+co*points[pin].X-si*points[pin].Y;
                         double y=py+si*points[pin].X+co*points[pin].Y;
                         double z=pz+points[pin].Z;
-                        var nearby=holes.Where(h=>Math.Abs(h.X-x)<=ProjectPhysicalSeating.PositionTolerance&&Math.Abs(h.Y-y)<=ProjectPhysicalSeating.PositionTolerance&&Math.Abs(h.Z-z)<=ProjectPhysicalSeating.PositionTolerance).ToArray();
-                        if(nearby.Length!=1||targets.Values.Contains(nearby[0].Location))
+                        if(!apertureIndex.FindUnique(x,y,z,out int nearby)||targets.Values.Contains(holes[nearby].Location))
                         {
                             fits=false;
                             break;
                         }
-                        targets.Add(names[pin],nearby[0].Location);
+                        targets.Add(names[pin],holes[nearby].Location);
                     }
                     if(!fits) continue;
                     string key=string.Join(";",names.Select(n=>n+":"+targets[n]));

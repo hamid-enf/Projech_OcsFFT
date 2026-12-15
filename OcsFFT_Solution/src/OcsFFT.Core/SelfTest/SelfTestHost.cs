@@ -613,6 +613,11 @@ namespace Enf.OcsFFT.Core
             RunCase("discrete technology families, supported source capacitor topology and polarity cues", DiscreteLibraryTests.Run);
             RunCase("source-bound exact discrete identities, atomic shelf and model comparisons", DiscreteSourceTests.Run);
             RunCase("rich discrete cards, family comparison and explicit junction-law previews", DiscretePresentationTests.Run);
+            RunCase("unified analog catalog completeness, defaults, search and beginner routing", AnalogCatalogTests.Run);
+            RunCase("direct analog library placement, identities, persistence and transaction isolation", AnalogLibraryPlacementTests.Run);
+            RunCase("dense row SIMD and scalar-tail arithmetic contracts", DenseRowOperationsTests.Run);
+            RunCase("unified catalog exact source defaults and snapshot isolation", AnalogCatalogSourceTests.Run);
+            RunCase("physical aperture indexed lookup versus exact exhaustive support", PhysicalApertureIndexTests.Run);
             RunCase("exact-name source CAD references, package pin maps and release boundaries", PartNumberReferenceTests.Run);
             RunCase("local native reference import, atomic catalog adoption and conditioned evidence boundaries", PartReferenceImportTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);

@@ -219,8 +219,11 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="1 · Find a supported model, 2 · Configure, 3 · Place on this graph."
+                            <TextBlock Text="Choose a component and place it. Defaults are ready; advanced editing is optional."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <Button Content="Open component library — all analog families…" Click="OnBrowseSupportedLibrary" MinHeight="38" Margin="0,0,0,8" />
+                            <Expander Header="Quick discrete parts" IsExpanded="False">
+                            <StackPanel>
                             <ComboBox x:Name="PaletteFamilyCombo" SelectedIndex="0" Margin="0,0,0,7" SelectionChanged="OnPaletteFamilyChanged">
                                 <ComboBoxItem Content="All analog families" />
                                 <ComboBoxItem Content="Resistors" />
@@ -236,10 +239,11 @@
                                       Margin="0,0,0,4" />
                             <TextBlock x:Name="PaletteCountLine" Style="{StaticResource LabHint}"
                                        Margin="0,0,0,8" />
-                            <Button x:Name="PlacePartButton" Content="Configure selected model and place…"
+                            <Button x:Name="PlacePartButton" Content="Place selected component"
                                     MinHeight="32" Click="OnPlacePart" />
-                            <Button Content="Browse analog component library…" Click="OnBrowseSupportedLibrary" Margin="0,6,0,0" />
-                            <TextBlock Text="Generic templates are not manufacturer-qualified parts. Exact identities require a reviewed source entry; reference-only records never become solver models automatically."
+                            </StackPanel>
+                            </Expander>
+                            <TextBlock Text="Transistors, regulators, amplifiers, sensors, switches and other existing analog constructions are in the component library. Educational defaults are labelled honestly."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6,0,6" />
                             <Expander Header="Advanced workbenches, references and evidence" IsExpanded="False">
                                 <StackPanel>
@@ -735,6 +739,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT INSPECTOR" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="Edit selected component parameters…" Click="OnEditSelectedLibraryPart" Margin="0,0,0,8" />
                             <TextBlock x:Name="ValuePartLine" Text="Nothing selected."
                                        Foreground="{DynamicResource Brush.Text}" Opacity="0.75"
                                        TextWrapping="Wrap" Margin="0,0,0,8" />

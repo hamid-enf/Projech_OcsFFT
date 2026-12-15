@@ -106,31 +106,38 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         private static double[] Linear(double[,] matrix,double[] rhs)
         {
             int count=rhs.Length;
-            var a=(double[,])matrix.Clone();
+            // Contiguous independent rows avoid multidimensional indexing in
+            // elimination and permit SIMD without changing reduction order.
+            var a=new double[count][];
+            for(int row=0;row<count;row++)
+            {
+                a[row]=new double[count];
+                for(int column=0;column<count;column++) a[row][column]=matrix[row,column];
+            }
             var b=(double[])rhs.Clone();
             for(int row=0;row<count;row++)
             {
                 double largest=0;
-                for(int column=0;column<count;column++) largest=Math.Max(largest,Math.Abs(a[row,column]));
+                for(int column=0;column<count;column++) largest=Math.Max(largest,Math.Abs(a[row][column]));
                 if(!double.IsFinite(largest)||largest==0) throw new InvalidOperationException("Unconstrained or unsupported assembly equation: floating terminal/state, duplicate ideal constraint, or zero Jacobian row.");
-                for(int column=0;column<count;column++) a[row,column]/=largest;
+                DenseRowOperations.Divide(a[row],0,count,largest);
                 b[row]/=largest;
             }
             for(int pivot=0;pivot<count;pivot++)
             {
                 int chosen=pivot;
-                for(int row=pivot+1;row<count;row++) if(Math.Abs(a[row,pivot])>Math.Abs(a[chosen,pivot])) chosen=row;
-                if(Math.Abs(a[chosen,pivot])<1e-13) throw new InvalidOperationException("Singular/ill-conditioned assembly: no ground shunt or automatic voltage-reference repair is inserted.");
+                for(int row=pivot+1;row<count;row++) if(Math.Abs(a[row][pivot])>Math.Abs(a[chosen][pivot])) chosen=row;
+                if(Math.Abs(a[chosen][pivot])<1e-13) throw new InvalidOperationException("Singular/ill-conditioned assembly: no ground shunt or automatic voltage-reference repair is inserted.");
                 if(chosen!=pivot)
                 {
-                    for(int column=pivot;column<count;column++) (a[chosen,column],a[pivot,column])=(a[pivot,column],a[chosen,column]);
+                    (a[chosen],a[pivot])=(a[pivot],a[chosen]);
                     (b[chosen],b[pivot])=(b[pivot],b[chosen]);
                 }
                 for(int row=pivot+1;row<count;row++)
                 {
-                    double ratio=a[row,pivot]/a[pivot,pivot];
-                    a[row,pivot]=0;
-                    for(int column=pivot+1;column<count;column++) a[row,column]-=ratio*a[pivot,column];
+                    double ratio=a[row][pivot]/a[pivot][pivot];
+                    a[row][pivot]=0;
+                    DenseRowOperations.SubtractScaled(a[row],a[pivot],pivot+1,count-pivot-1,ratio);
                     b[row]-=ratio*b[pivot];
                 }
             }
@@ -138,8 +145,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for(int row=count-1;row>=0;row--)
             {
                 double value=b[row];
-                for(int column=row+1;column<count;column++) value-=a[row,column]*result[column];
-                result[row]=value/a[row,row];
+                for(int column=row+1;column<count;column++) value-=a[row][column]*result[column];
+                result[row]=value/a[row][row];
                 if(!double.IsFinite(result[row])) throw new InvalidOperationException("Nonfinite coupled assembly linear correction.");
             }
             return result;

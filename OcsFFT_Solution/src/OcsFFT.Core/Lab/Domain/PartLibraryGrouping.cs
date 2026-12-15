@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(part.Kind==Solver.ElementKind.Capacitor&&!part.IsDiode&&!part.IsSource)
             {
                 if(id.Contains("electroly",StringComparison.Ordinal)||id.Contains("oxide",StringComparison.Ordinal)||id.Contains("tantal",StringComparison.Ordinal)) return "Electrolytic and oxide";
-                if(id.Contains("ceramic",StringComparison.Ordinal)||id.Contains("layer",StringComparison.Ordinal)) return "Ceramic and multilayer";
+                if(id.Contains("ceramic",StringComparison.Ordinal)||id.Contains("mlcc",StringComparison.Ordinal)) return "Ceramic and multilayer";
                 if(id.Contains("double",StringComparison.Ordinal)||id.Contains("super",StringComparison.Ordinal)) return "Double-layer storage";
                 return "Film and other capacitors";
             }

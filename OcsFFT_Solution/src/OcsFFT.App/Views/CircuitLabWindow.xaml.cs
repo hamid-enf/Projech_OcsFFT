@@ -1234,11 +1234,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnBrowseSupportedLibrary(object sender, RoutedEventArgs e)
         {
-            LabLogOperation();
+            OpenSimpleAnalogLibrary();
+        }
+
+        private void OpenAdvancedLibrary()
+        {
             var browser = new SupportedLibraryWindow(_discreteSourceShelf,
                 PaletteCombo?.SelectedItem as PartTemplate) { Owner = this };
             if (browser.ShowDialog() != true || browser.SelectedTemplate == null) return;
-            ConfigureAndPlaceTemplate(browser.SelectedTemplate, browser.SelectedSourceDefinition);
+            ConfigureAndPlaceTemplate(browser.SelectedTemplate, browser.SelectedSourceDefinition, true);
         }
 
         private void OnExploreDiscreteTechnology(object sender, RoutedEventArgs e)
@@ -1253,46 +1257,49 @@ namespace Enf.OcsFFT.App.Views
             var picker = new DiscretePartPickerWindow(template, _discreteSourceShelf) { Owner = this };
             picker.SetResourceReference(FrameworkElement.StyleProperty, "WindowStyle");
             if (picker.ShowDialog() == true && picker.SelectedTemplate != null)
-                ConfigureAndPlaceTemplate(picker.SelectedTemplate, picker.SelectedSourceDefinition);
+                ConfigureAndPlaceTemplate(picker.SelectedTemplate, picker.SelectedSourceDefinition, true);
         }
 
         private void ConfigureAndPlaceTemplate(PartTemplate template,
-            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition)
+            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition, bool editBeforePlacement = false)
         {
             if (template == null) return;
             PartValue configured=sourceDefinition==null?template.NewValue():sourceDefinition.CreateValue();
-            if(RgbLedModel.IsDefinition(template.Definition.Value)&&sourceDefinition==null)
+            if(editBeforePlacement)
             {
-                var rgbEditor=new RgbLedEditorWindow(template) {Owner=this};
-                rgbEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
-                if(rgbEditor.ShowDialog()!=true||rgbEditor.ConfiguredValue==null) return;
-                configured=rgbEditor.ConfiguredValue;
-            }
-            else if(template.Definition.Value=="diode.pin.carrier.educational"&&sourceDefinition==null)
-            {
-                var pinEditor=new PinCarrierEditorWindow(template.NewValue()) {Owner=this};
-                pinEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
-                if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
-                configured=pinEditor.ConfiguredValue;
-            }
-            else if(template.Definition.Value==PhotodiodeIlluminationModel.Definition&&sourceDefinition==null)
-            {
-                var photoEditor=new PhotodiodeEditorWindow(template,template.NewValue()) {Owner=this};
-                photoEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
-                if(photoEditor.ShowDialog()!=true||photoEditor.ConfiguredValue==null) return;
-                configured=photoEditor.ConfiguredValue;
-            }
-            else if(template.IsDiode&&sourceDefinition==null)
-            {
-                var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};
-                diodeEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
-                if(diodeEditor.ShowDialog()!=true||diodeEditor.ConfiguredValue==null) return;
-                configured=diodeEditor.ConfiguredValue;
-            }
-            if(sourceDefinition==null&&!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
-            {
-                configured=ConfigurePassive(ref template,configured);
-                if(configured==null) return;
+                if(RgbLedModel.IsDefinition(template.Definition.Value)&&sourceDefinition==null)
+                {
+                    var rgbEditor=new RgbLedEditorWindow(template) {Owner=this};
+                    rgbEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                    if(rgbEditor.ShowDialog()!=true||rgbEditor.ConfiguredValue==null) return;
+                    configured=rgbEditor.ConfiguredValue;
+                }
+                else if(template.Definition.Value=="diode.pin.carrier.educational"&&sourceDefinition==null)
+                {
+                    var pinEditor=new PinCarrierEditorWindow(template.NewValue()) {Owner=this};
+                    pinEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                    if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
+                    configured=pinEditor.ConfiguredValue;
+                }
+                else if(template.Definition.Value==PhotodiodeIlluminationModel.Definition&&sourceDefinition==null)
+                {
+                    var photoEditor=new PhotodiodeEditorWindow(template,template.NewValue()) {Owner=this};
+                    photoEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                    if(photoEditor.ShowDialog()!=true||photoEditor.ConfiguredValue==null) return;
+                    configured=photoEditor.ConfiguredValue;
+                }
+                else if(template.IsDiode&&sourceDefinition==null)
+                {
+                    var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};
+                    diodeEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                    if(diodeEditor.ShowDialog()!=true||diodeEditor.ConfiguredValue==null) return;
+                    configured=diodeEditor.ConfiguredValue;
+                }
+                if(sourceDefinition==null&&!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
+                {
+                    configured=ConfigurePassive(ref template,configured);
+                    if(configured==null) return;
+                }
             }
             string reference = _editor.NextReference(template.ReferencePrefix);
             var id = new ComponentInstanceId(reference.ToLowerInvariant());
@@ -1341,7 +1348,7 @@ namespace Enf.OcsFFT.App.Views
 
             StatusLine.Text = "Placed " + reference + " (" + (sourceDefinition==null?template.Label:sourceDefinition.Manufacturer+" / "+sourceDefinition.PartNumber+" [source asserted]") + ") at "
                 + (_placements[id].X * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
-                + " mm. Both leads are physically seated. Wire free holes to connect its strips.";
+                + " mm. Package leads are physically seated. Wire free holes to connect its strips. Parameters remain editable after placement.";
             _scene.ShowInsertionFeedback(id);
             RefreshGraphLine();
         }
