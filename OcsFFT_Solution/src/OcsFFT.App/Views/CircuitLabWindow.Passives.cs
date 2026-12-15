@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
                 { StatusLine.Text="Pause before changing constructed magnetic/conductor geometry."; return null; }
-                var construction=new ConstructedInductorEditorWindow(template,initial) {Owner=this};
+                var construction=new ConstructedInductorEditorWindow(template,initial,_ambientCelsius) {Owner=this};
                 construction.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 return construction.ShowDialog()==true?construction.ConfiguredValue:null;
             }

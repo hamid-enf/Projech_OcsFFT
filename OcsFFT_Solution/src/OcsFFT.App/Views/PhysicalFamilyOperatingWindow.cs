@@ -107,7 +107,7 @@ namespace Enf.OcsFFT.App.Views
             string previous=_component.SelectedItem as string;
             string family=_family.SelectedItem as string;
             string[] words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var components=_run.Run.Document.Components.Where(c=>(family==null||family=="All actual families"||c.FamilyName==family)&&words.All(w=>(c.Id+" "+c.FamilyName+" "+Owner(c.Id)).Contains(w,StringComparison.OrdinalIgnoreCase))).Select(c=>c.Id).ToArray();
+            var components=_run.Run.Document.Components.Where(c=>(family==null||family=="All actual families"||c.FamilyName==family)&&words.All(w=>(c.Id+" "+c.FamilyName+" "+DescribeOwner(c.Id)).Contains(w,StringComparison.OrdinalIgnoreCase))).Select(c=>c.Id).ToArray();
             _refreshing=true;
             try
             {
@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.App.Views
             if(components.Length>0) SelectComponent();
             else _status.Text="No actual component matches this family/search. No placeholder or catalog-only behavior is inserted.";
         }
-        private string Owner(string solver)
+        private string DescribeOwner(string solver)
         {
             return _run.Compilation.ComponentOwners.TryGetValue(solver,out var owner)?owner.Value:"derived physical copper / bench";
         }
@@ -136,7 +136,7 @@ namespace Enf.OcsFFT.App.Views
             if(_refreshing||_component.SelectedItem==null) return;
             var snapshot=Snapshot();
             _report.Text=snapshot.Describe();
-            var text=new StringBuilder("ACTUAL MAIN OWNER: "+Owner(Component.Id)+"\n");
+            var text=new StringBuilder("ACTUAL MAIN OWNER: "+DescribeOwner(Component.Id)+"\n");
             text.AppendLine("PIN                    NODE                       V             INTO A             WORLD X/Y/Z m");
             foreach(var terminal in snapshot.Terminals)
                 text.Append(terminal.Pin.PadRight(23)).Append(terminal.Node.PadRight(25)).Append(N(terminal.Volts)).Append(" | ").Append(terminal.IntoComponentAmps.HasValue?N(terminal.IntoComponentAmps.Value):"unavailable initial").Append(" | ").Append(N(terminal.WorldEndpoint.X)).Append(", ").Append(N(terminal.WorldEndpoint.Y)).Append(", ").AppendLine(N(terminal.WorldEndpoint.Z));
@@ -146,7 +146,7 @@ namespace Enf.OcsFFT.App.Views
             _stateTable.Text=text.ToString();
             var body=Body();
             if(_terminalMarkers.IsChecked==true) Markers(body,snapshot);
-            _preview.SetAssembly(body,Component.Span*1.8,Owner(Component.Id)+" | "+snapshot.Family+" | accepted t="+N(snapshot.Seconds)+" s. Original pin/package geometry and actual accepted moving states; no new physical solve.");
+            _preview.SetAssembly(body,Component.Span*1.8,DescribeOwner(Component.Id)+" | "+snapshot.Family+" | accepted t="+N(snapshot.Seconds)+" s. Original pin/package geometry and actual accepted moving states; no new physical solve.");
             _status.Text=(_run.IsComplete?"Complete finite record":"ACCEPTED PREFIX ONLY")+" | endpoint "+Index+" / "+(_run.Samples.Count-1)+" | t="+N(snapshot.Seconds)+" s | KCL "+(snapshot.KclResidual.HasValue?N(snapshot.KclResidual.Value)+" A":"unavailable at initial endpoint");
         }
         private Model3DGroup Body()
@@ -206,7 +206,7 @@ namespace Enf.OcsFFT.App.Views
             text.Append("# MAIN SHA-256: ").AppendLine(_run.DocumentFingerprint);
             text.AppendLine("main_owner,solver_component,family,key,time_s,value,unit");
             foreach(var row in rows)
-                text.Append(Q(Owner(Component.Id))).Append(',').Append(Q(Component.Id)).Append(',').Append(Q(Component.FamilyName)).Append(',').Append(Q((string)_quantity.SelectedItem)).Append(',').Append(N(row.seconds)).Append(',').Append(N(row.value)).Append(',').Append(Q(row.unit)).AppendLine();
+                text.Append(Q(DescribeOwner(Component.Id))).Append(',').Append(Q(Component.Id)).Append(',').Append(Q(Component.FamilyName)).Append(',').Append(Q((string)_quantity.SelectedItem)).Append(',').Append(N(row.seconds)).Append(',').Append(N(row.value)).Append(',').Append(Q(row.unit)).AppendLine();
             return text.ToString();
         }
         private void Save(string name,string text)

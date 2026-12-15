@@ -90,7 +90,7 @@ namespace Enf.OcsFFT.App.Views
             settings.Children.Add(_common);
             Add(settings,"Inspect complete local signal-port admittance",()=>_report.Text=Matrix().Describe());
             Add(settings,"Export local signal-port admittance…",()=>Save("local-instrumentation-Y.csv",Matrix().Csv()));
-            Add(settings,"Solve explicitly terminated LOCAL ports",Loaded);
+            Add(settings,"Solve explicitly terminated LOCAL ports",EvaluateLocalLoading);
             Add(settings,"Export matching local voltage-envelope warnings…",()=>Save("local-instrumentation-excursion.csv",new InstrumentationLocalExcursion(_loaded??throw new InvalidOperationException("Evaluate matching local ports first.")).Csv()));
             Add(settings,"Export matching local terminated response…",()=>Save("local-instrumentation-loaded.csv",(_loaded??throw new InvalidOperationException("Evaluate the current local termination first.")).Csv()));
             Heading(settings,"Separate LOCAL logarithmic sweep");
@@ -179,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
             if(string.Equals(_gain.Text.Trim(),"open",StringComparison.OrdinalIgnoreCase)) return null;
             return Number(_gain.Text);
         }
-        private void Loaded()
+        private void EvaluateLocalLoading()
         {
             var matrix=Matrix();
             var terms=_common.IsChecked==true?InstrumentationLoadedPorts.CommonMode(Number(_source.Text),Number(_load.Text),Number(_reference.Text))

@@ -111,7 +111,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             var p=document.Assembly.Physical;
             var snapshot=new SwitchGeometrySnapshot(p,document.Plan,time,true);
-            var body=p.Material==SwitchBodyMaterial.GlassEnvelope?PotentiometerVisual.Material(Color.FromArgb(70,131,193,211)):Material(43,49,58);
+            var body=p.BodyMaterial==SwitchBodyMaterial.GlassEnvelope?PotentiometerVisual.Material(Color.FromArgb(70,131,193,211)):Material(43,49,58);
             var copper=Material(175,103,49);
             var gold=Material(213,176,83);
             var silver=Material(178,188,197);

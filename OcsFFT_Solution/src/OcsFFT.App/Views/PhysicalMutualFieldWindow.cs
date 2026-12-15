@@ -67,7 +67,7 @@ namespace Enf.OcsFFT.App.Views
             settings.Children.Add(_sourceOhms);
             Heading(settings,"Every local winding termination, separated by semicolon");
             settings.Children.Add(_loads);
-            Add(settings,"Evaluate explicit LOCAL loading",Loaded);
+            Add(settings,"Evaluate explicit LOCAL loading",EvaluateLocalLoading);
             settings.Children.Add(new TextBlock {Text="Use source at the selected driven winding; use open or positive resistance in ohm at every receiving winding. Nothing here inserts sources/loads or changes MAIN wiring. Driving winding 2 instead of winding 1 naturally reverses step-up/down behavior.",Margin=new Thickness(4),TextWrapping=TextWrapping.Wrap});
             settings.Children.Add(new TextBlock {Text="The representative cutaway's displayed turns are illustrative, not the retained electrical turns ratio or manufacturer CAD. Gold marks declared dots; copper color indicates current magnitude, not temperature. Full field energy is reconstructed from actual independent winding states.",Margin=new Thickness(4),TextWrapping=TextWrapping.Wrap});
             var components=run.Run.Document.Components.Where(c=>c.Infrastructure?.MutualFields.Count>0).Select(c=>c.Id).ToArray();
@@ -100,7 +100,7 @@ namespace Enf.OcsFFT.App.Views
             _status.Text=(_run.IsComplete?"Complete finite record":"ACCEPTED PREFIX ONLY")+" | t="+receipt.End.ToString("G9",CultureInfo.InvariantCulture)+" s | field work residual "+receipt.Residual.ToString("G9",CultureInfo.InvariantCulture)+" J";
         }
         private PhysicalMutualFieldCharacterization Matrix() => new PhysicalMutualFieldCharacterization(Component,Field,Number(_frequency.Text));
-        private void Loaded()
+        private void EvaluateLocalLoading()
         {
             var matrix=Matrix();
             if(_drive.SelectedItem==null) throw new ArgumentException("Choose the actual driven winding explicitly.");

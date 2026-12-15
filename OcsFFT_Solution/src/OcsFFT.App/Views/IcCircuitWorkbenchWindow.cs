@@ -99,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
             Button(controls,"Leading 90% resistor-noise budget",()=> {var n=new IcCircuitNoise(Graph(),Pin(),"VSS",Positive(_frequency),Loads());var r=new IcCircuitNoiseBudget(n,.9);Show(r.Describe(),r.Csv());});
             Button(controls,"Correlated resistor-noise spectrum",Covariance);
             Button(controls,"Resistor noise 10 Hz–1 MHz",NoiseSweep);
-            Button(controls,"Unit local peak source via finite shunts",Loaded);
+            Button(controls,"Unit local peak source via finite shunts",EvaluateLocalLoading);
             Button(controls,"All general IC source coverage",()=> {var r=new IcPhysicalFamilyAtlas();Show(r.Describe(),r.Csv());});
             Button(controls,"Export displayed CSV",()=> {if(string.IsNullOrEmpty(_csv)) throw new ArgumentException("Current report has no CSV inventory.");Save("actual-ic-circuit.csv","CSV|*.csv",_csv);});
             var tabs=new TabControl();
@@ -166,7 +166,7 @@ namespace Enf.OcsFFT.App.Views
             var r=new IcCircuitNoiseSweep(Graph(),Pin(),"VSS",10,1e6,81,Loads());
             Show(r.Describe(),r.Csv());
         }
-        private void Loaded()
+        private void EvaluateLocalLoading()
         {
             var terms=Graph().Pins.Where(p=>p!="VSS").Select(p=>new GeneralIcLocalTermination(p,Positive(_load),p==Pin()?Complex.One:Complex.Zero)).ToArray();
             var r=new IcCircuitLoadedResponse(Graph(),"VSS",Positive(_frequency),terms);
