@@ -30,8 +30,10 @@ namespace Enf.OcsFFT.Core
         /// whose cases executed (the others were skipped).</summary>
         public string SectionFilter;
 
-        /// <summary>Cases skipped by the section filter.</summary>
+        /// <summary>All skipped cases, including section filters and product-scope exclusions.</summary>
         public int SkippedCases;
+        public int SectionFilteredCoreCases;
+        public int ScopeDeferredCoreCases;
 
         /// <summary>The workbench sections the run registered (core).</summary>
         public List<string> SectionsSeen = new List<string>();
@@ -94,6 +96,8 @@ namespace Enf.OcsFFT.Core
         private static string _sectionFilter;
         private static int _skippedCases;
         private static int _coreSkippedCases;
+        private static int _sectionFilteredCoreCases;
+        private static int _scopeDeferredCoreCases;
         private static int _coreCasesSeen;
         private static List<string> _sectionsSeen = new List<string>();
         private static Dictionary<string, int> _casesPerSection =
@@ -163,6 +167,8 @@ namespace Enf.OcsFFT.Core
             _sectionFilter = sectionFilter;
             _skippedCases = 0;
             _coreSkippedCases = 0;
+            _sectionFilteredCoreCases = 0;
+            _scopeDeferredCoreCases = 0;
             _coreCasesSeen = 0;
             _sectionsSeen = new List<string>();
             _casesPerSection = new Dictionary<string, int>();
@@ -532,6 +538,7 @@ namespace Enf.OcsFFT.Core
             // R297: the laboratory's own sections. Registered here, before the
             // externals and before the section-map case, so the map sees them.
             Area(CircuitLabSection);
+            RunCase("analog package coverage selection and explicit skip accounting", CircuitLabReleaseScopeTests.Run);
             RunCase("the one graph (Phase 1 step 1)", CircuitGraphTests.Run);
             RunCase("the project document (Phase 1 step 2)", LabProjectTests.Run);
             RunCase("the linear solver (Phase 1 step 3)", DenseLuTests.Run);
@@ -579,11 +586,11 @@ namespace Enf.OcsFFT.Core
             RunCase("independent IC evidence catalogs and signed linear pass startup/thermal node behavior", IntegratedCircuitLibraryTests.Run);
             RunCase("finite-pin general IC hybrid events, actual branch heat and accepted clock logic", GeneralIcHybridTests.Run);
             RunCase("independent ADC DAC SPI SRAM PWM and finite bridge state contracts", PeripheralIcTests.Run, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
-            RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);
             RunCase("actual retained reciprocal motor interval work history and refinement", BrushMotorTests.RetainedTrajectory);
-            RunCase("all registered general IC physical circuit package coverage", IcCircuitPhysicalTests.PackageAndCoverage, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("active-scope general IC physical circuit package coverage", IcCircuitPhysicalTests.PackageAndCoverage);
             RunCase("independent physical dielectric track hold and actual loaded ADC frontend", TrackHoldTests.Construction);
             RunCase("mux independent ten-pin finite gate charge construction", MuxTests.Construction);
             RunCase("optical coupler independent photon energy two die construction and loaded cascade", OpticalCouplerTests.Construction);
@@ -716,6 +723,8 @@ namespace Enf.OcsFFT.Core
                 Failures = _failures,
                 SectionFilter = _sectionFilter,
                 SkippedCases = _skippedCases,
+                SectionFilteredCoreCases = _sectionFilteredCoreCases,
+                ScopeDeferredCoreCases = _scopeDeferredCoreCases,
                 SectionsSeen = new List<string>(_sectionsSeen)
             };
             _log(new string('=', 60));
@@ -726,8 +735,10 @@ namespace Enf.OcsFFT.Core
                     (_coreCasesSeen - _coreSkippedCases) + " of " + _coreCasesSeen +
                     " core cases ran; skipped: " + _coreSkippedCases + " core + " +
                     (_skippedCases - _coreSkippedCases) + " external" +
-                    " (the master run executes them all).");
+                    ".");
             }
+
+            _log(CoreSkipSummary(_sectionFilteredCoreCases, _scopeDeferredCoreCases));
 
             // R213: the timing block — the slowest cases of THIS run.
             // Measured data for any performance work, never a guess.
@@ -764,6 +775,14 @@ namespace Enf.OcsFFT.Core
         // Per-case isolation: one crashing case class must never hide the
         // results of the sections after it.
         // ------------------------------------------------------------------
+        internal static string CoreSkipSummary(int sectionFiltered, int scopeDeferred)
+        {
+            if(sectionFiltered<0||scopeDeferred<0)
+                throw new ArgumentException("Nonnegative core skip counts required.");
+            return "Core skip reasons — section filter: " + sectionFiltered + "; product scope: " + scopeDeferred
+                + ". The master run removes the section filter, not product-scope exclusions.";
+        }
+
         private static void RunCase(string name, Action run, bool scopeDeferred = false)
         {
             // R213: registration ALWAYS happens (the section map is the
@@ -780,6 +799,7 @@ namespace Enf.OcsFFT.Core
             {
                 _skippedCases++;
                 _coreSkippedCases++;
+                _sectionFilteredCoreCases++;
                 return;
             }
             RegisterSection(_area);
@@ -787,6 +807,7 @@ namespace Enf.OcsFFT.Core
             {
                 _skippedCases++;
                 _coreSkippedCases++;
+                _scopeDeferredCoreCases++;
                 _log("  [SKIP] " + _area + "/" + name + " — " + Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.DeferredReason);
                 return;
             }

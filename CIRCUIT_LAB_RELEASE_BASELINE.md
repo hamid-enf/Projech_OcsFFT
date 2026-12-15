@@ -1,0 +1,117 @@
+# Circuit Laboratory A → B release baseline
+
+Inventory version: **1**, stabilization batch **S01**. Program base: **515363f9987a0bd87b98dd7ffd80875a560e75f8**. Branch: `arena/53376ff1-projech-ocsfft`.
+
+## Execution boundary
+
+The owner's latest instruction explicitly prohibits executing tests, including regression tests. This overrides the execution steps of the general release plan. No build, test, numerical solve, static-check battery, firmware test, App probe, benchmark or CI rerun was executed in S01. Source inspection, Git inspection, GitHub API reads and grammar-only parsing are not executable validation. Publication uses `[skip ci]` so this batch does not request an automatic test run.
+
+Point B cannot be certified under these constraints without independently supplied execution evidence. No package receives implementation-completion credit merely because a source repair was written. No screenshots or WPF runtime acceptance are claimed.
+
+## Preserved checkout
+
+- Initial branch and HEAD exactly matched the requested baseline.
+- Initial working tree contained only historical untracked `deliverables/`; it was not staged, altered or deleted.
+- Existing architecture, catalog entries, electrical laws, part numbers and instruments are unchanged by S01.
+- The earlier C# 14 `field` accessor rename, ordinary-string newline correction, and net-family search expectation correction remain present in source. Their continued runtime correctness is not re-certified by this inspection.
+- Reviewed prior handoffs: unified analog library, friendly parameter/wiring, readable document review, analog families, switched power stages and the main lab handoff. Several are explicitly historical source-only checkpoints, not current acceptance evidence.
+
+## Reconciliation of owner and CI evidence
+
+| Evidence | Commit association | What it establishes | What it does not establish |
+| --- | --- | --- | --- |
+| Owner-reported 79886 passed / 0 failed; Circuit Laboratory 149 / 443; 294 core + 7 external skipped | Owner associates with baseline 515363f; complete command, binary hash and raw successful log not supplied in this request | A reported successful targeted execution | Full master pass, complete analog coverage, Release/Debug parity, WPF visual quality or CI success |
+| Actions run 49591186932, attempt 1 | API `head_sha` exactly 515363f9987a0bd87b98dd7ffd80875a560e75f8 | All three job conclusions are failure | Any compiler/test failure inside those jobs |
+| Check annotations for jobs 152708732908, 152708732248, 152708732966 | Same run/SHA | All say the job **was not started** because recent account payments failed or spending limit must be increased | A source, firmware, numerical or planar-shadow regression |
+
+Run: https://github.com/hamid-enf/Projech_OcsFFT/actions/runs/49591186932
+
+Machine-readable API evidence is retained under `docs/lab/stabilization/CI_515363f_*`. Each job has an empty step list. API annotations are the available failure evidence; no executable job log was retrieved. An attempted job-log fetch redirected to an unavailable blob host; it was not evidence of a test execution. API timestamps are retained verbatim rather than used to infer the owner's local test date.
+
+**CI reconciliation:** this run is infrastructure-blocked, not a reproduced software failure and not green. The owner must address GitHub Billing / spending limit. No acquisition/firmware code or workflow gate was weakened to make this status disappear.
+
+## Why 294 skipped does not mean 294 excluded analog cases
+
+Source registration at the base contains 154 Circuit Laboratory cases: 149 eligible and five product-scope deferred. The other 289 core registrations belong to other sections. Thus the reported 294 combines 289 section-filter omissions and five scope omissions. The seven external skips are separately reported. This is a source-derived explanation consistent with the aggregate, not a newly executed result.
+
+The old summary said the master run executes all skipped cases. That was false: a master run removes the section filter but still honors product-scope deferrals. S01 separates those counters in the result and log, preserving the existing aggregate fields and pass/fail counters.
+
+The post-edit source inventory has 155 Circuit Laboratory registrations (one new regression case), three remaining whole-case deferrals and 444 core registrations overall. A source projection would permit 152 Circuit Laboratory cases; **these numbers are registration counts, not an observed successful run**.
+
+## Existing-function trace inventory
+
+Presence is not completion. Each row remains subject to the corresponding release gate.
+
+| Existing function | Source evidence / entry points | Required closure |
+| --- | --- | --- |
+| Analog discovery, defaults, direct placement | `Lab/Parts/AnalogCatalog*.cs`, `Lab/Editing/AnalogLibraryPlacement.cs`, App `AnalogLibraryWindow*` | Full supported-part workflow and actual preview inspection |
+| Retained coefficients and construction | `RetainedParameter*`, `RetainedConstructionRoutes`, `ProjectPhysicalPartWindow` | Boundaries, attribution, native/coupled coverage and owner runtime |
+| Graph, terminals, nets | `CircuitGraph`, `Ids`, `ProjectPhysicalHarness`, `FriendlyTerminalWiring` | Independent topology, rollback and movement checks |
+| Breadboards, seating and routing | `BreadboardWorkspace`, `ProjectPhysicalSeating`, `PhysicalSeatCandidateSearch`, `WireRoutes`, jumper editing | Realistic multi-board circuits and WPF interaction |
+| DC, AC, nonlinear/transient analysis | existing Lab solver/analysis, dense-row operations, registered numerical suites | Independent reference results, complete analog execution and conservation |
+| Switching/power | `SwitchedPowerStageTests`, stage recipes, `PeripheralIcTests`, `CircuitLabScope` | Restore analog coverage; split mixed peripheral cases; no threshold relaxation |
+| Physical, thermal, magnetic coupling | physical assembly, coupled families, motor/transformer and thermal suites | Supported-domain numerical and physical witnesses |
+| Supply/generator/scope/probes | `DcPowerSupply`, `SignalGenerator`, `BenchOscilloscope`, bench transient and scope cases | Accepted-result/readback/cancellation/integration evidence |
+| Document inspection | `CircuitReview*`, `ProjectPhysicalTopology` | Review/navigation/export checks; not a solver pass certificate |
+| Persistence | `LabProject`, `PhysicalAssemblyJson`, model serializers | Whole-project and historical fixture round trips |
+| Rendering | App `LabScene3D*`, package/assembly visual builders, existing viewports | Actual Windows screenshots, themes, shadows, selection and lifecycle |
+| Packaging/deployment | solution/project files and existing workflows | Same-SHA Release deployment/startup/shutdown and dependency evidence |
+
+## Test inventory v1 and skip classification
+
+`docs/lab/stabilization/CIRCUIT_LAB_CASE_INVENTORY.csv` records all 155 current Circuit Laboratory registrations, names, delegates, source files and scope expressions. Per-case assertion adequacy and per-case runtime status are deliberately marked unassessed/NotRun where no evidence exists. This is the start of WP-03, not its completion.
+
+| Base deferred registration | Classification | S01 disposition |
+| --- | --- | --- |
+| `SwitchedPowerStageTests.Run` | Analog tests wrongly deferred | Whole-case `AnalogOnly` exclusion removed. Existing seven topology, independent branch/state/support, conservation, feedback and frozen-response assertions retained unchanged. NotRun. |
+| `IcCircuitPhysicalTests.PackageAndCoverage` | Mixed package inventory wrongly deferred wholesale | Filter functions **before** constructing recipes; run every currently active-scope package through the unchanged mesh/topology/field assertions. Default full atlas remains compatible. NotRun. |
+| `PeripheralIcTests.Run` | Mixed ADC/DAC/SPI and analog power control | Still open: split PWM/bridge coverage from excluded protocols/converters. Existing `ExternalRampPwm` / `HBridgeDriver` product-scope classification requires reconciliation; not silently declared digital-only. |
+| `DifferentialLinkTests.Construction` | Owner-excluded digital serial-link subsystem | Remains explicitly deferred; saved code/records retained. |
+| `DifferentialLinkTests.RetainedTrajectory` | Same digital serial-link exclusion | Remains explicitly deferred. |
+
+Other active mixed cases (including general IC hybrid and assembly analog registrations) still require method/assertion-level scope inspection. No claim that the three remaining registration guards are the only internal digital branches or all missing coverage has been discovered. No uninvestigated case is called passed.
+
+## Defect / blocker register
+
+Counts below are known open release blockers, including source-repaired items awaiting verification; not a claim that uninvestigated packages contain no defects.
+
+| ID | Priority | Evidence | State / dependency |
+| --- | --- | --- | --- |
+| REL-001 | P1 | Three CI jobs never started; exact-SHA account/spending annotations | Owner infrastructure action required; no rerun requested |
+| REL-002 | P1 | Whole switched-power analog test guarded by AnalogOnly | Source correction implemented; regression execution pending |
+| REL-003 | P1 | Whole mixed package test guarded instead of selecting analog functions | Source correction + regression authored; execution pending |
+| REL-004 | P1 | Peripheral case combines ADC/DAC/SPI with PWM/bridge; entire case excluded | Split and scope audit still required |
+| REL-005 | P2 | Summary falsely promised master execution of scope-deferred cases | Counters/message corrected; regression authored; execution pending |
+| REL-006 | P1 | No same-final-SHA master/Release/WPF visual/deployment evidence | Validation blocker, not a demonstrated physics defect; Windows and owner evidence required |
+
+Known open: **P0 0, P1 5, P2 1, P3 0**. Unknown/uninvestigated defects are not zero defects.
+
+## Progress v1 — fixed WP denominator
+
+Percentages below credit only completed **discovery** milestones. The source edits do not advance any package to 50%, because their effects have not been executed. None reaches 75% or acceptance.
+
+| WP | Weight | Completion credited | Remaining gate |
+| --- | ---: | ---: | --- |
+| 01 baseline | 8% | 25% | Finish per-function/per-assertion inventory and same-SHA execution mapping |
+| 02 build/CI | 10% | 25% | Account unblock; Debug/Release/.NET10/WPF/native/build gates |
+| 03 tests | 12% | 25% | Mixed-case split, remaining assertion audit, all active analog + master evidence |
+| 04 correctness | 20% | 0% | Numerical/physical reference validation |
+| 05 library | 10% | 0% | Full supported-part workflow validation |
+| 06 graphics | 12% | 0% | Actual WPF rendered inspection |
+| 07 workbench | 10% | 0% | Realistic interaction / rollback validation |
+| 08 instruments | 8% | 0% | Accepted measurements and graph integration |
+| 09 persistence | 5% | 0% | Complete/historical project round trips |
+| 10 performance | 3% | 0% | Measurement and lifecycle evidence |
+| 11 release | 2% | 0% | Reproducible final deployment/acceptance |
+
+Weighted A → B discovery-inclusive progress: **7.5%** = 8×.25 + 10×.25 + 12×.25. No denominator changed. Implementation acceptance newly verified in S01: **0%**; runtime/regression verification performed by agent in S01: **0%**. Existing implementation completeness has not been re-measured as a percentage. Two coverage corrections and one reporting correction are **implemented, unverified**, not acceptance-complete.
+
+## Next dependency-ordered work
+
+1. Continue WP-03 method-level audit: extract existing PWM/bridge checks from `PeripheralIcTests` without executing excluded converter/SPI paths or weakening assertions; reconcile analog power scope with the existing selector policy.
+2. Inspect active mixed general-IC/assembly/functional cases and finish per-assertion inventory, including fixture bounds and package functions.
+3. Inspect existing workflow failure propagation and Debug/Release coverage from source; leave unrelated acquisition/firmware unchanged absent demonstrated shared-code regression.
+4. Continue WP-04 reference-circuit/accepted-state source repairs in small batches with authored regression witnesses. Executable closure remains pending owner authorization/evidence.
+5. Obtain owner-side Windows build/test/render/deployment evidence and infrastructure unblock before claiming any final acceptance gate. No automatic CI test trigger while the no-test instruction remains active.
+
+Source-only LOC ledger: `docs/lab/stabilization/LOC_LEDGER.md`. The 3000-line cumulative stabilization target starts at this program's base, not at previous 3000-line UI continuations. Reaching it will not establish Point B.

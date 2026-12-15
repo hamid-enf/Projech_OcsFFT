@@ -77,9 +77,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     public sealed class IcPhysicalFamilyAtlas
     {
         public IReadOnlyList<IcPhysicalFamilyEntry> Entries { get; }
-        public IcPhysicalFamilyAtlas()
+        public IcPhysicalFamilyAtlas() : this(Enum.GetValues<GeneralIcFunction>()) { }
+        internal IcPhysicalFamilyAtlas(IEnumerable<GeneralIcFunction> functions)
         {
-            Entries=Array.AsReadOnly(Enum.GetValues<GeneralIcFunction>().Select(f=>new IcPhysicalFamilyEntry(f)).ToArray());
+            var selected=functions?.ToArray()??throw new ArgumentNullException(nameof(functions));
+            if(selected.Any(function=>!Enum.IsDefined(function))||selected.Distinct().Count()!=selected.Length)
+                throw new ArgumentException("Distinct registered general IC functions required for physical coverage.");
+            Entries=Array.AsReadOnly(selected.Select(function=>new IcPhysicalFamilyEntry(function)).ToArray());
         }
         public string Describe()
         {

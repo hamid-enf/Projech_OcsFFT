@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Enf.OcsFFT.Core.Lab.Analysis;
+using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.IntegratedCircuits;
 
 namespace Enf.OcsFFT.Core
@@ -10,8 +11,10 @@ namespace Enf.OcsFFT.Core
         // Authored and registered only; NotRun in this source-only round.
         public static void PackageAndCoverage()
         {
-            var atlas=new IcPhysicalFamilyAtlas();
-            Check(atlas.Entries.Count==Enum.GetValues<GeneralIcFunction>().Length,"every registered function explicitly described");
+            var functions=Enum.GetValues<GeneralIcFunction>().Where(CircuitLabScope.Includes).ToArray();
+            var atlas=new IcPhysicalFamilyAtlas(functions);
+            Check(atlas.Entries.Select(entry=>entry.Function).SequenceEqual(functions),
+                "every active-scope registered function explicitly described; digital exclusion never skips analog packages");
             foreach(var entry in atlas.Entries)
             {
                 var mesh=new IcPackageMesh(entry.Package,12);
