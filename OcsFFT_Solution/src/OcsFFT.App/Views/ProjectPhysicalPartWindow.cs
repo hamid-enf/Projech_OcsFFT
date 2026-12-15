@@ -27,6 +27,9 @@ namespace Enf.OcsFFT.App.Views
         public Placement Placement { get; private set; }
         public ProjectPhysicalPartWindow(ProjectPhysicalPart existing=null,Placement? placement=null)
         {
+            SetResourceReference(StyleProperty,"WindowStyle");
+            SetResourceReference(BackgroundProperty,"Brush.Window");
+            SetResourceReference(ForegroundProperty,"Brush.Text");
             Title=existing==null?"Place a retained physical part on the MAIN graph":"Edit retained main-project law and physical package";
             Width=1180;
             Height=820;
@@ -88,14 +91,19 @@ namespace Enf.OcsFFT.App.Views
             tabs.Items.Add(new TabItem {Header="Complete electrical / package / boundary record",Content=_record});
             Grid.SetColumn(tabs,1);
             split.Children.Add(tabs);
-            _entries.ItemsSource=_catalog.Entries;
-            _search.TextChanged+=(s,e)=>_entries.ItemsSource=_catalog.Search(_search.Text);
+            _entries.ItemsSource=AnalogEntries("");
+            _search.TextChanged+=(s,e)=>_entries.ItemsSource=AnalogEntries(_search.Text);
             _entries.SelectionChanged+=(s,e)=>Guard(()=> {
                 if(_entries.SelectedItem is ProjectPhysicalCatalogEntry entry) ShowPart(entry.Create(),entry.Description);
             });
             if(existing!=null) ShowPart(existing,"Existing retained main-project construction. External pin inventory must remain compatible with its real main-graph wiring.");
             else _entries.SelectedIndex=0;
         }
+        private ProjectPhysicalCatalogEntry[] AnalogEntries(string query)
+        {
+            return _catalog.Search(query).Where(entry=>CircuitLabScope.Includes(entry.Create().Construction().Analog)).ToArray();
+        }
+
         private void ShowPart(ProjectPhysicalPart part,string description)
         {
             _catalogId.Text=part.CatalogId;
@@ -107,6 +115,8 @@ namespace Enf.OcsFFT.App.Views
         private ProjectPhysicalPart ReadStaged()
         {
             var construction=PhysicalAssemblyJson.ReadComponentConstruction(_record.Text);
+            if(!CircuitLabScope.Includes(construction.Analog))
+                throw new ArgumentException(CircuitLabScope.DeferredReason);
             if(construction.Id!="construction"||construction.Terminals.Values.Any(n=>n!="unbound")||construction.Pose.X!=0||construction.Pose.Y!=0||construction.Pose.Z!=0||construction.Pose.Degrees!=0)
                 throw new ArgumentException("This record owns laws/package/boundaries only. Edit actual wiring and placement in the main graph; do not embed a competing topology here.");
             return new ProjectPhysicalPart(_catalogId.Text.Trim(),_name.Text.Trim(),construction);
@@ -135,7 +145,7 @@ namespace Enf.OcsFFT.App.Views
             if(record.parts.Count!=1) throw new ArgumentException("Import exactly one data-defined law/package record; this is not a graph-import operation.");
             var part=record.parts.Require(record.parts.Ids.Single());
             _catalog.AddDataDefined(part,"Imported attributed model/package data; manufacturer qualification is only what its retained evidence actually establishes.");
-            _entries.ItemsSource=_catalog.Search(_search.Text);
+            _entries.ItemsSource=AnalogEntries(_search.Text);
             ShowPart(part,"Imported retained model. Exact assumptions are not manufacturer min/typ/max limits; unsupported/missing evidence remains unqualified.");
         }
         private void Export()

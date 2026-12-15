@@ -31,7 +31,8 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             if (text.Length > MaximumLength)
                 throw new ArgumentException("Search is limited to 200 characters.", nameof(text));
             var terms = new List<LibrarySearchTerm>();
-            if (text.Length > 0) terms.Add(new LibrarySearchTerm("any", text, false));
+            foreach(string word in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+                terms.Add(new LibrarySearchTerm("any", word, false));
             return new LibrarySearchQuery(text, terms);
         }
 

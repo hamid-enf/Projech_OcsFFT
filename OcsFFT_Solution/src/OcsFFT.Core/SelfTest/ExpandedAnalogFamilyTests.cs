@@ -12,7 +12,8 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             Tracks();
-            DigitalIc();
+            if(!CircuitLabScope.AnalogOnly) DigitalIc();
+            else SelfTestHost.Operation("[DEFERRED] Digital potentiometer/SPI — " + CircuitLabScope.DeferredReason);
             Lamps();
             Amplifiers();
         }

@@ -33,11 +33,15 @@ namespace Enf.OcsFFT.Core
                 Reject(()=>AssemblyAnalogJson.Read(analog.Replace("\"Version\": 10","\"Version\": 9")));
                 Check(new TrackHoldPackageReview(graph,part.Id).MinimumEndpointGap>0,"distinct fixed package endpoints");
             }
+            if(!CircuitLabScope.AnalogOnly)
+            {
             var frontend=TrackHoldAdcFrontEnd.Educational();
             var hold=frontend.Components.Single(p=>p.Analog?.TrackHold!=null);
             var adc=frontend.Components.Single(p=>p.Analog?.GeneralIc?.Function==GeneralIcFunction.ParallelAdc8);
             Check(hold.Node("OUT")==adc.Node("AIN"),"actual shared frontend/ADC electrical node");
             Check(!frontend.Components.Any(p=>p.Id=="adc.analog-input-source"),"independent ADC signal source actually removed");
+            }
+            else SelfTestHost.Operation("[DEFERRED] ADC frontend — " + CircuitLabScope.DeferredReason);
         }
         private static void Check(bool condition,string message)
         {

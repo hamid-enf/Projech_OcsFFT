@@ -97,9 +97,9 @@ namespace Enf.OcsFFT.App.Views
                 _comparisonState.Text = "Search receipt refused: " + error;
                 return;
             }
-            var scope = _scope.SelectedIndex < 0 ? LibraryDiscoveryScope.All : (LibraryDiscoveryScope)_scope.SelectedIndex;
+            var scope = SelectedDiscoveryScope;
             var sort = _sort.SelectedItem is LibraryDiscoverySort selected ? selected : LibraryDiscoverySort.Name;
-            string report = SupportedLibraryReport.SearchReceipt(_snapshot, _appliedQuery, scope, sort, _descending.IsChecked == true);
+            string report = SupportedLibraryReport.SearchReceipt(_snapshot, _appliedQuery, scope, sort, _descending.IsChecked == true, _selectedFamily, _selectedSubgroup);
             SaveReport(this, "Export applied search receipt", "supported-library-search.txt", report, false);
         }
 
@@ -144,7 +144,7 @@ namespace Enf.OcsFFT.App.Views
         {
             ShowReport("Supported component discovery · search and keyboard help", string.Join(Environment.NewLine,
                 "PLAIN SEARCH (default)",
-                "The entire search box is one literal case-insensitive substring. Colons and minus signs have no special meaning.",
+                "Plain search requires every whitespace-separated word, in any order. Colons and minus signs have no special meaning.",
                 "Searches model name, supported definition, category, package, terminal names and exact imported identity.",
                 "",
                 "FIELD SEARCH (optional checkbox)",

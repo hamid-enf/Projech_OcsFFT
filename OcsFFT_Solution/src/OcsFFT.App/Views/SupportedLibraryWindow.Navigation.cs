@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _search.Clear();
+                ClearCategoryFilter();
                 _scope.SelectedIndex = 0;
                 Refresh();
                 _grid.SelectedItem = record;

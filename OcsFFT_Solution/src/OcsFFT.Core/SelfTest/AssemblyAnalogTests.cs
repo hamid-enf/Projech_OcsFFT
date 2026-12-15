@@ -14,13 +14,16 @@ namespace Enf.OcsFFT.Core
             ImmutableEdits();
             ExplicitTimeline();
             PassiveEnergyReceipts();
-            DigitalFrames();
+            if(!CircuitLabScope.AnalogOnly) DigitalFrames();
+            else SelfTestHost.Operation("[DEFERRED] SPI frames — " + CircuitLabScope.DeferredReason);
             RejectionBoundaries();
         }
         private static void RetainedRecords()
         {
             foreach(var family in Enum.GetValues<AssemblyAnalogFamily>())
             {
+                if(CircuitLabScope.AnalogOnly && (family==AssemblyAnalogFamily.DigitalPotentiometer
+                    || family==AssemblyAnalogFamily.DifferentialTransceiver || family==AssemblyAnalogFamily.WeightedResistorDac)) continue;
                 var graph=AssemblyAnalogRecipes.Create(family);
                 new AssemblyUnknownLayout(graph);
                 string text=PhysicalAssemblyJson.Write(graph);
@@ -43,6 +46,7 @@ namespace Enf.OcsFFT.Core
             foreach(var variant in all)
             {
                 var part=variant.Create();
+                if(!CircuitLabScope.Includes(part)) continue;
                 string json=AssemblyAnalogJson.Write(part);
                 SelfTestHost.Check(AssemblyAnalogJson.Write(AssemblyAnalogJson.Read(json))==json,"every physical variant roundtrips actual construction rather than catalog metadata");
                 SelfTestHost.Check(ReferenceEquals(AssemblyAnalogVariantLibrary.Find(variant.Id),variant),"stable variant lookup returns registered descriptor");
@@ -118,11 +122,14 @@ namespace Enf.OcsFFT.Core
         {
             var pot=AssemblyAnalogRecipes.Potentiometer();
             Reject(()=>AssemblyAnalogEdits.SetPotPosition(pot,"pot",1.1));
-            Reject(()=>AssemblyAnalogEdits.SetPotPosition(AssemblyAnalogRecipes.DigitalPot(),"digital-pot",.5));
+            if(!CircuitLabScope.AnalogOnly) Reject(()=>AssemblyAnalogEdits.SetPotPosition(AssemblyAnalogRecipes.DigitalPot(),"digital-pot",.5));
             Reject(()=>AssemblyAnalogEdits.ReverseWinding(AssemblyAnalogRecipes.Transformer(),"transformer",4));
+            if(!CircuitLabScope.AnalogOnly)
+            {
             var spec=DigitalPotentiometerSpecification.Educational();
             Reject(()=>new AssemblyDigitalFrameProgram(spec,5,.00001,new[] {new AssemblyDigitalFrame(.0001,0x11,2),new AssemblyDigitalFrame(.0002,0x11,3)}));
             Reject(()=>new AssemblyDigitalFrame(.001,0x44,1));
+            }
         }
         private static void Reject(Action action)
         {

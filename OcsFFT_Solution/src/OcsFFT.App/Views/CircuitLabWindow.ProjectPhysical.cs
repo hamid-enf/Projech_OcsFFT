@@ -94,7 +94,11 @@ namespace Enf.OcsFFT.App.Views
         {
             try
             {
-                var dialog=new ProjectPhysicalWorkbenchWindow(SnapshotBenchDocument()) {Owner=this};
+                var snapshot=SnapshotBenchDocument();
+                foreach(var id in snapshot.PhysicalParts.Ids)
+                    if(!CircuitLabScope.Includes(snapshot.PhysicalParts.Require(id).Construction().Analog))
+                        throw new InvalidOperationException(CircuitLabScope.DeferredReason+" Saved constructions remain intact.");
+                var dialog=new ProjectPhysicalWorkbenchWindow(snapshot) {Owner=this};
                 dialog.ShowDialog();
                 if(dialog.ResultProject!=null) AdoptPhysicalProjectAtomically(dialog.ResultProject);
                 if(dialog.Publication==null) return;

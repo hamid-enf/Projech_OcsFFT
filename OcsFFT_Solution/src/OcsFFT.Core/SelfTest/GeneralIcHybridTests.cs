@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            foreach(var function in Enum.GetValues<GeneralIcFunction>())
+            foreach(var function in Enum.GetValues<GeneralIcFunction>().Where(CircuitLabScope.Includes))
             {
                 var model=GeneralIcModel.Educational(function);
                 string json=GeneralIcJson.Write(model);
@@ -23,8 +23,11 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(construction.Package.Pins.Select(p=>p.Id).OrderBy(p=>p).SequenceEqual(model.Pins.OrderBy(p=>p)),"actual electrical and physical pin inventories agree without inventing a commercial PN pinout");
                 Reject(()=>AssemblyAnalogJson.Read(analog.Replace("\"Version\": 4","\"Version\": 3")));
             }
+            if(!CircuitLabScope.AnalogOnly)
+            {
             var nand=GeneralIcModel.Educational(GeneralIcFunction.Nand);
             SelfTestHost.Check(nand.Gate(false,false)&&nand.Gate(true,false)&&!nand.Gate(true,true),"independent NAND stable truth contract");
+            }
             bool logic=GeneralIcHybrid.Logic(2.5,5,.3,.7,true,out bool gray);
             SelfTestHost.Check(logic&&gray,"gray-band input preserves prior sampled state with explicit ambiguity rather than fabricated analog metastability resolution");
             var timer=GeneralIcModel.Educational(GeneralIcFunction.TimerLatch);
@@ -39,6 +42,8 @@ namespace Enf.OcsFFT.Core
             timerPins["THRESH"]=4;
             GeneralIcHybrid.Commit(timer,"timer",.00002,pin=>timerPins[pin],298.15,memory);
             SelfTestHost.Check(memory[GeneralIcHybrid.Key("timer","latch")]==0,"threshold reset dominates simultaneous timer trigger request");
+            if(!CircuitLabScope.AnalogOnly)
+            {
             var ff=GeneralIcModel.Educational(GeneralIcFunction.DFlipFlop);
             var pins=new Dictionary<string,double> { ["VDD"]=5,["VSS"]=0,["D"]=0,["CLK"]=0,["RESETN"]=5,["SETN"]=5,["Q"]=0,["QN"]=5 };
             memory.Clear();
@@ -49,7 +54,8 @@ namespace Enf.OcsFFT.Core
             GeneralIcHybrid.Commit(ff,"ff",.00002,pin=>pins[pin],298.15,memory);
             SelfTestHost.Check(memory[GeneralIcHybrid.Key("ff","latch")]==1,"DFF captures actual sampled data only on represented active clock edge after setup");
             RejectInvalid(()=> {pins["RESETN"]=0;pins["SETN"]=0;GeneralIcHybrid.Commit(ff,"ff",.00003,pin=>pins[pin],298.15,memory);});
-            foreach(var function in new[] {GeneralIcFunction.TimerLatch,GeneralIcFunction.OpenDrainComparator,GeneralIcFunction.Nand,GeneralIcFunction.DFlipFlop,GeneralIcFunction.ShiftRegister8,GeneralIcFunction.BilateralSwitch,GeneralIcFunction.AnalogMux4})
+            }
+            foreach(var function in new[] {GeneralIcFunction.TimerLatch,GeneralIcFunction.OpenDrainComparator,GeneralIcFunction.Nand,GeneralIcFunction.DFlipFlop,GeneralIcFunction.ShiftRegister8,GeneralIcFunction.BilateralSwitch,GeneralIcFunction.AnalogMux4}.Where(CircuitLabScope.Includes))
             {
                 var document=GeneralIcRecipes.Wired(function);
                 var run=PhysicalAssemblyRun.Solve(document);

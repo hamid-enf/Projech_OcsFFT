@@ -1184,12 +1184,14 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < PartLibrary.All.Length; i++)
             {
                 PartTemplate template = PartLibrary.All[i];
-                bool matches = query.Length == 0
-                    || template.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || template.TechnologyName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || template.Footprint.PackageId.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || template.Definition.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || template.Category.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                if(template.IsSource) continue;
+                string family=(PaletteFamilyCombo?.SelectedItem as ComboBoxItem)?.Content as string;
+                if(!string.IsNullOrEmpty(family)&&family!="All analog families"&&template.LibraryFamily!=family) continue;
+                string searchable=template.Label+" "+template.TechnologyName+" "+template.Footprint.PackageId
+                    +" "+template.Definition.Value+" "+template.LibraryFamily+" "+template.LibrarySubgroup;
+                bool matches=true;
+                foreach(string token in query.Split((char[])null,StringSplitOptions.RemoveEmptyEntries))
+                    if(searchable.IndexOf(token,StringComparison.OrdinalIgnoreCase)<0) { matches=false; break; }
                 if (!matches) continue;
                 PaletteCombo.Items.Add(template);
                 if (string.Equals(template.Definition.Value, keep, StringComparison.Ordinal))
@@ -1199,10 +1201,14 @@ namespace Enf.OcsFFT.App.Views
             if (select < 0 && PaletteCombo.Items.Count > 0) select = 0;
             PaletteCombo.SelectedIndex = select;
             if (PaletteCountLine != null)
-                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching templates · "
-                    + PartLibrary.All.Length + " supported templates";
+                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching analog models · bench sources are configured in the instruments";
             if (PlacePartButton != null)
                 PlacePartButton.IsEnabled = PaletteCombo.SelectedItem != null;
+        }
+
+        private void OnPaletteFamilyChanged(object sender, SelectionChangedEventArgs e)
+        {
+            RefreshPalette(PaletteSearchBox?.Text);
         }
 
         private void OnPaletteSearchChanged(object sender, TextChangedEventArgs e)

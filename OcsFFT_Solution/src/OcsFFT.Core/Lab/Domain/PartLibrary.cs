@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / PartLibrary.cs
 // ---------------------------------------------------------------------
 // A part definition binds three things that must never drift apart:
@@ -125,6 +125,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Symbol { get; private set; }
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
+        public string LibraryFamily => PartLibraryGrouping.Family(this);
+        public string LibrarySubgroup => PartLibraryGrouping.Subgroup(this);
         public string LibraryName { get { if(PotentiometerModel.Supports(Definition.Value)) return "Potentiometer"; return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
         private readonly string _technologyName;
         public string TechnologyName { get { if(_technologyName!=null) return _technologyName; var profile=DiscreteLibraryProfiles.Find(Definition.Value); if(profile!=null) return profile.Technology+" [generic]"; return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }

@@ -578,18 +578,18 @@ namespace Enf.OcsFFT.Core
             RunCase("compliant relay pressure contacts, passive work split and solved thermal feedback", RelayPressureContactTests.Run);
             RunCase("independent IC evidence catalogs and signed linear pass startup/thermal node behavior", IntegratedCircuitLibraryTests.Run);
             RunCase("finite-pin general IC hybrid events, actual branch heat and accepted clock logic", GeneralIcHybridTests.Run);
-            RunCase("independent ADC DAC SPI SRAM PWM and finite bridge state contracts", PeripheralIcTests.Run);
-            RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
+            RunCase("independent ADC DAC SPI SRAM PWM and finite bridge state contracts", PeripheralIcTests.Run, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);
             RunCase("actual retained reciprocal motor interval work history and refinement", BrushMotorTests.RetainedTrajectory);
-            RunCase("all registered general IC physical circuit package coverage", IcCircuitPhysicalTests.PackageAndCoverage);
+            RunCase("all registered general IC physical circuit package coverage", IcCircuitPhysicalTests.PackageAndCoverage, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
             RunCase("independent physical dielectric track hold and actual loaded ADC frontend", TrackHoldTests.Construction);
             RunCase("mux independent ten-pin finite gate charge construction", MuxTests.Construction);
             RunCase("optical coupler independent photon energy two die construction and loaded cascade", OpticalCouplerTests.Construction);
             RunCase("actual retained optical electrical thermal barrier and energy identities", OpticalCouplerTests.RetainedTrajectory);
-            RunCase("differential link independent model bus topology geometry and inertial construction", DifferentialLinkTests.Construction);
-            RunCase("actual retained differential bus all-pin work decisions thermal and shared timing", DifferentialLinkTests.RetainedTrajectory);
+            RunCase("differential link independent model bus topology geometry and inertial construction", DifferentialLinkTests.Construction, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("actual retained differential bus all-pin work decisions thermal and shared timing", DifferentialLinkTests.RetainedTrajectory, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
             RunCase("autonomous charge pump independent model external field geometry cascade and hybrid construction", ChargePumpTests.Construction);
             RunCase("actual retained autonomous pump charge work thermal clock and refinement", ChargePumpTests.RetainedTrajectory);
             RunCase("retained analog packages, charge stamps, transformer/lamp receipts and explicit SPI nodes", AssemblyAnalogTests.Run);
@@ -747,7 +747,7 @@ namespace Enf.OcsFFT.Core
         // Per-case isolation: one crashing case class must never hide the
         // results of the sections after it.
         // ------------------------------------------------------------------
-        private static void RunCase(string name, Action run)
+        private static void RunCase(string name, Action run, bool scopeDeferred = false)
         {
             // R213: registration ALWAYS happens (the section map is the
             // inventory); execution follows the filter. A sectionless
@@ -766,6 +766,13 @@ namespace Enf.OcsFFT.Core
                 return;
             }
             RegisterSection(_area);
+            if (scopeDeferred)
+            {
+                _skippedCases++;
+                _coreSkippedCases++;
+                _log("  [SKIP] " + _area + "/" + name + " — " + Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.DeferredReason);
+                return;
+            }
             _log("  [RUN] " + _area + "/" + name);
             Stopwatch watch = Stopwatch.StartNew();
             try

@@ -35,7 +35,9 @@ namespace Enf.OcsFFT.App.Lab
         private static MeshGeometry3D LedCathodeFlange(Placement pose,PartFootprint footprint)
         {
             var mesh=CylinderZ(footprint.BodyWidthM*.48,.00045,48,
-                new Point3D(pose.X,pose.Y,pose.Z-footprint.BodyHeightM*.46));
+                new Point3D(pose.X,pose.Y,pose.Z-footprint.BodyHeightM*.46)).Clone();
+            // CylinderZ returns a frozen shared-ready mesh. The cathode flat is
+            // a per-instance deformation and must modify a deep mutable clone.
             double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians),flat=footprint.BodyWidthM*.40;
             for(int i=0;i<mesh.Positions.Count;i++)
             {

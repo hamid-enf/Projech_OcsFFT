@@ -14,11 +14,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly Slider _orbit=new Slider {Minimum=-180,Maximum=180,Value=-60,Width=130,Margin=new Thickness(5)};
         private readonly Slider _elevation=new Slider {Minimum=0,Maximum=85,Value=30,Width=100,Margin=new Thickness(5)};
         private readonly Slider _zoom=new Slider {Minimum=1.2,Maximum=7,Value=2.8,Width=100,Margin=new Thickness(5)};
-        private readonly TextBlock _notice=new TextBlock {TextWrapping=TextWrapping.Wrap,Foreground=Brushes.LightGray,Margin=new Thickness(8)};
+        private readonly TextBlock _notice=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8)};
         private double _span=.03;
         public ComponentAssemblyViewport()
         {
-            Background=new SolidColorBrush(Color.FromRgb(18,25,36));
+            SetResourceReference(BackgroundProperty,"Brush.Surface");
+            _notice.SetResourceReference(TextBlock.ForegroundProperty,"Brush.Text");
             RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
             RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
             RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
@@ -28,7 +29,9 @@ namespace Enf.OcsFFT.App.Views
             var controls=new WrapPanel();
             foreach(var pair in new[] {("Orbit",_orbit),("Elevation",_elevation),("Zoom",_zoom)})
             {
-                controls.Children.Add(new TextBlock {Text=pair.Item1,Foreground=Brushes.LightGray,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5)});
+                var label=new TextBlock {Text=pair.Item1,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5)};
+                label.SetResourceReference(TextBlock.ForegroundProperty,"Brush.Text");
+                controls.Children.Add(label);
                 controls.Children.Add(pair.Item2);
                 pair.Item2.ValueChanged+=(s,e)=>UpdateCamera();
             }

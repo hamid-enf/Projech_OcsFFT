@@ -168,15 +168,18 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         }
 
         public static string SearchReceipt(SupportedLibrarySnapshot snapshot, LibrarySearchQuery query,
-            LibraryDiscoveryScope scope, LibraryDiscoverySort sort, bool descending)
+            LibraryDiscoveryScope scope, LibraryDiscoverySort sort, bool descending, string family=null, string subgroup=null)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (query == null) throw new ArgumentNullException(nameof(query));
-            var rows = snapshot.Search(query, scope, sort, descending);
+            var rows = snapshot.Search(query, scope, sort, descending)
+                .Where(row=>(family==null||row.Family==family)&&(subgroup==null||row.Subgroup==subgroup)).ToList();
             var text = new StringBuilder();
             text.AppendLine("SUPPORTED LIBRARY SEARCH RECEIPT — DISCOVERY ONLY");
             Line(text, "Input text", query.Text);
             Line(text, "Scope", scope.ToString());
+            Line(text, "Family", family??"All analog families");
+            Line(text, "Subgroup", subgroup??"All subgroups");
             Line(text, "Sort", sort.ToString());
             Line(text, "Descending", descending ? "yes" : "no");
             Line(text, "Matching rows", rows.Count.ToString(CultureInfo.InvariantCulture));

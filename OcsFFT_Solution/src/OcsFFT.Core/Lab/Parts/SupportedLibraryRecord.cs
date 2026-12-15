@@ -16,6 +16,8 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         public DiscreteSourceDefinition Source { get; }
         public string Key { get; }
         public string Name { get; }
+        public string Family => Template.LibraryFamily;
+        public string Subgroup => Template.LibrarySubgroup;
         public string Category { get; }
         public string Evidence { get; }
         public string Definition { get; }
@@ -55,7 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             Pins = template.Pins.Select(pin => new LibraryPinRow(pin)).ToList().AsReadOnly();
             PinSearch = string.Join(" ", Pins.Select(pin => pin.Name + " " + pin.Type));
             SearchText = string.Join(" ", Name, template.Label, Category, Definition, PackageName(source, template),
-                Manufacturer, PartNumber, Evidence, PinSearch, source?.Technology ?? "");
+                Manufacturer, PartNumber, Evidence, PinSearch, Family, Subgroup, source?.Technology ?? "");
             Package = PackageName(source, template);
             Dimensions = Geometry(Footprint);
             Sources = EvidenceRows(source);

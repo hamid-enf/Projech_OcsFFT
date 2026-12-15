@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.App.Views
             filters.Children.Add(searchPanel);
             var scopePanel = new StackPanel();
             scopePanel.Children.Add(new Label { Content = "_Show", Target = _scope });
-            foreach (string scope in new[] { "All supported entries", "Generic / educational models", "Exact source identities", "Sources", "Passives", "Semiconductors" })
+            foreach (string scope in new[] { "All analog entries", "Generic / educational models", "Exact source identities", "Passives", "Semiconductors" })
                 _scope.Items.Add(scope);
             _scope.SelectedIndex = 0;
             scopePanel.Children.Add(_scope);
@@ -102,8 +102,9 @@ namespace Enf.OcsFFT.App.Views
             AddColumn("Category", nameof(SupportedLibraryRecord.Category), 1);
             AddColumn("Identity / evidence", nameof(SupportedLibraryRecord.Evidence), 1.4);
             AddColumn("Definition / package", nameof(SupportedLibraryRecord.DefinitionAndPackage), 2);
-            Grid.SetRow(_grid, 2);
-            root.Children.Add(_grid);
+            var catalogBody=BuildCategoryBrowser();
+            Grid.SetRow(catalogBody, 2);
+            root.Children.Add(catalogBody);
             var inspection = BuildInspection();
             Grid.SetRow(inspection, 3);
             root.Children.Add(inspection);
@@ -147,7 +148,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void Reload()
         {
-            _snapshot = new SupportedLibrarySnapshot(PartLibrary.All, _shelf);
+            _snapshot = new SupportedLibrarySnapshot(PartLibrary.All.Where(part=>!part.IsSource), _shelf);
+            RebuildCategories();
             Refresh();
         }
 
@@ -171,9 +173,10 @@ namespace Enf.OcsFFT.App.Views
             }
             else query = LibrarySearchQuery.Literal(_search.Text);
             _appliedQuery = query;
-            var scope = _scope.SelectedIndex < 0 ? LibraryDiscoveryScope.All : (LibraryDiscoveryScope)_scope.SelectedIndex;
+            var scope = SelectedDiscoveryScope;
             var sort = _sort.SelectedItem is LibraryDiscoverySort selected ? selected : LibraryDiscoverySort.Name;
-            _visible = _snapshot.Search(query, scope, sort, _descending.IsChecked == true);
+            _visible = _snapshot.Search(query, scope, sort, _descending.IsChecked == true)
+                .Where(row=>CategoryMatches(row)).ToList().AsReadOnly();
             _grid.ItemsSource = _visible;
             _grid.SelectedItem = _visible.FirstOrDefault(row => row.Key == keep);
             _count.Text = _visible.Count.ToString(CultureInfo.InvariantCulture) + " matching entries · "

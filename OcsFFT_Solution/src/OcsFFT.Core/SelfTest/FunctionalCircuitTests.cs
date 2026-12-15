@@ -12,6 +12,11 @@ namespace Enf.OcsFFT.Core
         {
             foreach(var kind in Enum.GetValues<FunctionalCircuitKind>())
             {
+                if(!CircuitLabScope.Includes(kind))
+                {
+                    SelfTestHost.Operation("[DEFERRED] " + kind + " — " + CircuitLabScope.DeferredReason);
+                    continue;
+                }
                 SelfTestHost.Operation("START functional construction " + kind);
                 var design=FunctionalCircuitDesign.Educational(kind);
                 string json=FunctionalCircuitJson.Write(design);
@@ -65,6 +70,11 @@ namespace Enf.OcsFFT.Core
         {
             foreach(var kind in Enum.GetValues<FunctionalCircuitKind>())
             {
+                if(!CircuitLabScope.Includes(kind))
+                {
+                    SelfTestHost.Operation("[DEFERRED] " + kind + " — " + CircuitLabScope.DeferredReason);
+                    continue;
+                }
                 var design=FunctionalCircuitDesign.Educational(kind);
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 SelfTestHost.Operation("START functional solve " + kind

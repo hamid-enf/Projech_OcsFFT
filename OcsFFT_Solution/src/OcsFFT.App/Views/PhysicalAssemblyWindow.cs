@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.App.Views
                 _choices.Add(new AssemblyRecipeChoice("Wired variant · "+variant.Name,()=>captured.Id.StartsWith("switch-body.",StringComparison.Ordinal)?AssemblyAnalogVariantLibrary.SwitchGraph(captured):AssemblyAnalogVariantLibrary.TransformerGraph(captured)));
             }
             _choices.Add(new AssemblyRecipeChoice("Actual two-stage optical cascade / loaded collector",()=>OpticalCouplerCascade.Create(OpticalCouplerCascadeDesign.Educational())));
-            _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
+            if(!CircuitLabScope.AnalogOnly) _choices.Add(new AssemblyRecipeChoice("Physical track/hold → actually loaded endpoint ADC",()=>TrackHoldAdcFrontEnd.Educational()));
             _choices.Add(new AssemblyRecipeChoice("Thermal generator physically powering actual brush motor",ThermoelectricBridge.GeneratorMotor));
             _choices.Add(new AssemblyRecipeChoice("Two-face passive relaxation / exact-law comparison fixture",ThermoelectricPassiveRelaxation.EducationalGraph));
             _choices.Add(new AssemblyRecipeChoice("Finite amplifier physically loaded by moving-coil speaker",MovingCoilAudioChain.Educational));
@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.App.Views
                 var captured=experiment;
                 _choices.Add(new AssemblyRecipeChoice("Independent reciprocal two-face thermoelectric · "+experiment,()=>ThermoelectricRecipes.Create(ThermoelectricDesign.Educational(captured))));
             }
-            foreach(var experiment in Enum.GetValues<WeightedDacExperiment>())
+            if(!CircuitLabScope.AnalogOnly) foreach(var experiment in Enum.GetValues<WeightedDacExperiment>())
             {
                 var captured=experiment;
                 _choices.Add(new AssemblyRecipeChoice("Independent five-gate weighted DAC · "+experiment,()=>WeightedDacRecipes.Create(WeightedDacDesign.Educational(captured))));
@@ -123,7 +123,7 @@ namespace Enf.OcsFFT.App.Views
                 var captured=experiment;
                 _choices.Add(new AssemblyRecipeChoice("Two-die optical coupler · "+experiment,()=>OpticalCouplerRecipes.Create(OpticalCouplerDesign.Educational(captured))));
             }
-            foreach(var experiment in Enum.GetValues<DifferentialBusExperiment>())
+            if(!CircuitLabScope.AnalogOnly) foreach(var experiment in Enum.GetValues<DifferentialBusExperiment>())
             {
                 var captured=experiment;
                 _choices.Add(new AssemblyRecipeChoice("Differential shared bus · "+experiment,()=>DifferentialBusRecipes.Create(DifferentialBusDesign.Educational(captured))));
@@ -142,26 +142,30 @@ namespace Enf.OcsFFT.App.Views
             }
             foreach(var kind in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.FunctionalCircuitKind>())
             {
+                if(!CircuitLabScope.Includes(kind)) continue;
                 var captured=kind;
                 _choices.Add(new AssemblyRecipeChoice("Actual external functional circuit · "+kind,()=>FunctionalCircuitRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.FunctionalCircuitDesign.Educational(captured))));
             }
             foreach(var function in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcFunction>())
             {
+                if(!CircuitLabScope.Includes(function)) continue;
                 var captured=function;
                 _choices.Add(new AssemblyRecipeChoice("Finite-pin educational IC · "+function,()=>GeneralIcRecipes.Wired(captured)));
             }
-            foreach(var topology in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.SwitchedPowerTopology>())
+            if(!CircuitLabScope.AnalogOnly) foreach(var topology in Enum.GetValues<Enf.OcsFFT.Core.Lab.IntegratedCircuits.SwitchedPowerTopology>())
             {
                 var captured=topology;
                 _choices.Add(new AssemblyRecipeChoice("External discrete power stage · "+topology,()=>SwitchedPowerStageRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.SwitchedPowerStageDesign.Educational(captured))));
             }
-            _choices.Add(new AssemblyRecipeChoice("Actual boost feedback / shunt fault / external load step",()=>ControlledBoostStageRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.PowerStageControlDesign.Educational())));
+            if(!CircuitLabScope.AnalogOnly) _choices.Add(new AssemblyRecipeChoice("Actual boost feedback / shunt fault / external load step",()=>ControlledBoostStageRecipes.Create(Enf.OcsFFT.Core.Lab.IntegratedCircuits.PowerStageControlDesign.Educational())));
             _choices.Add(new AssemblyRecipeChoice("Independent negative adjustable linear regulator",()=>LinearPassRecipes.Wired(Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassPolarity.Negative,true)));
             _choices.Add(new AssemblyRecipeChoice("Compliant relay pressure / thermal feedback",RelayContactRecipes.Wired));
             _choices.Add(new AssemblyRecipeChoice("Explicit optocoupler dielectric / common-mode displacement",DielectricAssemblyRecipes.OptocouplerCommonMode));
-            _choices.Add(new AssemblyRecipeChoice("Wired digital IC · four SPI frames",AssemblyDigitalFrameProgram.Example));
+            if(!CircuitLabScope.AnalogOnly) _choices.Add(new AssemblyRecipeChoice("Wired digital IC · four SPI frames",AssemblyDigitalFrameProgram.Example));
             foreach(var family in Enum.GetValues<AssemblyAnalogFamily>())
             {
+                if(CircuitLabScope.AnalogOnly && (family==AssemblyAnalogFamily.DigitalPotentiometer
+                    ||family==AssemblyAnalogFamily.DifferentialTransceiver||family==AssemblyAnalogFamily.WeightedResistorDac)) continue;
                 var captured=family;
                 _choices.Add(new AssemblyRecipeChoice("Wired analog · "+family,()=>AssemblyAnalogRecipes.Create(captured)));
             }
@@ -493,6 +497,9 @@ namespace Enf.OcsFFT.App.Views
         }
         private void Button(Panel panel,string title,Action action)
         {
+            if(CircuitLabScope.AnalogOnly && (title.Contains("SPI",StringComparison.OrdinalIgnoreCase)
+                ||title.Contains("DAC",StringComparison.OrdinalIgnoreCase)||title.Contains("digital",StringComparison.OrdinalIgnoreCase)
+                ||title.Contains("differential bus",StringComparison.OrdinalIgnoreCase))) return;
             var button=new Button {Content=title,Margin=new Thickness(4),Padding=new Thickness(6,3,6,3)};
             if(panel is StackPanel stack&&stack.Orientation==Orientation.Vertical)
                 button.Content=new TextBlock {Text=title,TextWrapping=TextWrapping.Wrap};
@@ -560,6 +567,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if(_worker!=null) throw new InvalidOperationException("A coupled solve is active.");
             var document=RequireDocument();
+            if(document.Components.Any(part=>!CircuitLabScope.Includes(part.Analog)))
+                throw new InvalidOperationException(CircuitLabScope.DeferredReason+" Existing records can still be opened and saved.");
             var prior=refinement?RequireRun():null;
             _=SolveAsync(document,prior);
         }

@@ -221,6 +221,14 @@
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
                             <TextBlock Text="1 · Find a supported model, 2 · Configure, 3 · Place on this graph."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <ComboBox x:Name="PaletteFamilyCombo" SelectedIndex="0" Margin="0,0,0,7" SelectionChanged="OnPaletteFamilyChanged">
+                                <ComboBoxItem Content="All analog families" />
+                                <ComboBoxItem Content="Resistors" />
+                                <ComboBoxItem Content="Capacitors" />
+                                <ComboBoxItem Content="Inductors and magnetics" />
+                                <ComboBoxItem Content="Diodes" />
+                                <ComboBoxItem Content="LEDs" />
+                            </ComboBox>
                             <TextBox x:Name="PaletteSearchBox" Margin="0,0,0,7"
                                      ToolTip="Search by part name, category or definition id"
                                      TextChanged="OnPaletteSearchChanged" />
@@ -230,12 +238,13 @@
                                        Margin="0,0,0,8" />
                             <Button x:Name="PlacePartButton" Content="Configure selected model and place…"
                                     MinHeight="32" Click="OnPlacePart" />
-                            <Button Content="Browse all supported models and exact identities…" Click="OnBrowseSupportedLibrary" Margin="0,6,0,0" />
-                            <Button Content="Place physical construction on MAIN graph…" Click="OnPlaceProjectPhysical" Margin="0,6,0,0" />
+                            <Button Content="Browse analog component library…" Click="OnBrowseSupportedLibrary" Margin="0,6,0,0" />
                             <TextBlock Text="Generic templates are not manufacturer-qualified parts. Exact identities require a reviewed source entry; reference-only records never become solver models automatically."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6,0,6" />
                             <Expander Header="Advanced workbenches, references and evidence" IsExpanded="False">
                                 <StackPanel>
+                                    <TextBlock Text="Advanced physical construction is a model/package editor, not required for ordinary component placement." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                    <Button Content="Advanced analog physical construction…" Click="OnPlaceProjectPhysical" Margin="0,4,0,0" />
                                     <Button Content="Technology curves / detailed discrete explorer…" Click="OnExploreDiscreteTechnology" Margin="0,4,0,0" />
                                     <Button Content="Edit selected MAIN physical part…" Click="OnEditProjectPhysical" Margin="0,4,0,0" />
                                     <Button Content="Analyze MAIN physical graph…" Click="OnAnalyzeProjectPhysical" Margin="0,4,0,0" />
@@ -248,7 +257,7 @@
                                     <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />
                                     <Button Content="Relay / thyristor / optocoupler / fuse operating workbenches…" Click="OnOpenCoupledFamilyWorkbench" Margin="0,4,0,0" />
                                     <Button Content="General op-amp / closed feedback workbench…" Click="OnOpenOperationalAmplifier" Margin="0,4,0,0" />
-                                    <Button Content="Digital potentiometer IC / SPI workbench…" Click="OnOpenDigitalPotentiometer" Margin="0,4,0,0" />
+                                    <TextBlock Text="Digital protocols and converters are deferred in this analog-focused version; saved data and implementations are retained." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                                     <Button Content="Incandescent lamp / electrothermal workbench…" Click="OnOpenIncandescentLamp" Margin="0,4,0,0" />
                                     <Button Content="BJT / MOSFET / IGBT connected workbench…" Click="OnOpenDeviceWorkbench" Margin="0,4,0,0" />
                                     <Button Content="Switch mechanics / connected RC-RL workbench…" Click="OnOpenSwitchWorkbench" Margin="0,4,0,0" />

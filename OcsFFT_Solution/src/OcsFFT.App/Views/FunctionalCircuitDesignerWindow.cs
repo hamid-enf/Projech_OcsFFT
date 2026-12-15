@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(scroll,Dock.Right);
             root.Children.Add(scroll);
             Heading(controls,"Independent educational external circuit");
-            _kind.ItemsSource=Enum.GetValues<FunctionalCircuitKind>();
+            _kind.ItemsSource=Enum.GetValues<FunctionalCircuitKind>().Where(CircuitLabScope.Includes).ToArray();
             controls.Children.Add(_kind);
             Add(controls,"Load explicit defaults / replace draft",Defaults);
             Heading(controls,"Attribution for edited assumptions");

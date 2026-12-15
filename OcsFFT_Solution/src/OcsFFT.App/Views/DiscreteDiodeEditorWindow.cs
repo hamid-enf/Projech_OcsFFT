@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Dictionary<string,TextBox> _fields=new Dictionary<string,TextBox>(StringComparer.Ordinal);
         private readonly TextBox _report=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};
-        private readonly Button _accept=new Button {Content="Use these reviewed forward-junction values",IsEnabled=false,Margin=new Thickness(4)};
+        private readonly Button _accept=new Button {Content="Use configured junction values",IsEnabled=false,Margin=new Thickness(4)};
         private PartValue _staged;
         public PartValue ConfiguredValue { get; private set; }
         public DiscreteDiodeEditorWindow(PartTemplate template)
@@ -57,28 +57,26 @@ namespace Enf.OcsFFT.App.Views
             Grid.SetColumn(_report,1); body.Children.Add(_report);
             Grid.SetRow(body,1); root.Children.Add(body);
             var actions=new WrapPanel();
-            var review=new Button {Content="Review numeric forward I(V) law",Margin=new Thickness(4)};
+            var review=new Button {Content="Optional numeric I(V) preview",Margin=new Thickness(4)};
             var cancel=new Button {Content="Cancel · no component placed",IsCancel=true,Margin=new Thickness(4)};
             actions.Children.Add(review); actions.Children.Add(_accept); actions.Children.Add(cancel);
             Grid.SetRow(actions,2); root.Children.Add(actions);
             Grid.SetRow(_status,3); root.Children.Add(_status);
             Content=root;
-            review.Click+=(s,e)=>Review();
+            review.Click+=(s,e)=>Review(true);
             _accept.Click+=(s,e)=>
             {
+                Review(false);
                 if(_staged==null) return;
                 ConfiguredValue=_staged;
                 DialogResult=true;
             };
             foreach(var field in _fields.Values) field.TextChanged+=(s,e)=>
             {
-                _staged=null;
-                _accept.IsEnabled=false;
-                _report.Clear();
-                _status.Text="Inputs changed; review again. No hidden default or automatic placement.";
+                Review(false);
             };
             _report.Text=DiscretePartSelection.Describe(template);
-            _status.Text="Review the implemented forward law explicitly before normal placement. This dialog never runs the circuit or advances its physical clock.";
+            Review(false);
         }
         private void Add(StackPanel form,string key,string label,double initial)
         {
@@ -98,16 +96,16 @@ namespace Enf.OcsFFT.App.Views
             return ParameterSpec.Exact(original.Name,original.Unit,value,
                 new Provenance(SourceKind.UserDefined,"Explicit diode-family editor; not manufacturer calibrated"));
         }
-        private void Review()
+        private void Review(bool preview)
         {
             _staged=null;
             _accept.IsEnabled=false;
             try
             {
-                double saturation=Number("is"),emission=Number("n"),resistance=Number("rs"),maximum=Number("maximum");
+                double saturation=Number("is"),emission=Number("n"),resistance=Number("rs"),maximum=preview?Number("maximum"):0;
                 if(saturation<=0||saturation>1||emission<.1||emission>10||resistance<0||resistance>1e9)
                     throw new ArgumentException("Editor numerical guard: 0 < Is ≤ 1 A, 0.1 ≤ n ≤ 10, 0 ≤ Rs ≤ 1e9 ohm. These are numerical guards, not device ratings.");
-                if(_initial.Junction?.Depletion==null&&(maximum<=0||maximum>5)) throw new ArgumentException("Choose an explicit positive preview end ≤ 5 V; preview range is not validated device operation.");
+                if(preview&&_initial.Junction?.Depletion==null&&(maximum<=0||maximum>5)) throw new ArgumentException("Choose an explicit positive preview end ≤ 5 V; preview range is not validated device operation.");
                 JunctionExtension extension=_initial.Junction;
                 if(extension!=null)
                     extension=new JunctionExtension(Parameter(extension.BreakdownVoltage,Number("bv")),Parameter(extension.BreakdownCurrent,Number("ibv")),
@@ -119,10 +117,13 @@ namespace Enf.OcsFFT.App.Views
                 text.AppendLine(DiscretePartSelection.Describe(_template));
                 if(value.Junction!=null) text.AppendLine(value.Junction.Describe());
                 text.AppendLine();
+                if(preview)
+                {
                 text.AppendLine("IMPLEMENTED NUMERIC DC LAW AT 300 K — NOT ACCEPTED CIRCUIT DATA");
                 double minimum=value.Junction?.Depletion!=null?value.Junction.MinimumVoltage.Typ:value.Junction?.HasBreakdown==true?Math.Max(value.Junction.MinimumVoltage.Typ,-value.Junction.BreakdownVoltage.Typ*1.2):0;
                 if(value.Junction?.Depletion!=null) maximum=0;
                 if(value.Junction?.SymmetricBreakdown==true) maximum=Math.Min(value.Junction.MaximumVoltage.Typ,value.Junction.BreakdownVoltage.Typ*1.2);
+                if(value.Junction!=null) maximum=Math.Min(maximum,value.Junction.MaximumVoltage.Typ);
                 text.AppendLine("terminal_V\tcurrent_A\tdI_dV_S");
                 for(int i=0;i<=20;i++)
                 {
@@ -136,15 +137,24 @@ namespace Enf.OcsFFT.App.Views
                     text.AppendLine(conductance.ToString("G9",CultureInfo.InvariantCulture));
                 }
                 text.AppendLine("The core law includes its documented exponential linearization/numerical limiting and series-resistance solve. These points are not manufacturer measurements, recovery or a new solver trajectory; reverse knee is present only when explicitly configured. Temperature law outside 300 K remains the existing generic junction model, not a per-part calibration.");
+                }
                 _report.Text=text.ToString();
                 _staged=value;
                 _accept.IsEnabled=true;
-                _status.Text="Numeric law reviewed. Accept returns parameters to normal placement only; nothing has been inserted or wired yet.";
+                _status.Text=preview?"Optional numeric preview ready. Nothing has been placed yet.":"Parameters valid. Continue directly; numeric preview is optional, not a placement prerequisite.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is OverflowException)
             {
-                _report.Clear();
-                _status.Text="Junction review refused: "+ex.Message;
+                if(preview)
+                {
+                    Review(false);
+                    _status.Text="Optional preview unavailable: "+ex.Message+" Parameter validation remains independent.";
+                }
+                else
+                {
+                    _report.Clear();
+                    _status.Text="Invalid junction settings: "+ex.Message;
+                }
             }
         }
     }
