@@ -104,7 +104,16 @@ namespace Enf.OcsFFT.Core
                 "kind finding field includes only actual review items");
             SelfTestHost.Check(new CircuitReviewQuery("ref:R2 kind:Terminal").Apply(rows).Count == 2, "ref field matches display reference exactly as literal substring");
             SelfTestHost.Check(new CircuitReviewQuery("name:P kind:Terminal").Apply(rows).Count == 2, "name field matches actual terminal name");
-            SelfTestHost.Check(new CircuitReviewQuery("family:\"Main graph net\"").Apply(rows).Count == 3, "family field can select main-net inventory");
+            var netInventory = new CircuitReviewQuery("family:\"Main graph net\" kind:Net").Apply(rows);
+            SelfTestHost.Check(netInventory.Count == 3 && netInventory.All(row => row.Kind == CircuitReviewKind.Net),
+                "family and kind fields select exactly the three actual main-net inventory rows");
+            var netFamily = new CircuitReviewQuery("family:\"Main graph net\"").Apply(rows);
+            var expectedNetFamily = rows.Where(row => row.Family.Contains("Main graph net", StringComparison.OrdinalIgnoreCase));
+            SelfTestHost.Check(netFamily.Select(row => row.Key).SequenceEqual(expectedNetFamily.Select(row => row.Key)),
+                "unscoped family search retains every matching inventory and finding row in document order");
+            SelfTestHost.Check(netFamily.Any(row => row.Kind == CircuitReviewKind.Finding && row.Code == "empty-net")
+                && netFamily.Any(row => row.Kind == CircuitReviewKind.Finding && row.Code == "singleton-net"),
+                "net findings remain discoverable through their inherited subject family");
             SelfTestHost.Check(new CircuitReviewQuery("state:Unconnected kind:Terminal").Apply(rows).Count == 1, "state field distinguishes graph disconnection");
             SelfTestHost.Check(new CircuitReviewQuery("net:Signal kind:Terminal").Apply(rows).Count == 2, "net field matches saved human net label");
             SelfTestHost.Check(new CircuitReviewQuery("tag:disconnected kind:Terminal").Apply(rows).Count == 1, "tag field exposes explicit disconnected classification");
