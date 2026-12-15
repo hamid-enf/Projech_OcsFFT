@@ -136,9 +136,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
                 Provenance physical=part.Instrumented?.Package.Evidence??part.Coupled?.Package.Provenance??part.BodyEvidence;
                 string body=part.Instrumented?.Package.BodyMaterial??part.BodyMaterial;
-                string lead=part.Instrumented?.Package.LeadMaterial??part.LeadMaterial;
+                string leadMaterial=part.Instrumented?.Package.LeadMaterial??part.LeadMaterial;
                 Row(part,"physical","body-material","",null,part.Coupled==null?body:"Representative coupled-family body; material is not manufacturer-qualified",physical);
-                Row(part,"physical","lead-material","",null,lead,physical);
+                Row(part,"physical","lead-material","",null,leadMaterial,physical);
                 double length=part.Instrumented?.Package.Length??part.Coupled?.Package.Length??part.Length;
                 double width=part.Instrumented?.Package.Width??part.Coupled?.Package.Width??part.Width;
                 double height=part.Instrumented?.Package.Height??part.Coupled?.Package.Height??part.Height;

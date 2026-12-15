@@ -23,6 +23,13 @@ namespace Enf.OcsFFT.Core
         }
         private static void Records()
         {
+            var firstPin=new PinId("component.P");
+            var samePin=new PinId("component.P");
+            var otherPin=new PinId("component.N");
+            SelfTestHost.Check(firstPin==samePin&&firstPin.Equals(samePin),"PinId equality operator agrees with value equality");
+            SelfTestHost.Check(firstPin!=otherPin&&!firstPin.Equals(otherPin),"PinId inequality distinguishes actual terminal identities");
+            SelfTestHost.Check(default(PinId)==default(PinId)&&firstPin!=default(PinId),"default PinId operator comparison preserves empty identity semantics");
+            SelfTestHost.Check(firstPin.GetHashCode()==samePin.GetHashCode(),"equal PinId values retain matching dictionary hashes");
             foreach(var document in Enum.GetValues<InstrumentedFamily>().Select(PhysicalAssemblyRecipes.Instrumented).Concat(Enum.GetValues<CoupledDeviceFamily>().Select(PhysicalAssemblyRecipes.Coupled)))
             {
                 string text=PhysicalAssemblyJson.Write(document);
@@ -131,7 +138,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(end.NodeVolts["input"]<end.NodeVolts["raw"],"actual connector drops voltage under downstream regulator/sensor load");
             SelfTestHost.Check(end.NodeVolts["regulated"]>3&&end.NodeVolts["regulated"]<3.3,"actual finite pass resistance loads regulator output seen by Hall supply pins");
             SelfTestHost.Check(run.Samples.All(s=>s.ResidualNorm<=1),"accepted histories retain dimensionally scaled residual bound, not a generic success label");
-            SelfTestHost.Check(end.TerminalCurrents.Keys.Count==document.Components.Sum(c=>c.PinIds.Count),"every actual physical terminal current including ground returns is retained");
+            SelfTestHost.Check(end.TerminalCurrents.Count==document.Components.Sum(c=>c.PinIds.Count),"every actual physical terminal current including ground returns is retained");
         }
         private static void Close(double actual,double expected,double tolerance,string message) => SelfTestHost.Check(Math.Abs(actual-expected)<=tolerance,message);
         private static void Reject(Action action)

@@ -39,18 +39,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             CoupledTimeGrid.RequireRun(MaximumStep,document.Duration,32000);
             double relayConstitutiveStep=MaximumStep;
             foreach(var part in document.Components)
+            {
                 if(part.Coupled?.RelayContacts!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Coupled.RelayContacts.Value("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.GeneralIc!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.GeneralIc.V("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.Motor!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Motor.Model.V("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.ChargePump!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.ChargePump.V("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.DifferentialLink!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.DifferentialLink.V("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.OpticalCoupler!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.OpticalCoupler.V("maximumStep"));
-            foreach(var part in document.Components)
                 if(part.Analog?.TrackHold!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.TrackHold.V("maximumStep"));
                 if(part.Analog?.Electrostatic!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Electrostatic.V("maximumStep"));
                 if(part.Analog?.Piezoelectric!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Piezoelectric.V("maximumStep"));
@@ -61,6 +56,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.Thermoelectric!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Thermoelectric.V("maximumStep"));
                 if(part.Analog?.WeightedDac!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.WeightedDac.V("maximumStep"));
                 if(part.Analog?.Multiplexer!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Multiplexer.V("maximumStep"));
+            }
             CoupledTimeGrid.RequireRun(relayConstitutiveStep,document.Duration,32000);
             _layout=new AssemblyUnknownLayout(document);
             _previous=_layout.Initial();
@@ -81,9 +77,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in document.Components)
                 if(part.Analog?.DifferentialLink!=null) DifferentialLinkHybrid.Initialize(part.Analog.DifferentialLink,part.Id,initial);
             foreach(var part in document.Components)
+            {
                 if(part.Analog?.TrackHold!=null) TrackHoldHybrid.Initialize(part.Id,initial);
                 if(part.Analog?.WeightedDac!=null) WeightedDacHybrid.Initialize(part.Id,initial);
                 if(part.Analog?.Multiplexer!=null) MuxHybrid.Initialize(part.Id,initial);
+            }
             _memory=new AssemblyMemory(initial);
             _samples.Add(new PhysicalAssemblySnapshot(_layout,0,_previous,_memory,null,0));
             _state=PhysicalAssemblySessionState.Ready;

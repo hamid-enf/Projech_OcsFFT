@@ -85,11 +85,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public string Csv()
         {
             string N(double v) => v.ToString("G17",CultureInfo.InvariantCulture);
-            var text=new StringBuilder("start_s,end_s,selection,kelvin,heat_W,terminal_J,field_increment_J,field_defect_J,thermal_increment_J,ambient_J,combined_closure_J,gate_KCL_A,gate_residual_work_J\n");
+            var text=new StringBuilder("start_s,end_s,word,kelvin,heat_W,terminal_J,field_increment_J,field_defect_J,thermal_increment_J,ambient_J,combined_closure_J,gate_KCL_A,gate_residual_work_J\n");
             foreach(var p in Intervals)
             {
                 var r=p.Reconstructed;
-                text.AppendLine(string.Join(",",N(p.Start),N(p.End),r.Selected,N(r.Kelvin),N(r.Heat),N(p.TerminalWork),N(r.FieldIncrement),N(r.FieldDefect),N(r.ThermalIncrement),N(r.AmbientWork),N(p.CombinedClosure),N(p.MaximumGateResidual),N(r.GateResidualWork)));
+                text.AppendLine(string.Join(",",N(p.Start),N(p.End),r.Word,N(r.Kelvin),N(r.Heat),N(p.TerminalWork),N(r.FieldIncrement),N(r.FieldDefect),N(r.ThermalIncrement),N(r.AmbientWork),N(p.CombinedClosure),N(p.MaximumGateResidual),N(r.GateResidualWork)));
             }
             return text.ToString();
         }

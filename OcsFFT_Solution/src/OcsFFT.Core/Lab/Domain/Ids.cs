@@ -113,6 +113,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public bool IsEmpty { get { return string.IsNullOrEmpty(Value); } }
         public bool Equals(PinId other) { return IdText.Same(Value, other.Value); }
+        public static bool operator ==(PinId left, PinId right) { return left.Equals(right); }
+        public static bool operator !=(PinId left, PinId right) { return !left.Equals(right); }
         public override bool Equals(object obj) { return obj is PinId && Equals((PinId)obj); }
         public override int GetHashCode() { return IdText.Hash(Value); }
         public override string ToString() { return Value ?? ""; }

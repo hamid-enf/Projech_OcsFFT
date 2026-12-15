@@ -112,13 +112,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                             y=conductance;
                             if(junction.Dynamics?.Depletion!=null)
                             {
-                                var model=junction.Dynamics.Depletion;
-                                y+=new Complex(0,omega*model.Differential(model.ZeroBiasCapacitance.Typ,biasVoltage));
+                                var depletion=junction.Dynamics.Depletion;
+                                y+=new Complex(0,omega*depletion.Differential(depletion.ZeroBiasCapacitance.Typ,biasVoltage));
                             }
                             if(junction.DiffusionLaw!=null)
                             {
-                                var model=junction.DiffusionLaw;
-                                y+=new Complex(0,omega*model.Differential(model.Model.BaseCapacitance.Typ,biasVoltage));
+                                var diffusion=junction.DiffusionLaw;
+                                y+=new Complex(0,omega*diffusion.Differential(diffusion.Model.BaseCapacitance.Typ,biasVoltage));
                             }
                             if(junction.UsesContinuation(biasVoltage,biasCurrent)) continued=true;
                         }
