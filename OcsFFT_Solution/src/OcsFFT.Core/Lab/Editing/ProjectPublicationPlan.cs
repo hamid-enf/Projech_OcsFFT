@@ -64,13 +64,17 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public long RetainedCharacters => (long)_before.Length+_after.Length;
         public ProjectPublicationPlan(string label,LabProject before,LabProject after)
         {
-            if(string.IsNullOrWhiteSpace(label)||label.Length>300)
-                throw new ArgumentException("A bounded nonempty publication label is required.");
+            RequireLabel(label);
             Label=label;
             _before=Encode(before);
             _after=Encode(after);
             BeforeFingerprint=Hash(_before);
             AfterFingerprint=Hash(_after);
+        }
+        internal static void RequireLabel(string label)
+        {
+            if(string.IsNullOrWhiteSpace(label)||label.Length>300)
+                throw new ArgumentException("A bounded nonempty publication label is required.");
         }
         private static string Hash(string text)
         {
@@ -106,6 +110,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public bool MatchesAfter(LabProject project)
         {
             return string.Equals(_after,Encode(project),StringComparison.Ordinal);
+        }
+        public ProjectDocumentChangeInventory InspectChanges()
+        {
+            return ProjectDocumentChangeInventory.Inspect(Before(),After());
         }
         public ProjectPublicationPlan Reverse(string label)
         {

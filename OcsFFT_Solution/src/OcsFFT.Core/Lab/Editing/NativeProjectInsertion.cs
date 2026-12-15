@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public EditResult Result { get; }
         public BreadboardInsertionPlan Plan { get; }
         public MixedBodyClearance BodyReview { get; }
+        public ProjectDocumentChangeInventory Changes { get; }
         public bool Ready => Result.Ok&&_candidate!=null;
         private NativeProjectInsertion(LabProject source,ComponentInstanceId owner,Placement proposed,bool allowShunt)
         {
@@ -64,6 +65,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             // Strict reopening occurs before this candidate can reach a renderer.
             // Failure here leaves the input source and all actual seats untouched.
             _candidate=ProjectPhysicalEdits.Copy(next);
+            Changes=ProjectDocumentChangeInventory.Inspect(_original,_candidate);
+            Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats"});
         }
         public static NativeProjectInsertion Prepare(LabProject source,ComponentInstanceId owner,
             Placement proposed,bool allowShunt=false)

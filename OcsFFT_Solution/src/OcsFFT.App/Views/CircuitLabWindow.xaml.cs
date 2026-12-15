@@ -292,6 +292,9 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void LoadEmptyWorkspace()
         {
+            _physicalPublicationJournal=null;
+            _lastPhysicalDocumentReceipt=null;
+            _physicalDocumentRecoveryRequired=false;
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
             // Start with no circuit, contacts, routes or probe component.
             // Example fixtures remain test/example data, never implicit parts.
@@ -1070,7 +1073,12 @@ namespace Enf.OcsFFT.App.Views
                     + "and re-seat those terminals to use the v4 physical model.\n";
             }
 
-            if(!preserveGraphExactly) _physicalDocumentRecoveryRequired=false;
+            if(!preserveGraphExactly)
+            {
+                _physicalDocumentRecoveryRequired=false;
+                _physicalPublicationJournal=null;
+                _lastPhysicalDocumentReceipt=null;
+            }
             RefreshGraphLine();
             RefreshNetChoices();
         }

@@ -38,6 +38,20 @@ namespace Enf.OcsFFT.Core
                 return new ProjectPublicationPlan(label,Current,Moved(Current));
             }
         }
+        internal static LabProject NativeSource()
+        {
+            var template=PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            return MixedBodyFixture.AddNative(new LabProject(),Owner,new Placement(.2,.1,.03,0),template);
+        }
+        internal static NativeProjectInsertion NativePrepared(LabProject source)
+        {
+            return NativeProjectInsertion.Prepare(source,Owner,new Placement(0,.005,.003,0));
+        }
+        internal static ProjectPublicationReceipt Seat(ProjectPublicationJournal journal,Workspace workspace)
+        {
+            return journal.Apply("Seat native package",workspace.Read(),p=>NativePrepared(p).Candidate(),
+                workspace.Read,workspace.Publish);
+        }
         internal static LabProject Moved(LabProject source,double offset=.01)
         {
             var next=ProjectPhysicalEdits.Copy(source);

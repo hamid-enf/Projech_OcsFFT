@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private ProjectPhysicalPartMap _physicalParts=new ProjectPhysicalPartMap();
         private ProjectPhysicalSettings _physicalSettings=new ProjectPhysicalSettings();
-        private readonly ProjectDocumentPublisher _physicalDocumentPublisher=new ProjectDocumentPublisher();
+        private ProjectPublicationJournal _physicalPublicationJournal;
         private ProjectPublicationReceipt _lastPhysicalDocumentReceipt;
         private bool _physicalDocumentRecoveryRequired;
         private void PreflightPhysicalProject(LabProject reviewed)
@@ -31,35 +31,19 @@ namespace Enf.OcsFFT.App.Views
         {
             if(_physicalDocumentRecoveryRequired)
                 throw new InvalidOperationException("Previous physical document recovery was not verified. Reload a known project before another physical publication.");
+            RequirePhysicalPublicationIdle();
             var previous=expectedOriginal??SnapshotBenchDocument();
-            var selectedPin=_lastPin;
-            if(!selectedPin.IsEmpty&&(_lastPicked.IsEmpty||selectedPin.Owner!=_lastPicked))
-                selectedPin=default(PinId);
-            var selection=new WorkbenchSelectionBookmark(_lastPicked,selectedPin,_activeBoardId);
-            var starter=_starterOrigin;
-            string previousSelectionText=SelectionLine.Text;
-            var plan=new ProjectPublicationPlan("Physical project edit",previous,candidate);
-            _lastPhysicalDocumentReceipt=_physicalDocumentPublisher.Publish(plan,SnapshotBenchDocument,
-                project=>
-                {
-                    try { AdoptProject(project,true,true); }
-                    finally { _starterOrigin=starter; }
-                    var resolved=selection.Resolve(project);
-                    _lastPicked=resolved.Component;
-                    _lastPin=resolved.Pin;
-                    if(!resolved.Board.IsEmpty)
-                    {
-                        _activeBoardId=resolved.Board;
-                        RefreshBreadboardChoices(_activeBoardId);
-                    }
-                    ShowValue(_lastPicked);
-                    SelectionLine.Text=resolved.SameSelection(selection)?previousSelectionText:
-                        "Physical document adopted; removed selection identities were cleared.";
-                },PreflightPhysicalProject);
-            _physicalDocumentRecoveryRequired=
-                _lastPhysicalDocumentReceipt.Outcome==ProjectPublicationOutcome.RecoveryFailed;
-            _lastPhysicalDocumentReceipt.RequireAccepted();
+            if(_physicalPublicationJournal==null)
+                _physicalPublicationJournal=new ProjectPublicationJournal(previous);
+            if(!_physicalPublicationJournal.Matches(previous))
+                throw new InvalidOperationException("The workspace changed outside document history. Use Start document history here explicitly; existing history was not silently discarded.");
+            var publish=PhysicalPublicationCallback();
+            _lastPhysicalDocumentReceipt=null;
+            var receipt=_physicalPublicationJournal.Apply("Physical project edit",previous,
+                ignored=>candidate,SnapshotBenchDocument,publish,PreflightPhysicalProject);
+            ObservePhysicalPublicationReceipt(receipt);
         }
+
         private void OnOperateProjectPhysical(object sender,RoutedEventArgs e)
         {
             try

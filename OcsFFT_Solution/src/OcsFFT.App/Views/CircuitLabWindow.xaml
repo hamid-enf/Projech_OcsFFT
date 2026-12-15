@@ -256,6 +256,13 @@
                                     <Button Content="Review MAIN physical runtime KCL / work" Click="OnReviewProjectPhysicalRuntime" Margin="0,4,0,0" />
                                     <Button Content="Operate MAIN physical part" Click="OnOperateProjectPhysical" Margin="3" Padding="5"/>
                                     <Button Content="Wire / group MAIN physical parts" Click="OnHarnessProjectPhysical" Margin="3" Padding="5"/>
+                                    <WrapPanel Margin="0,4">
+                                        <Button Content="Undo document edit" Click="OnUndoPhysicalDocument" Margin="2"/>
+                                        <Button Content="Redo document edit" Click="OnRedoPhysicalDocument" Margin="2"/>
+                                        <Button Content="Review document history" Click="OnReviewPhysicalDocumentHistory" Margin="2"/>
+                                        <Button Content="Start document history here…" Click="OnResetPhysicalDocumentHistory" Margin="2"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="Document history covers published native insertion and retained physical edits. Other bench edits invalidate replay; starting a new history is explicit. Solver records are not rewound." Style="{StaticResource LabHint}" TextWrapping="Wrap"/>
                                     <Button Content="Import complete physical network into MAIN project…" Click="OnImportProjectPhysical" Margin="0,4,0,0" />
                                     <Button Content="Wire physical components into an editable assembly…" Click="OnOpenPhysicalAssembly" Margin="0,4,0,0" />
                                     <Button Content="Sensors / connectors / regulators / precision amplifiers…" Click="OnOpenInstrumentedWorkbench" Margin="0,4,0,0" />

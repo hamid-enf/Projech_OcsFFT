@@ -556,3 +556,13 @@ Whitespace-normalized per-file source-line multiset subtraction excludes unchang
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationReplayFailureTests.cs | 177 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelectionBookmarkTests.cs | 125 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 7 | 0 |
+
+## S17 completion — acknowledged publication and document history (2026-12-06)
+
+Supersedes the incomplete S17 checkpoint above, retaining fixed baseline `30819c305c6e3ab4efa63b06ccdc8c1cfa87f4b7`. Cumulative normalized C# diff: **3010 useful additions / 30 removals / 28 files**, comprising **732 production + 2278 authored regression/fixture/registration lines**. The 3000-useful-line source increment is met; earlier batches, documentation, blank/comment/punctuation-only and normalized unchanged lines are excluded. This is not executable acceptance or a readiness milestone.
+
+Physical/native publication now uses the acknowledged document journal in the window, with pause/idle requirements, explicit undo/redo/review/new-baseline controls and stale-document refusal. Canonical change inventories expose section hashes/lengths and changed owner keys without exporting raw document values. Native insertion permits only nets, placements, board mounts and breadboard seating changes. Review plans are frozen snapshots, not solver trajectory history. Invalid labels are refused before invoking an edit callback.
+
+Fifteen S17 suites registered NotRun (eight added since checkpoint); cumulative inventory **345 registrations / 342 scope-eligible**. Authored cases cover section contracts, metadata/state preservation, native insertion replay, callback reentry, readback failure, external mutation, bounded retention and branch pruning. All 28 changed C# files passed tree-sitter grammar parsing; XAML passed XML well-formedness parsing; whitespace diff check clean. These checks do not type-check C#, compile WPF or execute assertions. No build, self-tests, solver, WPF interaction or CI run. Hooks disabled for checkpoint publication.
+
+Remaining risks: full-document rollback does not establish atomicity across all WPF/runtime objects; unsupported collision geometry remains explicitly incomplete; native Plan/Result exposure still merits review; preflight external mutation is refused, not blindly overwritten. History is session-only and does not restore accepted solver records. Other document edits invalidate replay until explicit reset. WP weighted progress stays **7.5%**, executable acceptance **0%**, all eleven work packages open/no RC; severity totals unchanged P0=0/P1=31/P2=18/P3=0, REL048/REL049 remain open.

@@ -764,6 +764,14 @@ namespace Enf.OcsFFT.Core
             RunCase("S17 PublicationReplayFailureTests", PublicationReplayFailureTests.Run);
             RunCase("S17 SelectionBookmarkTests", SelectionBookmarkTests.Run);
             RunCase("S17 NativeInsertionPublicationTests", NativeInsertionPublicationTests.Run);
+            RunCase("S17 DocumentChangeOwnerTests", DocumentChangeOwnerTests.Run);
+            RunCase("S17 DocumentChangeContractTests", DocumentChangeContractTests.Run);
+            RunCase("S17 DocumentChangeExportTests", DocumentChangeExportTests.Run);
+            RunCase("S17 NativeDocumentHistoryTests", NativeDocumentHistoryTests.Run);
+            RunCase("S17 NativeInsertionContractTests", NativeInsertionContractTests.Run);
+            RunCase("S17 PublicationAuthorityBoundaryTests", PublicationAuthorityBoundaryTests.Run);
+            RunCase("S17 PublicationHistoryReviewTests", PublicationHistoryReviewTests.Run);
+            RunCase("S17 PublicationHistoryBudgetTests", PublicationHistoryBudgetTests.Run);
             RunCase("Carrier editing boundaries", CarrierEditBoundaryTests.Run);
             RunCase("Carrier seating boundaries", CarrierSeatingBoundaryTests.Run);
             RunCase("Carrier mapping boundaries", CarrierMappingBoundaryTests.Run);

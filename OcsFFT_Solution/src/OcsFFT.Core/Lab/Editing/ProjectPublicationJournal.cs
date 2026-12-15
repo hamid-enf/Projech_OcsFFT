@@ -93,6 +93,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Action<LabProject> preflight=null)
         {
             RequireIdle();
+            ProjectPublicationPlan.RequireLabel(label);
             if(edit==null) throw new ArgumentNullException(nameof(edit));
             if(readback==null) throw new ArgumentNullException(nameof(readback));
             if(publish==null) throw new ArgumentNullException(nameof(publish));
@@ -126,6 +127,20 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 return receipt;
             }
             finally { _busy=false; }
+        }
+        public ProjectPublicationPlan ReviewUndo()
+        {
+            RequireIdle();
+            if(!CanUndo) throw new InvalidOperationException("No document publication to inspect for undo.");
+            var original=_entries[_cursor-1];
+            string label="Undo "+original.Label.Substring(0,Math.Min(original.Label.Length,295));
+            return original.Reverse(label);
+        }
+        public ProjectPublicationPlan ReviewRedo()
+        {
+            RequireIdle();
+            if(!CanRedo) throw new InvalidOperationException("No document publication to inspect for redo.");
+            return _entries[_cursor];
         }
         private ProjectPublicationReceipt Replay(bool redo,Func<LabProject> readback,
             Action<LabProject> publish,Action<LabProject> preflight)
