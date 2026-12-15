@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public IReadOnlyList<RetainedParameterField> Fields { get; }
         public string Reference { get; set; } = "";
         public string UncertaintyText { get; set; } = "";
-        public bool IsDirty => Fields.Any(field => _text[field.Path] != field.ValueText);
+        public bool IsDirty => Fields.Any(parameter => _text[parameter.Path] != parameter.ValueText);
 
         public RetainedParameterDraft(AssemblyComponent original)
         {
