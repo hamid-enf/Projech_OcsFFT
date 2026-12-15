@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.Core
         private static void CompileTransientAndAc(PartTemplate template,PartValue value,ComponentInstanceId owner,PinCarrierCharacteristic curve)
         {
             var graph=new CircuitGraph(); var a=graph.AddNet(new NetId("pin.a"),false); var g=graph.AddNet(new NetId("pin.g"),true);
-            graph.AddComponent(owner,template.Definition,"Dpin"); graph.Connect(PinId.Of(owner,"anode"),a.Id); graph.Connect(PinId.Of(owner,"cathode"),g.Id);
+            graph.AddComponent(owner,template.Definition,"Dpin"); graph.SetPins(owner,template.Pins); graph.Connect(PinId.Of(owner,"anode"),a.Id); graph.Connect(PinId.Of(owner,"cathode"),g.Id);
             var values=new ValueMap(); values.Set(owner,value);
             var elements=CircuitBuilder.Build(graph,values,out var report);
             SelfTestHost.Check(report.Skipped.Count==0&&report.Diodes.Count==1&&report.Diodes[0].Pin!=null,"PIN builder emits an independently bound terminal/state model");

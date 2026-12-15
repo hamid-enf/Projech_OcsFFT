@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             double rate=Math.Clamp((desired-command)/m.V("responseTau"),-m.V("slewAmpsPerSecond"),m.V("slewAmpsPerSecond"));
             double pass=m.Pass(input,output,command,off||!enabled);
             double idle=input>0?m.V("idleAmps"):0;
-            double adjustCurrent=m.Adjustable?Math.Min(pass,m.V("adjustAmps")):0;
+            double adjustCurrent=m.AdjustCurrent(pass,output,adjust);
             double leak=output/m.V("outputLeakOhms");
             e.Pair(part,"IN","OUT",s*pass);
             e.Pair(part,"IN","RETURN",s*idle);

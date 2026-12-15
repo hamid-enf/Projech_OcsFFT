@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
             Rule("foldbackFraction","1",.001,1,.25,"Short-circuit current fraction; one disables foldback"),
             Rule("foldbackRecovery","V",.001,100,2,"Output magnitude over which limit recovers from short circuit"),
             Rule("idleAmps","A",0,1,.003,"Input-to-return current while the input is present"),
-            Rule("adjustAmps","A",0,.01,.00005,"OUT-to-ADJ reference branch current; only used by adjustable construction"),
+            Rule("adjustAmps","A",0,.01,.00005,"OUT-to-ADJ reference branch current at full reference headroom; linear compliance below reference, zero at nonpositive headroom"),
             Rule("outputLeakOhms","ohm",1,1e14,1e8,"Finite output-to-return leakage, not a discharge transistor"),
             Rule("startupTau","s",1e-9,10,.0003,"Explicit startup reference ramp time constant"),
             Rule("uvloOn","V",.1,500,3,"Input threshold to permit reference startup"),
@@ -81,6 +81,13 @@ namespace Enf.OcsFFT.Core.Lab.IntegratedCircuits
         {
             double sensed=Adjustable?output-adjust:output;
             return Math.Clamp(V("transconductance")*(startup*Reference(kelvin)-sensed),0,V("currentLimit"));
+        }
+        /// <summary>Finite-compliance OUT-to-ADJ current; cannot pump ADJ above OUT at startup.</summary>
+        public double AdjustCurrent(double pass,double output,double adjust)
+        {
+            if(!Adjustable) return 0;
+            double compliance=Math.Clamp((output-adjust)/V("reference"),0,1);
+            return Math.Min(pass,V("adjustAmps")*compliance);
         }
         public bool NextShutdown(bool previous,double kelvin)
             => previous?kelvin>V("restartKelvin"):kelvin>=V("shutdownKelvin");

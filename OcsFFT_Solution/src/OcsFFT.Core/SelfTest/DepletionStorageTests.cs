@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core
             var template=PartLibrary.Find(new ComponentDefinitionId("diode.varactor.educational"));
             var owner=new ComponentInstanceId("varactor.fixture");
             var graph=new CircuitGraph(); var a=graph.AddNet(new NetId("a"),false); var g=graph.AddNet(new NetId("g"),true);
-            graph.AddComponent(owner,template.Definition,"Dvar");
+            graph.AddComponent(owner,template.Definition,"Dvar"); graph.SetPins(owner,template.Pins);
             graph.Connect(PinId.Of(owner,"anode"),a.Id); graph.Connect(PinId.Of(owner,"cathode"),g.Id);
             var values=new ValueMap(); var value=template.NewValue(); values.Set(owner,value);
             var elements=CircuitBuilder.Build(graph,values,out var report);

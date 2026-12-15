@@ -130,7 +130,32 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             string owner=instance.Value;
             if(owner.IndexOf('.')>=0||owner.StartsWith(EncodedOwnerPrefix,StringComparison.Ordinal))
                 owner=EncodedOwnerPrefix+owner.Replace("$","$s").Replace(".","$d");
-            return new PinId(owner + "." + pin);
+            return new PinId(owner + "." + EncodePinName(pin));
+        }
+
+        // Electrical terminal labels (e.g. IN+, IN-) are not identifier text.
+        // Escape the whole name when necessary; preserve existing simple IDs.
+        private const string EncodedPinPrefix="$name$";
+        private static string EncodePinName(string pin)
+        {
+            bool encode=pin.StartsWith(EncodedPinPrefix,StringComparison.Ordinal);
+            foreach(char c in pin)
+                if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')
+                    ||c=='.'||c=='_'||c=='-'||c=='$')) encode=true;
+            if(!encode) return pin;
+            var text=new System.Text.StringBuilder(EncodedPinPrefix);
+            foreach(char c in pin) text.Append(((int)c).ToString("X4",System.Globalization.CultureInfo.InvariantCulture));
+            return text.ToString();
+        }
+        private static string DecodePinName(string text)
+        {
+            if(!text.StartsWith(EncodedPinPrefix,StringComparison.Ordinal)) return text;
+            string hex=text.Substring(EncodedPinPrefix.Length);
+            if(hex.Length==0||hex.Length%4!=0) throw new ArgumentException("Malformed encoded terminal name.");
+            var result=new System.Text.StringBuilder();
+            for(int i=0;i<hex.Length;i+=4)
+                result.Append((char)ushort.Parse(hex.Substring(i,4),System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture));
+            return result.ToString();
         }
 
         /// <summary>The owning instance, or empty when the text is malformed.</summary>
@@ -156,7 +181,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if (string.IsNullOrEmpty(Value)) return "";
                 int dot = Value.IndexOf('.');
                 if (dot <= 0 || dot == Value.Length - 1) return "";
-                return Value.Substring(dot + 1);
+                return DecodePinName(Value.Substring(dot + 1));
             }
         }
     }

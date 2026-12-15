@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.Core
         {
             var owner=new ComponentInstanceId("pn.fixture"); var source=new ComponentInstanceId("pn.drive");
             var graph=new CircuitGraph(); var a=graph.AddNet(new NetId("pn.a"),false); var g=graph.AddNet(new NetId("pn.g"),true);
-            graph.AddComponent(owner,template.Definition,"Dpn");
+            graph.AddComponent(owner,template.Definition,"Dpn"); graph.SetPins(owner,template.Pins);
             graph.Connect(PinId.Of(owner,"anode"),a.Id); graph.Connect(PinId.Of(owner,"cathode"),g.Id);
             var values=new ValueMap(); values.Set(owner,value);
             var elements=CircuitBuilder.Build(graph,values,out var report);

@@ -61,10 +61,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             else if(e.Photodiode!=null)
             {
                 double bias=f["biasV"];
-                double Residual(double candidate) => candidate/f["loadR"]+e.Photodiode.TrialCurrent(candidate-bias,0);
-                double anode=InstrumentedNumerics.Root(Residual,bias-p["maximumReverseV"],bias+p["maximumForwardV"]);
-                e.Photodiode.ConductiveCurrent(anode-bias,0);
-                double g=e.Photodiode.Conductance(anode-bias);
+                // Solve in junction coordinates: (bias + limit) - bias can
+                // round outside the declared voltage support at either endpoint.
+                double Residual(double junction) => (junction+bias)/f["loadR"]+e.Photodiode.TrialCurrent(junction,0);
+                double junctionVolts=InstrumentedNumerics.Root(Residual,-p["maximumReverseV"],p["maximumForwardV"]);
+                e.Photodiode.ConductiveCurrent(junctionVolts,0);
+                double g=e.Photodiode.Conductance(junctionVolts);
                 transfer=p["responsivity"]/((1+s*p["collectionTau"])*(1/f["loadR"]+g+s*p["junctionC"]));
                 unit="V/W incident";
             }

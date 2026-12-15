@@ -39,8 +39,17 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 for(int row=0;row<right.Length;row++) right[row]=-evaluation.Residual[row]/layout.Variables[row].ResidualScale;
                 double[] normalized=Linear(jacobian,right);
                 var direction=new double[layout.Count];
-                for(int index=0;index<direction.Length;index++) direction[index]=normalized[index]*layout.Variables[index].ProbeScale;
-                double alpha=layout.MaximumFeasibleFraction(vector,direction);
+                for(int index=0;index<direction.Length;index++)
+                {
+                    var variable=layout.Variables[index];
+                    double proposed=vector[index]+normalized[index]*variable.ProbeScale;
+                    // Project the search direction, not the accepted physical law.
+                    // A reservoir at exactly zero can have an outward trial
+                    // Newton component; a global feasible fraction then becomes
+                    // zero and prevents all other unknowns from moving.
+                    direction[index]=Math.Clamp(proposed,variable.Minimum,variable.Maximum)-vector[index];
+                }
+                double alpha=1;
                 bool accepted=false;
                 for(int attempt=0;attempt<24&&alpha>1e-12;attempt++,alpha*=.5)
                 {
@@ -59,7 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     catch(ArgumentException) { }
                     catch(InvalidOperationException) { }
                 }
-                if(!accepted) throw new InvalidOperationException("Damped coupled nodal/state Newton step has no supported residual-decreasing candidate. No gmin, hidden clamp law or fake converged state inserted.");
+                if(!accepted) throw new InvalidOperationException("Projected damped coupled nodal/state Newton step has no supported residual-decreasing candidate at iteration "+iteration+", scaled residual "+norm.ToString("G17",System.Globalization.CultureInfo.InvariantCulture)+". No gmin, hidden clamp law or fake converged state inserted.");
             }
             throw new InvalidOperationException("Coupled nodal/state Newton iteration budget exhausted.");
         }

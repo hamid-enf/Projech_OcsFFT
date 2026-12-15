@@ -11,7 +11,7 @@ namespace Enf.OcsFFT.Core
     internal static class MagneticAssemblyTests
     {
         private static ParameterSpec P(string name,string unit,double value)
-        { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.Estimated,"Synthetic magnetic source fixture; no manufacturer evidence")); }
+        { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.UserDefined,"Synthetic magnetic source fixture; no manufacturer evidence")); }
         private static bool Near(double a,double b,double relative=1e-6)
         { return double.IsFinite(a)&&double.IsFinite(b)&&Math.Abs(a-b)<=relative*Math.Max(1e-20,Math.Abs(b)); }
         public static void Run()

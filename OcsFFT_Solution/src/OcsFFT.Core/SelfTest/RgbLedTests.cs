@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(tangent.IncrementalAbsorbedPower(new[]{.001,0.0,0.0,0.0})>=0,"RGB passive tangent quadratic power is nonnegative");
                 var supplied=new List<LabElement>();
                 var driveNet=new NetId("drive"); graph.AddNet(driveNet,false);
-                var provenance=new Provenance(SourceKind.Estimated,"Synthetic RGB electrical fixture; not manufacturer data");
+                var provenance=new Provenance(SourceKind.UserDefined,"Synthetic RGB electrical fixture; not manufacturer data");
                 supplied.Add(new LabElement(new ComponentInstanceId("vdrive"),ElementKind.VoltageSource,driveNet,new NetId("common"),null,ParameterSpec.Exact("V","V",anode?-5:5,provenance)));
                 for(int channel=0;channel<3;channel++)
                     supplied.Add(new LabElement(new ComponentInstanceId("limit"+channel),ElementKind.Resistor,driveNet,new NetId(RgbLedModel.ColorPin(channel)),ParameterSpec.Exact("R","ohm",330,provenance)));

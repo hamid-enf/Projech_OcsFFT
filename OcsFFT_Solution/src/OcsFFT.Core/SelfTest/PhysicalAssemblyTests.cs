@@ -32,6 +32,13 @@ namespace Enf.OcsFFT.Core
             var escapedOwner=new ComponentInstanceId("$pin$fixture.$d$s");
             SelfTestHost.Check(PinId.Of(escapedOwner,"P").Owner.Equals(escapedOwner),"reserved-prefix and dollar owner text roundtrips through pin encoding");
             SelfTestHost.Check(PinId.Of(new ComponentInstanceId("r3"),"1").Value=="r3.1","legacy simple-owner pin text is unchanged");
+            foreach(string label in new[] {"IN+","IN-","V+","$name$0041","w1.dot","sense/return"})
+            {
+                var encoded=PinId.Of(dottedOwner,label);
+                var restored=new PinId(encoded.Value);
+                SelfTestHost.Check(restored.Owner==dottedOwner&&restored.PinName==label,"arbitrary physical terminal label roundtrips without weakening identifier alphabet: "+label);
+            }
+            SelfTestHost.Check(PinId.Of(dottedOwner,"IN+")!=PinId.Of(dottedOwner,"IN-"),"signed amplifier pins remain distinct identities");
             var firstPin=new PinId("component.P");
             var samePin=new PinId("component.P");
             var otherPin=new PinId("component.N");

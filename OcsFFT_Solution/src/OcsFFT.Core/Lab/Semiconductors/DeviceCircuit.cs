@@ -130,13 +130,17 @@ namespace Enf.OcsFFT.Core.Lab.Semiconductors
         }
         public double NextBoundary(double time,double candidate)
         {
-            double next=candidate;
+            double? nearest=null;
+            // Include a knot only a few ulps beyond the arithmetic step end.
+            // Otherwise the following iteration may attempt a sub-picosecond
+            // roundoff sliver before that same knot. Never skip the knot.
+            double roundoff=16*2.2204460492503131e-16*Math.Max(Math.Abs(time),Math.Abs(candidate));
             foreach(var node in Nodes.Where(n=>n.IsDriven))
             {
-                double? boundary=node.Drive.NextBoundary(time,next);
-                if(boundary.HasValue) next=boundary.Value;
+                double? boundary=node.Drive.NextBoundary(time,candidate+roundoff);
+                if(boundary.HasValue && (!nearest.HasValue||boundary.Value<nearest.Value)) nearest=boundary.Value;
             }
-            return next;
+            return nearest??candidate;
         }
     }
 }

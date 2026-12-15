@@ -9,6 +9,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            BoundaryRoundoff();
             foreach(var family in Enum.GetValues<DeviceFamily>())
             {
                 foreach(var polarity in Enum.GetValues<DevicePolarity>())
@@ -75,6 +76,18 @@ namespace Enf.OcsFFT.Core
             try { DeviceTransient.Run(circuit,options,token.Token); } catch(OperationCanceledException) { cancelled=true; }
             SelfTestHost.Check(cancelled,"device worker honors cancellation before acceptance");
             Reject(()=>EducationalDevices.Create(DeviceFamily.Igbt,DevicePolarity.P),"unsupported P-channel IGBT not invented");
+        }
+        private static void BoundaryRoundoff()
+        {
+            var model=EducationalDevices.Create(DeviceFamily.Bipolar,DevicePolarity.N);
+            double knot=.0001;
+            var drive=new DeviceWaveform(new[] {new DeviceWavePoint(0,0),new DeviceWavePoint(knot,1)});
+            var circuit=new DeviceCircuit(new[] {new DeviceNode("g",DeviceWaveform.Constant(0)),new DeviceNode("v",drive)},
+                Array.Empty<DevicePassiveBranch>(),new[] {new DevicePlacement("q",model,new[] {"v","g","g"})});
+            double below=Math.BitDecrement(knot);
+            SelfTestHost.Check(circuit.NextBoundary(0,below)==knot,"step end one ulp below drive knot lands on exact knot, not a subsequent roundoff sliver");
+            SelfTestHost.Check(circuit.NextBoundary(0,knot-1e-9)==knot-1e-9,"distinct physical intervals are not merged by knot roundoff handling");
+            SelfTestHost.Check(circuit.NextBoundary(knot,knot+1e-6)==knot+1e-6,"already accepted knot is not revisited");
         }
         private static void CheckDerivatives(DeviceDefinition model,double[] volts,double[] state,DeviceEvaluation evaluation)
         {

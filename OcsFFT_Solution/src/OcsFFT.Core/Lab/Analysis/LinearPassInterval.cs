@@ -66,7 +66,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             CommittedEnabled=sample.NextMemory.Get(part.Id+".linear-pass-enabled")!=0;
             double vi=model.Sign*Input,vo=model.Sign*Output,va=model.Sign*Feedback;
             double pass=model.Pass(vi,vo,Command,IntervalShutdown||!IntervalEnabled);
-            double adjust=model.Adjustable?Math.Min(pass,model.V("adjustAmps")):0;
+            // Independently reconstruct the finite-compliance reference branch.
+            double adjust=model.Adjustable?Math.Min(pass,model.V("adjustAmps")*Math.Clamp((vo-va)/model.V("reference"),0,1)):0;
             double idle=vi>0?model.V("idleAmps"):0,leak=vo/model.V("outputLeakOhms");
             PassAmps=model.Sign*pass;
             AdjustAmps=model.Sign*adjust;

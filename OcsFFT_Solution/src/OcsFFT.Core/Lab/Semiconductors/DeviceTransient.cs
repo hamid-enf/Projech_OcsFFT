@@ -55,7 +55,10 @@ namespace Enf.OcsFFT.Core.Lab.Semiconductors
             {
                 cancellation.ThrowIfCancellationRequested();
                 if(accepted.Count>options.MaximumAcceptedSteps) throw new InvalidOperationException("Accepted-step budget exhausted; partial history is not a completed run.");
-                double next=circuit.NextBoundary(time,Math.Min(options.DurationSeconds,time+options.MaximumStepSeconds));
+                double candidate=Math.Min(options.DurationSeconds,time+options.MaximumStepSeconds);
+                double roundoff=16*2.2204460492503131e-16*Math.Max(Math.Abs(time),Math.Abs(options.DurationSeconds));
+                if(options.DurationSeconds-candidate<=roundoff) candidate=options.DurationSeconds;
+                double next=Math.Min(options.DurationSeconds,circuit.NextBoundary(time,candidate));
                 int rejected=0;
                 DeviceNewtonResult result;
                 while(true)

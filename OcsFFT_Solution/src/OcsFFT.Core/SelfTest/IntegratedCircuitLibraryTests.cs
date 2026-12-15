@@ -41,6 +41,10 @@ namespace Enf.OcsFFT.Core
                     SelfTestHost.Check(model.Pass(12,5,.1,true)==0,"thermal disable blocks actual pass branch, not just its display");
                     SelfTestHost.Check(model.Limit(0)<model.Limit(5),"explicit short-circuit foldback is independent of regulator polarity");
                     SelfTestHost.Check(model.NextShutdown(false,model.V("shutdownKelvin"))&&!model.NextShutdown(true,model.V("restartKelvin")),"accepted thermal hysteresis retains independent trip and restart thresholds");
+                    SelfTestHost.Check(model.AdjustCurrent(.1,0,0)==0,"unpowered reference branch cannot pump ADJ above OUT");
+                    SelfTestHost.Check(model.AdjustCurrent(.1,1,1.1)==0,"reference branch has no reverse-current substitute law");
+                    if(adjustable)
+                        SelfTestHost.Check(Math.Abs(model.AdjustCurrent(.1,model.V("reference")*.5,0)-model.V("adjustAmps")*.5)<1e-15,"reference branch has declared finite startup compliance");
                     Reject(()=>model.RequireTerminals(1,5,0));
                     var construction=LinearPassRecipes.Construction(polarity,adjustable);
                     SelfTestHost.Check(construction.Package.Pins.Count==(adjustable?4:3),"educational extra RETURN terminal is explicit and never labelled manufacturer LM317 pinout");
