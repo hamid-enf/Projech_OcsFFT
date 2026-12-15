@@ -620,3 +620,22 @@ Grammar-only parsing of **37 changed C# files: zero error-bearing files**. Sourc
 - The original full analog/master/integration, numerical/reference/conservation, Debug/Release, persistence/migration, actual workflows/screenshots, cancellation/performance and packaging gates remain open. No same-SHA green CI or stable RC. Existing severity inventory remains **P0=0/P1=31/P2=18/P3=0**; no source-only closure.
 
 WP01=25%, WP02=25%, WP03=25%; WP04=0%, WP05=0%, WP06=0%, WP07=0%, WP08=0%, WP09=0%, WP10=0%, WP11=0%. Weights **8/10/12/20/10/12/10/8/5/3/2**. Weighted discovery-inclusive progress **7.5%, unchanged**; newly executable-verified acceptance **0%**. Source volume does not award the 50/75/90/100 acceptance milestones. All 11 packages remain open.
+
+
+## S16 — mixed body coverage / isolated retained drag (2026-12-06)
+
+Independent parent: `963ae5420794155185e8967eef6b7072e10edfab`. Source delta **3011 useful additions / 14 removals / 28 C# files**, including **825 production** and **2186 regression/fixture/registration** additions. Previous batches and documentation excluded. Fourteen authored suites registered, all **NotRun**; inventory now **330 registrations / 327 scope-eligible**, not 330 executed suites.
+
+Implemented at source level:
+- Oriented prism SAT with body-set decomposition: raised original device and separate carrier PCB remain distinct; the empty air between solids is not filled in the new narrow-phase diagnostic. Original retained package/pin definitions are not resized.
+- Supported simple native packages receive explicitly labeled declared-footprint reserves. Compound/moving native geometry is unresolved, not silently substituted. Known conflict and complete coverage are independent outcomes; legacy retained AABB refusal remains in addition to mixed checking.
+- Retained drag owns a private full-document baseline and captured owner; preview lift is render-only. Stale document, deletion/replacement, cancellation and refused commit cannot replay that session. Snapping no longer takes its height from an unrelated prior drag.
+- Temporary scene rebuild suppresses accepted overlays and restores the accepted publication/signature/index in finally; actual document rebuild still performs publication invalidation. This requires Windows/WPF owner validation.
+- Bounded deterministic actual-owner body inventory, separate pair/owner omission reporting, quoted invariant CSV with spreadsheet-prefix protection. Reports are API diagnostics, not a newly validated UI workflow.
+- Optional continuous fixed-orientation translation SAT detects intermediate body conflicts between clear endpoints. It refuses rotational interpolation; it is not a measured physical insertion trajectory and does not constrain all pointer drops.
+
+Validation performed: source inspection, grammar-only parse of all 28 changed C# files (zero error-bearing files), and whitespace diff review. **No build, test, solver, runtime, WPF interaction or CI execution.** No compiler/type/assertion claim, no new waveform evidence, no RC or readiness claim.
+
+Still open: unsupported native construction/actuator geometry, leads and header/fanout conductor clearance, equipment solids, manufacturer CAD alignment, real drag/cancel/error recovery and accepted-overlay restoration on Windows, native insertion render-failure rollback, selection/history preservation through AdoptProject, all-library seating and carrier migration/older-reader compatibility. A known-clear-only edit is not complete-scene acceptance. Existing REL048/REL049 remain open; this source increment closes no acceptance issue.
+
+WP01/02/03 remain 25%; WP04–11 remain 0%; weighted source progress remains **7.5%**, executable acceptance **0%**, all eleven work packages open. P0=0 / P1=31 / P2=18 / P3=0 unchanged. Historical owner aggregate results are not evidence for this revision.

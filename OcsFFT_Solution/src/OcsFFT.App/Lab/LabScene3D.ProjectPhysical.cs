@@ -20,6 +20,27 @@ namespace Enf.OcsFFT.App.Lab
         }
         public int PhysicalPublicationIndex { get; set; }
         public bool PhysicalCutaway { get; set; }=false;
+        /// <summary>Preview geometry is not a new accepted physical run or document.</summary>
+        public void RebuildPlacementPreview(CircuitGraph graph,
+            IDictionary<ComponentInstanceId,Placement> placements,BreadboardSeatMap seats,
+            BreadboardWorkspace boards,WireRouteMap routes)
+        {
+            var publication=_physicalPublication;
+            var signature=_physicalVisualSignature;
+            int sample=PhysicalPublicationIndex;
+            // Do not draw accepted sample overlays at a temporary, unaccepted pose.
+            _physicalPublication=null;
+            try
+            {
+                Rebuild(graph,placements,seats,boards,routes);
+            }
+            finally
+            {
+                _physicalPublication=publication;
+                _physicalVisualSignature=signature;
+                PhysicalPublicationIndex=sample;
+            }
+        }
         private void CheckProjectPhysicalPublication(IDictionary<ComponentInstanceId,Placement> placements)
         {
             if(PhysicalPublication==null) return;

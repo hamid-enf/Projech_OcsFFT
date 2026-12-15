@@ -11,14 +11,26 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private ComponentInstanceId _componentDragOwner;
+        private PhysicalDragSession _componentPhysicalDrag;
         private Placement _componentDragOriginal, _componentDragProposed;
         private Point3D _componentDragAnchor;
         private bool _componentDragAnchorValid;
 
         private void BeginComponentDrag(ComponentInstanceId owner)
         {
+            if(!_componentDragOwner.IsEmpty) CancelComponentDrag();
             Placement original;
             if (!_placements.TryGetValue(owner,out original)) return;
+            _componentPhysicalDrag=null;
+            if(_physicalParts.TryGet(owner,out _))
+            {
+                try { _componentPhysicalDrag=new PhysicalDragSession(SnapshotBenchDocument(),owner); }
+                catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+                {
+                    SelectionLine.Text="Cannot begin retained drag: "+error.Message;
+                    return;
+                }
+            }
             _componentDragOwner=owner;
             _componentDragOriginal=original;
             _componentDragProposed=original;
@@ -29,6 +41,16 @@ namespace Enf.OcsFFT.App.Views
         private void PreviewComponentDragAt(Point pointer)
         {
             if (_componentDragOwner.IsEmpty || !_componentDragAnchorValid) return;
+            try { PreviewComponentDragCore(pointer); }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                CancelComponentDrag();
+                SelectionLine.Text="Preview refused; authoritative placement and contacts retained. "+error.Message;
+            }
+        }
+
+        private void PreviewComponentDragCore(Point pointer)
+        {
             Point3D current;
             if (!_scene.TryProjectToWorkbenchPlane(pointer,
                 new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),0,out current)) return;
@@ -38,10 +60,17 @@ namespace Enf.OcsFFT.App.Views
             var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
             if(_physicalParts.TryGet(_componentDragOwner,out var retained))
             {
-                previewPlacements[_componentDragOwner]=_componentDragProposed;
+                if(_componentPhysicalDrag!=null)
+                {
+                    _componentPhysicalDrag.ProposeOffset(current.X-_componentDragAnchor.X,
+                        current.Y-_componentDragAnchor.Y);
+                    _componentDragProposed=_componentPhysicalDrag.Proposed;
+                    previewPlacements[_componentDragOwner]=_componentPhysicalDrag.RenderPose();
+                }
+                else previewPlacements[_componentDragOwner]=_componentDragProposed;
                 var detachedPreview=_breadboardSeats.Clone();
                 detachedPreview.RemoveComponent(_componentDragOwner);
-                _scene.Rebuild(_graph,previewPlacements,detachedPreview,_breadboards,_wireRoutes);
+                _scene.RebuildPlacementPreview(_graph,previewPlacements,detachedPreview,_breadboards,_wireRoutes);
                 SelectionLine.Text=retained.Carrier==null
                     ?"Move retained package · release over board for exact lead fit or a separate DIP carrier; Esc cancels"
                     :"Move package and DIP carrier together · release over board to reseat all named headers; Esc cancels";
@@ -61,7 +90,7 @@ namespace Enf.OcsFFT.App.Views
             previewSeats.RemoveComponent(_componentDragOwner);
             // A temporary render snapshot only: neither physical contacts nor
             // the graph/solver elements are modified while the pointer moves.
-            _scene.Rebuild(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
+            _scene.RebuildPlacementPreview(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
             if (target!=null) _scene.ShowInsertionTargets(target.Contacts,preview.Ok,target.ShuntsComponent);
             SelectionLine.Text=preview.Ok
                 ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · all lead holes available")
@@ -71,10 +100,14 @@ namespace Enf.OcsFFT.App.Views
         private void FinishComponentDrag()
         {
             if (_componentDragOwner.IsEmpty) return;
+            ComponentInstanceId owner=_componentDragOwner;
             Placement proposed=_componentDragProposed;
+            proposed.Z=_componentDragOriginal.Z;
             _componentDragOwner=default(ComponentInstanceId);
             _componentDragAnchorValid=false;
-            CommitComponentDrop(proposed);
+            var retainedDrag=_componentPhysicalDrag;
+            _componentPhysicalDrag=null;
+            CommitComponentDrop(owner,proposed,retainedDrag);
         }
 
         private void CancelComponentDrag()
@@ -82,17 +115,30 @@ namespace Enf.OcsFFT.App.Views
             if (_componentDragOwner.IsEmpty) return;
             _componentDragOwner=default(ComponentInstanceId);
             _componentDragAnchorValid=false;
+            if(_componentPhysicalDrag?.State==PhysicalDragState.Active) _componentPhysicalDrag.Cancel();
+            _componentPhysicalDrag=null;
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
         }
 
-        private void CommitComponentDrop(Placement proposed)
+        private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null)
         {
-            if(_physicalParts.TryGet(_lastPicked,out _))
+            if(_graph.Component(owner)==null||
+                (retainedDrag!=null&&!_physicalParts.TryGet(owner,out _)))
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Drop refused: original drag owner was removed or replaced.";
+                return;
+            }
+            if(_physicalParts.TryGet(owner,out _))
             {
                 try
                 {
-                    proposed.Z=_componentDragOriginal.Z;
-                    var result=PhysicalCarrierPlacement.Drop(SnapshotBenchDocument(),_lastPicked,proposed,_activeBoardId);
+                    var source=SnapshotBenchDocument();
+                    if(retainedDrag!=null&&retainedDrag.Owner!=owner)
+                        throw new ArgumentException("Drag owner changed; no drop was applied.");
+                    var result=retainedDrag==null
+                        ?PhysicalCarrierPlacement.Drop(source,owner,proposed,_activeBoardId)
+                        :retainedDrag.Commit(source,_activeBoardId);
                     if(!result.Seated&&TryGetActiveBreadboard(out var dropBoard))
                     {
                         dropBoard.WorldToLocal(proposed.X,proposed.Y,proposed.Z,out double x,out double y,out _);
@@ -109,25 +155,40 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
-            ComponentInstance component=_graph.Component(_lastPicked);
+            ComponentInstance component=_graph.Component(owner);
             PartTemplate template=component==null ? null : PartLibrary.Resolve(component,_values);
             if (template==null)
             {
                 // The internal measurement marker is not a through-hole part.
-                _placements[_lastPicked]=proposed;
-                _breadboards.Unmount(_lastPicked);
+                _placements[owner]=proposed;
+                _breadboards.Unmount(owner);
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
                 SelectionLine.Text="Moved measurement marker; no physical insertion was claimed.";
                 return;
             }
             BreadboardInsertionPlan plan;
             EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,out plan,_dcSupply,_generator,_scope,_values);
+                _breadboardSeats,owner,proposed,out plan,_dcSupply,_generator,_scope,_values);
             if (!planned.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
                 SelectionLine.Text="Drop refused; original placement and contacts retained. "+planned;
                 return;
+            }
+            if(System.Linq.Enumerable.Any(_physicalParts.Ids))
+            {
+                try
+                {
+                    // Use the actual snapped pose, not the lifted pointer preview.
+                    MixedBodyClearance.Inspect(SnapshotBenchDocument(),owner,plan.Placement)
+                        .RequireKnownClear();
+                }
+                catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+                {
+                    _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                    SelectionLine.Text="Mixed-package drop refused; original retained. "+error.Message;
+                    return;
+                }
             }
             bool allowShunt=false;
             if (plan.ShuntsComponent)
@@ -144,7 +205,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             EditResult inserted=BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan,_dcSupply,_generator,_scope,_values);
+                _breadboardSeats,owner,proposed,allowShunt,out plan,_dcSupply,_generator,_scope,_values);
             if (!inserted.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
@@ -154,7 +215,7 @@ namespace Enf.OcsFFT.App.Views
             _activeBoardId=plan.Board;
             RefreshBreadboardChoices(plan.Board);
             RefreshAfterConnectivityEdit();
-            _scene.ShowInsertionFeedback(_lastPicked);
+            _scene.ShowInsertionFeedback(owner);
             SelectionLine.Text=inserted.Detail;
         }
     }

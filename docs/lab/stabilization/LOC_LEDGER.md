@@ -490,3 +490,41 @@ Baseline `e5c72927edc2c1806a5bae1cef93764d5c42e631`. **3093 useful additions / 4
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountWireEndpointTests.cs | 138 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountWorkspaceBoundaryTests.cs | 101 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 21 | 0 |
+
+
+## S16 — mixed body coverage and retained drag isolation (2026-12-06)
+
+Independent baseline `963ae5420794155185e8967eef6b7072e10edfab`. **3011 useful additions / 14 removals in 28 C# source files**. Breakdown: **825 production**, **2186 authored regression/fixture/registration**. Prior increments, documents, blank/comment/directive/punctuation-only lines and normalized unchanged/moved lines excluded using per-file whitespace-normalized source-line multisets. This is not 3011 production-functionality lines. The independent 3000-line quantity is met; functional acceptance is not established.
+
+Grammar-only inspection: 28 changed C# files, zero error-bearing files. Whitespace diff clean. No compiler, assertions, solver, WPF runtime, build, test runner or CI executed. All fourteen new suites **NotRun**. Fixed-orientation continuous sweeps are optional diagnostics, not a measured pointer/insertion trajectory. Retained legacy AABB guards remain conservative in addition to the new oriented mixed-body guard. Unsupported compound native constructions remain explicit coverage holes rather than fallback solids.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.ProjectPhysical.cs | 13 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs | 54 | 13 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs | 1 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/MixedBodyClearance.cs | 99 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeBodyBounds.cs | 117 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalBodySet.cs | 53 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalDragSession.cs | 90 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalRetainedClearance.cs | 1 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalSceneBodyReview.cs | 153 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalTranslationReview.cs | 80 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PlanarBodyBox.cs | 91 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PlanarBodySweep.cs | 73 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MixedBodyClearanceTests.cs | 146 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MixedBodyFixture.cs | 35 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MixedBodyTransactionTests.cs | 134 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeBodyBoundsTests.cs | 130 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeBodyCoverageMatrixTests.cs | 133 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PhysicalBodySetTests.cs | 152 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PhysicalDragSessionTests.cs | 212 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PhysicalDragStaleDocumentTests.cs | 152 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PhysicalSceneBodyReviewTests.cs | 186 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PhysicalTranslationReviewTests.cs | 125 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlanarBodyBoxTests.cs | 160 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlanarBodySweepTests.cs | 157 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlanarRigidInvariantTests.cs | 155 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SceneBodyBudgetTests.cs | 135 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SceneBodyCsvTests.cs | 160 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 14 | 0 |

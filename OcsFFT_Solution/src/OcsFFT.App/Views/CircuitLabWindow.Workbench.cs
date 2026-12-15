@@ -1761,7 +1761,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Placement proposed;
             if (_lastPicked.IsEmpty || !_placements.TryGetValue(_lastPicked,out proposed)) return;
-            CommitComponentDrop(proposed);
+            CommitComponentDrop(_lastPicked,proposed);
         }
 
         /// <summary>
