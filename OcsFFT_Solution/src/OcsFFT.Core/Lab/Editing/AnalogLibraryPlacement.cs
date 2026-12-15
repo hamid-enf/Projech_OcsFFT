@@ -58,33 +58,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             string seatingNotice = "";
             if (preferBreadboard && placed.Breadboards.TryGet(board, out _))
             {
-                try
-                {
-                    // Reuse the actual rigid-endpoint/contact fit. Never move
-                    // individual leads or silently short package pins together.
-                    var candidates = PhysicalSeatCandidateSearch.Find(placed, owner, board, maximumCandidates: 24);
-                    var candidate = candidates.Candidates.FirstOrDefault(item => item.Targets.Values
-                        .Select(location => (location.BoardId, location.StripId))
-                        .Distinct().Count() == part.Pins.Count);
-                    if (candidate != null)
-                    {
-                        var seated = ProjectPhysicalSeating.Seat(placed, owner, candidate.Targets, candidate.Insertion);
-                        return new AnalogLibraryPlacement(
-                            seated,
-                            owner,
-                            reference,
-                            true,
-                            reference + " placed in compatible free breadboard holes. Wire its named terminals, then press Play.");
-                    }
-                    seatingNotice = "No compatible free hole pattern with separate copper strips for the package pins was found.";
-                }
-                catch (ArgumentException ex)
-                {
-                    // Some existing educational packages are not breadboard
-                    // footprints. Keep their original geometry and explain the
-                    // bench route rather than inventing a different package.
-                    seatingNotice = "Breadboard fit unavailable: " + ex.Message;
-                }
+                var mount=PhysicalCarrierPlacement.TrySeat(placed,owner,board);
+                if(mount.Seated)
+                    return new AnalogLibraryPlacement(mount.Project,owner,reference,true,reference+" "+mount.Notice);
+                seatingNotice=mount.Notice;
             }
             return new AnalogLibraryPlacement(
                 placed,

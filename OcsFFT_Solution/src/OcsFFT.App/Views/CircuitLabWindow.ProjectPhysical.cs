@@ -20,7 +20,7 @@ namespace Enf.OcsFFT.App.Views
                 if(!reviewed.Placements.TryGet(id,out var placement)) throw new ArgumentException("Physical part lacks actual placement: "+id);
                 var part=reviewed.PhysicalParts.Require(id);
                 if(Math.Abs(placement.X)+part.Span>.5||Math.Abs(placement.Y)+part.Span>.5||Math.Abs(placement.Z)+part.Span>.5) throw new ArgumentException("Physical part exceeds supported workspace: "+id);
-                Enf.OcsFFT.App.Lab.PhysicalAssemblyVisual.Body(part.Construction(),null,null,true);
+                Enf.OcsFFT.App.Lab.BreakoutCarrierVisual.Wrap(part,Enf.OcsFFT.App.Lab.PhysicalAssemblyVisual.Body(part.Construction(),null,null,false));
             }
             var previous=SnapshotBenchDocument();
             try { AdoptProject(reviewed,true); }

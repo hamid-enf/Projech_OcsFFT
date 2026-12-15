@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             }
             steps.Add(new LibraryPlacementStep(3, "Check actual board insertion", "Performed only during placement",
                 "Use retained footprint and complete named terminal inventory",
-                "The browser does not reserve holes, predict a free seat or silently change pin pitch to make the part fit."));
+                "The browser does not reserve holes or promise a fit. Placement checks original fixed leads first; incompatible retained packages may use a separate visible DIP carrier with explicit device-pin to header mapping. Original package pitch is never changed."));
             steps.Add(new LibraryPlacementStep(4, "Publish graph, value and placement together", "Performed only during placement",
                 "Existing placement transaction", "An insertion refusal must not leave a hidden graph-only or value-only component behind."));
             steps.Add(new LibraryPlacementStep(5, "Wire and analyze the actual graph", "Not performed by discovery",

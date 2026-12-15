@@ -722,6 +722,11 @@ namespace Enf.OcsFFT.Core
             RunCase("S13 SwitchStrictPhysicalRecordTests", SwitchStrictPhysicalRecordTests.Run);
             RunCase("S13 SwitchStrictPlanRecordTests", SwitchStrictPlanRecordTests.Run);
             RunCase("S13 SwitchTopologyConstraintBoundaryTests", SwitchTopologyConstraintBoundaryTests.Run);
+            RunCase("Carrier editing boundaries", CarrierEditBoundaryTests.Run);
+            RunCase("Carrier seating boundaries", CarrierSeatingBoundaryTests.Run);
+            RunCase("Carrier mapping boundaries", CarrierMappingBoundaryTests.Run);
+            RunCase("Carrier dimension boundaries", CarrierDimensionBoundaryTests.Run);
+            RunCase("Carrier persistence boundaries", CarrierPersistenceBoundaryTests.Run);
             RunCase("S14 SwitchAuditExportReviewTests", SwitchAuditExportReviewTests.Run);
             RunCase("S14 SwitchClockPrecisionReviewTests", SwitchClockPrecisionReviewTests.Run);
             RunCase("S14 SwitchDwellPartitionReviewTests", SwitchDwellPartitionReviewTests.Run);

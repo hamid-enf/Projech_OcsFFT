@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Lab
             double fraction=Math.Clamp((state.Kelvin-model.V("minimumKelvin"))/(model.V("maximumKelvin")-model.V("minimumKelvin")),0,1);
             var die=ColorMaterial((byte)(65+175*fraction),(byte)(145-65*fraction),(byte)(195-125*fraction));
             Box(group,0,0,-h*.44,l,w,h*.12,dark);
-            if(!cutaway) Box(group,0,0,0,l,w,h,dark);
+            if(!cutaway) group.Children.Add(MoldedIcPackageVisual.Create(l,w,h,model.Function.ToString()));
             else
             {
                 Box(group,0,0,-h*.20,l*.65,w*.60,h*.12,copper);

@@ -411,3 +411,38 @@ Parent `2206ff6a8036a35af5f546cad36d5157d78591e8`. Narrow repair, not a new >=30
 | SelfTest/PrimitiveSupportPersistenceTests.cs | 1 | 1 |
 | SelfTest/SwitchScalarConstraintBoundaryTests.cs | 6 | 1 |
 | SelfTest/SwitchStrictElectricalRecordTests.cs | 6 | 1 |
+
+## Incomplete carrier continuation checkpoint (2026-12-06)
+
+Baseline `47831e34711c868c18e83e35aeb4cc1230e93323`. Normalized noncomment/nonblank nonpunctuation lines, whitespace removed and per-file multiset comparison. Documentation excluded. **1228 useful additions / 35 removals in 28 C# source files**. This is an incomplete checkpoint, NOT a completed >=3000-line continuation. The original baseline stays fixed; historical batches cannot fill the deficit. Grammar-only inspection: 28 files, 0 error-bearing files. Not compilation or executed assertions.
+
+| Source | Added | Removed |
+|---|---:|---:|
+| OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs | 14 | 3 |
+| OcsFFT_Solution/src/OcsFFT.App/Lab/BreakoutCarrierVisual.cs | 84 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Lab/GeneralIcVisual.cs | 1 | 1 |
+| OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.ProjectPhysical.cs | 4 | 4 |
+| OcsFFT_Solution/src/OcsFFT.App/Lab/MoldedIcPackageVisual.cs | 61 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Lab/SwitchPackageFinishVisual.cs | 41 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs | 24 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.ProjectPhysical.cs | 1 | 1 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs | 10 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs | 12 | 0 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/ProjectPhysicalOperationWindow.cs | 7 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/DipBreakoutCarrier.cs | 91 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/ProjectPhysicalEnvelope.cs | 9 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/ProjectPhysicalJson.cs | 14 | 2 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/ProjectPhysicalParts.cs | 16 | 4 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/AnalogLibraryPlacement.cs | 4 | 16 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalCarrierPlacement.cs | 81 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalGeometryEdits.cs | 1 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalSeatCandidates.cs | 2 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalSeating.cs | 6 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibraryPlacementGuide.cs | 1 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierBoundaryFixture.cs | 58 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierDimensionBoundaryTests.cs | 114 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierEditBoundaryTests.cs | 150 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierMappingBoundaryTests.cs | 131 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierPersistenceBoundaryTests.cs | 141 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierSeatingBoundaryTests.cs | 145 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 5 | 0 |

@@ -99,6 +99,13 @@ namespace Enf.OcsFFT.App.Views
             }
             _component.ItemsSource=_identities.Keys.ToArray();
             _component.SelectionChanged+=(s,e)=>Guard(LoadComponent);
+            Heading(settings,"Separate DIP breakout carrier");
+            AddButton(settings,"Attach 2.54 mm DIP breakout",()=>Apply("Attach explicit DIP breakout",p=>PhysicalCarrierPlacement.Attach(p,Selected())));
+            AddButton(settings,"Remove breakout (detach seats first)",()=>Apply("Remove explicit DIP breakout",p=>PhysicalCarrierPlacement.Remove(p,Selected())));
+            AddButton(settings,"Show device-to-header pin map",()=> {
+                var part=_project.PhysicalParts.Require(Selected());
+                _report.Text=part.Carrier?.PinMap()??"Original package terminals; no DIP carrier attached.";
+            });
             Heading(settings,"Explicit mechanical position");
             settings.Children.Add(_position);
             AddButton(settings,"Retain manual wiper position",()=>Apply("Manual physical actuator",p=>ProjectPhysicalOperation.SetConstant(p,Selected(),"position",_position.Value)));
@@ -185,7 +192,7 @@ namespace Enf.OcsFFT.App.Views
                 _commands.Text=c.Analog?.Switch==null?"# This device has no manual switch actuation plan.":ProjectPhysicalSchedule.ExportCommands(c.Analog.Switch.Plan);
                 _winding.ItemsSource=c.Analog?.Transformer==null?Array.Empty<int>():Enumerable.Range(1,c.Analog.Transformer.WindingCount).ToArray();
                 _winding.SelectedIndex=0;
-                _preview.SetAssembly(PhysicalAssemblyVisual.Body(c,null,null,true),c.Span,"Actual independently retained body/actuator. This preview is the construction at its declared operating boundary, not a solved electrical response or a manufacturer CAD certificate.");
+                _preview.SetAssembly(BreakoutCarrierVisual.Wrap(_project.PhysicalParts.Require(Selected()),PhysicalAssemblyVisual.Body(c,null,null,false)),_project.PhysicalParts.Require(Selected()).Span,"Actual independently retained body/actuator. This preview is the construction at its declared operating boundary, not a solved electrical response or a manufacturer CAD certificate.");
                 _status.Text="Edits are staged and undoable; closing without Adopt cancels these staged changes.";
             }
             finally { _loading=false; }

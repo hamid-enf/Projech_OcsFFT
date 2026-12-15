@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 text.AppendLine("The independent canonical package record supplies dimensions, lead anchors and exposed endpoints. Edit that complete package record rather than reshaping a generic box while leaving real pins behind.");
             }
+            if(project.PhysicalParts.Require(id).Carrier!=null) text.AppendLine(project.PhysicalParts.Require(id).Carrier.PinMap());
             foreach(var pin in Terminals(project,id))
             {
                 text.Append(pin.Pin).Append(" → ").Append(pin.Net.IsEmpty?"DISCONNECTED":pin.Net.Value).AppendLine();

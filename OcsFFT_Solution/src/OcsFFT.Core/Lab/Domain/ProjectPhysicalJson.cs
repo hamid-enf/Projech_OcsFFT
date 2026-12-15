@@ -9,12 +9,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 {
     public static class ProjectPhysicalJson
     {
+        public sealed class CarrierRecord
+        {
+            public required double Pitch { get; set; }
+            public required double RowSpacing { get; set; }
+            public required List<string> Pins { get; set; }
+        }
         public sealed class PartRecord
         {
             public required string Owner { get; set; }
             public required string CatalogId { get; set; }
             public required string Name { get; set; }
             public required string Construction { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public CarrierRecord Carrier { get; set; }
         }
         public sealed class SettingsRecord
         {
@@ -43,7 +51,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 Law="main-graph-retained-physical-parts-v1",
                 Parts=parts.Ids.Select(id=> {
                     var p=parts.Require(id);
-                    return new PartRecord {Owner=id.Value,CatalogId=p.CatalogId,Name=p.Name,Construction=PhysicalAssemblyJson.WriteComponentConstruction(p.Construction())};
+                    return new PartRecord {Owner=id.Value,CatalogId=p.CatalogId,Name=p.Name,Construction=PhysicalAssemblyJson.WriteComponentConstruction(p.Construction()),
+                        Carrier=p.Carrier==null?null:new CarrierRecord {Pitch=p.Carrier.Pitch,RowSpacing=p.Carrier.RowSpacing,Pins=p.Carrier.Terminals.Select(t=>t.Pin).ToList()}};
                 }).ToList(),
                 Settings=new SettingsRecord {UseNominalInfrastructure=settings.UseNominalInfrastructure,Step=settings.Step,Duration=settings.Duration,InitialVolts=settings.InitialVolts.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)}
             };
@@ -68,7 +77,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     var construction=PhysicalAssemblyJson.ReadComponentConstruction(row.Construction);
                     if(construction.Id!="construction"||construction.Pose.X!=0||construction.Pose.Y!=0||construction.Pose.Z!=0||construction.Pose.Degrees!=0||construction.Terminals.Values.Any(v=>v!="unbound"))
                         throw new ArgumentException("Physical value records cannot carry a competing placement or node topology. Main Graph and Placements remain authoritative.");
-                    parts.Set(new ComponentInstanceId(row.Owner),new ProjectPhysicalPart(row.CatalogId,row.Name,construction));
+                    var part=new ProjectPhysicalPart(row.CatalogId,row.Name,construction);
+                    if(row.Carrier!=null)
+                    {
+                        if(row.Carrier.Pins==null||!part.Pins.SequenceEqual(row.Carrier.Pins,StringComparer.Ordinal))
+                            throw new ArgumentException("Persisted carrier mapping must match every ordered actual device pin.");
+                        part=part.WithCarrier(row.Carrier.Pitch,row.Carrier.RowSpacing);
+                    }
+                    parts.Set(new ComponentInstanceId(row.Owner),part);
                 }
                 return (parts,new ProjectPhysicalSettings(record.Settings.Step,record.Settings.Duration,record.Settings.InitialVolts,record.Settings.UseNominalInfrastructure));
             }

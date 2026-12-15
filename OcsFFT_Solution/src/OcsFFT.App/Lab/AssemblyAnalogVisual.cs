@@ -127,7 +127,11 @@ namespace Enf.OcsFFT.App.Lab
                 shell.Transform=new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,1,0),90));
                 g.Children.Add(shell);
             }
-            else Box(g,0,0,0,p.Length,p.Width,p.Height,body);
+            else
+            {
+                Box(g,0,0,0,p.Length,p.Width,p.Height,body);
+                SwitchPackageFinishVisual.Add(g,p);
+            }
             if(cutaway||p.Style==SwitchPackageStyle.GlassReed)
                 foreach(var contact in snapshot.Contacts)
                 {
@@ -153,7 +157,20 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 else if(p.Style==SwitchPackageStyle.MicroLever||p.Style==SwitchPackageStyle.LimitLever)
                     Box(moving,length*.35,0,0,length*1.5,p.ActuatorWidth*.3,p.ActuatorHeight*.12,silver);
-                else Box(moving,0,0,0,length,p.ActuatorWidth,p.ActuatorHeight,red);
+                else if(p.Style==SwitchPackageStyle.PushButton)
+                {
+                    PotentiometerVisual.Add(moving,PotentiometerVisual.Cylinder(0,0,0,
+                        Math.Min(length,p.ActuatorWidth)*.48,p.ActuatorHeight,32),red);
+                    PotentiometerVisual.Add(moving,PotentiometerVisual.Cylinder(0,0,p.ActuatorHeight*.49,
+                        Math.Min(length,p.ActuatorWidth)*.42,p.ActuatorHeight*.035,32),Material(192,66,62));
+                }
+                else
+                {
+                    Box(moving,0,0,0,length,p.ActuatorWidth,p.ActuatorHeight,red);
+                    for(int rib=-2;rib<=2;rib++)
+                        Box(moving,rib*length*.12,0,p.ActuatorHeight*.505,
+                            length*.035,p.ActuatorWidth*.7,p.ActuatorHeight*.035,silver);
+                }
                 var transform=new Transform3DGroup();
                 var axis=p.Style==SwitchPackageStyle.Rotary?new Vector3D(0,0,1):new Vector3D(0,1,0);
                 transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(axis,actuator.AngleRadians*180/Math.PI)));
@@ -167,7 +184,7 @@ namespace Enf.OcsFFT.App.Lab
             var body=Material(38,45,54);
             var ceramic=Material(173,167,142);
             var bond=Material(205,171,83);
-            if(!cutaway) Box(group,0,0,0,p.Length,p.Width,p.Height,body);
+            if(!cutaway) group.Children.Add(MoldedIcPackageVisual.Create(p.Length,p.Width,p.Height,"ANALOG IC"));
             else
             {
                 Box(group,0,0,-p.Height*.4,p.Length,p.Width,p.Height*.2,body);

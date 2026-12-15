@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Truncated=truncated;
             Scope=scope;
         }
-        public static PhysicalSeatCandidateSearch Find(LabProject project,ComponentInstanceId id,BoardId boardId,double insertion=.001,int maximumCandidates=24)
+        public static PhysicalSeatCandidateSearch Find(LabProject project,ComponentInstanceId id,BoardId boardId,double insertion=.001,int maximumCandidates=24,bool independentStrips=false)
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
             if(maximumCandidates<1||maximumCandidates>128) throw new ArgumentException("Explicit candidate bound must be 1..128.");
@@ -140,6 +140,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                         targets.Add(names[pin],holes[nearby].Location);
                     }
                     if(!fits) continue;
+                    if((part.Carrier!=null||independentStrips)&&targets.Values.Select(t=>t.StripId).Distinct().Count()!=targets.Count) continue;
                     string key=string.Join(";",names.Select(n=>n+":"+targets[n]));
                     if(!seen.Add(key)) continue;
                     try

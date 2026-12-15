@@ -14,8 +14,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ComponentDefinitionId Definition => new ComponentDefinitionId(DefinitionPrefix+CatalogId);
         public IReadOnlyList<string> Pins => _construction.PinIds;
         public string Family => _construction.FamilyName;
-        public double Span => _construction.Span;
-        public ProjectPhysicalPart(string catalogId,string name,AssemblyComponent construction)
+        public DipBreakoutCarrier Carrier { get; }
+        public double Span => Carrier==null?_construction.Span:Math.Max(_construction.Span,Math.Max(Carrier.Length,Carrier.Width));
+        public ProjectPhysicalPart(string catalogId,string name,AssemblyComponent construction,DipBreakoutCarrier carrier=null)
         {
             PhysicalAssemblyDocument.Identifier(catalogId,"physical catalog");
             if(string.IsNullOrWhiteSpace(name)||name.Length>300) throw new ArgumentException("Bounded physical part display name required.");
@@ -24,6 +25,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             CatalogId=catalogId;
             Name=name;
             _construction=Copy(construction,"construction",new AssemblyPose(0,0,0,0),construction.PinIds.Select(pin=>new KeyValuePair<string,string>(pin,"unbound")));
+            Carrier=carrier;
+            carrier?.RequireCompatible(this);
         }
         public static bool IsDefinition(ComponentDefinitionId definition)
         {
@@ -38,7 +41,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return Copy(_construction,solverId,new AssemblyPose(placement.X,placement.Y,placement.Z,placement.RotationRadians*180/Math.PI),nodes);
         }
         public AssemblyComponent Construction() => Copy(_construction,"construction",new AssemblyPose(0,0,0,0),_construction.Terminals);
-        public IsolatedPackagePoint LocalEndpoint(string pin) => _construction.LocalEnd(pin,_construction.Instrumented?.Connector==null?0:_construction.Drive.Before);
+        public IsolatedPackagePoint LocalEndpoint(string pin) => Carrier==null
+            ?_construction.LocalEnd(pin,_construction.Instrumented?.Connector==null?0:_construction.Drive.Before)
+            :Carrier.Terminal(pin).HeaderEnd;
+        public ProjectPhysicalPart WithoutCarrier() => new ProjectPhysicalPart(CatalogId,Name,_construction);
+        public ProjectPhysicalPart WithCarrier(double pitch=DipBreakoutCarrier.StandardPitch,double rowSpacing=4*DipBreakoutCarrier.StandardPitch)
+        {
+            var bare=WithoutCarrier();
+            return new ProjectPhysicalPart(CatalogId,Name,_construction,DipBreakoutCarrier.Create(bare,pitch,rowSpacing));
+        }
         public void Validate(ComponentInstance component)
         {
             if(component==null||component.Definition!=Definition) throw new ArgumentException("Physical part record and graph definition disagree.");
@@ -49,7 +60,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             if(construction==null||construction.PinIds.Count!=Pins.Count||Pins.Any(pin=>!construction.PinIds.Contains(pin)))
                 throw new ArgumentException("Construction replacement must preserve the complete external pin inventory.");
-            return new ProjectPhysicalPart(CatalogId,Name,construction);
+            if(Carrier!=null&&!Pins.SequenceEqual(construction.PinIds,StringComparer.Ordinal))
+                throw new ArgumentException("Carrier header numbers require stable ordered device pins during construction edits.");
+            var next=new ProjectPhysicalPart(CatalogId,Name,construction);
+            return Carrier==null?next:next.WithCarrier(Carrier.Pitch,Carrier.RowSpacing);
         }
     }
     public sealed class ProjectPhysicalPartMap

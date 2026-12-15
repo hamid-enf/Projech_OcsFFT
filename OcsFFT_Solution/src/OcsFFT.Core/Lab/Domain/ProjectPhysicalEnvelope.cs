@@ -53,6 +53,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 maxY=Math.Max(maxY,actuator);
                 maxZ=Math.Max(maxZ,p.Height*.5+p.ActuatorHeight*2);
             }
+            if(definition.Carrier!=null)
+            {
+                var carrier=definition.Carrier;
+                minZ+=carrier.BodyLift;
+                maxZ+=carrier.BodyLift;
+                minZ=Math.Min(minZ,-DipBreakoutCarrier.BoardThickness*.5);
+                minX=Math.Min(minX,-carrier.Length*.5);
+                maxX=Math.Max(maxX,carrier.Length*.5);
+                minY=Math.Min(minY,-carrier.Width*.5);
+                maxY=Math.Max(maxY,carrier.Width*.5);
+            }
             double cosine=Math.Cos(placement.RotationRadians),sine=Math.Sin(placement.RotationRadians);
             var points=new List<(double x,double y,double z)>();
             foreach(double x in new[] {minX,maxX})

@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if(!boards.TryGet(seat.Location.BoardId,out var board)||!board.Definition.TryGetHolePosition(seat.Location,out double x,out double y)) return "Retained physical seat names a missing board/hole.";
                 var c=part.Construction();
                 if(c.Instrumented?.Connector!=null&&seat.Pin.PinName.EndsWith(".B",StringComparison.Ordinal)) return "Moving connector contacts cannot be seated as fixed breadboard leads.";
-                double radius=Radius(c,seat.Pin.PinName);
+                double radius=part.Carrier==null?Radius(c,seat.Pin.PinName):DipBreakoutCarrier.HeaderRadius;
                 if(radius>board.Definition.HoleRadiusM) return "Actual retained physical lead exceeds the declared breadboard hole radius.";
                 var end=part.LocalEndpoint(seat.Pin.PinName);
                 double cosine=Math.Cos(pose.RotationRadians),sine=Math.Sin(pose.RotationRadians);
@@ -89,6 +89,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             var pose=Fit(source,id,target,insertion);
             var next=ProjectPhysicalEdits.Copy(source);
+            var candidateEnvelope=ProjectPhysicalEnvelope.Create(next.PhysicalParts.Require(id),pose);
+            foreach(var other in next.PhysicalParts.Ids)
+            {
+                if(other==id||!next.Placements.TryGet(other,out var otherPose)) continue;
+                if(candidateEnvelope.Intersects(ProjectPhysicalEnvelope.Create(next.PhysicalParts.Require(other),otherPose)))
+                    throw new ArgumentException("Package/carrier body would intersect existing part: "+other);
+            }
             foreach(var location in target.Values)
             {
                 if(next.BreadboardSeats.Seats.Any(s=>s.Pin.Owner!=id&&s.Location.Equals(location))||next.Breadboards.IsJumperHoleOccupied(location)||next.DcSupply.IsOccupied(location)||next.Generator.IsOccupied(location)||next.Scope.IsOccupied(location))

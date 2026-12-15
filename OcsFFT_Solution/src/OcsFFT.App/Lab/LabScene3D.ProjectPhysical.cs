@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.App.Lab
             set { _physicalPublication=value; _physicalVisualSignature=null; }
         }
         public int PhysicalPublicationIndex { get; set; }
-        public bool PhysicalCutaway { get; set; }=true;
+        public bool PhysicalCutaway { get; set; }=false;
         private void CheckProjectPhysicalPublication(IDictionary<ComponentInstanceId,Placement> placements)
         {
             if(PhysicalPublication==null) return;
@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.App.Lab
                     sample=run.Samples[index];
                 }
             }
-            var body=PhysicalAssemblyVisual.Body(construction,run,sample,PhysicalCutaway);
+            var body=BreakoutCarrierVisual.Wrap(physical,PhysicalAssemblyVisual.Body(construction,run,sample,PhysicalCutaway));
             var transform=new Transform3DGroup();
             transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),placement.RotationRadians*180/Math.PI)));
             transform.Children.Add(new TranslateTransform3D(placement.X,placement.Y,placement.Z));
@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.App.Lab
             RegisterProjectPhysicalMeshes(body,component.Id);
             foreach(string name in physical.Pins)
             {
-                var local=construction.LocalEnd(name,construction.Instrumented?.Connector==null?0:construction.Drive.At(sample?.Seconds??0));
+                var local=physical.Carrier==null?construction.LocalEnd(name,construction.Instrumented?.Connector==null?0:construction.Drive.At(sample?.Seconds??0)):physical.LocalEndpoint(name);
                 Point3D end=transform.Transform(new Point3D(local.X,local.Y,local.Z));
                 var material=MakeMaterial(Color.FromRgb(204,180,88),Colors.White,35);
                 var terminal=new GeometryModel3D(Sphere(.00055,8,end),material) {BackMaterial=material};
@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.App.Lab
             if(PhysicalParts==null||!PhysicalParts.TryGet(component.Id,out var physical)) return false;
             physical.Validate(component);
             var local=physical.LocalEndpoint(pin);
-            if(PhysicalPublication!=null)
+            if(PhysicalPublication!=null&&physical.Carrier==null)
             {
                 var pair=PhysicalPublication.Compilation.ComponentOwners.FirstOrDefault(p=>p.Value==component.Id);
                 if(pair.Key!=null)

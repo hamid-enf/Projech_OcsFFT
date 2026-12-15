@@ -685,6 +685,22 @@ namespace Enf.OcsFFT.App.Views
         private void MoveSelectedBy(double dx, double dy)
         {
             if (_lastPicked.IsEmpty) return;
+            if(_physicalParts.TryGet(_lastPicked,out _))
+            {
+                if(!_placements.TryGetValue(_lastPicked,out var physicalPose)) return;
+                physicalPose.X+=dx;
+                physicalPose.Y+=dy;
+                try
+                {
+                    var result=PhysicalCarrierPlacement.Drop(SnapshotBenchDocument(),_lastPicked,physicalPose,_activeBoardId);
+                    if(!result.Seated&&HasBreadboardInsertedPins(_lastPicked))
+                        throw new ArgumentException("Use a body drag to detach and place off-board, or choose free destination holes.");
+                    AdoptPhysicalProjectAtomically(result.Project);
+                    SelectionLine.Text=result.Notice;
+                }
+                catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Move refused; original retained. "+error.Message; }
+                return;
+            }
             if (HasBreadboardInsertedPins(_lastPicked))
             {
                 SelectionLine.Text = "This component has a terminal inserted into the breadboard. "
