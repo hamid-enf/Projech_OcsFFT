@@ -227,13 +227,8 @@ namespace Enf.OcsFFT.App.Views
             _evidence.Text = entry.Evidence;
             _pins.Text = "Pins: " + string.Join(" · ", entry.PinNames);
             var guide = AnalogCatalogGuide.For(entry);
-            _placement.Text = guide.FirstConnection + "
-" + entry.PlacementHint;
-            _placement.ToolTip = guide.Purpose + "
-
-" + guide.DefaultMeaning + "
-
-" + guide.Caution;
+            _placement.Text = guide.FirstConnection + "\n" + entry.PlacementHint;
+            _placement.ToolTip = guide.Purpose + "\n\n" + guide.DefaultMeaning + "\n\n" + guide.Caution;
             _quantities.ItemsSource = entry.Quantities;
             if (_previewKey != entry.Key)
             {
