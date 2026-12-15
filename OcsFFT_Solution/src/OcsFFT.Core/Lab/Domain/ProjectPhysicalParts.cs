@@ -109,13 +109,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(var pair in initial??Array.Empty<KeyValuePair<string,double>>())
             {
                 if(string.IsNullOrWhiteSpace(pair.Key)||pair.Key.Length>300||_initial.ContainsKey(pair.Key)) throw new ArgumentException("Distinct bounded main-net initial-condition identity required.");
+                new NetId(pair.Key);
                 InstrumentedInputs.Range(pair.Value,-1000,1000,"Main-net initial potential");
                 if(_initial.Count==64) throw new ArgumentException("Initial-condition inventory exceeds shared nodal budget.");
                 _initial.Add(pair.Key,pair.Value);
             }
             if(_initial.Count>64) throw new ArgumentException("Initial-condition inventory exceeds shared nodal budget.");
         }
-        public double Initial(NetId id) => _initial.TryGetValue(id.Value,out double value)?value:0;
+        public double Initial(NetId id)
+        {
+            if(id.IsEmpty) throw new ArgumentException("Explicit main-net identity required.");
+            return _initial.TryGetValue(id.Value,out double value)?value:0;
+        }
         public ProjectPhysicalSettings WithTiming(double step,double duration) => new ProjectPhysicalSettings(step,duration,_initial,UseNominalInfrastructure);
         public ProjectPhysicalSettings WithInitial(NetId id,double value)
         {
@@ -135,6 +140,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public ProjectPhysicalSettings Prune(CircuitGraph graph)
         {
+            if(graph==null) throw new ArgumentNullException(nameof(graph));
             return new ProjectPhysicalSettings(Step,Duration,_initial.Where(p=>graph.Net(new NetId(p.Key))!=null),UseNominalInfrastructure);
         }
     }

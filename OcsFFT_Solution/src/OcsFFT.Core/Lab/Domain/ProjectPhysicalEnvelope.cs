@@ -96,6 +96,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static string Inspect(LabProject project,double margin=.001)
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
+            if(!double.IsFinite(margin)||margin<0) throw new ArgumentException("Envelope review needs a finite nonnegative margin.");
             var text=new StringBuilder("Main-project physical envelope review\n");
             text.AppendLine("Conservative transformed body/actuator AABBs, not manufacturer CAD collision, creepage, electrical breakdown or mechanical insertion qualification. Electrical topology is unchanged by this review.");
             var inventory=new List<(ComponentInstanceId id,ProjectPhysicalEnvelope box)>();

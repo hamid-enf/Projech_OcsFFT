@@ -244,3 +244,37 @@ Independent source output **3008 useful additions / 35 useful removals**. **3008
 Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** cumulative diff by the same method: **12255 useful additions / 132 useful removals**. This recomputed overlapping-file diff is not substituted for the independent continuation requirement.
 
 Source inspection: **25 changed/new C# files**, tree-sitter grammar errors **0**, whitespace clean. Member/constructor contracts inspected as source, including primitive bounds/driver support, exact instrumented law rules, fixture/package pins, strict JSON options, provenance, draft and field APIs. No C# compiler/type binding or executable validation. All fourteen suites **NotRun**. No build/test/regression/static battery/solver/runtime substitute/benchmark/CI dispatch. New input iterators and numerical assertions were authored but not evaluated. Historical untracked `deliverables/` preserved.
+
+## S11 independent continuation
+
+Base **3f6c686e0194aea3a2034c4e18a1cbf55afa3ca9**. Same normalized-pair exclusion method as S10; **3002 useful additions / 7 removals**; independent **3002/3000 met**. **17 production + 2968 authored regression/fixture + 17 registrations**. Docs, earlier batches, generated material and formatting movement excluded. All seventeen suites **NotRun**, no executable evidence.
+
+| File | Useful additions | Useful removals |
+| --- | ---: | ---: |
+| Lab/Domain/AssemblyAnalogConstruction.cs | 7 | 4 |
+| Lab/Domain/InstrumentedContract.cs | 1 | 1 |
+| Lab/Domain/InstrumentedPackage.cs | 3 | 1 |
+| Lab/Domain/ProjectPhysicalEnvelope.cs | 1 | 0 |
+| Lab/Domain/ProjectPhysicalParts.cs | 5 | 1 |
+| SelfTest/AnalogEnvelopeInventoryBudgetTests.cs | 159 | 0 |
+| SelfTest/AnalogInlinePackageBoundaryTests.cs | 189 | 0 |
+| SelfTest/AnalogPinCoverageBoundaryTests.cs | 160 | 0 |
+| SelfTest/ConnectorPathArithmeticBoundaryTests.cs | 114 | 0 |
+| SelfTest/InstrumentedPackageConstructionBoundaryTests.cs | 202 | 0 |
+| SelfTest/InstrumentedPinContractBoundaryTests.cs | 156 | 0 |
+| SelfTest/InstrumentedPinInventoryBudgetTests.cs | 179 | 0 |
+| SelfTest/PackageBoundaryFixture.cs | 46 | 0 |
+| SelfTest/PackageMaterializationBoundaryTests.cs | 198 | 0 |
+| SelfTest/PhysicalEnvelopeClearanceBoundaryTests.cs | 186 | 0 |
+| SelfTest/PhysicalEnvelopePlacementBoundaryTests.cs | 186 | 0 |
+| SelfTest/PhysicalEnvelopeSegmentBoundaryTests.cs | 202 | 0 |
+| SelfTest/PhysicalReviewMarginCardinalityTests.cs | 64 | 0 |
+| SelfTest/PhysicalSettingsGraphBoundaryTests.cs | 209 | 0 |
+| SelfTest/PhysicalSettingsIdentityBoundaryTests.cs | 183 | 0 |
+| SelfTest/PhysicalSettingsPortableBoundaryTests.cs | 185 | 0 |
+| SelfTest/PhysicalSettingsStrictRecordTests.cs | 185 | 0 |
+| SelfTest/PhysicalSettingsTimeSupportTests.cs | 165 | 0 |
+| SelfTest/SelfTestHost.cs | 17 | 0 |
+| **S11 total** | **3002** | **7** |
+
+Original-base recomputed cumulative **15255 additions / 138 removals** against 515363f9987a0bd87b98dd7ffd80875a560e75f8. Grammar-only inspection: 24 C# files, zero parse errors. Member reading is not compiler binding. No build/test/static battery/solver/runtime substitute/benchmark/CI dispatch. Publication SHA reported after push.

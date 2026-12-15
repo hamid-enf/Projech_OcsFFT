@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             Rules=Array.AsReadOnly(_rules);
         }
-        private static T[] Bounded<T>(IEnumerable<T> source,int maximum,string name)
+        internal static T[] Bounded<T>(IEnumerable<T> source,int maximum,string name)
         {
             if(source==null) throw new ArgumentNullException(name);
             var values=new List<T>();

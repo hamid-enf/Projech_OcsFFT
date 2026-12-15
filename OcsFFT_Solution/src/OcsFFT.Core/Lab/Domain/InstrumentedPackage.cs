@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Range(movingClearance,0,.2,"Moving half clearance");
             if(family!=InstrumentedFamily.MatedConnector&&movingClearance!=0) throw new ArgumentException("Only mated connector has a moving half.");
             if(family==InstrumentedFamily.Photodiode?windowDiameter<=0:windowDiameter!=0) throw new ArgumentException("Optical window belongs exclusively to the photodiode construction.");
-            var list=pins?.ToArray()??throw new ArgumentNullException(nameof(pins));
+            var list=Bounded(pins,32,nameof(pins));
             if(list.Any(p=>p==null)||list.Select(p=>p.Number).Distinct().Count()!=list.Length||!list.Select(p=>p.Id).SequenceEqual(PinContract(family,list.Length))) throw new ArgumentException("Complete ordered independent physical/electrical pin contract required.");
             foreach(var pin in list)
             {
@@ -128,6 +128,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static InstrumentedPackage Educational(InstrumentedFamily family,int connectorPaths=3)
         {
             var source=new Provenance(SourceKind.UserDefined,"Educational independent representative package/pinout; not manufacturer CAD or a manufacturer part");
+            if(family==InstrumentedFamily.MatedConnector&&(connectorPaths<1||connectorPaths>16))
+                throw new ArgumentException("Connector requires 1..16 explicit physical paths.",nameof(connectorPaths));
             var names=PinContract(family,family==InstrumentedFamily.MatedConnector?connectorPaths*2:0);
             bool connector=family==InstrumentedFamily.MatedConnector;
             bool buck=family==InstrumentedFamily.SynchronousBuck;

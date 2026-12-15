@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(double size in new[] {length,width,height}) InstrumentedInputs.Range(size,.0001,.3,"Independent physical envelope");
             if(string.IsNullOrWhiteSpace(body)||body.Length>300||string.IsNullOrWhiteSpace(lead)||lead.Length>300||string.IsNullOrWhiteSpace(evidence?.Reference))
                 throw new ArgumentException("Independent attributed package materials required.");
-            var inventory=pins?.ToArray()??throw new ArgumentNullException(nameof(pins));
+            var inventory=InstrumentedInputs.Bounded(pins,32,nameof(pins));
             if(inventory.Length<2||inventory.Length>32||inventory.Any(p=>p==null)||inventory.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=inventory.Length)
                 throw new ArgumentException("Distinct complete bounded analog physical pin inventory required.");
             Id=id;
@@ -89,13 +89,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public void RequirePins(IEnumerable<string> names)
         {
-            var expected=names.ToArray();
-            if(expected.Length!=Pins.Count||expected.Any(n=>!Pins.Any(p=>p.Id==n)))
+            var expected=InstrumentedInputs.Bounded(names,32,nameof(names));
+            if(expected.Length!=Pins.Count||expected.Distinct(StringComparer.Ordinal).Count()!=expected.Length||expected.Any(n=>!Pins.Any(p=>p.Id==n)))
                 throw new ArgumentException("Electrical terminal inventory differs from the independent physical package.");
         }
         public static AssemblyAnalogEnvelope Inline(string id,double length,double width,double height,IEnumerable<string> names,Provenance evidence)
         {
-            var list=names.ToArray();
+            foreach(double size in new[] {length,width,height}) InstrumentedInputs.Range(size,.0001,.3,"Independent physical envelope");
+            var list=InstrumentedInputs.Bounded(names,32,nameof(names));
+            if(list.Length<2||list.Any(string.IsNullOrWhiteSpace)||list.Distinct(StringComparer.Ordinal).Count()!=list.Length)
+                throw new ArgumentException("Inline envelope needs 2..32 distinct explicit terminal names.");
             var pins=new List<AssemblyAnalogPin>();
             for(int i=0;i<list.Length;i++)
             {
