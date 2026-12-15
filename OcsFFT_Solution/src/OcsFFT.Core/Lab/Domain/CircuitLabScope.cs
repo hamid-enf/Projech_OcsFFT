@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (!AnalogOnly) return true;
             return function == GeneralIcFunction.TimerLatch || function == GeneralIcFunction.OpenDrainComparator
                 || function == GeneralIcFunction.BilateralSwitch || function == GeneralIcFunction.AnalogMux4
+                || function == GeneralIcFunction.ExternalRampPwm || function == GeneralIcFunction.HBridgeDriver
                 || function == GeneralIcFunction.FloatingPowerSwitch || function == GeneralIcFunction.PiecewisePowerRectifier;
         }
 

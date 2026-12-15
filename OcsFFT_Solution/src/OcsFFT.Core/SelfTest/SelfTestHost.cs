@@ -585,7 +585,8 @@ namespace Enf.OcsFFT.Core
             RunCase("compliant relay pressure contacts, passive work split and solved thermal feedback", RelayPressureContactTests.Run);
             RunCase("independent IC evidence catalogs and signed linear pass startup/thermal node behavior", IntegratedCircuitLibraryTests.Run);
             RunCase("finite-pin general IC hybrid events, actual branch heat and accepted clock logic", GeneralIcHybridTests.Run);
-            RunCase("independent ADC DAC SPI SRAM PWM and finite bridge state contracts", PeripheralIcTests.Run, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("independent ADC DAC and SPI SRAM state contracts", PeripheralIcTests.RunDigital, scopeDeferred: Enf.OcsFFT.Core.Lab.Domain.CircuitLabScope.AnalogOnly);
+            RunCase("analog PWM and finite bridge state network and persistence contracts", PeripheralIcTests.RunAnalogPower);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);

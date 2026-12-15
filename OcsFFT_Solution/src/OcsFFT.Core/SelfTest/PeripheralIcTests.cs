@@ -33,15 +33,46 @@ namespace Enf.OcsFFT.Core
             }
             public void Set(string pin,bool high) => Pins[pin]=high?4.5:0;
         }
+        internal static GeneralIcFunction[] CoverageFunctions(bool analogPower)
+        {
+            return Enum.GetValues<GeneralIcFunction>()
+                .Where(PeripheralIcDefinition.IsPeripheral)
+                .Where(function=>IsAnalogPower(function)==analogPower).ToArray();
+        }
+        private static bool IsAnalogPower(GeneralIcFunction function)
+        {
+            return function==GeneralIcFunction.ExternalRampPwm
+                ||function==GeneralIcFunction.HBridgeDriver
+                ||PowerTransferDefinition.IsTransfer(function);
+        }
+        public static void RunAnalogPower()
+        {
+            Bridge();
+            var functions=CoverageFunctions(true);
+            NetworkReceipts(functions.Where(function=>!PowerTransferDefinition.IsTransfer(function)));
+            Inventory(functions);
+        }
         public static void Run()
+        {
+            // Compatibility entry point: full peripheral coverage remains available.
+            RunAnalogPower();
+            RunDigital();
+        }
+        public static void RunDigital()
         {
             Quantizer();
             Conversion();
             DacLatch();
-            Bridge();
             Sram();
-            NetworkReceipts();
-            foreach(var function in Enum.GetValues<GeneralIcFunction>().Where(PeripheralIcDefinition.IsPeripheral))
+            var functions=CoverageFunctions(false);
+            NetworkReceipts(functions);
+            Inventory(functions);
+            var old=GeneralIcModel.Educational(GeneralIcFunction.Nand);
+            SelfTestHost.Check(old.EffectiveRules.Count==GeneralIcModel.Rules.Count,"prior educational logic coefficient inventories remain unchanged");
+        }
+        private static void Inventory(IEnumerable<GeneralIcFunction> functions)
+        {
+            foreach(var function in functions)
             {
                 var model=GeneralIcModel.Educational(function);
                 string record=GeneralIcJson.Write(model);
@@ -49,8 +80,6 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(model.EffectiveRules.Count>GeneralIcModel.Rules.Count,"new peripheral coefficients are explicit and function-specific, not silently assigned from logic-family assumptions");
                 SelfTestHost.Check(GeneralIcRecipes.Wired(function).Components.Any(p=>p.Analog?.GeneralIc?.Function==function),"each selectable peripheral has an actual independently wired starting graph");
             }
-            var old=GeneralIcModel.Educational(GeneralIcFunction.Nand);
-            SelfTestHost.Check(old.EffectiveRules.Count==GeneralIcModel.Rules.Count,"prior educational logic coefficient inventories remain unchanged");
         }
         private static void Quantizer()
         {
@@ -153,9 +182,9 @@ namespace Enf.OcsFFT.Core
             f.Pins["VDD"]=0;f.Step(10e-6);
             SelfTestHost.Check(f.Read(SpiSramHybrid.Cell(255))==0,"power-off restores explicit volatile power-up fill, not invented nonvolatile retention");
         }
-        private static void NetworkReceipts()
+        private static void NetworkReceipts(IEnumerable<GeneralIcFunction> functions)
         {
-            foreach(var function in Enum.GetValues<GeneralIcFunction>().Where(f=>PeripheralIcDefinition.IsPeripheral(f)&&!PowerTransferDefinition.IsTransfer(f)))
+            foreach(var function in functions)
             {
                 var run=PhysicalAssemblyRun.Solve(PeripheralIcRecipes.Wired(function));
                 SelfTestHost.Check(run.IsComplete,"owner-run actual peripheral recipe must complete before its result is accepted");

@@ -20,6 +20,8 @@ namespace Enf.OcsFFT.Core
                 GeneralIcFunction.OpenDrainComparator,
                 GeneralIcFunction.BilateralSwitch,
                 GeneralIcFunction.AnalogMux4,
+                GeneralIcFunction.ExternalRampPwm,
+                GeneralIcFunction.HBridgeDriver,
                 GeneralIcFunction.FloatingPowerSwitch,
                 GeneralIcFunction.PiecewisePowerRectifier })
             {
@@ -41,6 +43,22 @@ namespace Enf.OcsFFT.Core
                 "unknown package function is refused before recipe construction");
             SelfTestHost.Check(new IcPhysicalFamilyAtlas(Array.Empty<GeneralIcFunction>()).Entries.Count==0,
                 "explicit empty coverage selection never falls back silently to full digital execution");
+            var analog=PeripheralIcTests.CoverageFunctions(true);
+            var digital=PeripheralIcTests.CoverageFunctions(false);
+            var all=Enum.GetValues<GeneralIcFunction>().Where(PeripheralIcDefinition.IsPeripheral).ToArray();
+            SelfTestHost.Check(analog.Intersect(digital).Count()==0,
+                "analog and digital peripheral cases cannot duplicate coverage");
+            SelfTestHost.Check(analog.Concat(digital).OrderBy(function=>function)
+                .SequenceEqual(all.OrderBy(function=>function)),
+                "split peripheral cases preserve every previously registered peripheral");
+            SelfTestHost.Check(analog.All(CircuitLabScope.Includes),
+                "every analog power peripheral is included in package catalog and construction scope");
+            SelfTestHost.Check(digital.SequenceEqual(new[] {GeneralIcFunction.ParallelAdc8,
+                GeneralIcFunction.ParallelDac8,GeneralIcFunction.SpiSram256}),
+                "only explicitly deferred conversion and serial-memory peripherals enter digital case");
+            SelfTestHost.Check(analog.Contains(GeneralIcFunction.ExternalRampPwm)
+                &&analog.Contains(GeneralIcFunction.HBridgeDriver),
+                "PWM and bridge are covered independently of deferred digital case");
             var targeted=SelfTestHost.CoreSkipSummary(289,5);
             SelfTestHost.Check(targeted.Contains("section filter: 289",StringComparison.Ordinal)
                 &&targeted.Contains("product scope: 5",StringComparison.Ordinal),

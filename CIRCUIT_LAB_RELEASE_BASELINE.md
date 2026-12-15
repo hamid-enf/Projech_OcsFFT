@@ -115,3 +115,39 @@ Weighted A → B discovery-inclusive progress: **7.5%** = 8×.25 + 10×.25 + 12�
 5. Obtain owner-side Windows build/test/render/deployment evidence and infrastructure unblock before claiming any final acceptance gate. No automatic CI test trigger while the no-test instruction remains active.
 
 Source-only LOC ledger: `docs/lab/stabilization/LOC_LEDGER.md`. The 3000-line cumulative stabilization target starts at this program's base, not at previous 3000-line UI continuations. Reaching it will not establish Point B.
+
+## S02 update — existing analog PWM / bridge coverage
+
+Parent S01: `c937bbcb7c3295793420d710046e210667556faa`. This update supersedes the S01 description of REL-004 as not yet implemented; S01 remains historical baseline evidence.
+
+Source inspection establishes that `ExternalRampPwm` uses actual RAMP/DEMAND/CS inputs, offset/hysteresis and finite gate output; `HBridgeDriver` has actual sense trip, finite output paths and represented break-before-make intervals. These are existing analog power-control functions, not new protocol/logic families. Both now enter the existing `CircuitLabScope.Includes` selector. This intentionally restores their catalog/construction/package visibility as well as assertion coverage. Other digital enum values remain excluded. No laws, coefficient defaults, thresholds, topology or numerical tolerances changed.
+
+`PeripheralIcTests` now has two independently registered paths:
+
+- **RunAnalogPower:** existing bridge dead-time/reversal/fault/reset assertions; existing PWM and bridge solved-network receipt assertions; existing model JSON/coefficient/recipe inventory checks for power peripherals. Transfer-switch/rectifier network assertions remain in the existing switched-power suite rather than being duplicated here.
+- **RunDigital:** existing ADC quantizer/aperture/completion/reset, DAC latch/branch, SRAM transaction/wrap/reset, converter/SPI network and coefficient-compatibility assertions. Explicit whole-case owner deferral remains.
+- **Run:** retained full-coverage compatibility entry point delegates to both, but the host does not register it in addition to the two paths.
+
+The pre-existing network assertions retain their exact thresholds: completion before acceptance, pin residual <1e-8 A, combined work closure <1e-7 J, state/timing OutsideCount zero, and bridge coast exposure. Extraction does not certify that those assertions pass. New partition regressions require disjointness, exhaustive peripheral coverage, analog inclusion and exactly the existing three deferred converter/SPI peripherals. Required package-selection regressions now explicitly include PWM and bridge.
+
+### Mixed-case assertion audit increment
+
+| Existing case | Source-inspected behavior | Remaining gap |
+| --- | --- | --- |
+| `GeneralIcHybridTests.Run` | Inventory loop filters through `CircuitLabScope.Includes`; NAND/DFF-specific blocks use `!AnalogOnly`; fixed historical network list filters before solving | New power functions gain inventory checks here, but network execution is supplied by the extracted peripheral case, not this fixed list. Runtime and deeper support assertions remain unverified. |
+| `AssemblyAnalogTests.Run` | Existing construction loop uses `Includes(part)` before processing excluded parts | Full per-assertion adequacy and actual workflow evidence pending. |
+| `FunctionalCircuitTests` | Existing kind loops filter with `Includes(kind)` | Detailed method-level assertions and internally composed recipes still need audit. |
+| `IcCircuitPhysicalTests.PackageAndCoverage` | Selection now includes eight active functions; existing mesh/OBJ/SVG/field checks unchanged | No actual WPF rendering proof; NotRun. |
+
+Inventory CSV refreshed to **156** Circuit Laboratory registrations. Source-derived current projection: **445** compiled core registrations (446 textual calls include both mutually exclusive CodeDom preprocessor branches), three whole-case scope deferrals, therefore 153 eligible Circuit Laboratory cases. These are not execution counts. Owner's historical 149/443 remains unchanged evidence for the baseline, not a result for S02.
+
+### S02 mandatory status
+
+- Completed implementation: REL-004 split and selector correction; additional partition regressions authored. Implementation verification remains pending. No new independently demonstrated defect added.
+- Known open: **P0 0 / P1 5 / P2 1 / P3 0**, including source-repaired blockers awaiting executable evidence. Unknown defects remain unknown.
+- WP01 **25%**, WP02 **25%**, WP03 **25%**; WP04 **0%**, WP05 **0%**, WP06 **0%**, WP07 **0%**, WP08 **0%**, WP09 **0%**, WP10 **0%**, WP11 **0%**. Weighted discovery-inclusive completion **7.5%**, unchanged. No package is credited at 50/75/90/100 from unexecuted source changes.
+- Newly verified executable acceptance **0%**. Builds/tests/regressions/solver/CI dispatch/runtime substitutes executed **zero** by owner instruction. Changed/new cases **NotRun**, not passed or silently skipped.
+- Grammar-only parsing: four changed C# files had no reported syntax-tree errors. Whitespace-only diff inspection is not build validation.
+- Files: four C# sources, refreshed inventory CSV, baseline and LOC ledger. S02 substantive diff **46 additions / 8 removals**; cumulative base diff **125 / 3000** credited, not a stability measure.
+- CI: prior baseline run remains infrastructure-blocked; no new run requested. Publish with `[skip ci]`; no runtime or green-CI claim.
+- Next: finish assertion audit of assembly/functional mixed cases and per-case baseline requirements; inspect workflow failure propagation and Release gate from source; then source-level numerical/reference-state defects with independent authored regression witnesses. Owner-side execution and actual Windows/WPF evidence remain required before acceptance.
