@@ -33,6 +33,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 
@@ -1138,7 +1139,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 if(pinRecord.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Invalid independent PIN carrier record: "+owner);
                 var parameters=new List<ParameterSpec>();
-                foreach(var field in pinRecord.EnumerateObject()) parameters.Add(ReadParameter(pinRecord,field.Name,owner));
+                var expectedPinFields=new HashSet<string>(PinCarrierModel.Educational().Parameters.Select(p=>p.Name),StringComparer.Ordinal);
+                foreach(var field in pinRecord.EnumerateObject())
+                {
+                    if(!expectedPinFields.Remove(field.Name)) throw new ArgumentException("Unknown/duplicate PIN carrier field: "+field.Name);
+                    parameters.Add(ReadParameter(pinRecord,field.Name,owner));
+                }
+                if(expectedPinFields.Count!=0) throw new ArgumentException("Incomplete PIN carrier coefficient inventory: "+owner);
                 pin=PinCarrierModel.FromParameters(parameters);
             }
             JunctionDiffusionModel diffusion=null;

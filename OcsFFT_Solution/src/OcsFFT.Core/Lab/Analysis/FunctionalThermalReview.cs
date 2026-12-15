@@ -28,7 +28,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(inputs==null) throw new ArgumentException("No explicit thermal adapter; package appearance cannot invent a thermal law.");
             string state=general?GeneralIcModel.Junction:LinearPassIcModel.TemperatureState;
             string prefix=general?"general-ic.":"linear-pass.";
-            double capacity=inputs["thermalCapacity"],conductance=inputs["ambientConductance"];
+            double capacity=inputs[general?"thermalCapacity":"heatCapacity"];
+            double conductance=general?inputs["ambientConductance"]:1/inputs["thermalResistance"];
             double temperature=run.Samples[first].State(run.Layout,part,state);
             double initial=temperature,minimum=temperature,maximum=temperature;
             double generated=0,ambient=0,thermal=0,residual=0,shutdown=0;

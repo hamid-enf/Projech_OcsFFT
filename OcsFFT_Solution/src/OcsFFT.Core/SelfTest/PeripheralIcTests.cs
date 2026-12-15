@@ -161,7 +161,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(run.IsComplete,"owner-run actual peripheral recipe must complete before its result is accepted");
                 var history=new GeneralIcHistory(run,"ic");
                 SelfTestHost.Check(history.MaximumPinResidual<1e-8,"new actual ADC DAC SPI PWM bridge branches reproduce all accepted pin currents");
-                SelfTestHost.Check(Math.Abs(history.CombinedClosure)<1e-7,"actual all-pin work closes against thermal ambient field and numerical defect accounting");
+                SelfTestHost.Check(Math.Abs(history.CombinedClosure)<1e-7,"actual all-pin work closes against thermal ambient field and numerical defect accounting: "+function+"; closure_J="+history.CombinedClosure+"; max_pin_A="+history.MaximumPinResidual);
                 SelfTestHost.Check(new PeripheralStateAudit(run,"ic").OutsideCount==0,"accepted peripheral words deadlines and finite coast paths satisfy retained support");
                 SelfTestHost.Check(new PeripheralTimingReview(run,"ic").OutsideCount==0,"independent represented timing witnesses agree with retained support");
                 if(function==GeneralIcFunction.ParallelAdc8)

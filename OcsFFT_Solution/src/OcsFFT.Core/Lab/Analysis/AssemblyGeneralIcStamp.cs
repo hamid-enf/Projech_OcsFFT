@@ -17,7 +17,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             model.RequireKelvin(part.Environment.Before);
             model.RequireKelvin(part.Environment.During);
             if(part.Environment.Timeline!=null) foreach(var edge in part.Environment.Timeline.Edges) model.RequireKelvin(edge.ValueAfter);
-            add(GeneralIcModel.Junction,"K",model.V("initialKelvin"),model.V("minimumKelvin"),model.V("maximumKelvin"),300,1e-8);
+            // This row is an interval energy residual in joules, not a Kelvin error.
+            // A 1e-8 J per-step allowance can accumulate beyond a 1e-7 J history budget.
+            add(GeneralIcModel.Junction,"K",model.V("initialKelvin"),model.V("minimumKelvin"),model.V("maximumKelvin"),300,1e-12);
         }
         public static void Apply(AssemblyEvaluation e,AssemblyUnknownLayout layout,AssemblyComponent part,AssemblyInterval interval)
         {

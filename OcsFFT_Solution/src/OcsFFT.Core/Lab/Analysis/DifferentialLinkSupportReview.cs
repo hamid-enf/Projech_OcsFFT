@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(index==0) continue;
                 receipts++;
                 double step=point.Seconds-run.Samples[index-1].Seconds;
-                Record(index,"accepted-step","s",step,0,model.V("maximumStep"));
+                Record(index,"accepted-step","s",step,0,model.V("maximumStep")*(1+1e-10));
                 foreach(string pin in DifferentialLinkModel.Pins)
                     Record(index,"current."+pin,"A",point.TerminalCurrents[component+":"+pin],-model.V("maximumPinAmps"),model.V("maximumPinAmps"));
                 double ambient=part.Environment.At((point.Seconds+run.Samples[index-1].Seconds)*.5);

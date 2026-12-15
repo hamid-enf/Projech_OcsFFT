@@ -63,7 +63,8 @@ namespace Enf.OcsFFT.Core
                 Check(history.MaximumElectricalClosure<1e-7,"actual electrical work closure");
                 Check(new DifferentialLinkDecisionAudit(run,id).Mismatches.Count==0,"independently reconstructed endpoint decisions");
                 Check(new DifferentialLinkPortReview(run,id).MaximumInstantaneousPinSum<1e-5,"all-eight-pin KCL");
-                Check(new DifferentialLinkSupportReview(run,id).AllInside,"declared actual support margins");
+                var support=new DifferentialLinkSupportReview(run,id);
+                Check(support.AllInside,"declared actual support margins: "+id+"; "+support.Describe());
                 var frozen=new DifferentialLinkFrozenPorts(run,id,1,1000);
                 Check(frozen.MaximumRowSum<1e-8&&frozen.MaximumColumnSum<1e-8,"separate frozen gauge/KCL matrix");
                 Check(frozen.Excite(frozen.DifferentialExcitation(.001)).Sum(p=>p.AbsorbedPower.Real)>=-1e-12,"separate frozen passive electrical power");

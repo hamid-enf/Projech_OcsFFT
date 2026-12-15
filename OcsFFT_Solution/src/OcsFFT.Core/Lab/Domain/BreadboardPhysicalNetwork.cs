@@ -293,7 +293,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
                 PartTemplate template = PartLibrary.Resolve(component,values);
-                if (template == null || template.Footprint == null || (component.Pins.Count != 2&&!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)))
+                if (template == null || template.Footprint == null || (component.Pins.Count != 2&&!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)&&!(component.Pins.Count==3&&PotentiometerModel.Supports(component.Definition.Value))))
                 {
                     problems.Add(new GraphProblem
                     {

@@ -86,19 +86,27 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static CoupledFamilyExperiment Read(string text)
         {
             if(string.IsNullOrWhiteSpace(text)||text.Length>262144) throw new ArgumentException("Bounded nonempty connected experiment record required.");
-            using(var document=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=16})) Duplicates(document.RootElement);
-            var record=JsonSerializer.Deserialize<ExperimentRecord>(text,Options)??throw new ArgumentException("Missing experiment record.");
-            if((record.Version!=1&&record.Version!=2&&record.Version!=3)||record.Law!=Law||record.Package==null||record.Model==null||record.Fixture==null||record.Model.Count>30||record.Fixture.Count>16)
-                throw new ArgumentException("Unknown connected fixture schema/law or excessive input inventory.");
-            if((record.Version==3)!=(record.RelayContacts!=null)||record.Version==1&&record.DielectricNetwork!=null||record.Version==2&&record.DielectricNetwork==null)
-                throw new ArgumentException("Pressure contacts require coupled format three; dielectric-only constructions require format two; no retained physics may be dropped by a version downgrade.");
-            var family=Named<CoupledDeviceFamily>(record.Family);
-            var p=record.Package;
-            if(p.Pins==null||p.Pins.Count>8||p.Pins.Any(pin=>pin==null)) throw new ArgumentException("Bounded explicit physical terminal inventory required.");
-            var package=new IsolatedFamilyPackage(p.Id,family,Named<IsolatedBodyStyle>(p.Style),p.Length,p.Width,p.Height,p.LeadDiameter,p.MotionClearance,
-                p.Pins.Select(pin=>new IsolatedPackagePin(pin.Id,pin.Number,Point(pin.Anchor),Point(pin.End))),ReadSource(p.Source));
-            return new CoupledFamilyExperiment(record.Id,family,record.Model.Select(ReadInput),record.Fixture.Select(ReadInput),package,record.DielectricNetwork==null?null:DielectricNetworkJson.Read(record.DielectricNetwork),record.RelayContacts==null?null:RelayContactPhysicsJson.Read(record.RelayContacts));
+            try
+            {
+                using(var document=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=16})) Duplicates(document.RootElement);
+                var record=JsonSerializer.Deserialize<ExperimentRecord>(text,Options)??throw new ArgumentException("Missing experiment record.");
+                if((record.Version!=1&&record.Version!=2&&record.Version!=3)||record.Law!=Law||record.Package==null||record.Model==null||record.Fixture==null||record.Model.Count>30||record.Fixture.Count>16)
+                    throw new ArgumentException("Unknown connected fixture schema/law or excessive input inventory.");
+                if((record.Version==3)!=(record.RelayContacts!=null)||record.Version==1&&record.DielectricNetwork!=null||record.Version==2&&record.DielectricNetwork==null)
+                    throw new ArgumentException("Pressure contacts require coupled format three; dielectric-only constructions require format two; no retained physics may be dropped by a version downgrade.");
+                var family=Named<CoupledDeviceFamily>(record.Family);
+                var p=record.Package;
+                if(p.Pins==null||p.Pins.Count>8||p.Pins.Any(pin=>pin==null)) throw new ArgumentException("Bounded explicit physical terminal inventory required.");
+                var package=new IsolatedFamilyPackage(p.Id,family,Named<IsolatedBodyStyle>(p.Style),p.Length,p.Width,p.Height,p.LeadDiameter,p.MotionClearance,
+                    p.Pins.Select(pin=>new IsolatedPackagePin(pin.Id,pin.Number,Point(pin.Anchor),Point(pin.End))),ReadSource(p.Source));
+                return new CoupledFamilyExperiment(record.Id,family,record.Model.Select(ReadInput),record.Fixture.Select(ReadInput),package,record.DielectricNetwork==null?null:DielectricNetworkJson.Read(record.DielectricNetwork),record.RelayContacts==null?null:RelayContactPhysicsJson.Read(record.RelayContacts));
+            }
+            catch(JsonException error)
+            {
+                throw new ArgumentException("Malformed complete coupled-family experiment; no partial adoption.",nameof(text),error);
+            }
         }
+
         private static IsolatedPackagePoint Point(double[] coordinates)
         {
             if(coordinates==null||coordinates.Length!=3) throw new ArgumentException("Physical pin needs exactly three SI coordinates.");

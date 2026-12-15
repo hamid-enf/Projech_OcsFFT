@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core
                 var run=PhysicalAssemblyRun.Solve(document);
                 var history=new GeneralIcHistory(run,"ic");
                 SelfTestHost.Check(history.Intervals.Count==run.Samples.Count-1,"every actual general IC receipt belongs to an accepted interval, not initialization");
-                SelfTestHost.Check(Math.Abs(history.CombinedClosure)<1e-7&&history.MaximumPinResidual<1e-8,"independent actual pin reconstruction and combined field/thermal/ambient work close");
+                SelfTestHost.Check(Math.Abs(history.CombinedClosure)<1e-7&&history.MaximumPinResidual<1e-8,"independent actual pin reconstruction and combined field/thermal/ambient work close: "+function+"; closure_J="+history.CombinedClosure+"; max_pin_A="+history.MaximumPinResidual);
                 var support=new GeneralIcSupportAudit(run,"ic");
                 SelfTestHost.Check(support.OutsideCount==0,"actual educational IC pin/thermal/step values stay within explicit retained support");
                 var part=document.Components.Single(p=>p.Id=="ic");

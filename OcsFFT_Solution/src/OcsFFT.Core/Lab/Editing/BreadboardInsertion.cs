@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             plan = null;
             ComponentInstance component = graph.Component(owner);
             PartTemplate template = component == null ? null : PartLibrary.Resolve(component,values);
-            if(template!=null&&(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value)||MagneticAssemblyModel.IsDefinition(component.Definition.Value)))
+            if(template!=null&&(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value)||MagneticAssemblyModel.IsDefinition(component.Definition.Value)||component.Pins.Count==3&&PotentiometerModel.Supports(component.Definition.Value)))
                 return PlanInline(graph,placements,workspace,seats,owner,proposed,out plan,supply,generator,scope,values);
             if (template == null || template.Footprint == null || component.Pins.Count != 2)
                 return EditResult.Refused("This component has no supported two-lead footprint.","");

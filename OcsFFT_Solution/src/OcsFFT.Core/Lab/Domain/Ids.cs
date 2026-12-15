@@ -119,14 +119,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public override int GetHashCode() { return IdText.Hash(Value); }
         public override string ToString() { return Value ?? ""; }
 
-        /// <summary>Builds "instance.pin" and refuses an instance id that
-        /// already contains a dot in a way that would make the split
-        /// ambiguous. The pin number itself may contain dots.</summary>
+        // Keep legacy simple-owner IDs unchanged. Encode complex owner segments
+        // explicitly so dots in an owner cannot be confused with dots in a pin.
+        private const string EncodedOwnerPrefix="$pin$";
+        /// <summary>Builds a reversible owner/pin identity, including dotted owners and pins.</summary>
         public static PinId Of(ComponentInstanceId instance, string pin)
         {
             if (instance.IsEmpty) throw new ArgumentException("instance is empty.", "instance");
             if (string.IsNullOrEmpty(pin)) throw new ArgumentException("pin is empty.", "pin");
-            return new PinId(instance.Value + "." + pin);
+            string owner=instance.Value;
+            if(owner.IndexOf('.')>=0||owner.StartsWith(EncodedOwnerPrefix,StringComparison.Ordinal))
+                owner=EncodedOwnerPrefix+owner.Replace("$","$s").Replace(".","$d");
+            return new PinId(owner + "." + pin);
         }
 
         /// <summary>The owning instance, or empty when the text is malformed.</summary>
@@ -137,7 +141,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if (string.IsNullOrEmpty(Value)) return default(ComponentInstanceId);
                 int dot = Value.IndexOf('.');
                 if (dot <= 0) return default(ComponentInstanceId);
-                return new ComponentInstanceId(Value.Substring(0, dot));
+                string owner=Value.Substring(0,dot);
+                if(owner.StartsWith(EncodedOwnerPrefix,StringComparison.Ordinal))
+                    owner=owner.Substring(EncodedOwnerPrefix.Length).Replace("$d",".").Replace("$s","$");
+                return new ComponentInstanceId(owner);
             }
         }
 
@@ -240,9 +247,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             get
             {
                 if (string.IsNullOrEmpty(Value)) return default(ComponentInstanceId);
-                int dot = Value.IndexOf('.');
+                int dot = Value.LastIndexOf('.');
                 if (dot <= 0) return default(ComponentInstanceId);
-                return new ComponentInstanceId(Value.Substring(0, dot));
+                return new ComponentInstanceId(Value.Substring(0,dot));
             }
         }
 
@@ -253,7 +260,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             get
             {
                 if (string.IsNullOrEmpty(Value)) return "";
-                int dot = Value.IndexOf('.');
+                int dot = Value.LastIndexOf('.');
                 if (dot <= 0 || dot == Value.Length - 1) return "";
                 return Value.Substring(dot + 1);
             }

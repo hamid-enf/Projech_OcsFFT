@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             plan=null;
             var component=graph.Component(owner);
             var template=PartLibrary.Resolve(component,values);
-            if(!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value))
+            if(!(component.Pins.Count==4&&RgbLedModel.IsDefinition(component.Definition.Value))&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)&&!(component.Pins.Count==3&&PotentiometerModel.Supports(component.Definition.Value)))
                 return EditResult.Refused("Unsupported inline multi-terminal package.","Choose an implemented electrical topology.");
             foreach(var pin in component.Pins)
             {

@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PartFootprint Footprint()
         {
-            return new PartFootprint(Id,FootprintStyle.Potentiometer,Length,Width,Height+ActuatorHeight,Length*.7,.0006);
+            return new PartFootprint(Id,FootprintStyle.Potentiometer,Length,Width,Height+ActuatorHeight,.00508,.0006);
         }
         public string Describe()
         {

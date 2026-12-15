@@ -23,6 +23,15 @@ namespace Enf.OcsFFT.Core
         }
         private static void Records()
         {
+            var dottedOwner=new ComponentInstanceId("assembly.fixture");
+            var dottedPin=PinId.Of(dottedOwner,"w1.dot");
+            SelfTestHost.Check(dottedPin.Owner.Equals(dottedOwner)&&dottedPin.PinName=="w1.dot","dotted owner and dotted winding pin decompose without guessing the separator");
+            var restoredPin=new PinId(dottedPin.Value);
+            SelfTestHost.Check(restoredPin.Owner.Equals(dottedOwner)&&restoredPin.PinName=="w1.dot","serialized compound pin retains its explicit owner encoding");
+            SelfTestHost.Check(dottedPin!=PinId.Of(new ComponentInstanceId("assembly"),"fixture.w1.dot"),"different owner/pin partitions cannot alias one identity");
+            var escapedOwner=new ComponentInstanceId("$pin$fixture.$d$s");
+            SelfTestHost.Check(PinId.Of(escapedOwner,"P").Owner.Equals(escapedOwner),"reserved-prefix and dollar owner text roundtrips through pin encoding");
+            SelfTestHost.Check(PinId.Of(new ComponentInstanceId("r3"),"1").Value=="r3.1","legacy simple-owner pin text is unchanged");
             var firstPin=new PinId("component.P");
             var samePin=new PinId("component.P");
             var otherPin=new PinId("component.N");

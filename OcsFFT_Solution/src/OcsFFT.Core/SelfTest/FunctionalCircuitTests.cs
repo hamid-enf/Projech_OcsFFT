@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(receipts.Sources.All(p=>Math.Abs(p.Closure)<1e-7&&p.MaximumLawResidual<1e-8),"actual finite input reference address reset and supply source work closes without hidden source replacement");
                 SelfTestHost.Check(new FunctionalCircuitSupportReview(run,0,run.Samples.Count-1).OutsideCount==0,"owner-run default electrical thermal step and signed support expectations");
                 var thermal=new FunctionalThermalReview(run,0,run.Samples.Count-1);
-                SelfTestHost.Check(thermal.Junctions.All(j=>Math.Abs(j.Closure)<1e-7),"actual independent unit junction/ambient receipts reconstruct without invented package heat paths");
+                SelfTestHost.Check(thermal.Junctions.All(j=>Math.Abs(j.Closure)<1e-7),"actual independent unit junction/ambient receipts reconstruct without invented package heat paths: "+kind+"; "+string.Join("; ",thermal.Junctions.Select(j=>j.Component+" closure_J="+j.Closure+" max_interval_J="+j.MaximumIntervalResidual)));
                 var output=new FunctionalSignalReview(run,"output","0",0,design.Duration,1/design.Period);
                 SelfTestHost.Check(output.Rms>=output.AcRms&&output.Maximum>=output.Minimum,"accepted right-held finite-window signal RMS and extrema remain ordered");
                 var pulses=new FunctionalPulseReview(run,"output","0",0,run.Samples.Count-1,design.Supply*.3,design.Supply*.7,false);

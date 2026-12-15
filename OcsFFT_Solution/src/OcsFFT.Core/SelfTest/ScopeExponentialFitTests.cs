@@ -152,7 +152,7 @@ namespace Enf.OcsFFT.Core
                 ScopePassiveRelaxationKind.CapacitorWithResistiveTheveninDrive,1000,null,1e-6));
             CheckArchiveValues(referenceCapture,ScopeExponentialExport.Create(referenceCapture),true);
             var unavailableFrame=new ScopeFrame("constant raw receiver",new[]{0.0,.001,.002},
-                new[]{new ScopeTrace(1,new[]{0.0,.001,.002},new[]{0.0,0.0,0.0})});
+                new[]{new ScopeTrace(1,new[]{0.0,.001,.002},new[]{0.0,0.0,0.0})},triggerAbsoluteSeconds:2);
             var unavailable=new ScopeExponentialCapture(unavailableFrame,Request());
             var unavailableFiles=ScopeExponentialExport.Create(unavailable);
             CheckArchiveValues(unavailable,unavailableFiles,false);

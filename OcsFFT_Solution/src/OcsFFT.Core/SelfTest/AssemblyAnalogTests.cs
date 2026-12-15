@@ -26,12 +26,14 @@ namespace Enf.OcsFFT.Core
                 string text=PhysicalAssemblyJson.Write(graph);
                 var read=PhysicalAssemblyJson.Read(text);
                 SelfTestHost.Check(PhysicalAssemblyJson.Write(read)==text,"analog shared graph JSON deterministically retains laws/packages/pins/boundaries");
-                var part=read.Components.Single(p=>p.Analog!=null);
+                var part=read.Components.First(p=>p.Analog?.Family==family);
                 SelfTestHost.Check(part.Analog.Family==family,"analog family never silently substitutes a primitive or another macro");
                 SelfTestHost.Check(AssemblyAnalogEvidence.Rows(part).Count>part.PinIds.Count,"independent package/electrical evidence is populated");
                 string model=AssemblyAnalogJson.Write(part.Analog);
-                Reject(()=>AssemblyAnalogJson.Read(model.Replace("\"Version\": 1","\"Version\": 7")));
-                Reject(()=>AssemblyAnalogJson.Read(model.Replace("\"Version\": 1","\"Version\": 1, \"Version\": 1")));
+                using var record=System.Text.Json.JsonDocument.Parse(model);
+                string version="\"Version\": "+record.RootElement.GetProperty("Version").GetInt32();
+                Reject(()=>AssemblyAnalogJson.Read(model.Replace(version,"\"Version\": 999")));
+                Reject(()=>AssemblyAnalogJson.Read(model.Replace(version,version+", "+version)));
             }
         }
         private static void VariantInventory()

@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core
         }
         private static JunctionExtension Extension(double minimum,double maximum,JunctionDepletionModel depletion=null,JunctionDiffusionModel diffusion=null,PinCarrierModel pin=null,PhotodiodeIlluminationModel optics=null)
         {
-            return new JunctionExtension(P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",1),P("BVtemp","V/K",0),optics?.Photocurrent()??P("Iphoto","A",0),P("Vmin","V",minimum),P("Vmax","V",maximum),"Explicit original independent law fixture",depletion:depletion,diffusion:diffusion,pin:pin,illumination:optics);
+            return new JunctionExtension(P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",0),P("BVtemp","V/K",0),optics?.Photocurrent()??P("Iphoto","A",0),P("Vmin","V",minimum),P("Vmax","V",maximum),"Explicit original independent law fixture",depletion:depletion,diffusion:diffusion,pin:pin,illumination:optics);
         }
         private static InfrastructureJunctionLaw Law(JunctionExtension extension)
         {

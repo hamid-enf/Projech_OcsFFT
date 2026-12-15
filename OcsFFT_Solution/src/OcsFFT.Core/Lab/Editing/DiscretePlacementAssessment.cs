@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             var issues=new List<DiscretePlacementIssue>();
             var component=graph?.Component(owner);
-            if(component==null||(component.Pins.Count!=2&&!RgbLedModel.IsDefinition(component.Definition.Value)&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)))
+            if(component==null||(component.Pins.Count!=2&&!RgbLedModel.IsDefinition(component.Definition.Value)&&!MagneticAssemblyModel.IsDefinition(component.Definition.Value)&&!(component.Pins.Count==3&&PotentiometerModel.Supports(component.Definition.Value))))
             {
                 issues.Add(new DiscretePlacementIssue(DiscretePlacementIssueKind.InvalidComponent,"A supported two-terminal component is required.","Choose a supported two-terminal model; multiple windings need their own electrical topology."));
                 Issues=issues.AsReadOnly(); Summary=issues[0].Detail; return;

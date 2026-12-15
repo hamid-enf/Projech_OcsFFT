@@ -93,7 +93,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 double oldAnode=anode,oldPhoto=photo;
                 photo=m.CollectedCurrent(photo,watts,dt);
                 double Residual(double a) => a/load+m.TrialCurrent(a-bias,photo)+cap*(a-oldAnode)/dt;
-                anode=Root(Residual,bias-p["maximumReverseV"],bias+p["maximumForwardV"]);
+                // Keep the subtracted junction endpoints representably inside support.
+                double lower=bias-p["maximumReverseV"],upper=bias+p["maximumForwardV"];
+                while(lower-bias< -p["maximumReverseV"]) lower=Math.BitIncrement(lower);
+                while(upper-bias>p["maximumForwardV"]) upper=Math.BitDecrement(upper);
+                anode=Root(Residual,lower,upper);
                 double v=anode-bias,j=m.ConductiveCurrent(v,photo),ic=cap*(anode-oldAnode)/dt,kcl=anode/load+j+ic;
                 double inputCurrent=-(j+ic);
                 work+=dt*bias*inputCurrent;
