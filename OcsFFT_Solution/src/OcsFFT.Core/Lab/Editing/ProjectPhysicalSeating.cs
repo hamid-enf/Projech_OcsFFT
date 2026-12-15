@@ -89,13 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             var pose=Fit(source,id,target,insertion);
             var next=ProjectPhysicalEdits.Copy(source);
-            var candidateEnvelope=ProjectPhysicalEnvelope.Create(next.PhysicalParts.Require(id),pose);
-            foreach(var other in next.PhysicalParts.Ids)
-            {
-                if(other==id||!next.Placements.TryGet(other,out var otherPose)) continue;
-                if(candidateEnvelope.Intersects(ProjectPhysicalEnvelope.Create(next.PhysicalParts.Require(other),otherPose)))
-                    throw new ArgumentException("Package/carrier body would intersect existing part: "+other);
-            }
+            PhysicalRetainedClearance.RequireClear(next,id,pose);
             foreach(var location in target.Values)
             {
                 if(next.BreadboardSeats.Seats.Any(s=>s.Pin.Owner!=id&&s.Location.Equals(location))||next.Breadboards.IsJumperHoleOccupied(location)||next.DcSupply.IsOccupied(location)||next.Generator.IsOccupied(location)||next.Scope.IsOccupied(location))

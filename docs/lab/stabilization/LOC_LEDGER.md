@@ -446,3 +446,47 @@ Baseline `47831e34711c868c18e83e35aeb4cc1230e93323`. Normalized noncomment/nonbl
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierPersistenceBoundaryTests.cs | 141 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierSeatingBoundaryTests.cs | 145 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 5 | 0 |
+
+## S15 — independent retained motion / bounded seating continuation (2026-12-06)
+
+Baseline `e5c72927edc2c1806a5bae1cef93764d5c42e631`. **3093 useful additions / 44 removals in 37 C# source files**; 529 production additions and 2564 authored regression/fixture/registration additions. Prior checkpoint 1228 additions is excluded; this increment independently exceeds 3000. Whitespace-normalized per-file multisets exclude comments, blank and punctuation-only lines; docs excluded. No generated catalog-row padding. All 21 new suites NotRun. Grammar-only inspection covers all 37 changed C# files with zero error-bearing files; not compiler/type/assertion/runtime evidence.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs | 3 | 6 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs | 3 | 8 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/ProjectPhysicalOperationWindow.cs | 5 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalCarrierPlacement.cs | 30 | 18 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalMountGeometry.cs | 119 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalMountSearchLimits.cs | 30 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalRetainedClearance.cs | 64 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalRetainedMotion.cs | 119 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalGeometryEdits.cs | 1 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalSeatCandidates.cs | 21 | 5 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalSeating.cs | 1 | 5 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/AnalogCatalogEntry.cs | 1 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/AnalogMountInventory.cs | 132 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/AnalogMountCsvBoundaryTests.cs | 106 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/AnalogMountInventoryTests.cs | 124 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CarrierBoundaryFixture.cs | 3 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountBoardFrameIntegrationTests.cs | 110 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountCandidateBudgetTests.cs | 113 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountCarrierConstructionTests.cs | 124 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountClearanceBoundaryTests.cs | 118 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountDestinationBoundaryTests.cs | 109 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountExactTargetTests.cs | 125 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountFreeMotionTests.cs | 122 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountGeometryTransformTests.cs | 122 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountInsertionDepthTests.cs | 115 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountMotionFixture.cs | 57 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountNudgeDirectionTests.cs | 114 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountOccupiedTargetTests.cs | 108 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountPersistenceMotionTests.cs | 128 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountPointerDropTests.cs | 117 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountRotationBoundaryTests.cs | 121 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountSearchLimitTests.cs | 109 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountSeatedMotionTests.cs | 128 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountUndoTransactionTests.cs | 131 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountWireEndpointTests.cs | 138 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MountWorkspaceBoundaryTests.cs | 101 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 21 | 0 |

@@ -44,7 +44,9 @@ namespace Enf.OcsFFT.Core
         }
         internal static BreadboardInstance Board(LabProject project)
         {
-            return project.Breadboards.Boards.First();
+            if(!project.Breadboards.TryGet(BreadboardWorkspace.MainBoardId,out var board))
+                throw new ArgumentException("Authored fixture requires its explicit main board identity.");
+            return board;
         }
         internal static string Bytes(ProjectPhysicalPart part)
         {

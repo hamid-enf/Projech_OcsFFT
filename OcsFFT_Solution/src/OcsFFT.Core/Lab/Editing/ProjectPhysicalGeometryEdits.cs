@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var evidence=new Provenance(SourceKind.UserDefined,attribution);
             var replacement=new AssemblyComponent(c.Id,c.Primitive,c.Value,c.SeriesOhms,length,width,height,null,null,c.Drive,c.Environment,c.Pose,c.Terminals,bodyMaterial,leadMaterial,evidence);
             var next=ProjectPhysicalEdits.Replace(project,id,part.WithConstruction(replacement));
+            PhysicalRetainedClearance.RequireClear(next,id,PhysicalRetainedMotion.Pose(next,id));
             foreach(var route in next.WireRoutes.Routes.Where(r=>r.StartPin.Owner==id||r.EndPin.Owner==id).ToArray())
                 next.WireRoutes.Set(route.WithControlPoints(Array.Empty<WireRoutePoint>()));
             return ProjectPhysicalEdits.Copy(next);

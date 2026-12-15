@@ -1801,12 +1801,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    if(HasBreadboardInsertedPins(_lastPicked))
-                        throw new ArgumentException("Detach physical header contacts before rotating a rigid package.");
-                    if(!_placements.TryGetValue(_lastPicked,out var physicalPose)) return;
-                    physicalPose.RotationRadians+=degrees*Math.PI/180;
-                    AdoptPhysicalProjectAtomically(ProjectPhysicalEdits.Move(SnapshotBenchDocument(),_lastPicked,physicalPose));
-                    SelectionLine.Text="Rotated retained package and attached carrier together; named pins preserved.";
+                    var rotated=PhysicalRetainedMotion.Rotate(SnapshotBenchDocument(),_lastPicked,degrees*Math.PI/180);
+                    AdoptPhysicalProjectAtomically(rotated);
+                    SelectionLine.Text="Rotated original package and carrier together; exact seated fit and pin identity preserved.";
                 }
                 catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Rotation refused: "+error.Message; }
                 return;

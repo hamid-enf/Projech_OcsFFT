@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             Height = height;
             PlacementHint = physical == null
                 ? "Place inserts this configured default into free compatible breadboard holes. No configuration dialog is required."
-                : "Place uses free compatible breadboard holes when the fixed package fits; otherwise it places the package beside the board with named terminals for wiring.";
+                : "Place checks original fixed leads first, then a separate visible DIP breakout with explicit named pin mapping. If neither fits free compatible holes, the unchanged package remains beside the board for named-terminal wiring.";
             ModelHint = physical == null
                 ? "Uses the existing component value and compiled circuit law. Edit parameters after placement if needed."
                 : "Uses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.";

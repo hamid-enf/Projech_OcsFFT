@@ -10,6 +10,7 @@ using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Editing;
+using Enf.OcsFFT.Core.Lab.Parts;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -106,6 +107,10 @@ namespace Enf.OcsFFT.App.Views
                 var part=_project.PhysicalParts.Require(Selected());
                 _report.Text=part.Carrier?.PinMap()??"Original package terminals; no DIP carrier attached.";
             });
+            AddButton(settings,"Review existing library mounting routes",()=>
+                _report.Text=AnalogMountInventory.Inspect(new AnalogCatalog().Entries).Describe());
+            AddButton(settings,"Review selected retained body clearance",()=>
+                _report.Text=PhysicalRetainedClearance.Inspect(_project,Selected(),PhysicalRetainedMotion.Pose(_project,Selected())).Describe());
             Heading(settings,"Explicit mechanical position");
             settings.Children.Add(_position);
             AddButton(settings,"Retain manual wiper position",()=>Apply("Manual physical actuator",p=>ProjectPhysicalOperation.SetConstant(p,Selected(),"position",_position.Value)));

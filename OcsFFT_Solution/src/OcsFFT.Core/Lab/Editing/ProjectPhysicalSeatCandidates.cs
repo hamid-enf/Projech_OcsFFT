@@ -21,8 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Targets=new System.Collections.ObjectModel.ReadOnlyDictionary<string,BreadboardContactLocation>(new Dictionary<string,BreadboardContactLocation>(targets,StringComparer.Ordinal));
             double dx=pose.X-previous.X,dy=pose.Y-previous.Y,dz=pose.Z-previous.Z;
             TranslationFromCurrent=Math.Sqrt(dx*dx+dy*dy+dz*dz);
-            double angle=pose.RotationRadians-previous.RotationRadians;
-            RotationFromCurrent=Math.Atan2(Math.Sin(angle),Math.Cos(angle));
+            RotationFromCurrent=PhysicalMountGeometry.AngleDifference(pose.RotationRadians,previous.RotationRadians);
             Insertion=insertion;
         }
         public string Assignments()
@@ -51,25 +50,30 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         }
         public IReadOnlyList<PhysicalSeatCandidate> Candidates { get; }
         public int TestedPoses { get; }
+        public int VisitedAnchorPairs { get; }
+        public bool BudgetExhausted { get; }
         public int OccupiedApertures { get; }
         public int AvailableApertures { get; }
         public bool Truncated { get; }
         public string Scope { get; }
-        private PhysicalSeatCandidateSearch(IEnumerable<PhysicalSeatCandidate> candidates,int tested,int occupied,int available,bool truncated,string scope)
+        private PhysicalSeatCandidateSearch(IEnumerable<PhysicalSeatCandidate> candidates,int tested,int occupied,int available,bool truncated,string scope,int visitedAnchorPairs=0,bool budgetExhausted=false)
         {
             Candidates=Array.AsReadOnly(candidates.OrderBy(c=>c.TranslationFromCurrent).ThenBy(c=>Math.Abs(c.RotationFromCurrent)).ToArray());
             TestedPoses=tested;
+            VisitedAnchorPairs=visitedAnchorPairs;
+            BudgetExhausted=budgetExhausted;
             OccupiedApertures=occupied;
             AvailableApertures=available;
             Truncated=truncated;
             Scope=scope;
         }
-        public static PhysicalSeatCandidateSearch Find(LabProject project,ComponentInstanceId id,BoardId boardId,double insertion=.001,int maximumCandidates=24,bool independentStrips=false)
+        public static PhysicalSeatCandidateSearch Find(LabProject project,ComponentInstanceId id,BoardId boardId,double insertion=.001,int maximumCandidates=24,bool independentStrips=false,PhysicalMountSearchLimits limits=null)
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
             if(maximumCandidates<1||maximumCandidates>128) throw new ArgumentException("Explicit candidate bound must be 1..128.");
             if(!double.IsFinite(insertion)||insertion<ProjectPhysicalSeating.MinimumInsertion||insertion>ProjectPhysicalSeating.MaximumInsertion)
                 throw new ArgumentException("Supported explicit insertion depth required.");
+            limits=limits??PhysicalMountSearchLimits.Discovery;
             var part=project.PhysicalParts.Require(id);
             if(!project.Breadboards.TryGet(boardId,out var board)) throw new ArgumentException("Existing actual board required.");
             if(!project.Placements.TryGet(id,out var previous)) throw new ArgumentException("Actual retained construction has no persisted body pose.");
@@ -112,11 +116,20 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var seen=new HashSet<string>(StringComparer.Ordinal);
             int tested=0;
             bool truncated=false;
+            bool budgetExhausted=false;
+            int visited=0;
             foreach(var first in order)
             {
                 foreach(var other in order)
                 {
                     if(first==other) continue;
+                    if(visited>=limits.AnchorPairBudget)
+                    {
+                        budgetExhausted=true;
+                        truncated=true;
+                        break;
+                    }
+                    visited++;
                     double dx=other.X-first.X,dy=other.Y-first.Y;
                     if(Math.Abs(Math.Sqrt(dx*dx+dy*dy)-length)>ProjectPhysicalSeating.PositionTolerance) continue;
                     tested++;
@@ -125,6 +138,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     double px=first.X-co*points[anchor].X+si*points[anchor].Y;
                     double py=first.Y-si*points[anchor].X-co*points[anchor].Y;
                     double pz=first.Z-points[anchor].Z;
+                    if(!limits.Accepts(previous,new Placement(px,py,pz,angle))) continue;
                     var targets=new Dictionary<string,BreadboardContactLocation>(StringComparer.Ordinal);
                     bool fits=true;
                     for(int pin=0;pin<points.Length;pin++)
@@ -146,6 +160,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     try
                     {
                         var pose=ProjectPhysicalSeating.Fit(project,id,targets,insertion);
+                        if(!limits.Accepts(previous,pose)) continue;
+                        if(limits.CheckRetainedBodies) PhysicalRetainedClearance.RequireClear(project,id,pose);
                         candidates.Add(new PhysicalSeatCandidate(pose,previous,targets,insertion));
                     }
                     catch(ArgumentException)
@@ -163,11 +179,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if(truncated) break;
             }
             return new PhysicalSeatCandidateSearch(candidates,tested,occupied.Count,holes.Count,truncated,
-                "All actual free apertures on "+boardId+"; ordered anchor search nearest current body position. The result limit truncates discovery and is not a global minimum-placement optimizer.");
+                "All actual free apertures on "+boardId+"; ordered anchor search nearest current body position. The result limit truncates discovery and is not a global minimum-placement optimizer. "+limits.Scope,visited,budgetExhausted);
         }
         public string Describe()
         {
             var text=new StringBuilder(Scope+"\n");
+            text.Append(VisitedAnchorPairs).AppendLine(" anchor pairs visited within explicit work budget");
+            if(BudgetExhausted) text.AppendLine("Work budget exhausted: no-fit is NOT established; use explicit hole assignments or increase the bounded discovery budget.");
             text.Append(TestedPoses).Append(" compatible anchor baselines examined; ").Append(AvailableApertures).Append(" available apertures; ").Append(OccupiedApertures).AppendLine(" occupied apertures");
             text.Append(Candidates.Count).Append(Truncated?" candidates retained (bounded, search truncated)":" candidates retained (anchor search exhausted)").AppendLine();
             if(Candidates.Count==0) text.AppendLine("No supported rigid fixed-lead pattern found at this insertion depth. Flexible or bent leads, bridging multiple boards, virtual inline footprints and moving connector contacts are not substituted.");

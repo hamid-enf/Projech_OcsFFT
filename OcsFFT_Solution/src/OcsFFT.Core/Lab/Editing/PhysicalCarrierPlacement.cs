@@ -27,7 +27,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var part=source.PhysicalParts.Require(owner);
             if(source.BreadboardSeats.ContainsOwner(owner))
                 throw new ArgumentException("Detach actual seated contacts before changing the carrier.");
-            return ProjectPhysicalEdits.Replace(source,owner,part.WithCarrier(pitch,rowSpacing));
+            var next=ProjectPhysicalEdits.Replace(source,owner,part.WithCarrier(pitch,rowSpacing));
+            PhysicalRetainedClearance.RequireClear(next,owner,PhysicalRetainedMotion.Pose(next,owner));
+            return next;
         }
         public static LabProject Remove(LabProject source,ComponentInstanceId owner)
         {
@@ -36,9 +38,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(part.Carrier==null) throw new ArgumentException("The selected part has no breakout carrier.");
             if(source.BreadboardSeats.ContainsOwner(owner))
                 throw new ArgumentException("Detach every header contact before removing its carrier.");
-            return ProjectPhysicalEdits.Replace(source,owner,part.WithoutCarrier());
+            var next=ProjectPhysicalEdits.Replace(source,owner,part.WithoutCarrier());
+            PhysicalRetainedClearance.RequireClear(next,owner,PhysicalRetainedMotion.Pose(next,owner));
+            return next;
         }
-        public static PhysicalMountResult TrySeat(LabProject source,ComponentInstanceId owner,BoardId board,bool allowCarrier=true)
+        public static PhysicalMountResult TrySeat(LabProject source,ComponentInstanceId owner,BoardId board,bool allowCarrier=true,PhysicalMountSearchLimits limits=null)
         {
             if(source==null) throw new ArgumentNullException(nameof(source));
             var part=source.PhysicalParts.Require(owner);
@@ -47,7 +51,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(source.BreadboardSeats.ContainsOwner(owner))
                 throw new ArgumentException("Detach previous contacts before planning a new mount.");
             string directFailure="No exact free fixed-lead pattern found.";
-            var direct=Find(source,owner,board,out directFailure);
+            var direct=Find(source,owner,board,out directFailure,limits);
             if(direct!=null)
                 return new PhysicalMountResult(direct,true,part.Carrier!=null,
                     part.Carrier==null?"Original package seated in exact free holes.":"Retained DIP carrier seated; every device terminal keeps its explicit header mapping.");
@@ -56,8 +60,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             try
             {
                 double pitch=actual.Definition.PitchM;
-                var adapted=Attach(source,owner,pitch,Math.Ceiling(2*actual.Definition.TerminalFirstRowYM/pitch-1e-9)*pitch);
-                var seated=Find(adapted,owner,board,out string carrierFailure);
+                // An intermediate carrier at the old bench pose is not adopted.
+                // Validate clearance at each actual fitted destination, not at a transient pose.
+                var adaptedPart=part.WithCarrier(pitch,Math.Ceiling(2*actual.Definition.TerminalFirstRowYM/pitch-1e-9)*pitch);
+                var adapted=ProjectPhysicalEdits.Replace(source,owner,adaptedPart);
+                var seated=Find(adapted,owner,board,out string carrierFailure,limits);
                 if(seated!=null)
                     return new PhysicalMountResult(seated,true,true,
                         "Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. "+adapted.PhysicalParts.Require(owner).Carrier.Scope);
@@ -70,12 +77,16 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     directFailure+" Automatic breakout unavailable: "+error.Message+" Original package remains on the bench with named wire terminals.");
             }
         }
-        private static LabProject Find(LabProject source,ComponentInstanceId owner,BoardId board,out string failure)
+        private static LabProject Find(LabProject source,ComponentInstanceId owner,BoardId board,out string failure,PhysicalMountSearchLimits limits)
         {
             failure="No exact free pattern with independent copper strips for every terminal.";
             try
             {
-                var candidates=PhysicalSeatCandidateSearch.Find(source,owner,board,maximumCandidates:64,independentStrips:true);
+                var candidates=PhysicalSeatCandidateSearch.Find(source,owner,board,maximumCandidates:64,independentStrips:true,limits:limits);
+                if(candidates.BudgetExhausted)
+                    failure="Bounded anchor-pair budget exhausted; no-fit is not established. Use explicit named-hole assignments or a larger bounded discovery budget.";
+                else if(candidates.Candidates.Count==0)
+                    failure="No candidate met the explicit geometry, orientation, snap-distance and clearance filters in the explored search. This is not an all-orientations packing proof.";
                 foreach(var candidate in candidates.Candidates)
                 {
                     if(candidate.Targets.Values.Select(p=>(p.BoardId,p.StripId)).Distinct().Count()!=candidate.Targets.Count)
@@ -99,21 +110,22 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static PhysicalMountResult Drop(LabProject source,ComponentInstanceId owner,Placement proposed,BoardId board,bool allowCarrier=true)
         {
             if(source==null) throw new ArgumentNullException(nameof(source));
-            var next=source.BreadboardSeats.ContainsOwner(owner)?ProjectPhysicalSeating.Detach(source,owner):ProjectPhysicalEdits.Copy(source);
-            next=ProjectPhysicalEdits.Move(next,owner,proposed);
-            if(next.Breadboards.TryGet(board,out var actual))
+            PhysicalRetainedMotion.Pose(source,owner);
+            PhysicalMountGeometry.RequireWorkspace(source.PhysicalParts.Require(owner),proposed);
+            var destination=PhysicalMountGeometry.Destination(source,proposed,board);
+            if(destination==null)
             {
-                actual.WorldToLocal(proposed.X,proposed.Y,proposed.Z,out double x,out double y,out _);
-                if(Math.Abs(x)<=actual.Definition.WidthM*.5&&Math.Abs(y)<=actual.Definition.DepthM*.5)
-                {
-                    var result=TrySeat(next,owner,board,allowCarrier);
-                    return result.Seated?result:new PhysicalMountResult(source,false,
-                        source.PhysicalParts.Require(owner).Carrier!=null,
-                        "Drop refused; original placement and contacts retained. "+result.Notice);
-                }
+                var free=PhysicalRetainedMotion.DetachTo(source,owner,proposed);
+                return new PhysicalMountResult(free,false,free.PhysicalParts.Require(owner).Carrier!=null,
+                    "Moved to bench; actual seats detached explicitly. Named graph nets retained; board copper paths are not retained.");
             }
-            return new PhysicalMountResult(next,false,next.PhysicalParts.Require(owner).Carrier!=null,
-                "Moved to the bench; previous seating was explicitly detached. Named graph nets remain, board contact paths do not. Drop near a board to seek exact holes.");
+            var detached=source.BreadboardSeats.ContainsOwner(owner)
+                ?ProjectPhysicalSeating.Detach(source,owner):ProjectPhysicalEdits.Copy(source);
+            var moved=ProjectPhysicalEdits.Move(detached,owner,proposed);
+            var result=TrySeat(moved,owner,destination.Id,allowCarrier,PhysicalMountSearchLimits.Pointer(destination));
+            if(result.Seated) return result;
+            return new PhysicalMountResult(source,false,source.PhysicalParts.Require(owner).Carrier!=null,
+                "Drop refused; original placement and contacts retained. "+result.Notice);
         }
     }
 }

@@ -687,16 +687,11 @@ namespace Enf.OcsFFT.App.Views
             if (_lastPicked.IsEmpty) return;
             if(_physicalParts.TryGet(_lastPicked,out _))
             {
-                if(!_placements.TryGetValue(_lastPicked,out var physicalPose)) return;
-                physicalPose.X+=dx;
-                physicalPose.Y+=dy;
                 try
                 {
-                    var result=PhysicalCarrierPlacement.Drop(SnapshotBenchDocument(),_lastPicked,physicalPose,_activeBoardId);
-                    if(!result.Seated&&HasBreadboardInsertedPins(_lastPicked))
-                        throw new ArgumentException("Use a body drag to detach and place off-board, or choose free destination holes.");
-                    AdoptPhysicalProjectAtomically(result.Project);
-                    SelectionLine.Text=result.Notice;
+                    var moved=PhysicalRetainedMotion.NudgeWorldDirection(SnapshotBenchDocument(),_lastPicked,dx,dy);
+                    AdoptPhysicalProjectAtomically(moved);
+                    SelectionLine.Text="Moved retained assembly; seated terminals use exact destination holes, no distant snap.";
                 }
                 catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Move refused; original retained. "+error.Message; }
                 return;
