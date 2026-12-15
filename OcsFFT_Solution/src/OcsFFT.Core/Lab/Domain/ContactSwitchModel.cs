@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             SwitchModelRules.Id(throwPin);
             if(pole<0||pole>7||contactThrow<0||contactThrow>15||commonPin==throwPin)
                 throw new ArgumentException("Contact route needs distinct terminal IDs and bounded pole/throw indices.");
-            var positions=closedPositions?.ToList()??throw new ArgumentNullException(nameof(closedPositions));
+            var positions=InstrumentedInputs.Bounded(closedPositions,16,nameof(closedPositions)).ToList();
             if(positions.Count==0||positions.Count>16||positions.Any(p=>p<0||p>15)||positions.Distinct().Count()!=positions.Count)
                 throw new ArgumentException("Contact route needs explicit unique closed positions.");
             Id=id;
@@ -49,8 +49,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int PositionCount { get; }
         public int RestPosition { get; }
         public IReadOnlyList<SwitchContactRoute> Routes { get; }
-        public ParameterSpec this[string key] => _parameters[key];
-        public IEnumerable<ParameterSpec> Parameters => _parameters.Values;
+        public ParameterSpec this[string key] => _parameters[key].Clone();
+        public IEnumerable<ParameterSpec> Parameters => _parameters.Values.Select(p=>p.Clone());
         public IReadOnlyList<string> TerminalIds { get; }
         public ContactSwitchModel(string id,ContactSwitchAction action,ContactTransfer transfer,int poles,int positions,int rest,
             IEnumerable<SwitchContactRoute> routes,IDictionary<string,ParameterSpec> parameters)
@@ -71,9 +71,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(string key in Keys)
             {
                 if(!parameters.TryGetValue(key,out var p)||p==null||p.Name!=key||p.Unit!=Unit(key)||!double.IsFinite(p.Typ)
-                    ||p.Min!=p.Typ||p.Max!=p.Typ||p.Validity!=null&&!p.Validity.Contains(p.Typ))
+                    ||p.Min!=p.Typ||p.Max!=p.Typ||p.Validity!=null&&!p.Validity.Contains(p.Typ)
+                    ||p.FrequencyValidity!=null||string.IsNullOrWhiteSpace(p.Provenance?.Reference))
                     throw new ArgumentException("Finite exact attributed switch input in SI required: "+key);
-                _parameters.Add(key,p);
+                _parameters.Add(key,p.Clone());
             }
             Bound("closedResistance",1e-6,1e6);
             Bound("openResistance",1,1e15);
@@ -94,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     throw new ArgumentException("Contact temperature law must retain positive resistance throughout its declared interval.");
             if(action==ContactSwitchAction.MagneticHysteresis&&this["fieldOperateTesla"].Typ<=this["fieldReleaseTesla"].Typ)
                 throw new ArgumentException("Magnetic actuation needs a positive hysteresis interval: operate field > release field.");
-            var routeList=routes?.ToList()??throw new ArgumentNullException(nameof(routes));
+            var routeList=InstrumentedInputs.Bounded(routes,128,nameof(routes)).ToList();
             if(routeList.Count<1||routeList.Count>128||routeList.Any(r=>r==null)||routeList.Select(r=>r.Id).Distinct().Count()!=routeList.Count)
                 throw new ArgumentException("Bounded unique nonnull contact route inventory required.");
             foreach(var route in routeList)

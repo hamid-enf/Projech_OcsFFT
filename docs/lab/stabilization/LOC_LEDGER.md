@@ -318,3 +318,37 @@ Base **64511aff476b085880f23f586a0af227095d3cc1**. Independent **3002 useful add
 | **S12 total** | **3002** | **45** |
 
 Original stabilization base 515363f9987a0bd87b98dd7ffd80875a560e75f8 recomputed cumulative **18257 additions / 183 removals**. All seventeen suites NotRun. Grammar-only inspection of 30 C# files found zero parse errors; source member reading is not compiler binding or assertion evaluation. Whitespace clean. No build/test/static battery/solver/runtime substitute/benchmark/CI dispatch; no generated datasets. Historical deliverables preserved. Publication SHA reported after push.
+
+## S13 — switch retention and bounded schedules (2026-12-06)
+
+Independent baseline `f4e77cdecf0a9eee00a4fbdcfefd43d5cfa6e3e5`. Normalized noncomment/nonblank/non-brace source-line multiset delta; prior batches excluded. Source-only additions **3005**, removals **12**. Documentation and inventory excluded.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| Lab/Domain/ContactSwitchModel.cs | 7 | 6 |
+| Lab/Domain/SwitchActuationPlan.cs | 2 | 2 |
+| Lab/Domain/SwitchExperimentDocument.cs | 37 | 4 |
+| SelfTest/SelfTestHost.cs | 19 | 0 |
+| SelfTest/SwitchActionLifecycleBoundaryTests.cs | 175 | 0 |
+| SelfTest/SwitchAssemblyBindingBoundaryTests.cs | 131 | 0 |
+| SelfTest/SwitchBounceProducerBoundaryTests.cs | 70 | 0 |
+| SelfTest/SwitchBoundaryFixture.cs | 53 | 0 |
+| SelfTest/SwitchCommandProducerBoundaryTests.cs | 146 | 0 |
+| SelfTest/SwitchCommandValueBoundaryTests.cs | 99 | 0 |
+| SelfTest/SwitchDocumentRetentionBoundaryTests.cs | 191 | 0 |
+| SelfTest/SwitchExperimentSettingBoundaryTests.cs | 121 | 0 |
+| SelfTest/SwitchMalformedDocumentBoundaryTests.cs | 152 | 0 |
+| SelfTest/SwitchPortableAtomicityBoundaryTests.cs | 163 | 0 |
+| SelfTest/SwitchPortableEvidenceBoundaryTests.cs | 128 | 0 |
+| SelfTest/SwitchPortableSupportBoundaryTests.cs | 178 | 0 |
+| SelfTest/SwitchRouteProducerBoundaryTests.cs | 151 | 0 |
+| SelfTest/SwitchScalarConstraintBoundaryTests.cs | 141 | 0 |
+| SelfTest/SwitchScalarSnapshotBoundaryTests.cs | 162 | 0 |
+| SelfTest/SwitchScheduleQueryBoundaryTests.cs | 154 | 0 |
+| SelfTest/SwitchStrictElectricalRecordTests.cs | 210 | 0 |
+| SelfTest/SwitchStrictPhysicalRecordTests.cs | 197 | 0 |
+| SelfTest/SwitchStrictPlanRecordTests.cs | 182 | 0 |
+| SelfTest/SwitchTopologyConstraintBoundaryTests.cs | 136 | 0 |
+| **S13 total** | **3005** | **12** |
+
+19 suites authored and registered, all NotRun. Grammar inspection is not compilation or validation. No build/test/static_checks/solver/runtime/CI dispatch. Source member review remains incomplete; assertion correctness and compatibility require subsequent verification.

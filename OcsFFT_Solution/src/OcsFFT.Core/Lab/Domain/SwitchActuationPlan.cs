@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IReadOnlyList<double> NormalizedToggleTimes { get; }
         public SwitchBouncePattern(IEnumerable<double> normalizedToggleTimes)
         {
-            var values=normalizedToggleTimes?.ToList()??throw new ArgumentNullException(nameof(normalizedToggleTimes));
+            var values=InstrumentedInputs.Bounded(normalizedToggleTimes,32,nameof(normalizedToggleTimes)).ToList();
             if(values.Count>32) throw new ArgumentException("Bounce pattern supports at most 32 explicit toggles per edge.");
             double prior=0;
             foreach(double value in values)
@@ -102,7 +102,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             Model=model??throw new ArgumentNullException(nameof(model));
             Bounce=bounce??throw new ArgumentNullException(nameof(bounce));
-            var commandList=commands?.ToList()??throw new ArgumentNullException(nameof(commands));
+            var commandList=InstrumentedInputs.Bounded(commands,256,nameof(commands)).ToList();
             if(commandList.Count>256||commandList.Any(c=>c==null)||commandList.Select(c=>c.Id).Distinct().Count()!=commandList.Count)
                 throw new ArgumentException("Plan requires at most 256 unique nonnull commands.");
             for(int i=1;i<commandList.Count;i++)

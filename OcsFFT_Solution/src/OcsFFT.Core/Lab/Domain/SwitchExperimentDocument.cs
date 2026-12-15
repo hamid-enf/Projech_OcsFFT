@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         w.WriteNumber("value",m[key].Typ);
                         w.WriteString("unit",m[key].Unit);
                         WriteProvenance(w,m[key].Provenance);
+                        WriteSupport(w,m[key]);
                         w.WriteEndObject();
                     }
                     w.WriteEndObject();
@@ -134,8 +135,37 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             w.WriteNumber("z",point.Z);
             w.WriteEndObject();
         }
+        private static void WriteSupport(Utf8JsonWriter writer,ParameterSpec parameter)
+        {
+            var support=ScalarValidityJson.Capture(parameter);
+            if(support==null) return;
+            writer.WriteStartObject("validitySupport");
+            writer.WriteString("quantity",support.Quantity);
+            writer.WriteString("unit",support.Unit);
+            if(support.Minimum.HasValue) writer.WriteNumber("minimum",support.Minimum.Value); else writer.WriteNull("minimum");
+            if(support.Maximum.HasValue) writer.WriteNumber("maximum",support.Maximum.Value); else writer.WriteNull("maximum");
+            writer.WriteEndObject();
+        }
+        private static void ReadSupport(JsonElement support,ParameterSpec parameter)
+        {
+            Fields(support,"quantity","unit","minimum","maximum");
+            string Label(string name,int budget)
+            {
+                var value=support.GetProperty(name);
+                if(value.ValueKind!=JsonValueKind.String) throw new ArgumentException("Explicit support label required.");
+                string label=value.GetString();
+                if(label.Length>budget) throw new ArgumentException("Switch support label exceeds portable budget.");
+                return label;
+            }
+            double? Bound(string name) => support.GetProperty(name).ValueKind==JsonValueKind.Null?null:Number(support,name);
+            parameter.Validity=new ValidityRange(Label("quantity",100),Label("unit",40),Bound("minimum"),Bound("maximum"));
+        }
         private static void WriteProvenance(Utf8JsonWriter w,Provenance provenance)
         {
+            if(provenance==null||!Enum.IsDefined(typeof(SourceKind),provenance.Source)||string.IsNullOrWhiteSpace(provenance.Reference)||provenance.Reference.Length>4096
+                ||provenance.PageOrFigure?.Length>4096||provenance.Revision?.Length>4096
+                ||provenance.UncertaintyPct.HasValue&&(!double.IsFinite(provenance.UncertaintyPct.Value)||provenance.UncertaintyPct.Value<0))
+                throw new ArgumentException("Bounded attributed switch provenance required for portable records.");
             w.WriteStartObject("provenance");
             w.WriteString("source",provenance.Source.ToString());
             w.WriteString("reference",provenance.Reference);
@@ -145,6 +175,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             w.WriteEndObject();
         }
         public static SwitchExperimentDocument FromJson(string json)
+        {
+            try { return ReadCore(json); }
+            catch(Exception error) when(error is JsonException||error is InvalidOperationException||error is FormatException||error is OverflowException)
+            {
+                throw new ArgumentException("Malformed complete switch document; no partial adoption.",nameof(json),error);
+            }
+        }
+        private static SwitchExperimentDocument ReadCore(string json)
         {
             if(json==null||json.Length>1024*1024) throw new ArgumentException("Switch document exceeds bounded 1 MiB character budget.");
             using(var doc=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=20}))
@@ -161,8 +199,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 foreach(string key in ContactSwitchModel.Keys)
                 {
                     var input=inputs.GetProperty(key);
-                    Fields(input,"value","unit","provenance");
-                    parameters.Add(key,ParameterSpec.Exact(key,Text(input,"unit"),Number(input,"value"),ReadProvenance(input)));
+                    bool hasSupport=input.ValueKind==JsonValueKind.Object&&input.TryGetProperty("validitySupport",out _);
+                    if(hasSupport) Fields(input,"value","unit","provenance","validitySupport");
+                    else Fields(input,"value","unit","provenance");
+                    var parameter=ParameterSpec.Exact(key,Text(input,"unit"),Number(input,"value"),ReadProvenance(input));
+                    if(hasSupport) ReadSupport(input.GetProperty("validitySupport"),parameter);
+                    parameters.Add(key,parameter);
                 }
                 var routes=new List<SwitchContactRoute>();
                 foreach(var route in Array(electrical,"routes",128))
@@ -212,8 +254,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var p=parent.GetProperty("provenance");
             Fields(p,"source","reference","pageOrFigure","revision","uncertaintyPct");
             var uncertainty=p.GetProperty("uncertaintyPct");
-            return new Provenance(Named<SourceKind>(p,"source"),Text(p,"reference"),Optional(p,"pageOrFigure"),
-                uncertainty.ValueKind==JsonValueKind.Null?(double?)null:Number(p,"uncertaintyPct"),Optional(p,"revision"));
+            double? percentage=uncertainty.ValueKind==JsonValueKind.Null?(double?)null:Number(p,"uncertaintyPct");
+            if(percentage.HasValue&&percentage.Value<0) throw new ArgumentException("Nonnegative switch evidence uncertainty required.");
+            return new Provenance(Named<SourceKind>(p,"source"),Text(p,"reference"),Optional(p,"pageOrFigure"),percentage,Optional(p,"revision"));
         }
         private static string Text(JsonElement p,string name)
         {
