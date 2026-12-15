@@ -10,7 +10,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public static void Apply(AssemblyEvaluation e,AssemblyUnknownLayout l,AssemblyComponent p,AssemblyInterval t)
         {
             var a=p.Analog??throw new ArgumentException("Retained analog construction required.");
-            if(a.MovingCoil!=null) AssemblyMovingCoilStamp.Apply(e,l,p,t);
+            if(a.Electrostatic!=null) AssemblyElectrostaticStamp.Apply(e,l,p,t);
+            else if(a.Piezoelectric!=null) AssemblyPiezoelectricStamp.Apply(e,l,p,t);
+            else if(a.ElectrochemicalCell!=null) AssemblyElectrochemicalCellStamp.Apply(e,l,p,t);
+            else if(a.Photovoltaic!=null) AssemblyPhotovoltaicStamp.Apply(e,l,p,t);
+            else if(a.ShuntReference!=null) AssemblyShuntReferenceStamp.Apply(e,l,p,t);
+            else if(a.MovingCoil!=null) AssemblyMovingCoilStamp.Apply(e,l,p,t);
             else if(a.Thermoelectric!=null) AssemblyThermoelectricStamp.Apply(e,l,p,t);
             else if(a.WeightedDac!=null) AssemblyWeightedDacStamp.Apply(e,l,p,t);
             else if(a.TrackHold!=null) AssemblyTrackHoldStamp.Apply(e,l,p,t);

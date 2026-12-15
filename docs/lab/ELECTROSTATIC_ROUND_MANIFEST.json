@@ -1,0 +1,382 @@
+{
+  "family": "variable-gap electrostatic actuator/sensor",
+  "baseline": ".cache/electrostatic-baseline/sources.json (captured after piezoelectric round)",
+  "count_method": "Positive per-file occurrence-multiset difference of whitespace-normalized nonempty production C# lines; comment/preprocessor-only and standalone braces excluded. Includes family-specific adaptations of retained review/UI infrastructure; not a semantic uniqueness measure.",
+  "useful_production_additions": 3185,
+  "production_source_files": 60,
+  "source_grammar": "No parser errors in changed sources",
+  "added_line_whitespace": "No findings",
+  "xml_documents_parsed": 69,
+  "member_scan_sources": 2746,
+  "member_heuristic_findings": 58,
+  "electrostatic_member_findings": 0,
+  "declared_parameter_key_inspection": "No undeclared V keys in family sources",
+  "build": "NotRun",
+  "tests": "NotRun",
+  "runtime": "NotRun",
+  "CI": "NotRun",
+  "static_checks_py": "NotRun",
+  "all_remaining_families_complete": false,
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "useful_additions": 2,
+      "before_sha256": "7a6e70235980594b14fbef738d0664030700368817264638eef917a04ecf6b26",
+      "sha256": "a73cb86ec3344b25035cd087de3703ccaa7fe96d299070705a0c3b5947d798c5"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/ElectrostaticVisual.cs",
+      "useful_additions": 63,
+      "before_sha256": null,
+      "sha256": "3bcbcff0b8d96ad14c94a630465244dfc515d31cbc8b3836a1a95ef1b8c95312"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "useful_additions": 12,
+      "before_sha256": "fc1434e41fc512bbc560025687fa5cd76851caa940255b1bbeb0bcaa02caea5f",
+      "sha256": "de37271cf2e4e083f5abe5d1e1dbb954f17af1a5710377d78cc596cde60da8c6"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticDesignerWindow.cs",
+      "useful_additions": 160,
+      "before_sha256": null,
+      "sha256": "4fc317014ee2c481a2d9413d567d5e75b608779f1293af40b19c54a8f6bded2d"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticEditorWindow.cs",
+      "useful_additions": 155,
+      "before_sha256": null,
+      "sha256": "9835ed5bbf238441b3c440309762d970f89f20746277e9a75c412694185c43b9"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticTracePlot.cs",
+      "useful_additions": 47,
+      "before_sha256": null,
+      "sha256": "8b78ed8df38aa2ff72d412ebc327d1f39687610d879b83f80b8d416b2815915f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticInspectorWindow.cs",
+      "useful_additions": 187,
+      "before_sha256": null,
+      "sha256": "33dadbbabe9a3e941b8bbb433deccb783aa5e110ec13a73becb3231d3d649083"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogEvidence.cs",
+      "useful_additions": 4,
+      "before_sha256": "da17d8855c8e2c69b335c249682ba36497302974248f3299c28642c0718f6dca",
+      "sha256": "7ad4a23a082f79fa53fc42ede7c05582e88a2d6c4ce160c1514aa19ad3763a84"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogJson.cs",
+      "useful_additions": 6,
+      "before_sha256": "02ceb9e94a5c0223d8d47bc6b503e008bad7cb431584a55591780e564a9778dc",
+      "sha256": "f37b21e7fdc707fb5dcde14762f16a862b5bd1bc963cbb63a8ce0ca81b44a7c4"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogOperatingReview.cs",
+      "useful_additions": 2,
+      "before_sha256": "82798fc231e78eb5868b618985299491445eac2b32cc76de05801695358d4202",
+      "sha256": "c561e87bd64d96d17de46401a9df8dd752eb206e471167c4894c9f794de7f861"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogRecipes.cs",
+      "useful_additions": 1,
+      "before_sha256": "f20584afc56594acae8665d38ef05ef022d5dfb5af2e7fabea8ddeb22e09d7f2",
+      "sha256": "a2d9fbcbc0e525343b5a2246e196b36a793cf5bfd316301ba36a180c7f17d13d"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStamp.cs",
+      "useful_additions": 2,
+      "before_sha256": "3dfda2b4af011829a053d6316872a459feaae39a200ce927455afbfd42b864af",
+      "sha256": "c65620788ee95a5ddef7eefa485f26c4777a2c8e4db4cc9cb0e51f5a8768285e"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStates.cs",
+      "useful_additions": 2,
+      "before_sha256": "2cbb7e018a2c817618d86e20224fe89d1fb365338fb77c5f14435a37ef4a686c",
+      "sha256": "7d470ff2346a3745c67d6929910d14f817fb1656a50887c5cf641682063789f7"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyHybridClock.cs",
+      "useful_additions": 1,
+      "before_sha256": "ca487adec572245aae01d072aa6a9afeeab8f4f4c978d1ebac2e516fef631fda",
+      "sha256": "30566892e24f422bce4a55e781aa12da505c5bc9c50446a22099a714ce5e16d3"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/FunctionalGraphSession.cs",
+      "useful_additions": 4,
+      "before_sha256": "0874c13c2775018dc0e642c0975278c07e07b97fe5d083f6683bfcaf2e3d7d8c",
+      "sha256": "6cbf93705942baef7d132ebbe59b02fdbf66b51fa84f3fe490bfbc01d2ef2436"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblyAudit.cs",
+      "useful_additions": 8,
+      "before_sha256": "8ac8a779f240b980b01cdaa6e2d64f4e8964202cff9cdad5e8fecddb24992c53",
+      "sha256": "2d89488575814b8d0ce79cbfd7f9a7b65a3ca1672e6142a74b611ef224381d43"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblySession.cs",
+      "useful_additions": 1,
+      "before_sha256": "32a47dd8aebd6fbd0d92d179ab9139e49bfede0faf3c95857119a6c5507075b0",
+      "sha256": "a9b5f4e09d3c0c0d637aa9e5655ee5ec113c553e69f8b437eebbea8e2d93509a"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PowerStageEnergyLedger.cs",
+      "useful_additions": 9,
+      "before_sha256": "ec06b86c0712b9e58abfeb089a2872c41de191f261bf7ef6171af468919169dc",
+      "sha256": "f4c687c5d71d9a5ebb7c7e6f593b2b74c2a2093e03f2758361ff7d16a4fd7b78"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticConstitutive.cs",
+      "useful_additions": 133,
+      "before_sha256": null,
+      "sha256": "33dc892f01f91596bba54ee1d542bea3293f2163a8b76ba92517c414e0a5822b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticDesign.cs",
+      "useful_additions": 70,
+      "before_sha256": null,
+      "sha256": "74b5b0b3b2817569cb6c995cbfa0acc0d3deaf546284ff8ba5ea88be81c8f0ad"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticRecipes.cs",
+      "useful_additions": 40,
+      "before_sha256": null,
+      "sha256": "e25045ff5128c61bdf99cb1e461fedff33a167f7c6a55d2c1d9c38f6863cb1c7"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticJson.cs",
+      "useful_additions": 35,
+      "before_sha256": null,
+      "sha256": "97f2e680d1355eea90f1f16545620d911799a0ec1477335775e9cfd9cea24ee0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticDesignJson.cs",
+      "useful_additions": 40,
+      "before_sha256": null,
+      "sha256": "5a410d0390f1cc03a8f21319324fbc9b84e17c328184fe30665abe12d0e140ca"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticEdits.cs",
+      "useful_additions": 43,
+      "before_sha256": null,
+      "sha256": "6477d2f59aa2987e443100edfd07d47ba57b68154d637154790c74a688d9b874"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticPackageReview.cs",
+      "useful_additions": 52,
+      "before_sha256": null,
+      "sha256": "315ea1c8c9377078bf5800601ecceff66b7fcba11816dae2921044a422bac1a0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticGeometryReview.cs",
+      "useful_additions": 78,
+      "before_sha256": null,
+      "sha256": "f52af7d597b033e6aec1a4ab7719cbfa9bc0abf6461950743d49ed7180233d17"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticTopologyReview.cs",
+      "useful_additions": 56,
+      "before_sha256": null,
+      "sha256": "d603a0f2a56cdd2f33d2be9027aef27a7eaa0a8e9f73ffbfda582d4f305d5ad6"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticEvidenceReview.cs",
+      "useful_additions": 43,
+      "before_sha256": null,
+      "sha256": "82202c32c8937266d647a2d03e42937eba463efdcfc1ca407d10dcef9b55c296"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticClockReview.cs",
+      "useful_additions": 75,
+      "before_sha256": null,
+      "sha256": "fa0b02b2293cd4d0c5d85256cbecfdd509ff88e0f9cb9b382a74f9a68230a586"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticSourceReview.cs",
+      "useful_additions": 57,
+      "before_sha256": null,
+      "sha256": "3f230cf1ba2f027bc338fc3c25aabb43e8a7ef9897ad29922fc33a6d46bb2e04"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticPortReview.cs",
+      "useful_additions": 49,
+      "before_sha256": null,
+      "sha256": "ad76b49229b966f8ad61f3a18672cae0103645ec3501079c930ed8a5193fc990"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticInterval.cs",
+      "useful_additions": 84,
+      "before_sha256": null,
+      "sha256": "bdb9a2b085d9f09e3351496ab0f891950e5d926357c8d9c81fc0a1faaf244076"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticIndependentReview.cs",
+      "useful_additions": 99,
+      "before_sha256": null,
+      "sha256": "ef9986db241d1ef7fba26e698cd22dc1bbe63af5d8f23461c9ad49474a5a7bc3"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticTrace.cs",
+      "useful_additions": 74,
+      "before_sha256": null,
+      "sha256": "15756adf28ce9831223416f2abaeb36256835e999478db25055edc74e7566d92"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticNetworkReview.cs",
+      "useful_additions": 75,
+      "before_sha256": null,
+      "sha256": "22923539767a2f9b6a1dda52b2f7ad5422554bb20b473b0a70e2d13c57b0e6e2"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticLinearization.cs",
+      "useful_additions": 89,
+      "before_sha256": null,
+      "sha256": "d71cc5648d76af95644fcdf055e6b9f48b55ed870b050025a7912e149363e597"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticSnapshotReview.cs",
+      "useful_additions": 86,
+      "before_sha256": null,
+      "sha256": "1bdb8068fee0168a030286079d730fae06a1766d111e0f26bd266d5f5b8275ce"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticSupportReview.cs",
+      "useful_additions": 63,
+      "before_sha256": null,
+      "sha256": "bf69f89fb3d51c24f441d25ec918027544162dc3d7e72353b7ee25cc89be4d3b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticRefinementReview.cs",
+      "useful_additions": 82,
+      "before_sha256": null,
+      "sha256": "773a5d7b3571ea20f3ba7967c68745f5c01114ac4c50ea5d120c029858a238d7"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticThermalReview.cs",
+      "useful_additions": 58,
+      "before_sha256": null,
+      "sha256": "58635ed8c1dbea7b0942c0d3ef21848728ce18c595b32864867f6f5e2b1f8f4b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticChargeReview.cs",
+      "useful_additions": 58,
+      "before_sha256": null,
+      "sha256": "2c33ace284d61a38c60c2020d2ebf178d26d46e426749e1bee5b526a76ba25ef"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticSpringReview.cs",
+      "useful_additions": 48,
+      "before_sha256": null,
+      "sha256": "14e58a04879e4c68037d427aac6bce6ad0e4b206d3cb15716f772558881b0e0c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticDielectricReview.cs",
+      "useful_additions": 54,
+      "before_sha256": null,
+      "sha256": "a2e491e8b2921e234dd90bcbc18e71733000dfce2dbd5d8bc712a85e9e1a7eb8"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticMechanicalReview.cs",
+      "useful_additions": 61,
+      "before_sha256": null,
+      "sha256": "7b03dc0626cff3b72ac42eaabdce158242ae0044eb68bf7eb5d2d52bcc9855b3"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticDerivativeReview.cs",
+      "useful_additions": 85,
+      "before_sha256": null,
+      "sha256": "2f3ea109867d681e550ecc8444b27a9fe6aa000efa77732394a06a5499f22a40"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticTimeScaleReview.cs",
+      "useful_additions": 46,
+      "before_sha256": null,
+      "sha256": "477afb02194afb5ddf2ad35e5a1209b4184b06b4a79baa890b0f419ab07a424b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticSensitivityReview.cs",
+      "useful_additions": 68,
+      "before_sha256": null,
+      "sha256": "22b145fe0e6f69ff9df2c42fbe2ecaa1bebb30dbd4bee26715da69ca9b8eddc2"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticWindowMetrics.cs",
+      "useful_additions": 61,
+      "before_sha256": null,
+      "sha256": "f235e882f3bee210e688ae742f8e1c99ac1ca9b6d200c40fd6e6e74fa00c2c9c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticBoundaryReview.cs",
+      "useful_additions": 59,
+      "before_sha256": null,
+      "sha256": "eff8f8508cead29179db955f7078109a779a4236e01f57733e5552785127003a"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticWindowDriftReview.cs",
+      "useful_additions": 48,
+      "before_sha256": null,
+      "sha256": "391ffdbec3d950df7e5c92b9f9bf4ad0f7c29ac7bccb1757f80bf6b2952b7eda"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticAssemblyInventory.cs",
+      "useful_additions": 70,
+      "before_sha256": null,
+      "sha256": "5cea924c528ca4ffaa6616de54a110dd025616e805194aa43e3a0630d1e13cb1"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyElectrostaticStamp.cs",
+      "useful_additions": 45,
+      "before_sha256": null,
+      "sha256": "739a76b343695c6438127fcd5264ee0e2096f9ed9b1ed27c6bb54da2ee3ed33c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticReciprocityReview.cs",
+      "useful_additions": 46,
+      "before_sha256": null,
+      "sha256": "21d4294fa53f77a4d1ebd5e34e02c52fb44e71d7e5d155d3517c27463829721f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticStaticReview.cs",
+      "useful_additions": 54,
+      "before_sha256": null,
+      "sha256": "85542d62e632afd4dcc4c8b62f7baf32aff461bd2ee0c5cf2711923257ee51fd"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticFieldReview.cs",
+      "useful_additions": 65,
+      "before_sha256": null,
+      "sha256": "6b8f60a9cb2256a4c4929085c3515f271a666d0c26e84d6130597093a7905c57"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrostaticCapacitanceReview.cs",
+      "useful_additions": 63,
+      "before_sha256": null,
+      "sha256": "18354eff88763f48e622efcfc5119c35976cba61cd673c3724b4ff05cef401fc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogConstruction.cs",
+      "useful_additions": 13,
+      "before_sha256": "2a6d6d498070e3a5494c1ec975b517d4790a40ca6c2f263dd7f4fda637a6cc35",
+      "sha256": "51cebc3b86715827236de386d5a331abce96295e0660fd3bcf5e12566b5c0f45"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogEdits.cs",
+      "useful_additions": 1,
+      "before_sha256": "5f6abc173ae47ec1acd69518e3340395b7845f803950af05c3554bb3ad1d4896",
+      "sha256": "72ace505825bf10c0488fd4ba9c353c9fe6f2af95a351568ed052bc57aff6421"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogGeometry.cs",
+      "useful_additions": 1,
+      "before_sha256": "de04e3710685e7a52429a642d48b156fa1db228d5dc94b87e3decc9dd9c630fb",
+      "sha256": "ff45a3165ded9f6d7a86290e97b02e13298fead162a0174f6ee8560d59a62575"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/IntegratedCircuits/ElectrostaticModel.cs",
+      "useful_additions": 92,
+      "before_sha256": null,
+      "sha256": "8ce12c06878b4e02ccfa9afb5b3ab423aa4d2cddccec0391e6aec9f141d3203c"
+    }
+  ]
+}

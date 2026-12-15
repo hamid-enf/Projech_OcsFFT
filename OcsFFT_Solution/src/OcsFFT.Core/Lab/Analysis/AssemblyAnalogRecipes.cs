@@ -11,6 +11,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(family<=AssemblyAnalogFamily.Igbt) return Transistor(family);
             return family switch {
+                AssemblyAnalogFamily.ElectrostaticTransducer=>ElectrostaticRecipes.Create(ElectrostaticDesign.Educational()),
+                AssemblyAnalogFamily.PiezoelectricTransducer=>PiezoelectricRecipes.Create(PiezoelectricDesign.Educational()),
+                AssemblyAnalogFamily.ElectrochemicalCell=>ElectrochemicalCellRecipes.Create(ElectrochemicalCellDesign.Educational()),
+                AssemblyAnalogFamily.PhotovoltaicJunction=>PhotovoltaicRecipes.Create(PhotovoltaicDesign.Educational()),
+                AssemblyAnalogFamily.AvalancheShuntReference=>ShuntReferenceRecipes.Create(ShuntReferenceDesign.Educational()),
                 AssemblyAnalogFamily.MovingCoilTransducer=>MovingCoilRecipes.Create(MovingCoilDesign.Educational()),
                 AssemblyAnalogFamily.ThermoelectricModule=>ThermoelectricRecipes.Create(ThermoelectricDesign.Educational()),
                 AssemblyAnalogFamily.WeightedResistorDac=>WeightedDacRecipes.Create(WeightedDacDesign.Educational()),

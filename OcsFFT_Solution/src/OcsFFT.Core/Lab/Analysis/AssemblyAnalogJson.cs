@@ -68,6 +68,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
             public string OpticalCoupler { get; set; }
             [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public string Electrostatic { get; set; }
+            public string Piezoelectric { get; set; }
+            public string ElectrochemicalCell { get; set; }
+            public string Photovoltaic { get; set; }
+            public string ShuntReference { get; set; }
             public string MovingCoil { get; set; }
             public string Thermoelectric { get; set; }
             public string WeightedDac { get; set; }
@@ -124,7 +129,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(a==null) throw new ArgumentNullException(nameof(a));
             var p=a.Package;
             var record=new Record {
-                Version=a.MovingCoil!=null?13:a.Thermoelectric!=null?12:a.WeightedDac!=null?11:a.TrackHold!=null?10:a.Multiplexer!=null?9:a.OpticalCoupler!=null?8:a.DifferentialLink!=null?7:a.ChargePump!=null?6:a.Motor!=null?5:a.GeneralIc!=null?4:a.LinearPass!=null?3:a.Instrumentation==null?1:2,Law=Law,Family=a.Family.ToString(),
+                Version=a.Electrostatic!=null?18:a.Piezoelectric!=null?17:a.ElectrochemicalCell!=null?16:a.Photovoltaic!=null?15:a.ShuntReference!=null?14:a.MovingCoil!=null?13:a.Thermoelectric!=null?12:a.WeightedDac!=null?11:a.TrackHold!=null?10:a.Multiplexer!=null?9:a.OpticalCoupler!=null?8:a.DifferentialLink!=null?7:a.ChargePump!=null?6:a.Motor!=null?5:a.GeneralIc!=null?4:a.LinearPass!=null?3:a.Instrumentation==null?1:2,Law=Law,Family=a.Family.ToString(),
                 Package=new PackageRecord {
                     Id=p.Id,Dimensions=new[] {p.Length,p.Width,p.Height},BodyMaterial=p.BodyMaterial,LeadMaterial=p.LeadMaterial,Evidence=Evidence(p.Evidence),
                     Pins=p.Pins.Select(pin=>new PinRecord {Id=pin.Id,Anchor=Point(pin.Anchor),End=Point(pin.End),Radius=pin.Radius}).ToList()
@@ -141,6 +146,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 Instrumentation=a.Instrumentation==null?null:ThreeStageInstrumentationJson.Write(a.Instrumentation),
                 LinearPass=a.LinearPass==null?null:LinearPassJson.Write(a.LinearPass),
                 GeneralIc=a.GeneralIc==null?null:GeneralIcJson.Write(a.GeneralIc),
+                Electrostatic=a.Electrostatic==null?null:ElectrostaticJson.Write(a.Electrostatic),
+                Piezoelectric=a.Piezoelectric==null?null:PiezoelectricJson.Write(a.Piezoelectric),
+                ElectrochemicalCell=a.ElectrochemicalCell==null?null:ElectrochemicalCellJson.Write(a.ElectrochemicalCell),
+                Photovoltaic=a.Photovoltaic==null?null:PhotovoltaicJson.Write(a.Photovoltaic),
+                ShuntReference=a.ShuntReference==null?null:ShuntReferenceJson.Write(a.ShuntReference),
                 MovingCoil=a.MovingCoil==null?null:MovingCoilJson.Write(a.MovingCoil),
                 Thermoelectric=a.Thermoelectric==null?null:ThermoelectricJson.Write(a.Thermoelectric),
                 WeightedDac=a.WeightedDac==null?null:WeightedDacJson.Write(a.WeightedDac),
@@ -193,8 +203,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 using(var parsed=JsonDocument.Parse(text,new JsonDocumentOptions {MaxDepth=20})) Unique(parsed.RootElement);
                 var r=JsonSerializer.Deserialize<Record>(text,Options)??throw new ArgumentException("Missing analog record.");
-                if((r.Version!=1&&r.Version!=2&&r.Version!=3&&r.Version!=4&&r.Version!=5&&r.Version!=6&&r.Version!=7&&r.Version!=8&&r.Version!=9&&r.Version!=10&&r.Version!=11&&r.Version!=12&&r.Version!=13)||r.Law!=Law) throw new ArgumentException("Unknown analog interchange law/version.");
+                if((r.Version!=1&&r.Version!=2&&r.Version!=3&&r.Version!=4&&r.Version!=5&&r.Version!=6&&r.Version!=7&&r.Version!=8&&r.Version!=9&&r.Version!=10&&r.Version!=11&&r.Version!=12&&r.Version!=13&&r.Version!=14&&r.Version!=15&&r.Version!=16&&r.Version!=17&&r.Version!=18)||r.Law!=Law) throw new ArgumentException("Unknown analog interchange law/version.");
                 if(r.Package==null||r.Package.Pins==null||r.Package.Pins.Count>32||r.Package.Pins.Any(p=>p==null)) throw new ArgumentException("Complete bounded physical inventory required.");
+                if((r.Version==18)!=(r.Electrostatic!=null)) throw new ArgumentException("Variable-gap electrostatic transducer requires nested format eighteen.");
+                if((r.Version==17)!=(r.Piezoelectric!=null)) throw new ArgumentException("Reciprocal lossy piezoelectric transducer requires nested format seventeen.");
+                if((r.Version==16)!=(r.ElectrochemicalCell!=null)) throw new ArgumentException("Finite-charge two-polarization cell requires nested format sixteen.");
+                if((r.Version==15)!=(r.Photovoltaic!=null)) throw new ArgumentException("Independent carrier/depletion photovoltaic junction requires nested format fifteen.");
+                if((r.Version==14)!=(r.ShuntReference!=null)) throw new ArgumentException("Independent depletion shunt reference requires nested format fourteen.");
                 if((r.Version==13)!=(r.MovingCoil!=null)) throw new ArgumentException("Independent moving-coil transducer requires nested format thirteen.");
                 if((r.Version==12)!=(r.Thermoelectric!=null)) throw new ArgumentException("Independent reciprocal module requires nested format twelve.");
                 if((r.Version==11)!=(r.WeightedDac!=null)) throw new ArgumentException("Independent five-gate weighted DAC requires nested analog format eleven.");
@@ -216,7 +231,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     contactSwitch:r.ContactSwitch==null?null:SwitchExperimentDocument.FromJson(r.ContactSwitch),
                     transformer:r.Transformer==null?null:TransformerConstructionJson.Read(r.Transformer),
                     potentiometer:r.Potentiometer==null?null:PotentiometerJson.Read(r.Potentiometer),
-                    potentiometerBody:ReadPotBody(r.PotentiometerBody),lamp:ReadLamp(r.Lamp),lampBody:ReadLampBody(r.LampBody),amplifier:ReadAmplifier(r.Amplifier),digitalPot:ReadDigital(r.DigitalPot),instrumentation:r.Instrumentation==null?null:ThreeStageInstrumentationJson.Read(r.Instrumentation),linearPass:r.LinearPass==null?null:LinearPassJson.Read(r.LinearPass),generalIc:r.GeneralIc==null?null:GeneralIcJson.Read(r.GeneralIc),motor:r.Motor==null?null:BrushMotorJson.Read(r.Motor),chargePump:r.ChargePump==null?null:ChargePumpJson.Read(r.ChargePump),differentialLink:r.DifferentialLink==null?null:DifferentialLinkJson.Read(r.DifferentialLink),opticalCoupler:r.OpticalCoupler==null?null:OpticalCouplerJson.Read(r.OpticalCoupler),multiplexer:r.Multiplexer==null?null:MuxJson.Read(r.Multiplexer),trackHold:r.TrackHold==null?null:TrackHoldJson.Read(r.TrackHold),weightedDac:r.WeightedDac==null?null:WeightedDacJson.Read(r.WeightedDac),thermoelectric:r.Thermoelectric==null?null:ThermoelectricJson.Read(r.Thermoelectric),movingCoil:r.MovingCoil==null?null:MovingCoilJson.Read(r.MovingCoil));
+                    potentiometerBody:ReadPotBody(r.PotentiometerBody),lamp:ReadLamp(r.Lamp),lampBody:ReadLampBody(r.LampBody),amplifier:ReadAmplifier(r.Amplifier),digitalPot:ReadDigital(r.DigitalPot),instrumentation:r.Instrumentation==null?null:ThreeStageInstrumentationJson.Read(r.Instrumentation),linearPass:r.LinearPass==null?null:LinearPassJson.Read(r.LinearPass),generalIc:r.GeneralIc==null?null:GeneralIcJson.Read(r.GeneralIc),motor:r.Motor==null?null:BrushMotorJson.Read(r.Motor),chargePump:r.ChargePump==null?null:ChargePumpJson.Read(r.ChargePump),differentialLink:r.DifferentialLink==null?null:DifferentialLinkJson.Read(r.DifferentialLink),opticalCoupler:r.OpticalCoupler==null?null:OpticalCouplerJson.Read(r.OpticalCoupler),multiplexer:r.Multiplexer==null?null:MuxJson.Read(r.Multiplexer),trackHold:r.TrackHold==null?null:TrackHoldJson.Read(r.TrackHold),weightedDac:r.WeightedDac==null?null:WeightedDacJson.Read(r.WeightedDac),thermoelectric:r.Thermoelectric==null?null:ThermoelectricJson.Read(r.Thermoelectric),movingCoil:r.MovingCoil==null?null:MovingCoilJson.Read(r.MovingCoil),shuntReference:r.ShuntReference==null?null:ShuntReferenceJson.Read(r.ShuntReference),photovoltaic:r.Photovoltaic==null?null:PhotovoltaicJson.Read(r.Photovoltaic),electrochemicalCell:r.ElectrochemicalCell==null?null:ElectrochemicalCellJson.Read(r.ElectrochemicalCell),piezoelectric:r.Piezoelectric==null?null:PiezoelectricJson.Read(r.Piezoelectric),electrostatic:r.Electrostatic==null?null:ElectrostaticJson.Read(r.Electrostatic));
             }
             catch(JsonException ex) { throw new ArgumentException("Malformed or incomplete analog interchange JSON.",ex); }
         }

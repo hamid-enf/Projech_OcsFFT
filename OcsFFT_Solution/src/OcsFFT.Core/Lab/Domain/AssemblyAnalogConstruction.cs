@@ -30,7 +30,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         TrackAndHold,
         WeightedResistorDac,
         ThermoelectricModule,
-        MovingCoilTransducer
+        MovingCoilTransducer,
+        AvalancheShuntReference,
+        PhotovoltaicJunction,
+        ElectrochemicalCell,
+        PiezoelectricTransducer,
+        ElectrostaticTransducer
     }
     public sealed class AssemblyAnalogPin
     {
@@ -115,6 +120,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IncandescentLampModel Lamp { get; }
         public LampPackage LampBody { get; }
         public OperationalAmplifierModel Amplifier { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrostaticModel Electrostatic { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.PiezoelectricModel Piezoelectric { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrochemicalCellModel ElectrochemicalCell { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.PhotovoltaicModel Photovoltaic { get; }
+        public Enf.OcsFFT.Core.Lab.IntegratedCircuits.ShuntReferenceModel ShuntReference { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.MovingCoilModel MovingCoil { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.ThermoelectricModel Thermoelectric { get; }
         public Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel WeightedDac { get; }
@@ -127,11 +137,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public AssemblyAnalogEnvelope Package { get; }
         public AssemblyAnalogConstruction(AssemblyAnalogFamily family,AssemblyAnalogEnvelope package,DeviceExperiment semiconductor=null,
             SwitchExperimentDocument contactSwitch=null,TransformerConstruction transformer=null,PotentiometerModel potentiometer=null,
-            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null,BrushMotorConstruction motor=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel chargePump=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel differentialLink=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel opticalCoupler=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel multiplexer=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel trackHold=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel weightedDac=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ThermoelectricModel thermoelectric=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.MovingCoilModel movingCoil=null)
+            PotentiometerPackage potentiometerBody=null,IncandescentLampModel lamp=null,LampPackage lampBody=null,OperationalAmplifierModel amplifier=null,DigitalPotentiometerSpecification digitalPot=null,ThreeStageInstrumentationModel instrumentation=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.LinearPassIcModel linearPass=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.GeneralIcModel generalIc=null,BrushMotorConstruction motor=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ChargePumpModel chargePump=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.DifferentialLinkModel differentialLink=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.OpticalCouplerModel opticalCoupler=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.AnalogMultiplexerModel multiplexer=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel trackHold=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.WeightedDacModel weightedDac=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ThermoelectricModel thermoelectric=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.MovingCoilModel movingCoil=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ShuntReferenceModel shuntReference=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.PhotovoltaicModel photovoltaic=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrochemicalCellModel electrochemicalCell=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.PiezoelectricModel piezoelectric=null,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrostaticModel electrostatic=null)
         {
             if(!Enum.IsDefined(family)) throw new ArgumentException("Unknown analog assembly family.");
-            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0)+(motor!=null?1:0)+(chargePump!=null?1:0)+(differentialLink!=null?1:0)+(opticalCoupler!=null?1:0)+(multiplexer!=null?1:0)+(trackHold!=null?1:0)+(weightedDac!=null?1:0)+(thermoelectric!=null?1:0)+(movingCoil!=null?1:0);
+            int count=(semiconductor!=null?1:0)+(contactSwitch!=null?1:0)+(transformer!=null?1:0)+(potentiometer!=null?1:0)+(lamp!=null?1:0)+(amplifier!=null?1:0)+(digitalPot!=null?1:0)+(instrumentation!=null?1:0)+(linearPass!=null?1:0)+(generalIc!=null?1:0)+(motor!=null?1:0)+(chargePump!=null?1:0)+(differentialLink!=null?1:0)+(opticalCoupler!=null?1:0)+(multiplexer!=null?1:0)+(trackHold!=null?1:0)+(weightedDac!=null?1:0)+(thermoelectric!=null?1:0)+(movingCoil!=null?1:0)+(shuntReference!=null?1:0)+(photovoltaic!=null?1:0)+(electrochemicalCell!=null?1:0)+(piezoelectric!=null?1:0)+(electrostatic!=null?1:0);
             if(count!=1) throw new ArgumentException("Exactly one retained analog constitutive construction required.");
+            Electrostatic=electrostatic;
+            Piezoelectric=piezoelectric;
+            ElectrochemicalCell=electrochemicalCell;
+            Photovoltaic=photovoltaic;
+            ShuntReference=shuntReference;
             MovingCoil=movingCoil;
             Thermoelectric=thermoelectric;
             WeightedDac=weightedDac;
@@ -155,6 +170,34 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Lamp=lamp;
             LampBody=lampBody;
             Amplifier=amplifier;
+            if(electrostatic!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.ElectrostaticTransducer);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrostaticModel.Pins);
+                double plateThickness=Math.Min(package.Height*.06,electrostatic.V("restGap")*.12);
+                if(package.Height<electrostatic.V("restGap")+2*electrostatic.V("maximumPosition")+2*plateThickness)
+                    throw new ArgumentException("Independent electrostatic frame height must accommodate the actual rest gap, supported travel and explanatory plate thickness; electrical capacitance is not derived from this envelope.");
+            }
+            if(piezoelectric!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.PiezoelectricTransducer);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.PiezoelectricModel.Pins);
+            }
+            if(electrochemicalCell!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.ElectrochemicalCell);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrochemicalCellModel.Pins);
+            }
+            if(photovoltaic!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.PhotovoltaicJunction);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.PhotovoltaicModel.Pins);
+            }
+            if(shuntReference!=null)
+            {
+                RequireFamily(AssemblyAnalogFamily.AvalancheShuntReference);
+                package.RequirePins(Enf.OcsFFT.Core.Lab.IntegratedCircuits.ShuntReferenceModel.Pins);
+            }
             if(movingCoil!=null)
             {
                 RequireFamily(AssemblyAnalogFamily.MovingCoilTransducer);
@@ -363,6 +406,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static AssemblyAnalogConstruction Educational(AssemblyAnalogFamily family)
         {
+            if(family==AssemblyAnalogFamily.ElectrostaticTransducer) return Enf.OcsFFT.Core.Lab.Analysis.ElectrostaticRecipes.Construction();
+            if(family==AssemblyAnalogFamily.PiezoelectricTransducer) return Enf.OcsFFT.Core.Lab.Analysis.PiezoelectricRecipes.Construction();
+            if(family==AssemblyAnalogFamily.ElectrochemicalCell) return Enf.OcsFFT.Core.Lab.Analysis.ElectrochemicalCellRecipes.Construction();
+            if(family==AssemblyAnalogFamily.PhotovoltaicJunction) return Enf.OcsFFT.Core.Lab.Analysis.PhotovoltaicRecipes.Construction();
+            if(family==AssemblyAnalogFamily.AvalancheShuntReference) return Enf.OcsFFT.Core.Lab.Analysis.ShuntReferenceRecipes.Construction();
             if(family==AssemblyAnalogFamily.MovingCoilTransducer) return Enf.OcsFFT.Core.Lab.Analysis.MovingCoilRecipes.Construction();
             if(family==AssemblyAnalogFamily.ThermoelectricModule) return Enf.OcsFFT.Core.Lab.Analysis.ThermoelectricRecipes.Construction();
             if(family==AssemblyAnalogFamily.WeightedResistorDac) return Enf.OcsFFT.Core.Lab.Analysis.WeightedDacRecipes.Construction();

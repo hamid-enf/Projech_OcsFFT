@@ -43,6 +43,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             foreach(var part in layout.Document.Components)
             {
                 if(part.Analog?.TrackHold!=null) step=Math.Min(step,part.Analog.TrackHold.V("maximumStep"));
+                if(part.Analog?.Electrostatic!=null) step=Math.Min(step,part.Analog.Electrostatic.V("maximumStep"));
+                if(part.Analog?.Piezoelectric!=null) step=Math.Min(step,part.Analog.Piezoelectric.V("maximumStep"));
+                if(part.Analog?.ElectrochemicalCell!=null) step=Math.Min(step,part.Analog.ElectrochemicalCell.V("maximumStep"));
+                if(part.Analog?.Photovoltaic!=null) step=Math.Min(step,part.Analog.Photovoltaic.V("maximumStep"));
+                if(part.Analog?.ShuntReference!=null) step=Math.Min(step,part.Analog.ShuntReference.V("maximumStep"));
                 if(part.Analog?.MovingCoil!=null) step=Math.Min(step,part.Analog.MovingCoil.V("maximumStep"));
                 if(part.Analog?.Thermoelectric!=null) step=Math.Min(step,part.Analog.Thermoelectric.V("maximumStep"));
                 if(part.Analog?.WeightedDac!=null) step=Math.Min(step,part.Analog.WeightedDac.V("maximumStep"));

@@ -92,6 +92,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     int winding=int.Parse(pin.Id.Substring(1,1),System.Globalization.CultureInfo.InvariantCulture)-1;
                     meaning="Winding "+(winding+1)+(pin.Id.EndsWith("D",StringComparison.Ordinal)?" declared dot endpoint":" declared end endpoint")+"; dot sign "+a.Transformer.Dot(winding);
                 }
+                if(a.Electrostatic!=null) meaning="Independent fixed electrostatic terminal "+pin.Id+"; moving electrode uses a compliant internal strap and never rewires package leads. Either voltage polarity produces attraction; positive displacement closes the actual modeled gap.";
+                if(a.Piezoelectric!=null) meaning="Independent fixed piezoelectric terminal "+pin.Id+"; blade deformation never rewires the fixed clamp leads. Positive P-to-N voltage drives positive coordinate by declared reciprocal coupling.";
+                if(a.ElectrochemicalCell!=null) meaning="Independent finite-charge cell "+pin.Id+"; P positive terminal, N negative terminal. Physical tabs do not imply chemistry, capacity, current rating or a BMS.";
+                if(a.Photovoltaic!=null) meaning="Independent illuminated junction "+pin.Id+"; P cathode, N anode. Light is a prescribed optical boundary, not an electrical terminal or an ideal voltage source.";
+                if(a.ShuntReference!=null) meaning="Independent avalanche shunt "+pin.Id+"; P is cathode, N anode, not commercial pin numbering or a forced nominal reference voltage";
                 if(a.MovingCoil!=null) meaning="Independent fixed moving-coil electrical terminal "+pin.Id+"; diaphragm motion never rewires the electrical pin or changes package pose";
                 if(a.Thermoelectric!=null) meaning="Independent reciprocal module electrical "+pin.Id+"; ceramic faces are thermal states, not extra electrical pins or manufacturer numbered leads";
                 if(a.WeightedDac!=null) meaning="Independent nine-pin weighted resistor DAC "+pin.Id+"; actual reference and output energy paths, not an ideal code-voltage source or manufacturer numbered pin";

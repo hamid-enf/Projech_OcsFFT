@@ -58,6 +58,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var d=a.Semiconductor;
                 replacement=AssemblyAnalogConstruction.FromDevice(new Semiconductors.DeviceExperiment(d.Model.With(key,value,source),d.Package,d.Fixture));
             }
+            else if(a.Electrostatic!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,electrostatic:a.Electrostatic.With(key,value,source));
+            else if(a.Piezoelectric!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,piezoelectric:a.Piezoelectric.With(key,value,source));
+            else if(a.ElectrochemicalCell!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,electrochemicalCell:a.ElectrochemicalCell.With(key,value,source));
+            else if(a.Photovoltaic!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,photovoltaic:a.Photovoltaic.With(key,value,source));
+            else if(a.ShuntReference!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,shuntReference:a.ShuntReference.With(key,value,source));
             else if(a.MovingCoil!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,movingCoil:a.MovingCoil.With(key,value,source));
             else if(a.Thermoelectric!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,thermoelectric:a.Thermoelectric.With(key,value,source));
             else if(a.WeightedDac!=null) replacement=new AssemblyAnalogConstruction(a.Family,a.Package,weightedDac:a.WeightedDac.With(key,value,source));

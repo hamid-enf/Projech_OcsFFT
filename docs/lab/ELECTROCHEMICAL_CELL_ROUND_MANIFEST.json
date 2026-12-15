@@ -1,0 +1,355 @@
+{
+  "baseline": "working-source snapshot captured before electrochemical-cell round; photovoltaic/shunt/moving-coil work already present",
+  "method": "per-file normalized-whitespace occurrence multiset subtraction; omit blank/comment/preprocessor/brace-only; production C# only",
+  "useful_additions": 3000,
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "baseline_sha256": "e91bf37a6b8dacf0baf9640fbdc05079a50aba39f7badef4958587edb9bede0a",
+      "final_sha256": "95d9812f02a321f6c8aaad5309f37d103e4c67f9a8eeb5be7c437433e6ac4220",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/ElectrochemicalCellVisual.cs",
+      "baseline_sha256": null,
+      "final_sha256": "79cf2f4592f6b7fc3503702a92023787c724a5a339cff3db5148c4b38c34f44a",
+      "useful_additions": 56
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "baseline_sha256": "623c3f5ca67010adb66f877b22de203df449587f031fc0b73022d8ca1a6cae88",
+      "final_sha256": "bacc6f1edd0ece7642da0007f487f16db2cb598e35a71d9773e057546338e8b5",
+      "useful_additions": 14
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellDesignerWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e6b5aa7b93bc98a509cc405dbe7119a791dd93a2babb8b38c4a29c6a60f4cae8",
+      "useful_additions": 160
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellEditorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "303302b0ea87fe4a0e1c0f07af93beddffaa0e59cdf7427c41cc35c8501e47ec",
+      "useful_additions": 151
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellTracePlot.cs",
+      "baseline_sha256": null,
+      "final_sha256": "00bee3a98a25988aeded041046990fe6d749655c729feb38832b277cd6f8b74f",
+      "useful_additions": 47
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellInspectorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "35a98a1291c8c7717c5a8362e98498ebcf2ba8d1eb7eaa1aaa6c6e4cae63126c",
+      "useful_additions": 175
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogEvidence.cs",
+      "baseline_sha256": "b93c2a0d2c00bf125ea37176b264436bf1a9c3278f3855e4aa2d4ec8ea255a4c",
+      "final_sha256": "3528c428edb47d4f4d8ed9104cf9f3e454652d91045cab1601018d2e511a9960",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogJson.cs",
+      "baseline_sha256": "f58a7d72ceaa4ecf1e16629b134123add8f6b74d516d7f3a405b816089ce7bd2",
+      "final_sha256": "72a3e5476b7f60b9139a0522b0d45917f367fcae2ba75c5aebf3a0860418509a",
+      "useful_additions": 6
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogOperatingReview.cs",
+      "baseline_sha256": "3355dfc92a150ddd33710e91ecd4c87484f69917f26a3f684e26ebf6bf1f75a2",
+      "final_sha256": "fba88e7bd0c94beb33c98561ca14e2ceeef302609fcc485c1efa1d618fe4842d",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogRecipes.cs",
+      "baseline_sha256": "3c6a307b079ac626f348f54d0b504d621f092e77ed10d9649b13bf6c54f321ff",
+      "final_sha256": "ecf1f814e03b20d924e96c0d645555b4d5d88cdd8c46320a54b64d2c77454ca1",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStamp.cs",
+      "baseline_sha256": "ddb5b86b9256fdb8e560a01945b3ff390c97d4a1f82e9f4f914120a3b6e59c23",
+      "final_sha256": "ceede0ddc8bea6884e421d5ecbabf18584e8146804bd9a68488a679cae721092",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStates.cs",
+      "baseline_sha256": "aa0dc41f74cc97538278e401b6dfe980f87800a16a23a536212b0c1c1d08cf81",
+      "final_sha256": "8f2591ee3624074907aac8ad805945f181e3bcf2feead46df3ed233709b3fa40",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyHybridClock.cs",
+      "baseline_sha256": "9d14b8aea57b4b42c531ca044a32d4a95dc60048e3d73247a7ba97536f184879",
+      "final_sha256": "3421363cf1a238897f2f933bd6b01450357b6c0103b2f1733d9f8d3a30e517b7",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/FunctionalGraphSession.cs",
+      "baseline_sha256": "83e61107a22135ed485d92ee4664f0e0500595f6fb6340a94b300569120d6844",
+      "final_sha256": "cd1724876dcdb41036ed8fb119b87761d1ea824c6c889d121fa65ac6b45e0f11",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblyAudit.cs",
+      "baseline_sha256": "72d9968ab79dc91f1544871b4b80db4d636dfc06b23bc48493f94822e901a6b9",
+      "final_sha256": "c85fa21346e66fd0257642870e650f3c77745727c05c2959173d5112f17062cf",
+      "useful_additions": 8
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblySession.cs",
+      "baseline_sha256": "45cc99f9aaca1f588229ca4920f8426e9edd9893ca90d25c54f9ce7419cd154d",
+      "final_sha256": "1b1502db4b07b6130dca64672430b5888262af66f50d59ad3bf5de106e533f1d",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PowerStageEnergyLedger.cs",
+      "baseline_sha256": "822f30dedacf8409dea40729f4e29117439849e267ee2cd52000b48f8adc0451",
+      "final_sha256": "8fb0bc8c2a3a8a940091fe0131017057450edaa79526c589267d71f008434b73",
+      "useful_additions": 16
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellConstitutive.cs",
+      "baseline_sha256": null,
+      "final_sha256": "7e8e8d396e1d52c648a4fac6cdb22ef3a3926637e1a4673865d1f02c5340a84e",
+      "useful_additions": 117
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyElectrochemicalCellStamp.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c07413631674fee10e3a5713558697f954a64b27d218d91dee66a8a66533e066",
+      "useful_additions": 40
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellDesign.cs",
+      "baseline_sha256": null,
+      "final_sha256": "f1fc8acfbd1f471b7bad36d1c4e444c862df116b26cd6a029852adccf78f56da",
+      "useful_additions": 68
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellRecipes.cs",
+      "baseline_sha256": null,
+      "final_sha256": "5c6dbbdfe0b9d2f331636373940de055800e5aa718c889a1468bc53cd41fe42e",
+      "useful_additions": 35
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "9079c18026c985a256ac00b199cadedfd7b469e914755fa2351c810683887e82",
+      "useful_additions": 35
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellDesignJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "9ff91365c5ffa4f5b60d18bf4720ea83b6b2ee61ba4e9f0485d37cc19c78e84a",
+      "useful_additions": 40
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellEdits.cs",
+      "baseline_sha256": null,
+      "final_sha256": "059f7063cf63c45cb2bea8d57e53cc12547de38237fa35e13d6cd00f245016fb",
+      "useful_additions": 31
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellPackageReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1b433aecf45a3a0ddf37554c7b2c63ec039ea4891b4ea2662cd3c55f1617169e",
+      "useful_additions": 52
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellGeometryReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "29c99a927ca585e469ab369610083262a3f7129024c850fd5fcfe7620cd2c3c5",
+      "useful_additions": 78
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellTopologyReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1881a2dc233fac02a295379cd6389e2a53bdd640da7ac852400ef3d0abde4bc2",
+      "useful_additions": 56
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellEvidenceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "8db72dffbee343800c7fffb778539ef0f505e4e2d7b2b60a6c5d0e0ef1ae1b38",
+      "useful_additions": 43
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellClockReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "69aec833a5d7b454ec24dd21b9fd223c4c214c0bb1f472974bac03ffaf747fad",
+      "useful_additions": 75
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellSourceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "a3cb9da80bcf37d5d041d3945fa13df86d88bcd04493547fdb1af2dadedac181",
+      "useful_additions": 57
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellPortReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "32937e3c25869f910d6a4c741dbe1b9aee65c9490c53a054f3f2bca5a7763242",
+      "useful_additions": 49
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellInterval.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e62e647bc9ba2532d2dd800b56418b7032da36f55ebe8b0a8c074040986e168c",
+      "useful_additions": 82
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellIndependentReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "6a2b06c28daa2e25cefd1530ff89f46c87683df1c0b2ecebbbc3e9c7aef419f8",
+      "useful_additions": 77
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellTrace.cs",
+      "baseline_sha256": null,
+      "final_sha256": "758add63064656986f46b57e1f96b9211c45ade10b4d81a2c29597db4ca56b10",
+      "useful_additions": 74
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellNetworkReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "af6b7d47735ef0db0a887c103368cce183edbac9d997b01fc7025d053ea23dcf",
+      "useful_additions": 70
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellSupportReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d397594748cc87dcbbf43a6b7ea27679ce31749459187c49331c965ef41e484c",
+      "useful_additions": 60
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellSnapshotReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "f485aa7bfc58d7de75bfacf1ac451c2424030062530bb72213a893379bb4f166",
+      "useful_additions": 87
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellLinearization.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1c5a00e42401b06f5091db9410765712b32c76788d9936b7e83a0332d50a38f2",
+      "useful_additions": 80
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellChemicalReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "a66517437176676417c7088676ae8e1cdb292b65188e4858898b82aed22dd5e7",
+      "useful_additions": 72
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellCoulombReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "ca24f163380244d46ba33dba227e96fe439ed371eb40ef2690ff6d2f46decb6b",
+      "useful_additions": 64
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellThermalReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "01714f11693da5852d101f122fd8954b5789b47bce425e8e52f77c46aedabec5",
+      "useful_additions": 60
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellRelaxationReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "7476b1cacbe8ad4d5b195127d834b20421c6c62abe7425e48f0d380373be9c22",
+      "useful_additions": 54
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellProjectionReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "45011e87e2fed5b17e3613511bcebe67e78f1d1b5292e538d5bca895a4eb33e8",
+      "useful_additions": 49
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellRefinementReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "08a0161430e83801cbdd198308730cf5045c20c1291809e4c086870326b64ad4",
+      "useful_additions": 82
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellPair.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e2fb8c0f2c7fd1992d7f6654ac2cae82c4d91d3691b9d4f1ff282ef586abedf9",
+      "useful_additions": 45
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellDerivativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1db8a9d889e43a1f593c47681c812ef85fa55849eb0c1169356d3af58003b2ee",
+      "useful_additions": 61
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellCumulativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "926450e6519d9acfeaa64761c66ce24082c0479c6e6e4624e32e00ab21827e11",
+      "useful_additions": 69
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellLoadLineReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2418cb9318b92fbe25f889cd1a1a0da732e801006651caf421430fc02e8dad65",
+      "useful_additions": 56
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellWindowMetrics.cs",
+      "baseline_sha256": null,
+      "final_sha256": "f23746371772e98d16cbe3d2663d7f0f2418a869c8a7953035151a90da7a39b8",
+      "useful_additions": 72
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellTimeScaleReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "5b07f29d6be26ccf644531bc43874a7089c76b4b2d6eb83a8857d170c19b92f2",
+      "useful_additions": 48
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellSensitivityReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "18643b38f41546620b98c1bde794610396f26e4f6c49d88628988d1d8b54ff4d",
+      "useful_additions": 68
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellPackReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2b140bb93a40b6b2ae0a6810068b001ceb868c9aa4f119bc473cad6024fc1ea2",
+      "useful_additions": 78
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrochemicalCellWindowDriftReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "ec84c72c04e1d29a44a45db4171befd76eace6686a01f0cfecd4433c6ba31250",
+      "useful_additions": 65
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogConstruction.cs",
+      "baseline_sha256": "f2a0cf2236cd2a8072221a147911e7a2d3eb29175bcce7332caa5e2e28217582",
+      "final_sha256": "ac8a111d9fc56eb5ac2b1cd72714ebc712869d6ade18db4ef59d8b6686a6d105",
+      "useful_additions": 10
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogEdits.cs",
+      "baseline_sha256": "95edee8b5ab76e06d4dae4301f3fe1e69931ec1cf2caea08dc0cd1c7233b5a8b",
+      "final_sha256": "8f25b9b735bde39765e0be034a6699b224c8628ca69ab954e1fb78723927d2f5",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogGeometry.cs",
+      "baseline_sha256": "bcc3d96044949bb56904fcba06c525247ca503806923c8ddd11dc6098b29322c",
+      "final_sha256": "98cff1a6081f1ca2b3b694f2113c01fb041e5715ae4195f0a0fba9604c0466ef",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/IntegratedCircuits/ElectrochemicalCellModel.cs",
+      "baseline_sha256": null,
+      "final_sha256": "45c950735e84581e0d372e410b0594c343d8d1d9ec900f8b1e96c347aa635f7f",
+      "useful_additions": 87
+    }
+  ]
+}

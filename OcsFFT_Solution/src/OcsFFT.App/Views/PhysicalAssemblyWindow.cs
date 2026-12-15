@@ -66,6 +66,33 @@ namespace Enf.OcsFFT.App.Views
             _choices.Add(new AssemblyRecipeChoice("Thermal generator physically powering actual brush motor",ThermoelectricBridge.GeneratorMotor));
             _choices.Add(new AssemblyRecipeChoice("Two-face passive relaxation / exact-law comparison fixture",ThermoelectricPassiveRelaxation.EducationalGraph));
             _choices.Add(new AssemblyRecipeChoice("Finite amplifier physically loaded by moving-coil speaker",MovingCoilAudioChain.Educational));
+            _choices.Add(new AssemblyRecipeChoice("Two unequal cells · actual series pack and passive bleeds",()=>ElectrochemicalCellPair.Educational(ElectrochemicalCellPairTopology.Series)));
+            _choices.Add(new AssemblyRecipeChoice("Two unequal cells · actual parallel finite-bus equalization",()=>ElectrochemicalCellPair.Educational(ElectrochemicalCellPairTopology.ParallelFiniteBus)));
+            foreach(var experiment in Enum.GetValues<ElectrostaticExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Reciprocal electrostatic actuator/sensor · "+experiment,()=>ElectrostaticRecipes.Create(ElectrostaticDesign.Educational(captured))));
+            }
+            foreach(var experiment in Enum.GetValues<PiezoelectricExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Reciprocal piezoelectric actuator/sensor · "+experiment,()=>PiezoelectricRecipes.Create(PiezoelectricDesign.Educational(captured))));
+            }
+            foreach(var experiment in Enum.GetValues<ElectrochemicalCellExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent finite-charge electrochemical cell · "+experiment,()=>ElectrochemicalCellRecipes.Create(ElectrochemicalCellDesign.Educational(captured))));
+            }
+            foreach(var experiment in Enum.GetValues<PhotovoltaicExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent finite-carrier photovoltaic · "+experiment,()=>PhotovoltaicRecipes.Create(PhotovoltaicDesign.Educational(captured))));
+            }
+            foreach(var experiment in Enum.GetValues<ShuntReferenceExperiment>())
+            {
+                var captured=experiment;
+                _choices.Add(new AssemblyRecipeChoice("Independent avalanche shunt reference · "+experiment,()=>ShuntReferenceRecipes.Create(ShuntReferenceDesign.Educational(captured))));
+            }
             foreach(var experiment in Enum.GetValues<MovingCoilExperiment>())
             {
                 var captured=experiment;
@@ -244,6 +271,61 @@ namespace Enf.OcsFFT.App.Views
                 var editor=new MovingCoilEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
                 if(editor.ShowDialog()==true) Install(editor.Result);
             });
+            Button(actions,"Design finite-charge battery / polarization…",()=>
+            {
+                var editor=new ElectrochemicalCellDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual cell / independent case…",()=>
+            {
+                var editor=new ElectrochemicalCellEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual charge / chemical work / heat…",()=>new ElectrochemicalCellInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design reciprocal electrostatic actuator/sensor…",()=>
+            {
+                var editor=new ElectrostaticDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual independent electrostatic…",()=>
+            {
+                var editor=new ElectrostaticEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual piezo charge / motion / thermal work…",()=>new ElectrostaticInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design reciprocal piezoelectric actuator/sensor…",()=>
+            {
+                var editor=new PiezoelectricDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual independent piezoelectric…",()=>
+            {
+                var editor=new PiezoelectricEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual piezo charge / motion / thermal work…",()=>new PiezoelectricInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design optical photovoltaic / photodiode…",()=>
+            {
+                var editor=new PhotovoltaicDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual photovoltaic / optical program…",()=>
+            {
+                var editor=new PhotovoltaicEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual photon / carrier / power balance…",()=>new PhotovoltaicInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
+            Button(actions,"Design avalanche shunt reference…",()=>
+            {
+                var editor=new ShuntReferenceDesignerWindow {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Edit actual avalanche shunt reference…",()=>
+            {
+                var editor=new ShuntReferenceEditorWindow(RequireDocument(),RequireComponent().Id) {Owner=this};
+                if(editor.ShowDialog()==true) Install(editor.Result);
+            });
+            Button(actions,"Inspect actual reference charge / thermal energy…",()=>new ShuntReferenceInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Inspect actual speaker motion / acoustic energy…",()=>new MovingCoilInspectorWindow(RequireRun(),_dielectricRefinementPrior) {Owner=this}.ShowDialog());
             Button(actions,"Design reciprocal two-face thermoelectric…",()=>
             {

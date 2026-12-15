@@ -1,0 +1,337 @@
+{
+  "baseline": "working-source snapshot captured before photovoltaic round; all previous shunt/moving-coil work already present",
+  "count_method": "per-file normalized-whitespace occurrence multiset subtraction; exclude blank/comment/preprocessor/brace-only; production C# only",
+  "useful_additions": 3000,
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "baseline_sha256": "2b080d538eb5a6e82429135165c0cb03b8e234cf38e394e962e75051cc106c82",
+      "final_sha256": "e91bf37a6b8dacf0baf9640fbdc05079a50aba39f7badef4958587edb9bede0a",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/PhotovoltaicVisual.cs",
+      "baseline_sha256": null,
+      "final_sha256": "5858bf712b178b35ab3ffc9134cf09a00004a7a35d1599517efe1a24309908e4",
+      "useful_additions": 53
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "baseline_sha256": "e19340a54bdf7a7c892e8b6c21a447433ae6a8f1fbc42648d07b24424135311d",
+      "final_sha256": "623c3f5ca67010adb66f877b22de203df449587f031fc0b73022d8ca1a6cae88",
+      "useful_additions": 12
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicDesignerWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d6c14cb5e33b3b3ed7a1c4a96ef697ed7b77eae4d9685b2cb1222099353eadb0",
+      "useful_additions": 160
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicEditorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d48030aa114f9d5d3d6df5c298bd9741a9c496701e997e658177e3df6db27caf",
+      "useful_additions": 167
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicTracePlot.cs",
+      "baseline_sha256": null,
+      "final_sha256": "b4760ea51e661b59aadccc359c7550560ebf8ac5c620f7ed4cda3a5aa086ca13",
+      "useful_additions": 47
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicInspectorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "72e42a1a22b753634700255fdf2d12cfabd26c8dfb84a80c12c323d19d4e66b5",
+      "useful_additions": 177
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogEvidence.cs",
+      "baseline_sha256": "e93c732e0f23cd34a2b1244d25f4ae56b486fa984f7d8a237455c9d8cf77bf17",
+      "final_sha256": "b93c2a0d2c00bf125ea37176b264436bf1a9c3278f3855e4aa2d4ec8ea255a4c",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogJson.cs",
+      "baseline_sha256": "090c1b816d0da872721e2b694e3aa05ef4843e0722463cec831ed6a8415e7fca",
+      "final_sha256": "f58a7d72ceaa4ecf1e16629b134123add8f6b74d516d7f3a405b816089ce7bd2",
+      "useful_additions": 6
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogOperatingReview.cs",
+      "baseline_sha256": "feaa73630806196dea5d0cf8cbe1befe6ec9e7c537c557eec4efa1f462cb3b66",
+      "final_sha256": "3355dfc92a150ddd33710e91ecd4c87484f69917f26a3f684e26ebf6bf1f75a2",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogRecipes.cs",
+      "baseline_sha256": "a34d0bdc76b95f69b346454315d659b0c520bdeb81095aee0b2beeb082d0653a",
+      "final_sha256": "3c6a307b079ac626f348f54d0b504d621f092e77ed10d9649b13bf6c54f321ff",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStamp.cs",
+      "baseline_sha256": "46d4fa4eb4a13e50fc3c2593584fe93140be6dca666e7a7eebf63d5344e889ac",
+      "final_sha256": "ddb5b86b9256fdb8e560a01945b3ff390c97d4a1f82e9f4f914120a3b6e59c23",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStates.cs",
+      "baseline_sha256": "a4bf4f920d8e2a1e0b1b16f1ba15b888c5432dc7704580ddf2b56df67a23f911",
+      "final_sha256": "aa0dc41f74cc97538278e401b6dfe980f87800a16a23a536212b0c1c1d08cf81",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyHybridClock.cs",
+      "baseline_sha256": "6d63ebbe25ba3fd6f6f3741060c532d65385f338e046a3ecb03d8f111945bd8e",
+      "final_sha256": "9d14b8aea57b4b42c531ca044a32d4a95dc60048e3d73247a7ba97536f184879",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/FunctionalGraphSession.cs",
+      "baseline_sha256": "6d0d4b26c90807a156ea167d27481f6b66f34b87c83b760aec3823f41a0ec107",
+      "final_sha256": "83e61107a22135ed485d92ee4664f0e0500595f6fb6340a94b300569120d6844",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblyAudit.cs",
+      "baseline_sha256": "2b40fa60719391e80caa03dcb2a0406384c825e10be4b4ae7cfb7e979b47650b",
+      "final_sha256": "72d9968ab79dc91f1544871b4b80db4d636dfc06b23bc48493f94822e901a6b9",
+      "useful_additions": 7
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblySession.cs",
+      "baseline_sha256": "cfc9b6a2bc2e375e932879179dfea90d055f9a695ae48f6464f79134e8a003fe",
+      "final_sha256": "45cc99f9aaca1f588229ca4920f8426e9edd9893ca90d25c54f9ce7419cd154d",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PowerStageEnergyLedger.cs",
+      "baseline_sha256": "73c4d595eab31fbf380fab56cfef6ac0a97a8fb0c62b3c674ee7f3d3cbd0bd27",
+      "final_sha256": "822f30dedacf8409dea40729f4e29117439849e267ee2cd52000b48f8adc0451",
+      "useful_additions": 24
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicConstitutive.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2a1b8ef576a643591a20a3ff8e2b433818625994c30d8e976008e922b02b2b0f",
+      "useful_additions": 145
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyPhotovoltaicStamp.cs",
+      "baseline_sha256": null,
+      "final_sha256": "3352ad6e92ecaf7cd28c1e9b24cde6e6bc60eea799001c5ac3993fdff23ab5a4",
+      "useful_additions": 40
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "da3f466ed2b2b888c0d52d4a3247a7e7808cab51a21e8b4da2afd91d30b04ea9",
+      "useful_additions": 35
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicDesignJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "34009aa51177691fed833aca29b7c4820ebda398c341fae8fb126bad34e17f61",
+      "useful_additions": 40
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicEdits.cs",
+      "baseline_sha256": null,
+      "final_sha256": "a2225091ae73959be495f81b036db8c1b9e17df2fff1ecfdff253c98cc113d18",
+      "useful_additions": 43
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicPackageReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "cc68670e98d1ffbb5eef1948f034028f657f1b3cadb9ddfa8e8e2790fbb910be",
+      "useful_additions": 52
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicTopologyReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "9077c0c0ee352fa9c413ba84bf5bf1d17977bf39903d147bfa8592be5242d4b2",
+      "useful_additions": 56
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicEvidenceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "387050ce4bf78c4ac1dda41ddf1222da88bd738742b0ec88a645eec80ba66ad6",
+      "useful_additions": 43
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicClockReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "6f8aef9cab4e492f3b41407f52429c1171678ab6cb02ec12f15cb39b0db5681a",
+      "useful_additions": 75
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicChargeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "edc3ab89623990fd0eeeaccd2bfe9d22e3e3f0c25f04c08e092ab8d3cf5077b6",
+      "useful_additions": 61
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicGeometryReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "065a58e9dd352b7031860ffc755f8b917d3e3acedce99cd7786a67f23214d2ff",
+      "useful_additions": 78
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicPortReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "44aa785a81e803f22c51d99e4e3538e291c29e66078a44e5bef13ea104965cb7",
+      "useful_additions": 49
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicDesign.cs",
+      "baseline_sha256": null,
+      "final_sha256": "5496dd14cbee706f1c0cf567ab05c2aaf917ee418bf2ebb2b7d9abda6e0a49ae",
+      "useful_additions": 69
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicRecipes.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c69e264a12f180d2a9489bfdbc9820905e25eb099ca7f83417f38cbe96b9912b",
+      "useful_additions": 42
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicInterval.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c574844cc200862b003968bb0b7219914249960b2130eec52e99ad2e343b8c12",
+      "useful_additions": 85
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicIndependentReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "31d7bd174f55ed253ad480913cce88296cf27b9c010dde78bb3610f39a9c4b2b",
+      "useful_additions": 94
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicTrace.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2d84177706dd2fbf22590628661d8abaeef5c521d9fc35c280f46ab3cfd78249",
+      "useful_additions": 79
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicCarrierReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "51330f3885f065ccb836a454a00e9b8874056d7665e3b7981b6f42df988fbe82",
+      "useful_additions": 66
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicNetworkReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "0f63636ca5b45f87ee590401a5b9f4ee49d73374da15b869c321b2f578600759",
+      "useful_additions": 79
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicLinearization.cs",
+      "baseline_sha256": null,
+      "final_sha256": "ed7717a4dc93faef33d5ad19cbb831a3423d02273e43a779f9e04672379449cf",
+      "useful_additions": 85
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicSteadyCurve.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c7f6059ceb747a087fa2ba6f8a2c8260f0ca92c40620a76371cd17ec2817eaf2",
+      "useful_additions": 71
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicSupportReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "231bb40de16b037cd7aa3d5f8c076ac5b8267e7eb3d80b46908cdafcb6b4c15f",
+      "useful_additions": 64
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicRefinementReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c6780fa3365867965ba336d64fe8aae479a3e37e71a616f6cff93aadfedc38fb",
+      "useful_additions": 82
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicSnapshotReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c179d79701a5659c22e00d1c115c0f6d00be6228bd5554ef1a9aab87dfcc88f6",
+      "useful_additions": 101
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicThermalReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "17099d89eac5551d84a2c86c2fd5ea35fb1d247b2e2d2049c525a84cbeaab793",
+      "useful_additions": 49
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicSourceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "bad20e6464236b293476dac369d61c8cb344291089ba8fd5efc2d7fbf59611de",
+      "useful_additions": 59
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicCumulativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "a2bd06c44d04c93569386bb19f7b0357692dd615854d589877286282d8fecf46",
+      "useful_additions": 76
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicInitialFlowReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "774d60c48e1e0556503b9697693a805e088a2928519a196cda1c4fa6241ad99c",
+      "useful_additions": 48
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicResponsivityReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "b8522050ef22cea89f60bf445fa2770c899ae37bfa4fcff867e0e117e6809662",
+      "useful_additions": 63
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicDerivativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "6f74c89680cf4ad3934a154105fdfbea74d988b4e3b273252f2b581e9fb2a3bd",
+      "useful_additions": 58
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicOpticalWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "9a2d1576560691d5c4bfd31ceea521b81726987f48505769993380658c493eb6",
+      "useful_additions": 91
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicDarkRecoveryReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "78f69ded61a3fab836bd2505a6f0736d2466f16afb5518727500f5343b203aba",
+      "useful_additions": 73
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhotovoltaicOpticalQuadratureReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "b5692ec04b24107a9b0951c5baf14f130d92b07ec7535b97c46ee24d45e24f63",
+      "useful_additions": 55
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogConstruction.cs",
+      "baseline_sha256": "fb7107e37c2ed6ce086eab73d0a96ac8edfd23d3cad875e53415800df06d94fc",
+      "final_sha256": "f2a0cf2236cd2a8072221a147911e7a2d3eb29175bcce7332caa5e2e28217582",
+      "useful_additions": 10
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogEdits.cs",
+      "baseline_sha256": "9a324114b6acd9733b88f44a325bfff4b401e745c324a4482df174cb7227d62d",
+      "final_sha256": "95edee8b5ab76e06d4dae4301f3fe1e69931ec1cf2caea08dc0cd1c7233b5a8b",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogGeometry.cs",
+      "baseline_sha256": "c2c84cce723ed96851d1629c2c3eeb4f0def3a9f1206c1d4799fba79d5ec9980",
+      "final_sha256": "bcc3d96044949bb56904fcba06c525247ca503806923c8ddd11dc6098b29322c",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/IntegratedCircuits/PhotovoltaicModel.cs",
+      "baseline_sha256": null,
+      "final_sha256": "afcac7508c824d84c0cd5d2debde97cbe78b4d4e34316ce077257c77c65fd77a",
+      "useful_additions": 110
+    }
+  ]
+}

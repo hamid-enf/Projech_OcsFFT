@@ -20,7 +20,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public double HeatOrAmbientExport { get; }
         public double MethodDefect { get; }
         public double SourceEmfWork { get; }
-        public double Closure => TerminalWork+SourceEmfWork-FieldIncrement-ThermalIncrement-HeatOrAmbientExport-MethodDefect;
+        public double OpticalInputWork { get; }
+        public double OpticalExportWork { get; }
+        public double CarrierIncrement { get; }
+        public double ChemicalIncrement { get; }
+        public double MechanicalExportWork { get; }
+        public double MechanicalIncrement { get; }
+        public double Closure => TerminalWork+SourceEmfWork+OpticalInputWork-OpticalExportWork-CarrierIncrement-ChemicalIncrement-MechanicalExportWork-MechanicalIncrement-FieldIncrement-ThermalIncrement-HeatOrAmbientExport-MethodDefect;
         internal PowerStageComponentWork(PhysicalAssemblyRun run,AssemblyComponent part,int index)
         {
             var before=run.Samples[index-1];
@@ -63,6 +69,59 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(part.Analog?.TrackHold!=null)
             {
                 var receipt=new TrackHoldInterval(run,part.Id,index).Reconstructed;
+                FieldIncrement=receipt.FieldIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MethodDefect=receipt.FieldDefect;
+                return;
+            }
+            if(part.Analog?.Electrostatic!=null)
+            {
+                var receipt=new ElectrostaticInterval(run,part.Id,index).Reconstructed;
+                FieldIncrement=receipt.FieldIncrement;
+                MechanicalIncrement=receipt.KineticIncrement+receipt.PotentialIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MechanicalExportWork=receipt.LoadWork+receipt.DampingExport;
+                MethodDefect=receipt.MethodDefect;
+                return;
+            }
+            if(part.Analog?.Piezoelectric!=null)
+            {
+                var receipt=new PiezoelectricInterval(run,part.Id,index).Reconstructed;
+                FieldIncrement=receipt.FieldIncrement;
+                MechanicalIncrement=receipt.KineticIncrement+receipt.PotentialIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MechanicalExportWork=receipt.LoadWork+receipt.DampingExport;
+                MethodDefect=receipt.MethodDefect;
+                return;
+            }
+            if(part.Analog?.ElectrochemicalCell!=null)
+            {
+                var receipt=new ElectrochemicalCellInterval(run,part.Id,index).Reconstructed;
+                ChemicalIncrement=receipt.ChemicalIncrement;
+                FieldIncrement=receipt.PolarizationIncrement+receipt.PinIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                MethodDefect=receipt.MethodDefect;
+                return;
+            }
+            if(part.Analog?.Photovoltaic!=null)
+            {
+                var receipt=new PhotovoltaicInterval(run,part.Id,index).Reconstructed;
+                FieldIncrement=receipt.FieldIncrement;
+                CarrierIncrement=receipt.CarrierIncrement;
+                ThermalIncrement=receipt.ThermalIncrement;
+                HeatOrAmbientExport=receipt.AmbientWork;
+                OpticalInputWork=receipt.OpticalWork;
+                OpticalExportWork=receipt.RadiationWork;
+                MethodDefect=receipt.FieldDefect;
+                return;
+            }
+            if(part.Analog?.ShuntReference!=null)
+            {
+                var receipt=new ShuntReferenceInterval(run,part.Id,index).Reconstructed;
                 FieldIncrement=receipt.FieldIncrement;
                 ThermalIncrement=receipt.ThermalIncrement;
                 HeatOrAmbientExport=receipt.AmbientWork;
@@ -189,12 +248,18 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public IReadOnlyList<PowerStageComponentWork> Entries { get; }
         public double TerminalWorkSum { get; }
         public double EmfWork { get; }
+        public double OpticalInputWork { get; }
+        public double OpticalExportWork { get; }
+        public double CarrierIncrement { get; }
+        public double ChemicalIncrement { get; }
+        public double MechanicalExportWork { get; }
+        public double MechanicalIncrement { get; }
         public double FieldIncrement { get; }
         public double ThermalIncrement { get; }
         public double HeatOrAmbientExport { get; }
         public double MethodDefect { get; }
         public double MaximumComponentClosure { get; }
-        public double CombinedClosure => EmfWork-FieldIncrement-ThermalIncrement-HeatOrAmbientExport-MethodDefect;
+        public double CombinedClosure => EmfWork+OpticalInputWork-OpticalExportWork-CarrierIncrement-ChemicalIncrement-MechanicalExportWork-MechanicalIncrement-FieldIncrement-ThermalIncrement-HeatOrAmbientExport-MethodDefect;
         public PowerStageEnergyLedger(PhysicalAssemblyRun run,PowerStagePorts ports)
         {
             if(run==null||ports==null) throw new ArgumentException("Actual stage run and explicit review window required.");
@@ -211,6 +276,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Entries=entries.AsReadOnly();
             TerminalWorkSum=entries.Sum(p=>p.TerminalWork);
             EmfWork=entries.Sum(p=>p.SourceEmfWork);
+            OpticalInputWork=entries.Sum(p=>p.OpticalInputWork);
+            OpticalExportWork=entries.Sum(p=>p.OpticalExportWork);
+            CarrierIncrement=entries.Sum(p=>p.CarrierIncrement);
+            ChemicalIncrement=entries.Sum(p=>p.ChemicalIncrement);
+            MechanicalExportWork=entries.Sum(p=>p.MechanicalExportWork);
+            MechanicalIncrement=entries.Sum(p=>p.MechanicalIncrement);
             FieldIncrement=entries.Sum(p=>p.FieldIncrement);
             ThermalIncrement=entries.Sum(p=>p.ThermalIncrement);
             HeatOrAmbientExport=entries.Sum(p=>p.HeatOrAmbientExport);
@@ -223,6 +294,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var text=new StringBuilder("Independent complete actual stage energy ledger\n");
             text.AppendLine("Component interval rows = "+Entries.Count+"; signed terminal work sum = "+N(TerminalWorkSum)+" J");
             text.AppendLine("Actual EMF source work = "+N(EmfWork)+" J; field increment = "+N(FieldIncrement)+" J");
+            text.AppendLine("Absorbed optical input / radiative export / excess-carrier increment = "+N(OpticalInputWork)+" / "+N(OpticalExportWork)+" / "+N(CarrierIncrement)+" J; these are not electrical source EMF work or electrostatic field storage.");
+            text.AppendLine("Reversible chemical increment = "+N(ChemicalIncrement)+" J; distinct from electrical source EMF work and polarization/terminal fields.");
+            text.AppendLine("Explicit mechanical kinetic/spring increment = "+N(MechanicalIncrement)+" J; distinct from electrostatic field storage.");
+            text.AppendLine("Explicit signed mechanical load/damping export = "+N(MechanicalExportWork)+" J; not electrical source work or internal thermal heating.");
             text.AppendLine("Junction increment = "+N(ThermalIncrement)+" J; primitive heat + signed ambient export = "+N(HeatOrAmbientExport)+" J");
             text.AppendLine("Backward-Euler defects = "+N(MethodDefect)+" J; maximum component closure = "+N(MaximumComponentClosure)+" J; whole-stage closure = "+N(CombinedClosure)+" J");
             text.AppendLine("EMF work includes every actual finite driver, not just selected report sources. Pin-C/inductor/transformer method defects remain numerical, never physical heaters. Transformer copper/core-shunt losses have no solved temperature in the existing model. Control memory is not an invented energy reservoir.");
@@ -233,9 +308,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public string Csv()
         {
             string N(double value) => value.ToString("G17",CultureInfo.InvariantCulture);
-            var text=new StringBuilder("component,family,start_s,end_s,terminal_J,source_emf_J,field_increment_J,thermal_increment_J,heat_ambient_J,method_defect_J,closure_J\n");
+            var text=new StringBuilder("component,family,start_s,end_s,terminal_J,source_emf_J,field_increment_J,thermal_increment_J,heat_ambient_J,method_defect_J,absorbed_optical_J,radiative_export_J,carrier_increment_J,chemical_increment_J,mechanical_export_J,mechanical_increment_J,closure_J\n");
             foreach(var p in Entries)
-                text.AppendLine(string.Join(",",InstrumentationComplexSystem.Quote(p.Component),InstrumentationComplexSystem.Quote(p.Family),N(p.Start),N(p.End),N(p.TerminalWork),N(p.SourceEmfWork),N(p.FieldIncrement),N(p.ThermalIncrement),N(p.HeatOrAmbientExport),N(p.MethodDefect),N(p.Closure)));
+                text.AppendLine(string.Join(",",InstrumentationComplexSystem.Quote(p.Component),InstrumentationComplexSystem.Quote(p.Family),N(p.Start),N(p.End),N(p.TerminalWork),N(p.SourceEmfWork),N(p.FieldIncrement),N(p.ThermalIncrement),N(p.HeatOrAmbientExport),N(p.MethodDefect),N(p.OpticalInputWork),N(p.OpticalExportWork),N(p.CarrierIncrement),N(p.ChemicalIncrement),N(p.MechanicalExportWork),N(p.MechanicalIncrement),N(p.Closure)));
             return text.ToString();
         }
     }

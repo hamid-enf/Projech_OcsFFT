@@ -31,7 +31,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 text.Append(p.Id).Append(" / ").AppendLine(p.FamilyName);
                 foreach(string pin in p.PinIds)
                     text.Append("  ").Append(pin).Append(" → ").Append(p.Node(pin)).Append(" : ").Append(N(Pin(pin))).Append(" V; into device ").Append(N(sample.TerminalCurrents[p.Id+":"+pin])).AppendLine(" A");
-                if(a.MovingCoil!=null) text.AppendLine(new MovingCoilInterval(run,p.Id,sampleIndex).Describe());
+                if(a.Electrostatic!=null) text.AppendLine(new ElectrostaticInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.Piezoelectric!=null) text.AppendLine(new PiezoelectricInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.ElectrochemicalCell!=null) text.AppendLine(new ElectrochemicalCellInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.Photovoltaic!=null) text.AppendLine(new PhotovoltaicInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.ShuntReference!=null) text.AppendLine(new ShuntReferenceInterval(run,p.Id,sampleIndex).Describe());
+                else if(a.MovingCoil!=null) text.AppendLine(new MovingCoilInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.Thermoelectric!=null) text.AppendLine(new ThermoelectricInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.WeightedDac!=null) text.AppendLine(new WeightedDacInterval(run,p.Id,sampleIndex).Describe());
                 else if(a.TrackHold!=null) text.AppendLine(new TrackHoldInterval(run,p.Id,sampleIndex).Describe());

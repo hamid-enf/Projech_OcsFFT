@@ -144,6 +144,53 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         Observe(part.Id+" hold thermal work","J",hold.Reconstructed.ThermalResidual,b.Seconds);
                         Observe(part.Id+" hold combined work","J",hold.CombinedClosure,b.Seconds);
                     }
+                    if(part.Analog?.Electrostatic!=null)
+                    {
+                        var receipt=new ElectrostaticInterval(run,part.Id,index);
+                        Observe(part.Id+" electrostatic terminal reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" electrostatic kinematic equation","m",receipt.Reconstructed.KinematicResidual,b.Seconds);
+                        Observe(part.Id+" electrostatic force equation","N",receipt.Reconstructed.MechanicalResidual,b.Seconds);
+                        Observe(part.Id+" dielectric relaxation equation","C",receipt.Reconstructed.AbsorptionResidual,b.Seconds);
+                        Observe(part.Id+" ceramic thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" reciprocal field/mechanical/thermal work","J",receipt.CombinedClosure,b.Seconds);
+                    }
+                    if(part.Analog?.Piezoelectric!=null)
+                    {
+                        var receipt=new PiezoelectricInterval(run,part.Id,index);
+                        Observe(part.Id+" piezo terminal reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" piezo kinematic equation","m",receipt.Reconstructed.KinematicResidual,b.Seconds);
+                        Observe(part.Id+" piezo force equation","N",receipt.Reconstructed.MechanicalResidual,b.Seconds);
+                        Observe(part.Id+" dielectric relaxation equation","C",receipt.Reconstructed.AbsorptionResidual,b.Seconds);
+                        Observe(part.Id+" ceramic thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" reciprocal field/mechanical/thermal work","J",receipt.CombinedClosure,b.Seconds);
+                    }
+                    if(part.Analog?.ElectrochemicalCell!=null)
+                    {
+                        var receipt=new ElectrochemicalCellInterval(run,part.Id,index);
+                        Observe(part.Id+" cell terminal reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" remaining-charge equation","C",receipt.Reconstructed.ChargeResidual,b.Seconds);
+                        Observe(part.Id+" fast polarization equation","C",receipt.Reconstructed.FastResidual,b.Seconds);
+                        Observe(part.Id+" slow polarization equation","C",receipt.Reconstructed.SlowResidual,b.Seconds);
+                        Observe(part.Id+" internal cell thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" chemical/electrical/thermal work","J",receipt.CombinedClosure,b.Seconds);
+                    }
+                    if(part.Analog?.Photovoltaic!=null)
+                    {
+                        var receipt=new PhotovoltaicInterval(run,part.Id,index);
+                        Observe(part.Id+" illuminated junction pin reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" illuminated junction charge equation","A",receipt.Reconstructed.JunctionResidual,b.Seconds);
+                        Observe(part.Id+" excess-carrier balance","C",receipt.Reconstructed.CarrierResidual,b.Seconds);
+                        Observe(part.Id+" illuminated die thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" optical-electrical-thermal work","J",receipt.CombinedClosure,b.Seconds);
+                    }
+                    if(part.Analog?.ShuntReference!=null)
+                    {
+                        var receipt=new ShuntReferenceInterval(run,part.Id,index);
+                        Observe(part.Id+" shunt reference pin reconstruction","A",receipt.MaximumPinResidual,b.Seconds);
+                        Observe(part.Id+" shunt junction charge equation","A",receipt.Reconstructed.JunctionResidual,b.Seconds);
+                        Observe(part.Id+" shunt thermal equation","J",receipt.Reconstructed.ThermalResidual,b.Seconds);
+                        Observe(part.Id+" shunt combined work","J",receipt.CombinedClosure,b.Seconds);
+                    }
                     if(part.Analog?.MovingCoil!=null)
                     {
                         var receipt=new MovingCoilInterval(run,part.Id,index);

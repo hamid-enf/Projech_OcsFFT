@@ -10,7 +10,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             var a=part.Analog;
             if(a==null) return;
-            if(a.MovingCoil!=null) AssemblyMovingCoilStamp.Register(part,add,initialPin);
+            if(a.Electrostatic!=null) AssemblyElectrostaticStamp.Register(part,add,initialPin);
+            else if(a.Piezoelectric!=null) AssemblyPiezoelectricStamp.Register(part,add,initialPin);
+            else if(a.ElectrochemicalCell!=null) AssemblyElectrochemicalCellStamp.Register(part,add,initialPin);
+            else if(a.Photovoltaic!=null) AssemblyPhotovoltaicStamp.Register(part,add,initialPin);
+            else if(a.ShuntReference!=null) AssemblyShuntReferenceStamp.Register(part,add,initialPin);
+            else if(a.MovingCoil!=null) AssemblyMovingCoilStamp.Register(part,add,initialPin);
             else if(a.Thermoelectric!=null) AssemblyThermoelectricStamp.Register(part,add,initialPin);
             else if(a.WeightedDac!=null) AssemblyWeightedDacStamp.Register(part,add,initialPin);
             else if(a.TrackHold!=null) AssemblyTrackHoldStamp.Register(part,add,initialPin);

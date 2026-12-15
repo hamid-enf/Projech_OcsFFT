@@ -52,6 +52,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.OpticalCoupler!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.OpticalCoupler.V("maximumStep"));
             foreach(var part in document.Components)
                 if(part.Analog?.TrackHold!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.TrackHold.V("maximumStep"));
+                if(part.Analog?.Electrostatic!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Electrostatic.V("maximumStep"));
+                if(part.Analog?.Piezoelectric!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Piezoelectric.V("maximumStep"));
+                if(part.Analog?.ElectrochemicalCell!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.ElectrochemicalCell.V("maximumStep"));
+                if(part.Analog?.Photovoltaic!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Photovoltaic.V("maximumStep"));
+                if(part.Analog?.ShuntReference!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.ShuntReference.V("maximumStep"));
                 if(part.Analog?.MovingCoil!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.MovingCoil.V("maximumStep"));
                 if(part.Analog?.Thermoelectric!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.Thermoelectric.V("maximumStep"));
                 if(part.Analog?.WeightedDac!=null) relayConstitutiveStep=Math.Min(relayConstitutiveStep,part.Analog.WeightedDac.V("maximumStep"));

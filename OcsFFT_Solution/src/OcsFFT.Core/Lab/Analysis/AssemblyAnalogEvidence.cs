@@ -44,6 +44,36 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.TrackHoldModel.Rules.Single(r=>r.Key==value.Name).Meaning);
                 Add("model-contract","finite-gate-dielectric-track-hold","",null,a.TrackHold.Describe(),a.Package.Evidence);
             }
+            if(a.Electrostatic!=null)
+            {
+                foreach(var value in a.Electrostatic.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrostaticModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","reciprocal-charge-force-electrostatic","",null,a.Electrostatic.Describe(),a.Package.Evidence);
+            }
+            if(a.Piezoelectric!=null)
+            {
+                foreach(var value in a.Piezoelectric.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.PiezoelectricModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","reciprocal-charge-force-piezoelectric","",null,a.Piezoelectric.Describe(),a.Package.Evidence);
+            }
+            if(a.ElectrochemicalCell!=null)
+            {
+                foreach(var value in a.ElectrochemicalCell.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ElectrochemicalCellModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","finite-charge-two-polarization-cell","",null,a.ElectrochemicalCell.Describe(),a.Package.Evidence);
+            }
+            if(a.Photovoltaic!=null)
+            {
+                foreach(var value in a.Photovoltaic.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.PhotovoltaicModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","carrier-depletion-photovoltaic","",null,a.Photovoltaic.Describe(),a.Package.Evidence);
+            }
+            if(a.ShuntReference!=null)
+            {
+                foreach(var value in a.ShuntReference.Inputs.Export())
+                    Parameter(value,Enf.OcsFFT.Core.Lab.IntegratedCircuits.ShuntReferenceModel.Rules.Single(r=>r.Key==value.Name).Meaning);
+                Add("model-contract","depletion-avalanche-shunt-reference","",null,a.ShuntReference.Describe(),a.Package.Evidence);
+            }
             if(a.MovingCoil!=null)
             {
                 foreach(var value in a.MovingCoil.Inputs.Export())

@@ -1,0 +1,349 @@
+{
+  "baseline": "working-source snapshot at start of this round; HEAD 9f79e86; prior moving-coil source already present",
+  "method": "per-file normalized-whitespace occurrence multiset subtraction; exclude blank/comment/preprocessor/brace-only lines; production C# only",
+  "useful_additions": 3003,
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "baseline_sha256": "cfe5030c76384b641d955ad69b4863beafcdc5dbbfa0a73487984f6eaf91ad29",
+      "final_sha256": "2b080d538eb5a6e82429135165c0cb03b8e234cf38e394e962e75051cc106c82",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/ShuntReferenceVisual.cs",
+      "baseline_sha256": null,
+      "final_sha256": "4fd2bd0fe301c29de89fafaa569aa07e0ec2f8840f82c2b3fb9f8d6b4a9a4253",
+      "useful_additions": 63
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "baseline_sha256": "8d0ab30a4e66f538d0328746131c6e7cab0231dcccc78eb619ab24d2734d24dd",
+      "final_sha256": "e19340a54bdf7a7c892e8b6c21a447433ae6a8f1fbc42648d07b24424135311d",
+      "useful_additions": 12
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceDesignerWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1a79023ba3e4492354877755a571f3f8a74841952443925b22f94e935d1b5cfc",
+      "useful_additions": 160
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceEditorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2a268f255ffb35f6b2ceefcfbef18a6db0e22f109f053a2fc8aac6b27c378490",
+      "useful_additions": 151
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceTracePlot.cs",
+      "baseline_sha256": null,
+      "final_sha256": "84443f79cae855221b6faabb151b03bc36df66984bb41164cc922eac3352cacc",
+      "useful_additions": 47
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceInspectorWindow.cs",
+      "baseline_sha256": null,
+      "final_sha256": "561fd31c5eadf6cd924b3420cfbd38e8f9a3f030776f3db4dfc4b701ee2d4558",
+      "useful_additions": 205
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogEvidence.cs",
+      "baseline_sha256": "76a2229635ad12a71a196d33dd9872df6cb51b5247319c562970ea880b997e08",
+      "final_sha256": "e93c732e0f23cd34a2b1244d25f4ae56b486fa984f7d8a237455c9d8cf77bf17",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogJson.cs",
+      "baseline_sha256": "3a6c92aabbcb1168d3f5bba457faae3c77d4621afdcfd5d66686fc4c3ddaadfa",
+      "final_sha256": "090c1b816d0da872721e2b694e3aa05ef4843e0722463cec831ed6a8415e7fca",
+      "useful_additions": 6
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogOperatingReview.cs",
+      "baseline_sha256": "02ed76153c61b0dc7aaad2bac6cd22331a82acdfcd49d3efa404008b4ca66eee",
+      "final_sha256": "feaa73630806196dea5d0cf8cbe1befe6ec9e7c537c557eec4efa1f462cb3b66",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogRecipes.cs",
+      "baseline_sha256": "f2055a483f7aa4a5c7fb81d94aac62a3970576f3289a83ffd0c6b219d8c15146",
+      "final_sha256": "a34d0bdc76b95f69b346454315d659b0c520bdeb81095aee0b2beeb082d0653a",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStamp.cs",
+      "baseline_sha256": "86f6d59b1c212f66935e5c13d39e133049c97858816ce7f9aa9a8ea1ddee7853",
+      "final_sha256": "46d4fa4eb4a13e50fc3c2593584fe93140be6dca666e7a7eebf63d5344e889ac",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStates.cs",
+      "baseline_sha256": "872cdea045d84bad8d4e444854d47224c807998e7389acd6cd821947ca985526",
+      "final_sha256": "a4bf4f920d8e2a1e0b1b16f1ba15b888c5432dc7704580ddf2b56df67a23f911",
+      "useful_additions": 2
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyHybridClock.cs",
+      "baseline_sha256": "7af58b67499452537bebb4eb10dec1e1696af33c2523614c493cb3db30802be2",
+      "final_sha256": "6d63ebbe25ba3fd6f6f3741060c532d65385f338e046a3ecb03d8f111945bd8e",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/FunctionalGraphSession.cs",
+      "baseline_sha256": "a62c64d4d38a3397258f017002a6554998b75284b61945b50050a8242cd97f04",
+      "final_sha256": "6d0d4b26c90807a156ea167d27481f6b66f34b87c83b760aec3823f41a0ec107",
+      "useful_additions": 4
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblyAudit.cs",
+      "baseline_sha256": "95fc5a8d629cab9932f66d45371a12069e4231db3b61822753f97ca3973e7448",
+      "final_sha256": "2b40fa60719391e80caa03dcb2a0406384c825e10be4b4ae7cfb7e979b47650b",
+      "useful_additions": 6
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblySession.cs",
+      "baseline_sha256": "deb542fd6900e8d436aaf742a8f8f1299c189eff82f8ed2751422ad809df2d4b",
+      "final_sha256": "cfc9b6a2bc2e375e932879179dfea90d055f9a695ae48f6464f79134e8a003fe",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PowerStageEnergyLedger.cs",
+      "baseline_sha256": "7f98d57af752f08f6d83ff7e48e6e45bcb27a4de4069bb8ed00f52b251f8f10b",
+      "final_sha256": "73c4d595eab31fbf380fab56cfef6ac0a97a8fb0c62b3c674ee7f3d3cbd0bd27",
+      "useful_additions": 7
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceConstitutive.cs",
+      "baseline_sha256": null,
+      "final_sha256": "b28aa54ae9c6438e083fe18e9cf65ad5af6236ddf76f5745dc55329e1044d360",
+      "useful_additions": 96
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyShuntReferenceStamp.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c64d606d137246a55745f358496d2557f350560734813a3ddda81e7d9d6e72f9",
+      "useful_additions": 31
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceDesign.cs",
+      "baseline_sha256": null,
+      "final_sha256": "4a491839c8604a84f58e92690470c87983d928f7bc4960f42ae587fdab6708be",
+      "useful_additions": 67
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceRecipes.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d47349f6f8b2f0c46b8fc3c9a07c1ff436299f3c600357d13172a0f10451d7b9",
+      "useful_additions": 37
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e9e9a85025cf9591442ff3d32055037659e50839f87106aedd089ba836fa59fb",
+      "useful_additions": 35
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceDesignJson.cs",
+      "baseline_sha256": null,
+      "final_sha256": "650a889bda3b04aa0775611a01b64f2f1e64f6d90002bb3746e029d2462c1787",
+      "useful_additions": 40
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceEdits.cs",
+      "baseline_sha256": null,
+      "final_sha256": "971eb66c077641173a0d464c58b1eec32757e3d30241e81de6892c04de970071",
+      "useful_additions": 31
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferencePackageReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "93c390d3db23635f194f444d1f1bf48969aa8cb05d81dc3830658bed319f1dcd",
+      "useful_additions": 52
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceTopologyReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "f6a34c59fbfac9e98134358b72f66068171d93838b5f1a756ee09af67554a946",
+      "useful_additions": 56
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceSourceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "00200e83ee781742c6a00ace1e7607a6231815f44fd2e01e9aa449ad481ca86d",
+      "useful_additions": 57
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceEvidenceReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "97d2530578727dd625fb4d4f8a9af50b84c021f62336eab1b3c2c6a2a05aaa2a",
+      "useful_additions": 43
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceClockReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "a7f6f0401d3630809b1c1e740836bd1e70eeba2eab0a172d9739d64c35062480",
+      "useful_additions": 75
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceInterval.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e1231140193ad45bc5fff0b52cbb17827e8df3c993e9ee22b7a79183a5350a07",
+      "useful_additions": 72
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceIndependentReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "1e97043b0bb4e02f359b86e9851091936ccc697059ca01555f5de46257e3fddc",
+      "useful_additions": 81
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceNetworkReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e1e031411ce0a39c9230d2686a1a80acf33793ded4b941df0304b81de068b277",
+      "useful_additions": 68
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceRefinementReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "c704eb5a426f00211b41f1d580f3a747b97f83e81915aea44e73f0065c604506",
+      "useful_additions": 82
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceTrace.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d2fdf63fbdc6008bb72836ebf8302d11607085af1a4c9e12e6615cc87505bea7",
+      "useful_additions": 73
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceLinearization.cs",
+      "baseline_sha256": null,
+      "final_sha256": "aee67076a3715112fa7b6c5a2e80bf20b4881adc97a76df7b1b72aa4f0264b5d",
+      "useful_additions": 99
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceChargeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e59e02fe0849ac346b9911866cf3dd241787330e10e5e99bb5f03cb499a0ae87",
+      "useful_additions": 61
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceSupportReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "d93d168621010bc4bf60a3ff8b32868b05b7ed17e5aba1f84b7cc4e2684f98db",
+      "useful_additions": 59
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceRegulationReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "adcd16eb471a0ef155f2565e76749ab7976c87ccc4a2c019517e1bf28fa34366",
+      "useful_additions": 83
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceDerivativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "680eed1c1486f8e0356b51aa82d3cbbaf234e4fc88a3210ffec6690b7b9636b8",
+      "useful_additions": 67
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceThermalReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e91feeefeca5ebb91ce42784d46554daf5f746d6b9203c527d5bd8c08e9e8f5f",
+      "useful_additions": 64
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceLoadLineReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "2f4b646632dc980c5eae4d771dab0dbd6e67940752e9e5c8bad89a4580d5a9e1",
+      "useful_additions": 77
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceSnapshotReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "dd9d07c82e1ae694208946882a4b6bfe3d20c34bd7a4551566da9980d372cf03",
+      "useful_additions": 86
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceCurveReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "dd769e4390eef35b7fdbd9271702be97d1e6cd14336d9fa83acf89cec6af8309",
+      "useful_additions": 63
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceCumulativeReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "af59c2c3b35baa75e117e30fe3f4e885e4aabf8a091e3fd17fdd4b06b62c1814",
+      "useful_additions": 66
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceSensitivityReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "fdf3f9e1ba7a61699c9d289e1282f1dcde63c30e8e29b9d377eb7ff452e19f1d",
+      "useful_additions": 78
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceQuietWindowReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "40f055f016e1fdced14e1965893972a30f0cdca2b779bd9d70d2c07061502f70",
+      "useful_additions": 81
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceProjectionReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "9a2eeb8b23c0099bbe4935dad1016559e3a089df87df8b15c9575c05b0630a31",
+      "useful_additions": 62
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceGeometryReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "84c03e5ae562952569be8ae21a45fd33600886c18ac899764abf98e2329b6b80",
+      "useful_additions": 78
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferencePoleReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "da14d46ca40f3f8ef762b22456d3181c47b1d146a02f9b6d0eb971c9a787d9d6",
+      "useful_additions": 53
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceWindowMetrics.cs",
+      "baseline_sha256": null,
+      "final_sha256": "7258c867dacad928bfb88d914ba5936a8f2a78ac825c6dd723e130f068c138fc",
+      "useful_additions": 69
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferenceInitialFlowReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "dbf82358141d9c09e1fad5c7540bd8351a14c7d10cce02dfaf38e1b9b5ef36d1",
+      "useful_additions": 39
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ShuntReferencePortReview.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e6a5ee7ce94998fb242e93ed2f68b9ac9a89e2303e2efac9c6446e5d283275f8",
+      "useful_additions": 49
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogConstruction.cs",
+      "baseline_sha256": "4842179c47f6cc508be4bc0229e083e03e5c72190758bdd5076da446817f8efe",
+      "final_sha256": "fb7107e37c2ed6ce086eab73d0a96ac8edfd23d3cad875e53415800df06d94fc",
+      "useful_additions": 10
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogEdits.cs",
+      "baseline_sha256": "a5ef7b3c2d54524a93cc51f73547f7db9212e2bb37bb2d9e0dc903b9d501f09a",
+      "final_sha256": "9a324114b6acd9733b88f44a325bfff4b401e745c324a4482df174cb7227d62d",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogGeometry.cs",
+      "baseline_sha256": "7627e15cfed91cdebb180a065d1bc45270cfdd694ea18769dbc0901b3bb26438",
+      "final_sha256": "c2c84cce723ed96851d1629c2c3eeb4f0def3a9f1206c1d4799fba79d5ec9980",
+      "useful_additions": 1
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/IntegratedCircuits/ShuntReferenceModel.cs",
+      "baseline_sha256": null,
+      "final_sha256": "e3001fc0495c9169871474a7b8537a343ece605ce5d45d3b51507722bc197194",
+      "useful_additions": 85
+    }
+  ]
+}

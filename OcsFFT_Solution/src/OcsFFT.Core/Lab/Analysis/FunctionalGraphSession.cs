@@ -96,7 +96,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public void Ambient(string id,double kelvin,string attribution)
         {
             var part=Require(id);
-            if(part.Analog?.MovingCoil!=null) part.Analog.MovingCoil.RequireAmbient(kelvin);
+            if(part.Analog?.Electrostatic!=null) part.Analog.Electrostatic.RequireAmbient(kelvin);
+            else if(part.Analog?.Piezoelectric!=null) part.Analog.Piezoelectric.RequireAmbient(kelvin);
+            else if(part.Analog?.ElectrochemicalCell!=null) part.Analog.ElectrochemicalCell.RequireAmbient(kelvin);
+            else if(part.Analog?.Photovoltaic!=null) part.Analog.Photovoltaic.RequireAmbient(kelvin);
+            else if(part.Analog?.ShuntReference!=null) part.Analog.ShuntReference.RequireAmbient(kelvin);
+            else if(part.Analog?.MovingCoil!=null) part.Analog.MovingCoil.RequireAmbient(kelvin);
             else if(part.Analog?.Thermoelectric!=null) part.Analog.Thermoelectric.RequireAmbient(kelvin);
             else if(part.Analog?.WeightedDac!=null) part.Analog.WeightedDac.RequireKelvin(kelvin);
             else if(part.Analog?.TrackHold!=null) part.Analog.TrackHold.RequireKelvin(kelvin);
@@ -173,7 +178,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var next=new AssemblyAnalogEnvelope(package.Id,package.Length,package.Width,package.Height,package.BodyMaterial,package.LeadMaterial,
                 Evidence(attribution),package.Pins.Select(p=>p.Id==pin?lead:p));
             AssemblyAnalogConstruction construction;
-            if(original.MovingCoil!=null) construction=new AssemblyAnalogConstruction(original.Family,next,movingCoil:original.MovingCoil);
+            if(original.Electrostatic!=null) construction=new AssemblyAnalogConstruction(original.Family,next,electrostatic:original.Electrostatic);
+            else if(original.Piezoelectric!=null) construction=new AssemblyAnalogConstruction(original.Family,next,piezoelectric:original.Piezoelectric);
+            else if(original.ElectrochemicalCell!=null) construction=new AssemblyAnalogConstruction(original.Family,next,electrochemicalCell:original.ElectrochemicalCell);
+            else if(original.Photovoltaic!=null) construction=new AssemblyAnalogConstruction(original.Family,next,photovoltaic:original.Photovoltaic);
+            else if(original.ShuntReference!=null) construction=new AssemblyAnalogConstruction(original.Family,next,shuntReference:original.ShuntReference);
+            else if(original.MovingCoil!=null) construction=new AssemblyAnalogConstruction(original.Family,next,movingCoil:original.MovingCoil);
             else if(original.Thermoelectric!=null) construction=new AssemblyAnalogConstruction(original.Family,next,thermoelectric:original.Thermoelectric);
             else if(original.WeightedDac!=null) construction=new AssemblyAnalogConstruction(original.Family,next,weightedDac:original.WeightedDac);
             else if(original.TrackHold!=null) construction=new AssemblyAnalogConstruction(original.Family,next,trackHold:original.TrackHold);

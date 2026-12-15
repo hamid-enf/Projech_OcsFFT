@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using Enf.OcsFFT.Core.Lab.IntegratedCircuits;
+
+namespace Enf.OcsFFT.Core.Lab.Analysis
+{
+    public sealed class ShuntReferenceSnapshotReview
+    {
+        public string Component { get; }
+        public double Seconds { get; }
+        public double TerminalVolts { get; }
+        public double JunctionVolts { get; }
+        public double Kelvin { get; }
+        public double KneeVolts { get; }
+        public double JunctionCharge { get; }
+        public double JunctionEnergy { get; }
+        public double PinEnergy { get; }
+        public double SensibleEnergy { get; }
+        public double LeadAmps { get; }
+        public double AvalancheAmps { get; }
+        public double ForwardAmps { get; }
+        public double JunctionLeakAmps { get; }
+        public double InsulationAmps { get; }
+        public double ConductiveAmps => AvalancheAmps+ForwardAmps+JunctionLeakAmps;
+        public double StaticJunctionKcl => LeadAmps-ConductiveAmps;
+        public bool IsInitialization { get; }
+        public ShuntReferenceSnapshotReview(PhysicalAssemblyRun run,string component,int endpoint)
+        {
+            if(run==null||endpoint<0||endpoint>=run.Samples.Count) throw new ArgumentException("Actual retained reference snapshot required.");
+            var part=run.Document.Components.Single(p=>p.Id==component);
+            var m=part.Analog?.ShuntReference??throw new ArgumentException("Independent shunt reference required.");
+            var sample=run.Samples[endpoint];
+            Component=component;
+            Seconds=sample.Seconds;
+            TerminalVolts=sample.NodeVolts[part.Node("P")]-sample.NodeVolts[part.Node("N")];
+            JunctionVolts=sample.State(run.Layout,part,ShuntReferenceModel.Junction);
+            Kelvin=sample.State(run.Layout,part,ShuntReferenceModel.Temperature);
+            KneeVolts=m.Knee(Kelvin);
+            JunctionCharge=m.Charge(JunctionVolts);
+            JunctionEnergy=m.Energy(JunctionVolts);
+            PinEnergy=.5*m.V("pinFarads")*TerminalVolts*TerminalVolts;
+            SensibleEnergy=m.V("thermalCapacity")*(Kelvin-m.V("referenceKelvin"));
+            LeadAmps=(TerminalVolts-JunctionVolts)/m.LeadResistance(Kelvin);
+            AvalancheAmps=m.Avalanche(JunctionVolts,Kelvin);
+            ForwardAmps=m.Forward(JunctionVolts,Kelvin);
+            JunctionLeakAmps=JunctionVolts/m.V("junctionLeakOhms");
+            InsulationAmps=TerminalVolts/m.V("pinLeakOhms");
+            IsInitialization=endpoint==0;
+        }
+        public string Describe()
+        {
+            string N(double v) => v.ToString("G17",CultureInfo.InvariantCulture);
+            var text=new StringBuilder(Component+" actual retained field/thermal snapshot at "+N(Seconds)+" s\n");
+            text.AppendLine("Initialization: "+IsInitialization+"; terminal / junction / thermal knee "+N(TerminalVolts)+" / "+N(JunctionVolts)+" / "+N(KneeVolts)+" V");
+            text.AppendLine("Die "+N(Kelvin)+" K; junction charge "+N(JunctionCharge)+" C");
+            text.AppendLine("Junction / pin field store "+N(JunctionEnergy)+" / "+N(PinEnergy)+" J; sensible store relative to declared origin "+N(SensibleEnergy)+" J");
+            text.AppendLine("Instantaneous constitutive lead / avalanche / forward / junction-leak / pin-insulation "+N(LeadAmps)+" / "+N(AvalancheAmps)+" / "+N(ForwardAmps)+" / "+N(JunctionLeakAmps)+" / "+N(InsulationAmps)+" A");
+            text.AppendLine("Static internal junction imbalance "+N(StaticJunctionKcl)+" A; in a transient this can be actual charging current, not a failed DC solve.");
+            text.AppendLine("Snapshot constitutive flows are not accepted interval receipts. At initialization the model declares stored fields and temperature, not a pre-solved DC state or energy supplied by the visible source. Negative sensible energy merely uses an arbitrary thermal origin. Charge and field stores are temperature independent by this model contract; no hidden electrocaloric work or initial charging history is inferred.");
+            return text.ToString();
+        }
+    }
+    public sealed class ShuntReferenceStoreInventory
+    {
+        public ShuntReferenceSnapshotReview Initial { get; }
+        public ShuntReferenceSnapshotReview Final { get; }
+        public double FieldChange => Final.JunctionEnergy+Final.PinEnergy-Initial.JunctionEnergy-Initial.PinEnergy;
+        public double SensibleChange => Final.SensibleEnergy-Initial.SensibleEnergy;
+        public double JunctionChargeChange => Final.JunctionCharge-Initial.JunctionCharge;
+        public double IntegratedChargeCurrent { get; }
+        public double ChargeTelescopingResidual => JunctionChargeChange-IntegratedChargeCurrent;
+        public double SummedFieldIncrement { get; }
+        public double SummedThermalIncrement { get; }
+        public double FieldTelescopingResidual => FieldChange-SummedFieldIncrement;
+        public double ThermalTelescopingResidual => SensibleChange-SummedThermalIncrement;
+        public ShuntReferenceStoreInventory(PhysicalAssemblyRun run,string component,int first=0,int? last=null)
+        {
+            int end=last??(run?.Samples.Count-1??-1);
+            if(run==null||first<0||end<=first||end>=run.Samples.Count) throw new ArgumentException("Actual nonempty retained store window required.");
+            Initial=new ShuntReferenceSnapshotReview(run,component,first);
+            Final=new ShuntReferenceSnapshotReview(run,component,end);
+            var history=new ShuntReferenceHistory(run,component,first,end);
+            IntegratedChargeCurrent=history.Intervals.Sum(interval=>interval.Step*interval.Reconstructed.ChargeAmps);
+            SummedFieldIncrement=history.FieldIncrement;
+            SummedThermalIncrement=history.ThermalIncrement;
+        }
+        public string ChargeCsv()
+        {
+            string N(double value) => value.ToString("G17",CultureInfo.InvariantCulture);
+            var text=new StringBuilder("initial_s,final_s,initial_junction_charge_C,final_junction_charge_C,charge_change_C,integrated_charge_current_C,telescoping_residual_C\n");
+            text.AppendLine(string.Join(",",N(Initial.Seconds),N(Final.Seconds),N(Initial.JunctionCharge),N(Final.JunctionCharge),N(JunctionChargeChange),N(IntegratedChargeCurrent),N(ChargeTelescopingResidual)));
+            return text.ToString();
+        }
+        public string Describe()
+        {
+            string N(double v) => v.ToString("G17",CultureInfo.InvariantCulture);
+            return "Actual shunt-reference endpoint inventory / interval telescoping\n"+Initial.Describe()+"\n"+Final.Describe()+"\nEndpoint field / sensible change "+N(FieldChange)+" / "+N(SensibleChange)+" J\nSummed interval field / sensible change "+N(SummedFieldIncrement)+" / "+N(SummedThermalIncrement)+" J\nField / thermal telescoping difference "+N(FieldTelescopingResidual)+" / "+N(ThermalTelescopingResidual)+" J\nThis checks that stored inventories and interval accounting use the same retained boundaries, not that the trajectory is experimentally correct. Numerical charge defects and physical heat are flows, not extra endpoint stores.";
+        }
+    }
+}

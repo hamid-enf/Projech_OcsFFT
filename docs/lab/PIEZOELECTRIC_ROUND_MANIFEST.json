@@ -1,0 +1,309 @@
+{
+  "family": "reciprocal piezoelectric actuator/sensor",
+  "baseline": ".cache/piezo-baseline/sources.json",
+  "count_method": "Positive occurrence-multiset difference of whitespace-normalized nonempty production C# lines; comment/preprocessor-only and standalone braces excluded; per-file baseline captured after cell round. Not a semantic uniqueness measure.",
+  "useful_production_additions": 3027,
+  "production_source_files": 58,
+  "source_grammar": "No parser errors in changed sources",
+  "xml_documents_parsed": 69,
+  "member_scan_sources": 2702,
+  "member_heuristic_findings": 58,
+  "piezoelectric_member_findings": 0,
+  "build": "NotRun",
+  "tests": "NotRun",
+  "runtime": "NotRun",
+  "CI": "NotRun",
+  "static_checks_py": "NotRun",
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "useful_additions": 2,
+      "sha256": "7a6e70235980594b14fbef738d0664030700368817264638eef917a04ecf6b26"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Lab/PiezoelectricVisual.cs",
+      "useful_additions": 60,
+      "sha256": "6489df2070b49226969c747b6d92cd636e6958bbb289284bc9888292cfe06f98"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "useful_additions": 12,
+      "sha256": "fc1434e41fc512bbc560025687fa5cd76851caa940255b1bbeb0bcaa02caea5f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricDesignerWindow.cs",
+      "useful_additions": 160,
+      "sha256": "bb78cc105471ac5e88140f300b071d769207b6dccb339a9095e95c39ce3d592d"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricEditorWindow.cs",
+      "useful_additions": 155,
+      "sha256": "01a218db48a3c232a40eeda4db081e7515e97e5ce4b7ded3c4a6d36db08dc54f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricTracePlot.cs",
+      "useful_additions": 47,
+      "sha256": "cdaf6538750b9f678eedcf039856a805b359d4e36d0b0fedd97dc2d84db1782a"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricInspectorWindow.cs",
+      "useful_additions": 179,
+      "sha256": "42ef02a2ec7bf74be521e1c7b514dacac85b710367582471dbb8557aa2af60e3"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogEvidence.cs",
+      "useful_additions": 4,
+      "sha256": "da17d8855c8e2c69b335c249682ba36497302974248f3299c28642c0718f6dca"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogJson.cs",
+      "useful_additions": 6,
+      "sha256": "02ceb9e94a5c0223d8d47bc6b503e008bad7cb431584a55591780e564a9778dc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogOperatingReview.cs",
+      "useful_additions": 2,
+      "sha256": "82798fc231e78eb5868b618985299491445eac2b32cc76de05801695358d4202"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogRecipes.cs",
+      "useful_additions": 1,
+      "sha256": "f20584afc56594acae8665d38ef05ef022d5dfb5af2e7fabea8ddeb22e09d7f2"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStamp.cs",
+      "useful_additions": 2,
+      "sha256": "3dfda2b4af011829a053d6316872a459feaae39a200ce927455afbfd42b864af"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyAnalogStates.cs",
+      "useful_additions": 2,
+      "sha256": "2cbb7e018a2c817618d86e20224fe89d1fb365338fb77c5f14435a37ef4a686c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyHybridClock.cs",
+      "useful_additions": 1,
+      "sha256": "ca487adec572245aae01d072aa6a9afeeab8f4f4c978d1ebac2e516fef631fda"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/FunctionalGraphSession.cs",
+      "useful_additions": 4,
+      "sha256": "0874c13c2775018dc0e642c0975278c07e07b97fe5d083f6683bfcaf2e3d7d8c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblyAudit.cs",
+      "useful_additions": 8,
+      "sha256": "8ac8a779f240b980b01cdaa6e2d64f4e8964202cff9cdad5e8fecddb24992c53"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PhysicalAssemblySession.cs",
+      "useful_additions": 1,
+      "sha256": "32a47dd8aebd6fbd0d92d179ab9139e49bfede0faf3c95857119a6c5507075b0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PowerStageEnergyLedger.cs",
+      "useful_additions": 21,
+      "sha256": "ec06b86c0712b9e58abfeb089a2872c41de191f261bf7ef6171af468919169dc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricConstitutive.cs",
+      "useful_additions": 129,
+      "sha256": "8bbaf76505d1c27164e35506c13f10136b3b22d21855c83d93f4f467c71c9559"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AssemblyPiezoelectricStamp.cs",
+      "useful_additions": 45,
+      "sha256": "748c7e8b958874b48a67fa9b6e5b0b47a974514e32a8cee055343c3f68b969c7"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricDesign.cs",
+      "useful_additions": 69,
+      "sha256": "2400efc445c1441edd74629bf1d29bc7af8caf95a80304cb8161ea81b65f1e67"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricRecipes.cs",
+      "useful_additions": 40,
+      "sha256": "93a232974bc3a80b98dec0012908fa04bbac94e992ab5decbaa88b31eef8ea0b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricJson.cs",
+      "useful_additions": 35,
+      "sha256": "e0d2821ddded2cd2aca116a0961973d6d7b6cf0e46d4984a1e0bd0a210fbcbcc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricDesignJson.cs",
+      "useful_additions": 40,
+      "sha256": "77b376d7adefa14fcf3759075704510b57a53362272f2d135b2b9817e465ed35"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricEdits.cs",
+      "useful_additions": 43,
+      "sha256": "b92f21a8423c308d01092f805d4925b56da09b799abdb0765e2378387067dec2"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricPackageReview.cs",
+      "useful_additions": 52,
+      "sha256": "e6175af4a34e965728e36febf9a817c04b4e2df22fb30f5476901ff33a209c91"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricGeometryReview.cs",
+      "useful_additions": 78,
+      "sha256": "708ec794ea3a53de763685d416b38309b508b1c99e308b68a4fe43c1c96ecf9c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricTopologyReview.cs",
+      "useful_additions": 56,
+      "sha256": "a743cdf21686a760faea455a6c2e9b57065559be8fa7539a9834c6e2fb3358e0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricEvidenceReview.cs",
+      "useful_additions": 43,
+      "sha256": "8b1bfc0c1929d968699e58bb8b266b2443e704f2d58082be05b450fdb7429bc0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricClockReview.cs",
+      "useful_additions": 75,
+      "sha256": "3358c6b138620393dff299b16c0230a770dc6501490973c44d323809a7d44818"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricSourceReview.cs",
+      "useful_additions": 57,
+      "sha256": "fae30b4c45a24c1c90d3a02764863827fe45d7c18fc9adec196bae87a8b41c52"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricPortReview.cs",
+      "useful_additions": 49,
+      "sha256": "d4e77952bb120ffd8208ced7dd89c6db80adb16f620777bb8eac3397c225035b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricInterval.cs",
+      "useful_additions": 83,
+      "sha256": "9441d6e488c37fe00124c52c4debf560084b4f9496cd3a3267663e96ffcc9598"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricIndependentReview.cs",
+      "useful_additions": 96,
+      "sha256": "4c051923e0d206aa26e1564031e83f6b62c0a22a54dccf93154cbb3214ce7e2b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricTrace.cs",
+      "useful_additions": 72,
+      "sha256": "9bca51f3b8fd3097cb8abad54127730e0c0f9724dc4066ae7e7a19b1c1f27944"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricNetworkReview.cs",
+      "useful_additions": 75,
+      "sha256": "aff5d7d846c303ff7d39a3711e807eb15a9b63befaeaa4ffea84b7d0db6c752c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricLinearization.cs",
+      "useful_additions": 81,
+      "sha256": "c604b30ea3cf3f6bc6f1db3c97f24bd4e9414b9cbee5abf15844e786666a0099"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricSnapshotReview.cs",
+      "useful_additions": 79,
+      "sha256": "c59558f18a4cc466b9ba08219b43007453e131657d105569fdba47ea99def7dc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricSupportReview.cs",
+      "useful_additions": 62,
+      "sha256": "b3b75fd343481f0ff5059786e877d4b322b2345484328b7b4284e7a8aabf1e2d"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricRefinementReview.cs",
+      "useful_additions": 82,
+      "sha256": "db53189ea3095dc8a7bf80d63156c1439be318306fe46d6ec49b1474d6fa88d4"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricThermalReview.cs",
+      "useful_additions": 58,
+      "sha256": "c5b54f8009b65ffa17ae80aa4c43f08be45f49ca3e5f9c6b4eab25b41e29e47f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricChargeReview.cs",
+      "useful_additions": 57,
+      "sha256": "176ffa9c44a7358816f0577fd7708b0794c7140bb301c127d82574d3221aea25"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricSpringReview.cs",
+      "useful_additions": 51,
+      "sha256": "eb1e8b089b91d3114c366ae280d5e3dd7132a5b67d2f8a0e1945ca07447166dc"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricDielectricReview.cs",
+      "useful_additions": 54,
+      "sha256": "0f4e2f13218c126a2dd382e00f1b963a6a3a911023f455cbbc063eeeef3b3405"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricMechanicalReview.cs",
+      "useful_additions": 61,
+      "sha256": "dcc27b7803cc097243dc113cf9fb6c6e7403fc64c63ebc9005aba2ad93f34540"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricDerivativeReview.cs",
+      "useful_additions": 85,
+      "sha256": "3cef144616707e035ddfbc6787b55cdb0099c478c76594bc23718f26ddb18c99"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricTimeScaleReview.cs",
+      "useful_additions": 46,
+      "sha256": "21a5f993b2ed1c1027218929389bc23abb9fc7c5a0f82b43cb7d6e99deb8f56f"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricSensitivityReview.cs",
+      "useful_additions": 68,
+      "sha256": "be128d55a808a8b59630c8ac4e0b701f4feb26c840f127f4706c14cc1dfcbb3c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricWindowMetrics.cs",
+      "useful_additions": 61,
+      "sha256": "ab97bab9565b4097a6623edb319c9bf5702871f0ed204929cc19912a00dc33ac"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricBoundaryReview.cs",
+      "useful_additions": 59,
+      "sha256": "e0617b3202a8973c59dac99d80c24b9d4870aac2cbff0e6c4e592da9dfcb72a9"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricStaticReview.cs",
+      "useful_additions": 65,
+      "sha256": "a2500cabb2b67e7650894e376bee2a5634ca4ff56acbeb7b62a8e21b9ec95679"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricWindowDriftReview.cs",
+      "useful_additions": 48,
+      "sha256": "f4dbd66244152881b31e1aaaa88c2cd35715c043fbcad15d59858990acdd2e24"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricAssemblyInventory.cs",
+      "useful_additions": 70,
+      "sha256": "3f9dbef58a7e6fcfc2eb52d0df9c098e749727040066b4a48503893386542349"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/PiezoelectricReciprocityReview.cs",
+      "useful_additions": 46,
+      "sha256": "dbaf061715dc206be931199e594dedc74da134daa3fee43fcabe5ae0be7a5f60"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogConstruction.cs",
+      "useful_additions": 10,
+      "sha256": "2a6d6d498070e3a5494c1ec975b517d4790a40ca6c2f263dd7f4fda637a6cc35"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogEdits.cs",
+      "useful_additions": 1,
+      "sha256": "5f6abc173ae47ec1acd69518e3340395b7845f803950af05c3554bb3ad1d4896"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/AssemblyAnalogGeometry.cs",
+      "useful_additions": 1,
+      "sha256": "de04e3710685e7a52429a642d48b156fa1db228d5dc94b87e3decc9dd9c630fb"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/IntegratedCircuits/PiezoelectricModel.cs",
+      "useful_additions": 78,
+      "sha256": "d50b9df2888a3e5e6941d24e1aec82592da1efd6c3556a7bfc251b397d790a1f"
+    }
+  ]
+}
