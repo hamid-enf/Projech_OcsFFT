@@ -21,12 +21,28 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Distance(SwitchPoint other)
         {
             double x=X-other.X,y=Y-other.Y,z=Z-other.Z;
-            return Math.Sqrt(x*x+y*y+z*z);
+            double scale=Math.Max(Math.Abs(x),Math.Max(Math.Abs(y),Math.Abs(z)));
+            if(!double.IsFinite(scale)) throw new ArgumentException("Physical point separation is not representable.");
+            if(scale==0) return 0;
+            x/=scale;
+            y/=scale;
+            z/=scale;
+            double distance=scale*Math.Sqrt(x*x+y*y+z*z);
+            if(!double.IsFinite(distance)) throw new ArgumentException("Physical point distance is not representable.");
+            return distance;
         }
         public static SwitchPoint Interpolate(SwitchPoint a,SwitchPoint b,double fraction)
         {
             if(!double.IsFinite(fraction)||fraction<0||fraction>1) throw new ArgumentException("Interpolation fraction must be inside [0,1].");
-            return new SwitchPoint(a.X+(b.X-a.X)*fraction,a.Y+(b.Y-a.Y)*fraction,a.Z+(b.Z-a.Z)*fraction);
+            if(fraction==0) return a;
+            if(fraction==1) return b;
+            double Blend(double first,double last)
+            {
+                return Math.Sign(first)==Math.Sign(last)
+                    ?first+(last-first)*fraction
+                    :first*(1-fraction)+last*fraction;
+            }
+            return new SwitchPoint(Blend(a.X,b.X),Blend(a.Y,b.Y),Blend(a.Z,b.Z));
         }
     }
     public sealed class SwitchPackagePin
@@ -172,6 +188,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double NormalizedPosition { get; }
         public SwitchActuatorPose(int pole,SwitchPoint centre,double angle,double normalized)
         {
+            if(pole<0||pole>7) throw new ArgumentException("Bounded actuator pole required.");
+            SwitchModelRules.Finite(angle,"actuator pose angle",-2*Math.PI,2*Math.PI);
+            SwitchModelRules.Finite(normalized,"normalized actuator pose",0,1);
             Pole=pole;
             Centre=centre;
             AngleRadians=angle;
@@ -187,6 +206,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public bool Closed { get; }
         public SwitchContactPose(string id,SwitchPoint common,SwitchPoint fixedContact,SwitchPoint movingContact,bool closed)
         {
+            SwitchModelRules.Id(id);
             RouteId=id;
             Common=common;
             FixedContact=fixedContact;

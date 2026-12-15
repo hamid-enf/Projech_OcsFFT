@@ -352,3 +352,40 @@ Independent baseline `f4e77cdecf0a9eee00a4fbdcfefd43d5cfa6e3e5`. Normalized nonc
 | **S13 total** | **3005** | **12** |
 
 19 suites authored and registered, all NotRun. Grammar inspection is not compilation or validation. No build/test/static_checks/solver/runtime/CI dispatch. Source member review remains incomplete; assertion correctness and compatibility require subsequent verification.
+
+## S14 — represented switch clocks, examples and physical arithmetic (2026-12-06)
+
+Independent base `29e01a927501ba853b29e7a90d6c5209632ae65e`. Normalized whitespace-insensitive per-file line multisets, excluding blank/comment/directive/braces-only lines. Earlier batches, docs, inventory and formatting excluded. **3009 useful additions / 9 removals**. Breakdown: 55 production, 2932 authored regressions/fixture, 22 registrations. This is not 3000 lines of production repair or passing evidence.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| Lab/Domain/SwitchActuationPlan.cs | 24 | 6 |
+| Lab/Domain/SwitchEducationalFactory.cs | 11 | 1 |
+| Lab/Domain/SwitchPackageModel.cs | 20 | 2 |
+| SelfTest/SelfTestHost.cs | 22 | 0 |
+| SelfTest/SwitchAuditExportReviewTests.cs | 129 | 0 |
+| SelfTest/SwitchClockPrecisionReviewTests.cs | 118 | 0 |
+| SelfTest/SwitchDwellPartitionReviewTests.cs | 133 | 0 |
+| SelfTest/SwitchEdgeIdentityReviewTests.cs | 124 | 0 |
+| SelfTest/SwitchEdgeValueReviewTests.cs | 83 | 0 |
+| SelfTest/SwitchExampleTimingReviewTests.cs | 147 | 0 |
+| SelfTest/SwitchFactoryAuthorityReviewTests.cs | 122 | 0 |
+| SelfTest/SwitchGeometryAuthorityReviewTests.cs | 138 | 0 |
+| SelfTest/SwitchHorizonReviewTests.cs | 127 | 0 |
+| SelfTest/SwitchInterpolationReviewTests.cs | 134 | 0 |
+| SelfTest/SwitchMagneticExampleReviewTests.cs | 135 | 0 |
+| SelfTest/SwitchMotionShapeReviewTests.cs | 129 | 0 |
+| SelfTest/SwitchPhysicalExportReviewTests.cs | 136 | 0 |
+| SelfTest/SwitchPhysicalInspectionReviewTests.cs | 139 | 0 |
+| SelfTest/SwitchPinGeometryReviewTests.cs | 123 | 0 |
+| SelfTest/SwitchPointArithmeticReviewTests.cs | 115 | 0 |
+| SelfTest/SwitchPortableAuthorityReviewTests.cs | 151 | 0 |
+| SelfTest/SwitchPortableNullReviewTests.cs | 148 | 0 |
+| SelfTest/SwitchPortableScheduleReviewTests.cs | 140 | 0 |
+| SelfTest/SwitchPortableTypeReviewTests.cs | 151 | 0 |
+| SelfTest/SwitchPoseValueReviewTests.cs | 117 | 0 |
+| SelfTest/SwitchReviewFixture.cs | 64 | 0 |
+| SelfTest/SwitchTransferDwellReviewTests.cs | 129 | 0 |
+| **S14 total** | **3009** | **9** |
+
+Original-base recomputed cumulative **24271 additions / 204 removals** against `515363f9987a0bd87b98dd7ffd80875a560e75f8`. No prior-batch sum used. Twenty-two suites registered and NotRun. Grammar inspection only, no compiler binding or evaluation. Source-created test fixtures are unexecuted specifications, not simulation results.

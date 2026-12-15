@@ -56,6 +56,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public bool IsBounce { get; }
         public SwitchContactEdge(string id,string commandId,string routeId,double seconds,bool closedAfter,bool isBounce)
         {
+            SwitchModelRules.Id(id);
+            SwitchModelRules.Id(commandId);
+            SwitchModelRules.Id(routeId);
+            SwitchModelRules.Finite(seconds,"contact edge time",double.Epsilon,1e6);
             Id=id;
             CommandId=commandId;
             RouteId=routeId;
@@ -75,6 +79,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int ToPosition { get; internal set; }
         public double PositionAt(double seconds)
         {
+            SwitchModelRules.Finite(seconds,"motion sample time",0,1e6);
             if(seconds<=StartSeconds) return FromPosition;
             if(seconds>=EndSeconds||EndSeconds==StartSeconds) return ToPosition;
             double t=(seconds-StartSeconds)/(EndSeconds-StartSeconds);
@@ -172,8 +177,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     receipt.ChangesPosition=true;
                     bool returning=target[pole]==model.RestPosition;
                     double delay=model[returning?"releaseDelay":"operateDelay"].Typ;
-                    double settled=command.Seconds+delay+model["transferSeconds"].Typ+model["bounceSeconds"].Typ;
-                    double motionEnd=command.Seconds+model["motionSeconds"].Typ;
+                    double delayed=TimeAfter(command.Seconds,delay);
+                    double transferred=TimeAfter(delayed,model["transferSeconds"].Typ);
+                    double settled=TimeAfter(transferred,model["bounceSeconds"].Typ);
+                    double motionEnd=TimeAfter(command.Seconds,model["motionSeconds"].Typ);
                     ready=Math.Max(ready,Math.Max(settled,motionEnd));
                     motions.Add(new SwitchMotionInterval {
                         CommandId=command.Id,Pole=pole,StartSeconds=command.Seconds,EndSeconds=motionEnd,SettledSeconds=settled,
@@ -184,7 +191,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         bool prior=route.ClosedAt(positions[pole]),next=route.ClosedAt(target[pole]);
                         if(prior==next) continue;
                         bool late=model.Transfer==ContactTransfer.BreakBeforeMake?next:!next;
-                        double start=command.Seconds+delay+(late?model["transferSeconds"].Typ:0);
+                        double start=late?transferred:delayed;
                         AddEdge(edges,command,route,start,next,false);
                         bool state=next;
                         if(model["bounceSeconds"].Typ>0)
@@ -192,9 +199,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             foreach(double fraction in bounce.NormalizedToggleTimes)
                             {
                                 state=!state;
-                                AddEdge(edges,command,route,start+fraction*model["bounceSeconds"].Typ,state,true);
+                                double offset=fraction*model["bounceSeconds"].Typ;
+                                if(offset==0) throw new ArgumentException("Positive bounce interval underflows physical clock precision.");
+                                AddEdge(edges,command,route,TimeAfter(start,offset),state,true);
                             }
-                            if(state!=next) AddEdge(edges,command,route,start+model["bounceSeconds"].Typ,next,true);
+                            if(state!=next) AddEdge(edges,command,route,TimeAfter(start,model["bounceSeconds"].Typ),next,true);
                         }
                     }
                     positions[pole]=target[pole];
@@ -207,6 +216,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Motions=motions.AsReadOnly();
             Receipts=receipts.AsReadOnly();
             EndSeconds=Math.Max(ready,commandList.LastOrDefault()?.Seconds??0);
+        }
+        private static double TimeAfter(double start,double duration)
+        {
+            double result=start+duration;
+            if(!double.IsFinite(result)||result>1e6||duration>0&&result<=start)
+                throw new ArgumentException("Switch interval exceeds physical clock support or cannot advance its represented time.");
+            return result;
         }
         private static int Other(ContactSwitchModel model)
         {
@@ -224,7 +240,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static void AddEdge(List<SwitchContactEdge> edges,SwitchActuationCommand command,SwitchContactRoute route,double time,bool closed,bool bounce)
         {
             if(!double.IsFinite(time)||time<=command.Seconds&&time!=command.Seconds) throw new ArgumentException("Contact event time arithmetic failed.");
-            edges.Add(new SwitchContactEdge(command.Id+"."+route.Id+"."+edges.Count,command.Id,route.Id,time,closed,bounce));
+            var prior=edges.LastOrDefault(e=>e.RouteId==route.Id);
+            if(prior!=null&&(prior.Seconds>=time||prior.ClosedAfter==closed))
+                throw new ArgumentException("One route needs distinct increasing transition clocks and alternating contact states.");
+            if(edges.Count>=4096) throw new ArgumentException("Switch contact schedule exceeds solver's bounded event budget.");
+            edges.Add(new SwitchContactEdge("edge."+edges.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),command.Id,route.Id,time,closed,bounce));
         }
         public bool ClosedAt(string routeId,double seconds,bool rightSided=false)
         {

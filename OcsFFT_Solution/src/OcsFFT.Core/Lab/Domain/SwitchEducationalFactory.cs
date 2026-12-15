@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static ContactSwitchAction DefaultAction(SwitchPackageStyle style)
         {
+            SwitchModelRules.Enum(style);
             switch(style)
             {
                 case SwitchPackageStyle.PushButton:
@@ -76,6 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static IReadOnlyList<SwitchActuationCommand> ExampleCommands(ContactSwitchModel model)
         {
+            if(model==null) throw new ArgumentNullException(nameof(model));
             var commands=new List<SwitchActuationCommand>();
             switch(model.Action)
             {
@@ -92,7 +94,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     commands.Add(new SwitchActuationCommand("reset",.12,SwitchCommandKind.Reset));
                     break;
                 case ContactSwitchAction.MagneticHysteresis:
-                    commands.Add(new SwitchActuationCommand("field-on",.02,SwitchCommandKind.MagneticField,fieldTesla:model["fieldOperateTesla"].Typ*1.1));
+                    commands.Add(new SwitchActuationCommand("field-on",.02,SwitchCommandKind.MagneticField,fieldTesla:Math.Min(10,model["fieldOperateTesla"].Typ*1.1)));
                     commands.Add(new SwitchActuationCommand("hold-field",.08,SwitchCommandKind.MagneticField,fieldTesla:(model["fieldOperateTesla"].Typ+model["fieldReleaseTesla"].Typ)*.5));
                     commands.Add(new SwitchActuationCommand("field-off",.12,SwitchCommandKind.MagneticField,fieldTesla:0));
                     break;
@@ -106,6 +108,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     commands.Add(new SwitchActuationCommand("select-rest",.02*(model.PositionCount+1),SwitchCommandKind.Select,model.RestPosition));
                     break;
                 default: throw new ArgumentException("Unknown educational action.");
+            }
+            double settling=Math.Max(model["motionSeconds"].Typ,
+                Math.Max(model["operateDelay"].Typ,model["releaseDelay"].Typ)
+                +model["transferSeconds"].Typ+model["bounceSeconds"].Typ);
+            for(int i=1;i<commands.Count;i++)
+            {
+                var c=commands[i];
+                double earliest=commands[i-1].Seconds+settling+.001;
+                if(c.Seconds<earliest)
+                    commands[i]=new SwitchActuationCommand(c.Id,earliest,c.Kind,c.Position,c.Pole,c.FieldTesla);
             }
             return commands.AsReadOnly();
         }
