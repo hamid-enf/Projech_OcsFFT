@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for(int iteration=0;iteration<48;iteration++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var evaluation=AssemblyDeviceStamps.Evaluate(layout,vector,interval,false);
+                var evaluation=AssemblyDeviceStamps.Evaluate(layout,vector,interval,false,false);
                 double norm=evaluation.Norm();
                 if(norm<=1)
                 {
@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     for(int index=0;index<candidate.Length;index++) candidate[index]=Math.Clamp(vector[index]+alpha*direction[index],layout.Variables[index].Minimum,layout.Variables[index].Maximum);
                     try
                     {
-                        var trial=AssemblyDeviceStamps.Evaluate(layout,candidate,interval,false);
+                        var trial=AssemblyDeviceStamps.Evaluate(layout,candidate,interval,false,false);
                         if(trial.Norm()<norm*(1-1e-4*alpha)||trial.Norm()<=1)
                         {
                             vector=candidate;
@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     probe[column]=perturbed;
                     try
                     {
-                        var result=AssemblyDeviceStamps.Evaluate(layout,probe,interval,false);
+                        var result=AssemblyDeviceStamps.Evaluate(layout,probe,interval,false,false);
                         for(int row=0;row<count;row++)
                             matrix[row,column]=(result.Residual[row]-baseline.Residual[row])/h*variable.ProbeScale/layout.Variables[row].ResidualScale;
                         computed=true;

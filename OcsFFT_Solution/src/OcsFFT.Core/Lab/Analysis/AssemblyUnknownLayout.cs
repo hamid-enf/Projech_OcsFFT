@@ -31,10 +31,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         private readonly Dictionary<string,int> _index=new Dictionary<string,int>(StringComparer.Ordinal);
         private readonly List<AssemblyVariable> _variables=new List<AssemblyVariable>();
         public PhysicalAssemblyDocument Document { get; }
-        public IReadOnlyList<AssemblyVariable> Variables => _variables.AsReadOnly();
+        private readonly IReadOnlyList<AssemblyVariable> _variableView;
+        public IReadOnlyList<AssemblyVariable> Variables => _variableView;
         public int Count => _variables.Count;
         public AssemblyUnknownLayout(PhysicalAssemblyDocument document)
         {
+            _variableView=_variables.AsReadOnly();
             Document=document??throw new ArgumentNullException(nameof(document));
             AssemblyAnalogStates.RequireDocument(document);
             AssemblyInfrastructureInitialization.Inspect(document);

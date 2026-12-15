@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         private readonly AssemblyUnknownLayout _layout;
         private readonly double[] _vector;
         private readonly bool[] _written;
+        private readonly bool _retainObservations;
         private readonly Dictionary<string,double> _currents=new Dictionary<string,double>(StringComparer.Ordinal);
         private readonly Dictionary<string,AssemblyQuantity> _observations=new Dictionary<string,AssemblyQuantity>(StringComparer.Ordinal);
         public double[] Residual { get; }
@@ -28,8 +29,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public IReadOnlyDictionary<string,double> Currents => _currents;
         public IReadOnlyDictionary<string,AssemblyQuantity> Observations => _observations;
         public double ReferenceCurrent { get; private set; }
-        public AssemblyEvaluation(AssemblyUnknownLayout layout,double[] vector,bool strict)
+        public AssemblyEvaluation(AssemblyUnknownLayout layout,double[] vector,bool strict,bool retainObservations=true)
         {
+            if(strict&&!retainObservations) throw new ArgumentException("Accepted assembly evaluation requires complete observations.");
+            _retainObservations=retainObservations;
             _layout=layout;
             _vector=vector;
             Strict=strict;
@@ -65,6 +68,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         public void Observe(AssemblyComponent part,string key,string unit,double value)
         {
+            // Newton/Jacobian probes need the same equations, terminal currents and
+            // finite-value checks, but must not allocate a full discarded receipt.
+            // Accepted strict evaluations always retain the complete inventory.
+            if(unit==null||!double.IsFinite(value)) throw new InvalidOperationException("Finite dimensioned assembly observation required.");
+            if(!_retainObservations) return;
             if(!_observations.TryAdd(part.Id+"."+key,new AssemblyQuantity(unit,value))) throw new InvalidOperationException("Duplicate assembly observation identity.");
         }
         public void Validate()
@@ -94,9 +102,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     }
     internal static class AssemblyDeviceStamps
     {
-        public static AssemblyEvaluation Evaluate(AssemblyUnknownLayout layout,double[] vector,AssemblyInterval interval,bool strict)
+        public static AssemblyEvaluation Evaluate(AssemblyUnknownLayout layout,double[] vector,AssemblyInterval interval,bool strict,bool retainObservations=true)
         {
-            var evaluation=new AssemblyEvaluation(layout,vector,strict);
+            var evaluation=new AssemblyEvaluation(layout,vector,strict,retainObservations);
             foreach(var part in layout.Document.Components)
             {
                 if(part.Infrastructure!=null) AssemblyInfrastructureStamp.Apply(evaluation,layout,part,interval);

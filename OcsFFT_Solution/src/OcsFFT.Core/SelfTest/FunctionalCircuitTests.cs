@@ -69,7 +69,9 @@ namespace Enf.OcsFFT.Core
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 SelfTestHost.Operation("START functional solve " + kind
                     + " duration_s=" + design.Duration.ToString("R",System.Globalization.CultureInfo.InvariantCulture));
-                var run=PhysicalAssemblyRun.Solve(FunctionalCircuitRecipes.Create(design));
+                var graph=FunctionalCircuitRecipes.Create(design);
+                if(kind==FunctionalCircuitKind.AdcDacLoop) ProbeReceipts(graph);
+                var run=SolveRetained(graph,kind);
                 SelfTestHost.Operation("END functional solve " + kind + " elapsed_ms=" + clock.ElapsedMilliseconds
                     + " samples=" + run.Samples.Count + " complete=" + run.IsComplete);
                 SelfTestHost.Operation("START functional receipt/support/signal review " + kind);
@@ -106,6 +108,49 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Operation("END functional reviews " + kind + " elapsed_ms=" + clock.ElapsedMilliseconds);
             }
         }
+        private static PhysicalAssemblyRun SolveRetained(PhysicalAssemblyDocument graph,FunctionalCircuitKind kind)
+        {
+            var session=new PhysicalAssemblySession(graph);
+            var report=System.Diagnostics.Stopwatch.StartNew();
+            session.Play();
+            while(session.State==PhysicalAssemblySessionState.Running)
+            {
+                int accepted=session.AdvanceUntil(graph.Duration,.1);
+                if(accepted==0&&session.State==PhysicalAssemblySessionState.Running)
+                    throw new InvalidOperationException("Functional complete-run slice made no accepted advance: "+kind+" at "+session.Time);
+                if(report.Elapsed.TotalSeconds>=2)
+                {
+                    SelfTestHost.Operation("functional solve " + kind
+                        + " accepted_time_s=" + session.Time.ToString("R",System.Globalization.CultureInfo.InvariantCulture)
+                        + " target_s=" + graph.Duration.ToString("R",System.Globalization.CultureInfo.InvariantCulture)
+                        + " accepted_steps=" + session.AcceptedSteps);
+                    report.Restart();
+                }
+            }
+            if(session.State!=PhysicalAssemblySessionState.Completed)
+                throw new InvalidOperationException("Functional run incomplete: "+kind+"; "+session.Failure);
+            return session.Snapshot();
+        }
+
+        private static void ProbeReceipts(PhysicalAssemblyDocument graph)
+        {
+            SelfTestHost.Operation("START ADC/DAC residual/receipt separation regression");
+            var initial=new PhysicalAssemblySession(graph).Snapshot();
+            var layout=initial.Layout;
+            var vector=initial.Samples[0].CopyVector();
+            var interval=new AssemblyInterval(0,graph.Step,vector,initial.Samples[0].NextMemory);
+            var retained=AssemblyDeviceStamps.Evaluate(layout,vector,interval,false);
+            var residualOnly=AssemblyDeviceStamps.Evaluate(layout,vector,interval,false,false);
+            SelfTestHost.Check(ReferenceEquals(layout.Variables,layout.Variables),"Newton variable inventory reuses one read-only view without per-row wrapper allocations");
+            SelfTestHost.Check(retained.Residual.SequenceEqual(residualOnly.Residual),"ADC/DAC residual-only probes preserve every original equation exactly");
+            SelfTestHost.Check(retained.Currents.Count==residualOnly.Currents.Count
+                &&retained.Currents.All(pair=>residualOnly.Currents[pair.Key]==pair.Value),"ADC/DAC residual-only probes preserve all terminal currents and KCL validation");
+            SelfTestHost.Check(retained.Observations.Count>0&&residualOnly.Observations.Count==0,"only discarded Newton probes omit receipt allocation; retained evaluation still contains the full observation inventory");
+            SelfTestHost.CheckThrows<ArgumentException>(()=>AssemblyDeviceStamps.Evaluate(layout,vector,interval,true,false),"strict accepted evaluation cannot disable interval receipts");
+            SelfTestHost.CheckThrows<InvalidOperationException>(()=>residualOnly.Observe(graph.Components[0],"nonfinite-probe","W",double.NaN),"discarded receipt allocation never bypasses finite observation checks");
+            SelfTestHost.Operation("END ADC/DAC residual/receipt separation regression");
+        }
+
         private static void Reject(Action action)
         {
             bool refused=false;

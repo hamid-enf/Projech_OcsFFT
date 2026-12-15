@@ -203,7 +203,20 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             Play();
             while(State==PhysicalAssemblySessionState.Running)
-                AdvanceUntil(Document.Duration,.1,cancellation);
+            {
+                int accepted=AdvanceUntil(Document.Duration,.1,cancellation);
+                lock(_gate)
+                {
+                    // Complete owns the full-duration target, so unlike interactive
+                    // slices it cannot legitimately stop before the next endpoint.
+                    if(accepted==0&&_state==PhysicalAssemblySessionState.Running)
+                    {
+                        _failure="Complete physical run made no accepted time advance at "+_time.ToString("G17",CultureInfo.InvariantCulture)+" s. No truncated prefix is reported as complete.";
+                        _state=PhysicalAssemblySessionState.Faulted;
+                        throw new InvalidOperationException(_failure);
+                    }
+                }
+            }
             if(State!=PhysicalAssemblySessionState.Completed) throw new InvalidOperationException("Complete physical run unavailable: "+Failure);
             return Snapshot();
         }
