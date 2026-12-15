@@ -65,3 +65,25 @@ Parent `9d49f6c`; subject `Stabilize centered signal measurements and review win
 | S04 total | **371** | **27** | 71 implementation/guard/registration + 300 regression lines |
 
 Recomputed original-base-to-current substantive C# diff: **841 additions / 42 removals**, target credit **841 / 3000**. Count uses unchanged conservative diff-line method; removed lines are not credited again. Program volume and this continuation's minimum use different baselines and must not be confused. All test cases are **NotRun**; source parsing is not runtime evidence. Eight changed/new C# files receive grammar-only inspection, no executable static battery.
+
+## S05 partial continuation — retained edit identity and atomic refusal
+
+Parent `b8865a4`; subject `Preserve infrastructure and atomic functional edit boundaries [skip ci]`.
+
+| Source file | Useful added/changed lines | Removed useful lines | Requirement |
+| --- | ---: | ---: | --- |
+| `Lab/Analysis/FunctionalGraphSession.cs` | 4 | 1 | REL-011 original attribution check; REL-012 existing domain preflight before adoption |
+| `Lab/Domain/PhysicalAssemblyEdits.cs` | 1 | 1 | REL-010 infrastructure identity retention through component copying |
+| `SelfTest/FunctionalEditFixture.cs` | 73 | 0 | Attributed actual RCL/infrastructure fixtures; full refusal-preservation witnesses |
+| `SelfTest/FunctionalGraphHistoryTests.cs` | 165 | 0 | Revision, exact undo/redo, bounded history, branching, isolation |
+| `SelfTest/FunctionalGraphParameterTests.cs` | 260 | 0 | Coefficients, dimensional support, evidence, source/ambient edits and rollback |
+| `SelfTest/FunctionalGraphTimeGridTests.cs` | 143 | 0 | Actual source/environment/actuation/motor support boundaries |
+| `SelfTest/FunctionalGraphGeometryTests.cs` | 152 | 0 | Independent package lead/electrical/model identity, refusal, persistence |
+| `SelfTest/PhysicalAssemblyEditPreservationTests.cs` | 183 | 0 | Infrastructure law retention across graph edits and history |
+| `SelfTest/AssemblyDriveBoundaryTests.cs` | 195 | 0 | Independent source clock/right-sided/ramp/immutable-edit boundaries |
+| `SelfTest/SelfTestHost.cs` | 6 | 0 | Six separate active analog case registrations |
+| S05 total | **1182** | **2** | All new/changed tests NotRun |
+
+Latest user continuation minimum: **3000** useful source lines from b8865a4. Achieved **1182 / 3000**; **1818 short**, condition **not met**. Prior S04 output is not recounted toward this new independent continuation. Program base-to-current diff from 515363f recomputed separately: **2023 useful additions / 44 removals**, credited **2023 / 3000**. Deleted lines are not added again. Same conservative diff-line method as S01; docs/CSV/comment/blank/brace-only/generated/vendor/formatting-only lines excluded. Imports and method signatures are counted only in new or substantively changed source files. The volume includes test witness code and is not equivalent to new production functionality or validation.
+
+Source-only checks: grammar parses of ten changed/new C# files reported no syntax-tree errors; ordinary multiline-string scan reported none; whitespace diff inspected. None of these checks compiles C# or runs the fixture/test body. No build, regression, solver, benchmark, static-test battery, runtime probe or CI dispatch was performed. All relevant tests **NotRun**. Publish with `[skip ci]`.

@@ -156,6 +156,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var coefficients=AmplifierCoefficients(original).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
             if(!coefficients.ContainsKey(key)||!double.IsFinite(selected))
                 throw new ArgumentException("Known finite independently editable amplifier coefficient required.");
+            Evidence(attribution);
             coefficients[key]=selected;
             var model=new OperationalAmplifierModel(original.Id,
                 coefficients["dcGain"],coefficients["poleHz"],coefficients["slewVoltsPerSecond"],
@@ -230,7 +231,9 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(part.Analog?.GeneralIc!=null&&step>part.Analog.GeneralIc.V("maximumStep"))
                     throw new ArgumentException("Requested common step exceeds an actual installed general IC support coefficient.");
             }
-            Adopt(new PhysicalAssemblyDocument(Current.Id,step,duration,Current.Nodes,Current.Components));
+            var next=new PhysicalAssemblyDocument(Current.Id,step,duration,Current.Nodes,Current.Components);
+            AssemblyAnalogStates.RequireDocument(next);
+            Adopt(next);
         }
     }
 }

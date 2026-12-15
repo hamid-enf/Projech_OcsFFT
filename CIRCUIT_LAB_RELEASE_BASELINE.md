@@ -223,3 +223,43 @@ The source inventory now contains **158** Circuit Laboratory registrations; thre
 - SHA: use the commit containing this S04 ledger update, subject `Stabilize centered signal measurements and review windows [skip ci]`; exact published SHA is reported separately to avoid a self-referential document hash.
 - CI: historical baseline billing/spending-limit blockage remains the only recorded outcome, not a compiler failure or a green run. This publication uses `[skip ci]` and requests no test execution.
 - Next: continue small substantive stabilization batches toward the still-unmet 3000-line continuation target; audit functional graph-edit rollback/time-grid/support boundaries and remaining actual-network assertion gaps. Keep independent physics and actual Windows evidence explicitly pending rather than substituting prescribed-signal fixtures or source assertions.
+
+## S05 partial continuation — atomic functional edits and retained infrastructure
+
+Parent: `b8865a40717c911b4cfeeff32d40783fcaf4a8b6`. The latest continuation again requires **3000 useful source lines**. This independent sub-batch contributes **1182**, not 3000; **1818** remain against this continuation's condition. The original stabilization program cumulative diff is **2023**, separately measured from 515363f. Neither the previous 371-line partial continuation nor documentation is credited toward this continuation's independent minimum. This is a partial delivery, not fulfillment of the requested volume or Point B.
+
+### Source-demonstrated findings
+
+| ID | Priority | Existing defect | Source repair | Execution status |
+| --- | --- | --- | --- | --- |
+| REL-010 | P1 | `PhysicalAssemblyEdits.Copy` omitted the `Infrastructure` constructor argument. Move/rewire/split/merge could reconstruct infrastructure-backed components with none of the required law choices. | Preserve the exact existing infrastructure reference through the common copy helper, alongside existing model/material/evidence/drive fields. No branch is regenerated or inferred. | NotRun |
+| REL-011 | P2 | `AmplifierCoefficient` appended its explanatory disclaimer before checking attribution; null/empty/whitespace owner input therefore became a nonempty evidence string. | Check original owner attribution before appending disclaimer. Existing bounds, disclaimer, coefficient validity and non-manufacturer limitations retained. | NotRun |
+| REL-012 | P1 | `TimeGrid` checked source/environment edges and general IC step but could adopt a duration excluding the switch actuation plan, or a step exceeding motor support; the existing layout guard would reject that graph later. | Build candidate graph, invoke existing `AssemblyAnalogStates.RequireDocument`, then adopt. No history/revision mutation occurs before validation. This calls an existing construction-domain guard, not a solver or new physics. | NotRun |
+
+All three changes are local repairs in existing paths, not architecture replacement or feature expansion. Copy preservation also benefits node merge, whose implementation reconstructs every component. Existing construction/serialization laws and digital compatibility remain present. No owner-excluded digital test path is activated.
+
+### Authored regression / fixture coverage
+
+Six new independently registered analog cases, sharing an attributed construction fixture:
+
+- `FunctionalGraphHistoryTests`: initial history, exact snapshot undo/redo, refusal atomicity with pending redo, divergent history, 32-entry bound, adoption, session isolation, mixed geometry/wiring/value edits and initial-condition refusal.
+- `PhysicalAssemblyEditPreservationTests`: actual infrastructure R/C/internal-node identity through move/rewire/split/merge and session history; unrelated component preservation; add/remove; interface/node/pose refusal; deterministic graph persistence. No infrastructure solve is performed by the authored suite.
+- `FunctionalGraphParameterTests`: R/C/L dimensional/provenance/immutability boundaries; signed finite source editing and loading; explicit timeline edits/refusals; complete op-amp coefficient map; the blank-attribution defect witness; general IC and signed pass coefficient edits; explicit ambient support; refusal preserves exact graph/revision/stacks/serialization.
+- `FunctionalGraphTimeGridTests`: basic clock/budget refusals; source ramp tail, timeline and environment edge preservation; general IC equality; switch plan exclusion and motor step boundaries; redo preservation after unsupported requests.
+- `AssemblyDriveBoundaryTests`: right-sided event equality, held plateaus, binary-search partitions, caller-array isolation, immutable replace/append/remove, malformed edge/timeline/sample clocks, signed finite ramps, constant source semantics and persistence.
+- `FunctionalGraphGeometryTests`: actual named lead endpoints, independent package/model identity, electrical mappings and pose; op-amp and negative-pass construction; unknown/remote/degenerate leads, radius/evidence bounds, undo/redo and roundtrip.
+
+These are **authored, not executed** cases. No runtime substitutes were run. The fixture graphs do not establish convergence or physical conservation merely by being constructible in source. `Refuse` records an expected exception plus preservation of graph reference, revision, undo/redo availability and serialized bytes; that witness itself remains NotRun. The motor and switch cases call only existing graph/model construction and edit methods when the owner eventually executes them, not `Solve` or a session advance.
+
+Source inventory: **164 Circuit Laboratory registrations**, three whole-case owner scope exclusions, **161 eligible** lab registrations. Source-derived .NET10 projection: **453 compiled core cases**, 454 textual calls including both mutually exclusive CodeDom branches. These are not observed case counts or pass totals.
+
+### S05 mandatory status
+
+- Completed implementation: three local source repairs and six regression suites plus shared fixtures authored; source-only grammar/member/whitespace inspection. Validation is pending for every changed path.
+- Known open **P0 0 / P1 8 / P2 4 / P3 0**. Three newly inventoried defects above remain open after source repair until executable evidence. Uninvestigated packages can still contain unknown defects.
+- WP01 **25%**, WP02 **25%**, WP03 **25%**; WP04 **0%**, WP05 **0%**, WP06 **0%**, WP07 **0%**, WP08 **0%**, WP09 **0%**, WP10 **0%**, WP11 **0%**. Weighted discovery-inclusive progress **7.5%**, unchanged. Newly verified executable acceptance **0%**; no 50/75/90/100% milestone awarded for unexecuted edits.
+- Tests/builds/regressions/solver/static battery/benchmarks/CI dispatch/runtime substitutes executed: **zero**, per owner instruction. All six new cases and affected existing tests **NotRun**. Source grammar checks do not establish successful compilation or rendering.
+- Files: ten C# source files (two production repairs, shared fixture, six suites, host registration), plus baseline, CSV inventory and LOC ledger. Useful source diff **1182 additions / 2 removals**, excluding docs/comments/blanks/brace-only/formatting/generated code. Original-base cumulative **2023 additions / 44 removals**, target credit 2023, not a readiness score.
+- Publication commit subject `Preserve infrastructure and atomic functional edit boundaries [skip ci]`; the exact resulting SHA is reported after publication, not inserted self-referentially.
+- CI: baseline run remains infrastructure-blocked by billing/spending limit; no new run requested and no green claim. Publish with `[skip ci]`.
+- Remaining / next: current continuation's 3000-line minimum remains unmet by 1818 lines. Continue substantive repairs rather than duplicating assertions to fill volume. Remaining release work includes incomplete assertion-by-assertion inventory, supported physical graph workflow integration, numerical reference evidence, whole-project persistence/compatibility, same-SHA Debug/Release/master/analog/integration, actual WPF rendering, performance and packaging. Owner-side authorized execution remains necessary for acceptance.

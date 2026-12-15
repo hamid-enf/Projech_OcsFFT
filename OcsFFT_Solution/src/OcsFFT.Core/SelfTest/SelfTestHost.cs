@@ -589,6 +589,12 @@ namespace Enf.OcsFFT.Core
             RunCase("analog PWM and finite bridge state network and persistence contracts", PeripheralIcTests.RunAnalogPower);
             RunCase("analog PWM hysteresis protection and bridge dead-time boundary contracts", PeripheralPowerBoundaryTests.Run);
             RunCase("functional centered signal integration and retained-window boundary contracts", FunctionalSignalBoundaryTests.Run);
+            RunCase("functional retained edit history and rejected-edit atomicity", FunctionalGraphHistoryTests.Run);
+            RunCase("functional parameter evidence and source edit boundaries", FunctionalGraphParameterTests.Run);
+            RunCase("functional time-grid actuation source and motor support boundaries", FunctionalGraphTimeGridTests.Run);
+            RunCase("functional independent lead geometry and persistence boundaries", FunctionalGraphGeometryTests.Run);
+            RunCase("physical assembly infrastructure-preserving graph edits", PhysicalAssemblyEditPreservationTests.Run);
+            RunCase("assembly drive right-sided timeline and ramp boundaries", AssemblyDriveBoundaryTests.Run);
             RunCase("actual external switched power stage fields sources rectifiers feedback and thermal work", SwitchedPowerStageTests.Run);
             RunCase("actual external functional circuits feedback physical leads source programs and conversion links", FunctionalCircuitTests.Run);
             RunCase("actual reciprocal motor independent shaft load fixed moving body and external power paths", BrushMotorTests.Run);
