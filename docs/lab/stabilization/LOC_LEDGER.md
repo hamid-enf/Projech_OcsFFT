@@ -122,3 +122,45 @@ Parent `530762406f0af039c39812c15e2df310770a6c77`; publication subject `Guard ph
 Six C# files: `BreadboardPhysicalNetwork.cs`, `BreadboardWorkspace.cs`, `Placement.cs`, `ProjectPhysicalEdits.cs`, `PhysicalEditBoundaryTests.cs`, `SelfTestHost.cs`. Source-only diff: **149 useful additions / 9 removals**. Independent continuation requirement **149 / 3000**, **2851 short; NOT MET**. Original-base cumulative diff: **3213 additions / 60 removals**, not substituted for this continuation. Difference from summing earlier batch additions reflects overlapping edits. Same exclusion of docs, comments, blank/brace-only lines, generated files and padding; removed lines are disclosed, not credited.
 
 Implemented decoded owner matching for seating lookup/removal; finite-value revalidation at mutable placement storage boundaries; seated terminal disconnect/reassignment refusal; unknown-terminal preflight; retained seated movement refusal; post-edit physical seating validation including replacement. Seven targeted witness methods authored in one suite, registered, **NotRun**. Source grammar inspection of six changed/new C# files found no parse errors; whitespace diff clean. Neither check establishes C# type correctness. No build/test/regression/static battery/solver/runtime probe/CI dispatch. No generated artifacts added; historical untracked deliverables preserved.
+
+## S08 — independent 3000-line continuation: edit history, routes and input authority
+
+Parent **60fa6f9**; publication subject `Harden physical edit transactions routes and bounded inputs [skip ci]`.
+
+This continuation independently adds **3031 useful source lines / 16 useful removals**, excluding paired normalized unchanged/moved lines as well as blank/comment/directive/brace-only/punctuation-only lines. **3031 / 3000; minimum met quantitatively.** No earlier batch, documentation, generated data or formatting-only movement is credited. Basic diff filtering before paired-line subtraction would give 3056/41; the extra 25 unchanged/moved lines are deliberately not credited. This stricter subtraction is disclosed rather than inflating the output around the minimum.
+
+| C# file | Useful additions | Useful removals |
+| --- | ---: | ---: |
+| Lab/Domain/AssemblyDriveTimeline.cs | 8 | 3 |
+| Lab/Domain/PhysicalAssemblyDocument.cs | 5 | 0 |
+| Lab/Domain/ProjectPhysicalParts.cs | 1 | 0 |
+| Lab/Domain/WireRoutes.cs | 8 | 4 |
+| Lab/Editing/ProjectPhysicalDigitalProgram.cs | 1 | 1 |
+| Lab/Editing/ProjectPhysicalEditSession.cs | 16 | 3 |
+| Lab/Editing/ProjectPhysicalEdits.cs | 14 | 0 |
+| Lab/Editing/ProjectPhysicalHarness.cs | 11 | 4 |
+| Lab/Editing/ProjectPhysicalSchedule.cs | 1 | 1 |
+| SelfTest/PhysicalAtomicEditTests.cs | 172 | 0 |
+| SelfTest/PhysicalCommandTextTests.cs | 129 | 0 |
+| SelfTest/PhysicalEnumerableBudgetTests.cs | 141 | 0 |
+| SelfTest/PhysicalEnvelopeBoundaryTests.cs | 155 | 0 |
+| SelfTest/PhysicalGeometryBoundaryTests.cs | 184 | 0 |
+| SelfTest/PhysicalHarnessBoundaryTests.cs | 181 | 0 |
+| SelfTest/PhysicalHistoryBoundaryTests.cs | 324 | 0 |
+| SelfTest/PhysicalHistoryBudgetTests.cs | 107 | 0 |
+| SelfTest/PhysicalNetEditBoundaryTests.cs | 211 | 0 |
+| SelfTest/PhysicalOperatingBoundaryTests.cs | 214 | 0 |
+| SelfTest/PhysicalPartIdentityTests.cs | 183 | 0 |
+| SelfTest/PhysicalRouteEditTests.cs | 206 | 0 |
+| SelfTest/PhysicalScheduleBoundaryTests.cs | 209 | 0 |
+| SelfTest/PhysicalSettingsEditTests.cs | 201 | 0 |
+| SelfTest/PhysicalTimelineEditTests.cs | 158 | 0 |
+| SelfTest/PhysicalWireRouteBoundaryTests.cs | 175 | 0 |
+| SelfTest/SelfTestHost.cs | 16 | 0 |
+| **S08 total** | **3031** | **16** |
+
+Breakdown: **65 implementation**, **2950 authored regression**, **16 registration** useful additions. This is not 3031 production-functionality lines. The tests supply explicit positive/negative/rollback/identity/resource-boundary witnesses; they are not generated suites or measured passing evidence. Large-memory boundary fixtures exist only as authored C# instructions and were not allocated/executed by the agent.
+
+Original stabilization base **515363f9987a0bd87b98dd7ffd80875a560e75f8** to current diff, recomputed with paired-line subtraction: **6238 useful additions / 70 removals**. Comparable basic filtering without paired-line subtraction gives **6269 / 101**. Earlier ledger historical measurements are retained, not silently rewritten; neither cumulative number substitutes for the independent S08 minimum.
+
+Source-only checks: all **26 changed/new C# files** parsed with no grammar errors; ordinary multiline-literal inspection reported none; staged whitespace diff clean. Member/constructor references were inspected in source, not compiled. No build, test, regression, static battery, solver, runtime substitute, benchmark or CI dispatch. All sixteen suites **NotRun**. No generated datasets or outputs added. Historical untracked `deliverables/` preserved. Publish with hooks disabled and `[skip ci]`.

@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var component=next.Graph.Component(id)??throw new ArgumentException("Missing main graph component.");
             component.Definition=replacement.Definition;
             next.PhysicalParts.Set(id,replacement);
+            ResetChangedEndpointRoutes(before,next,id);
             next.PhysicalParts.Validate(next.Graph,next.Values);
             return Finish(next);
         }
@@ -47,6 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 &&(!next.Placements.TryGet(id,out var current)||!current.Equals(placement)))
                 throw new ArgumentException("Detach actual breadboard seats before free-space movement of a retained part.");
             next.Placements.Set(id,placement);
+            ResetChangedEndpointRoutes(before,next,id);
             return Finish(next);
         }
         public static LabProject Remove(LabProject before,ComponentInstanceId id)
@@ -122,6 +124,22 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             next.PhysicalSettings=new ProjectPhysicalSettings(document.Step,document.Duration,document.Nodes.Select(n=>new KeyValuePair<string,double>("assembly."+n.Id,n.InitialVolts)));
             return Finish(next);
+        }
+        private static void ResetChangedEndpointRoutes(LabProject before,LabProject after,ComponentInstanceId id)
+        {
+            var routes=after.WireRoutes.Routes.Where(r=>r.StartPin.Owner==id||r.EndPin.Owner==id).ToArray();
+            if(routes.Length==0) return;
+            var changed=new HashSet<PinId>();
+            foreach(string name in after.PhysicalParts.Require(id).Pins)
+            {
+                var pin=PinId.Of(id,name);
+                var oldEnd=ProjectPhysicalHarness.Endpoint(before,pin);
+                var newEnd=ProjectPhysicalHarness.Endpoint(after,pin);
+                if(oldEnd.X!=newEnd.X||oldEnd.Y!=newEnd.Y||oldEnd.Z!=newEnd.Z) changed.Add(pin);
+            }
+            foreach(var route in routes)
+                if(changed.Contains(route.StartPin)||changed.Contains(route.EndPin))
+                    after.WireRoutes.Set(route.WithControlPoints(Array.Empty<WireRoutePoint>()));
         }
         private static void RequirePin(LabProject project,PinId pin)
         {

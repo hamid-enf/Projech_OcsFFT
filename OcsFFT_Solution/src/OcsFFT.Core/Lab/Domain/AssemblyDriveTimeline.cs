@@ -25,8 +25,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             InstrumentedInputs.Range(initial,-10000,10000,"Explicit timeline initial value");
             if(string.IsNullOrWhiteSpace(evidence?.Reference)) throw new ArgumentException("Attributed source timeline required.");
-            var list=edges?.ToArray()??throw new ArgumentNullException(nameof(edges));
-            if(list.Length<1||list.Length>2048||list.Any(e=>e==null)) throw new ArgumentException("One to 2048 explicit source edges required.");
+            if(edges==null) throw new ArgumentNullException(nameof(edges));
+            var list=new List<AssemblyDriveEdge>();
+            foreach(var edge in edges)
+            {
+                if(list.Count==2048) throw new ArgumentException("One to 2048 explicit source edges required.");
+                if(edge==null) throw new ArgumentException("Explicit source edges cannot contain null records.");
+                list.Add(edge);
+            }
+            if(list.Count==0) throw new ArgumentException("One to 2048 explicit source edges required.");
             double prior=0;
             foreach(var edge in list)
             {
@@ -34,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 prior=edge.Seconds;
             }
             Initial=initial;
-            Edges=Array.AsReadOnly(list);
+            Edges=Array.AsReadOnly(list.ToArray());
             Evidence=evidence;
         }
         public double At(double seconds)

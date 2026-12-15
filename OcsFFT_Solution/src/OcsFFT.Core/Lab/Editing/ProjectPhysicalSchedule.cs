@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         private static List<string> Rows(string text)
         {
             if(text==null||text.Length>131072) throw new ArgumentException("Bounded plain-text physical schedule required.");
-            var result=text.Replace("\r","").Split('\n').Select(s=>s.Trim()).Where(s=>s.Length>0&&!s.StartsWith("#",StringComparison.Ordinal)).ToList();
+            var result=text.Replace("\r\n","\n").Replace("\r","\n").Split('\n').Select(s=>s.Trim()).Where(s=>s.Length>0&&!s.StartsWith("#",StringComparison.Ordinal)).ToList();
             if(result.Count>2049) throw new ArgumentException("Physical schedule exceeds bounded explicit edge inventory.");
             return result;
         }

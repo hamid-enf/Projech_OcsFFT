@@ -110,6 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 if(string.IsNullOrWhiteSpace(pair.Key)||pair.Key.Length>300||_initial.ContainsKey(pair.Key)) throw new ArgumentException("Distinct bounded main-net initial-condition identity required.");
                 InstrumentedInputs.Range(pair.Value,-1000,1000,"Main-net initial potential");
+                if(_initial.Count==64) throw new ArgumentException("Initial-condition inventory exceeds shared nodal budget.");
                 _initial.Add(pair.Key,pair.Value);
             }
             if(_initial.Count>64) throw new ArgumentException("Initial-condition inventory exceeds shared nodal budget.");

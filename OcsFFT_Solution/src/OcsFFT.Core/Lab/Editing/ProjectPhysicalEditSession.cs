@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         private readonly List<Receipt> _history=new List<Receipt>();
         private string _current;
         private int _cursor;
+        private bool _applying;
         public int Revision { get; private set; }
         public bool CanUndo => _cursor>0;
         public bool CanRedo => _cursor<_history.Count;
@@ -28,45 +29,64 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public bool Apply(string label,Func<LabProject,LabProject> edit)
         {
             if(string.IsNullOrWhiteSpace(label)||label.Length>300||edit==null) throw new ArgumentException("Named atomic main-project edit required.");
-            var isolated=Decode(_current);
-            var proposed=edit(isolated)??throw new ArgumentException("Edit returned no complete project.");
-            string encoded=Encode(proposed);
-            if(encoded==_current) return false;
-            var next=new List<Receipt>(_history.GetRange(0,_cursor));
-            next.Add(new Receipt {Before=_current,After=encoded,Label=label});
-            long budget=0;
-            foreach(var receipt in next) budget+=(long)receipt.Before.Length+receipt.After.Length;
-            while(next.Count>1&&(next.Count>48||budget>8388608))
+            RequireIdle();
+            _applying=true;
+            try
             {
-                budget-=(long)next[0].Before.Length+next[0].After.Length;
-                next.RemoveAt(0);
+                var isolated=Decode(_current);
+                var proposed=edit(isolated)??throw new ArgumentException("Edit returned no complete project.");
+                string encoded=Encode(proposed);
+                if(encoded==_current) return false;
+                var next=new List<Receipt>(_history.GetRange(0,_cursor));
+                next.Add(new Receipt {Before=_current,After=encoded,Label=label});
+                long budget=0;
+                foreach(var receipt in next) budget+=(long)receipt.Before.Length+receipt.After.Length;
+                while(next.Count>1&&(next.Count>48||budget>8388608))
+                {
+                    budget-=(long)next[0].Before.Length+next[0].After.Length;
+                    next.RemoveAt(0);
+                }
+                if(budget>8388608) throw new ArgumentException("Atomic edit exceeds bounded main-project undo memory; no partial change was retained.");
+                int revision=checked(Revision+1);
+                _history.Clear();
+                _history.AddRange(next);
+                _cursor=_history.Count;
+                _current=encoded;
+                Revision=revision;
+                return true;
             }
-            if(budget>8388608) throw new ArgumentException("Atomic edit exceeds bounded main-project undo memory; no partial change was retained.");
-            _history.Clear();
-            _history.AddRange(next);
-            _cursor=_history.Count;
-            _current=encoded;
-            Revision++;
-            return true;
+            finally
+            {
+                _applying=false;
+            }
         }
+        private void RequireIdle()
+        {
+            if(_applying) throw new InvalidOperationException("A staged main-project edit cannot recursively change its own undo history.");
+        }
+
         public LabProject Undo()
         {
+            RequireIdle();
             if(!CanUndo) throw new InvalidOperationException("No staged main-project edit to undo.");
             string restored=_history[_cursor-1].Before;
             var result=Decode(restored);
+            int revision=checked(Revision+1);
             _current=restored;
             _cursor--;
-            Revision++;
+            Revision=revision;
             return result;
         }
         public LabProject Redo()
         {
+            RequireIdle();
             if(!CanRedo) throw new InvalidOperationException("No staged main-project edit to redo.");
             string restored=_history[_cursor].After;
             var result=Decode(restored);
+            int revision=checked(Revision+1);
             _current=restored;
             _cursor++;
-            Revision++;
+            Revision=revision;
             return result;
         }
         private static string Encode(LabProject project)

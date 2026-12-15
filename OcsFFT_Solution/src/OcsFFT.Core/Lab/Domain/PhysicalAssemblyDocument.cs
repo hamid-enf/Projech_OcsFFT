@@ -144,6 +144,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Instrumented=instrumented;
             Coupled=coupled;
             Drive=drive??throw new ArgumentNullException(nameof(drive));
+            if(primitive==AssemblyPrimitive.VoltageDriver)
+            {
+                double amplitude=drive.Timeline?.MaximumAbsoluteValue??Math.Max(Math.Abs(drive.Before),Math.Abs(drive.During));
+                if(amplitude>Value.Typ) throw new ArgumentException("Prescribed source boundary exceeds retained declared voltage support.");
+            }
             Environment=environment??throw new ArgumentNullException(nameof(environment));
             Pose=pose??throw new ArgumentNullException(nameof(pose));
             PinIds=Array.AsReadOnly(pins);
@@ -154,6 +159,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Span => Primitive.HasValue?Math.Max(Length+.008,Math.Max(Width,Height)):Instrumented?.Package.MaximumSpan??Coupled?.Package.MaximumSpan??(Infrastructure!=null ? Infrastructure.PhysicalLeads.Count==0?.001:Math.Max(Math.Max(Length,Math.Max(Width,Height)),Infrastructure.PhysicalLeads.Max(l=>2*Math.Max(Math.Abs(l.X),Math.Max(Math.Abs(l.Y),Math.Abs(l.Z))))) : AssemblyAnalogGeometry.MaximumSpan(Analog));
         public IsolatedPackagePoint LocalEnd(string pin,double connectorDepth=0)
         {
+            if(pin==null||!PinIds.Contains(pin,StringComparer.Ordinal))
+                throw new ArgumentException("Unknown physical terminal: "+Id+"."+pin,nameof(pin));
             if(Infrastructure!=null)
             {
                 var lead=Infrastructure.PhysicalLeads.SingleOrDefault(l=>l.Pin==pin);

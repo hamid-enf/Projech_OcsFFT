@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if(text==null||text.Length>16384) throw new ArgumentException("Bounded explicit serial-frame text required.");
             var result=new List<AssemblyDigitalFrame>();
-            foreach(string row in text.Replace("\r","").Split('\n').Select(r=>r.Trim()).Where(r=>r.Length>0&&!r.StartsWith("#",StringComparison.Ordinal)))
+            foreach(string row in text.Replace("\r\n","\n").Replace("\r","\n").Split('\n').Select(r=>r.Trim()).Where(r=>r.Length>0&&!r.StartsWith("#",StringComparison.Ordinal)))
             {
                 var fields=row.Split(',').Select(r=>r.Trim()).ToArray();
                 if(fields.Length!=3) throw new ArgumentException("Frame row is start_seconds,hex_command,decimal_data.");

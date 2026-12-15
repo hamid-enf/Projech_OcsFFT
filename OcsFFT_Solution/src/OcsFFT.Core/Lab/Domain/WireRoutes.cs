@@ -130,21 +130,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (endPin.IsEmpty) throw new ArgumentException("a wire route needs an end pin.", nameof(endPin));
             if (startPin.Equals(endPin))
                 throw new ArgumentException("a wire route must connect two different pins.", nameof(endPin));
-            if (!Enum.IsDefined(typeof(WireRoutingMode),mode))
-                throw new ArgumentOutOfRangeException(nameof(mode));
-            if (colorArgb == 0)
-                throw new ArgumentOutOfRangeException(nameof(colorArgb),
-                    "a wire route cannot have a fully transparent colour.");
-            if (double.IsNaN(radiusMetres) || double.IsInfinity(radiusMetres)
-                || radiusMetres < MinimumRadiusMetres || radiusMetres > MaximumRadiusMetres)
-                throw new ArgumentOutOfRangeException(nameof(radiusMetres),
-                    "wire radius must be between 0.10 mm and 2.50 mm.");
+            RequireAppearance(mode,colorArgb,radiusMetres);
 
-            _controlPoints = controlPoints == null
-                ? new List<WireRoutePoint>() : new List<WireRoutePoint>(controlPoints);
-            if (_controlPoints.Count > MaximumControlPoints)
-                throw new ArgumentOutOfRangeException(nameof(controlPoints),
-                    "a route cannot contain more than " + MaximumControlPoints + " control points.");
+            _controlPoints = new List<WireRoutePoint>();
+            if(controlPoints!=null)
+                foreach(var point in controlPoints)
+                {
+                    if(_controlPoints.Count==MaximumControlPoints)
+                        throw new ArgumentOutOfRangeException(nameof(controlPoints),
+                            "a route cannot contain more than " + MaximumControlPoints + " control points.");
+                    _controlPoints.Add(point);
+                }
 
             Id = id;
             StartPin = startPin;
@@ -152,6 +148,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Mode = mode;
             ColorArgb = colorArgb;
             RadiusMetres = radiusMetres;
+        }
+
+        internal static void RequireAppearance(WireRoutingMode mode,uint colorArgb,double radiusMetres)
+        {
+            if (!Enum.IsDefined(typeof(WireRoutingMode),mode))
+                throw new ArgumentOutOfRangeException(nameof(mode));
+            if ((colorArgb >> 24) == 0)
+                throw new ArgumentOutOfRangeException(nameof(colorArgb),
+                    "a wire route cannot have a fully transparent colour.");
+            if (double.IsNaN(radiusMetres) || double.IsInfinity(radiusMetres)
+                || radiusMetres < MinimumRadiusMetres || radiusMetres > MaximumRadiusMetres)
+                throw new ArgumentOutOfRangeException(nameof(radiusMetres),
+                    "wire radius must be between 0.10 mm and 2.50 mm.");
         }
 
         public WireRoute WithControlPoints(IEnumerable<WireRoutePoint> points)

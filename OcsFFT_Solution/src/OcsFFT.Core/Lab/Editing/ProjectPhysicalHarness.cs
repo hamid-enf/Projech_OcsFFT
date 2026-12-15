@@ -25,9 +25,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public IReadOnlyList<WireRoute> Routes { get; }
         public ProjectPhysicalHarnessPlan(IEnumerable<ProjectPhysicalConnection> connections,IEnumerable<NetId> createNets=null,IEnumerable<WireRoute> routes=null)
         {
-            var list=connections?.ToArray()??throw new ArgumentNullException(nameof(connections));
-            var nets=(createNets??Array.Empty<NetId>()).ToArray();
-            var wires=(routes??Array.Empty<WireRoute>()).ToArray();
+            var list=Bounded(connections??throw new ArgumentNullException(nameof(connections)),256,"terminal assignments");
+            var nets=Bounded(createNets??Array.Empty<NetId>(),64,"created nets");
+            var wires=Bounded(routes??Array.Empty<WireRoute>(),256,"wire routes");
             if(list.Length<1||list.Length>256||list.Any(c=>c==null)||list.Select(c=>c.Pin).Distinct().Count()!=list.Length)
                 throw new ArgumentException("One to 256 distinct explicit terminal assignments required; ambiguous last-write-wins harnesses are refused.");
             if(nets.Length>64||nets.Any(n=>n.IsEmpty)||nets.Distinct().Count()!=nets.Length)
@@ -37,6 +37,16 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Connections=Array.AsReadOnly(list);
             CreateNets=Array.AsReadOnly(nets);
             Routes=Array.AsReadOnly(wires);
+        }
+        private static T[] Bounded<T>(IEnumerable<T> source,int maximum,string inventory)
+        {
+            var result=new List<T>();
+            foreach(var item in source)
+            {
+                if(result.Count==maximum) throw new ArgumentException("Harness exceeds bounded "+inventory+" inventory.");
+                result.Add(item);
+            }
+            return result.ToArray();
         }
         public string Describe(LabProject source)
         {
@@ -217,7 +227,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 }
             var edits=new List<ProjectPhysicalConnection>();
             var nets=new HashSet<NetId>();
-            var rows=text.Replace("\r","").Split('\n');
+            var rows=text.Replace("\r\n","\n").Replace("\r","\n").Split('\n');
             for(int i=0;i<rows.Length;i++)
             {
                 string row=rows[i].Trim();
@@ -251,6 +261,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         }
         public static LabProject RouteNet(LabProject source,NetId net,WireRoutingMode mode,uint color,double radius)
         {
+            WireRoute.RequireAppearance(mode,color,radius);
             var next=ProjectPhysicalEdits.Copy(source);
             var node=next.Graph.Net(net)??throw new ArgumentException("Actual main net required for route authoring.");
             var pins=node.Pins.OrderBy(p=>p.ToString(),StringComparer.Ordinal).ToArray();
