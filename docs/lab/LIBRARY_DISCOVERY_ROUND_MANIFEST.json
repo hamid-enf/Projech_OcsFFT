@@ -1,0 +1,218 @@
+{
+  "scope": "Component library readability, discovery and self-test activity UI; cumulative two-part UI round",
+  "baseline": "28794135517b37a49bb3e2ff675096fa3d257b4e",
+  "count_method": "Global occurrence-multiset difference of whitespace-normalized nonempty production C#/XAML lines; comment/preprocessor-only and standalone braces excluded. Global difference excludes identical lines moved between changed files. Core SelfTest sources, docs, manifests and caches excluded. Syntax scaffolding remains included; not a semantic uniqueness measure. Per-file counts are supplied as an inventory.",
+  "useful_production_additions": 3024,
+  "net_eligible_line_growth": 2999,
+  "production_files": 32,
+  "source_grammar": {
+    "changed_round_csharp_files": 29,
+    "errors": 0
+  },
+  "xml": {
+    "changed_round_xaml_files": 5,
+    "well_formed": true
+  },
+  "resource_keys": "LibraryControls dynamic brush keys present in both theme sources",
+  "build": "NotRun",
+  "tests": "NotRun",
+  "runtime": "NotRun",
+  "CI": "NotRun",
+  "static_checks_py": "NotRun",
+  "stall_fixed": false,
+  "visual_verification": "NotRun",
+  "files": [
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestActivityJournal.cs",
+      "useful_additions": 156,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "89b34216b868e0e9ab920eec18c5847520a42b9f562a89326ac2634b134bde30"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestActivityWindow.cs",
+      "useful_additions": 100,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "37c96a9c216ccd076458900c2bf8d43a2392f09ea1653b8dd702bb358cbc13a6"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestWindow.xaml",
+      "useful_additions": 7,
+      "before_sha256": "3bad5658921e828bb88d68c50f115c6e8ccfb6100ef444d7eb622bcb71f8b6a9",
+      "sha256": "01cb5df35397601d6c45c76bf3f165946301adf9f9f96666978285c16b14f331"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs",
+      "useful_additions": 38,
+      "before_sha256": "0e6974dae1b8abc78526ab390f1d5fc939b22fb9e4f93059924c95dd4e32a172",
+      "sha256": "91995a3e1d541dbbdd4f4f29554af83fa193182d3739c070c12d773ca9073745"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Themes/Dark.xaml",
+      "useful_additions": 3,
+      "before_sha256": "b8ecef4c8d63066838b7ff0a6554136236874de7f78c5a83aa8f7491555e41d7",
+      "sha256": "df3409dd8f6d2c14bd8ddb723f5e6f0a2cfb6b915f50cdb861f0fc6014c9fa9a"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Themes/LibraryControls.xaml",
+      "useful_additions": 113,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "8189dc3abafb0aef5e0bc092d10d7dfcd63a2f4e7b61011d39f3f43cb353c091"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Themes/Light.xaml",
+      "useful_additions": 3,
+      "before_sha256": "44a543e0124d361cd7ec90a2ad809fa1fff816f0af0fb8473d873edc2d01b5ca",
+      "sha256": "4d4e0902ae752b8926e80dd636a810f93a656a4aaa13b2263f40b6df5a7f2751"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml",
+      "useful_additions": 13,
+      "before_sha256": "2bf4131e63b16e027fd1f68350844eff90878ea8d24cffa35154d9421cdcc3c6",
+      "sha256": "76746696397a831e68e3fd6a9070151707cfc6c8e51fcc4d7183724c27af9562"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs",
+      "useful_additions": 23,
+      "before_sha256": "905eb55de66635c4f60725b0879a3040633c586ad8a323333d69264b0a27de18",
+      "sha256": "0fc1955bbe10def7fb18508cce99995a368973d3bf46fcd67af29fe7e585a687"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DiscretePartDetailsView.cs",
+      "useful_additions": 3,
+      "before_sha256": "91129519e3cf59395242ea8713d7a5f59e10d1f3f5e1b0f6056037001ff56fe7",
+      "sha256": "f5fcbf27dd479f83ddff7aa17b3f44a78454324b1543c6492afa05fcc7b8d904"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DiscreteSourceShelfWindow.cs",
+      "useful_additions": 6,
+      "before_sha256": "1f7bcc38f922f4a7ff14874c8ec360208bbd3611cfbafb02261d75cca39270c6",
+      "sha256": "2d99e6257143cec810a3bf770d2e3b756643ad01d5e5c8b8484e06a2f9acbcb5"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryComparisonWindow.cs",
+      "useful_additions": 94,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "260b08e8f40e00e7a8fd09f49eb34c6dd602856ecda90d62a364039b8183623b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryContrastWindow.cs",
+      "useful_additions": 150,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "83716bdce99b88f0e2a9509fd8f09235e5b3ee909a4a6225e62b36a6d2b18188"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryGeometryView.cs",
+      "useful_additions": 140,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "739c485d77b5ff56977cc7eb479f359051a4b8cbb81327c605c37f321e05cd0c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibrarySourceChecksWindow.cs",
+      "useful_additions": 109,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "eb3a384e1276233bef075ec4cec60f1f012ce7fe4757f268fbeb734e853c0809"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryThemeSnapshot.cs",
+      "useful_additions": 89,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "1411832e17a5881f04a8e3a2038d9b21bf6715d61c5082faba75d78c84a988b5"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryVisualReadability.cs",
+      "useful_additions": 149,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "3a0074db579694154eb86e899ac1883d2039c630eeb3b73ae4e749c5029ee701"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LibraryVisualReadabilityWindow.cs",
+      "useful_additions": 100,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "f7eccf098f76f0365ffd05d1e9fc5f2cbf3c88bf8ec17b561dadd0786e495645"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SupportedLibraryWindow.Commands.cs",
+      "useful_additions": 160,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "5b938ed1effd26622d78a2f121c2be20e8b7417e380b8e4e4762f007adeaf365"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SupportedLibraryWindow.Inspection.cs",
+      "useful_additions": 188,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "4fb72afbcd9356d2e66039abc8a06aa100347ecac56688213530d04448865dc0"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SupportedLibraryWindow.Navigation.cs",
+      "useful_additions": 77,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "d3a96500a3819e677d9979ecdd03907bc0134a0a53bf43a05198f77d22a50f30"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SupportedLibraryWindow.cs",
+      "useful_additions": 187,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "dde54714f35d00d1f3816edf8dc78e5dd37c66772f831f50a7603f9f9234dec6"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibraryContrast.cs",
+      "useful_additions": 85,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "58ba01fc9bbb8778809fe99e7143a201c0a1de100a7b6bdfbe9fb9bd0bdc67cf"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibraryModelNarrative.cs",
+      "useful_additions": 53,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "c3a43975942066a53e9d75384d721ce6c25cf0b55d2a3c89f19f8c98f8c0c45c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibraryPlacementGuide.cs",
+      "useful_additions": 70,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "f03d05c5f2241d9276347186d3f4f7661c5b86b5875ed6d3505a6e5244953420"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibrarySearchQuery.cs",
+      "useful_additions": 159,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "fed0e285a942e562bf070379facbe233271dfe1b5e1a42347ee026a8abd63821"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/LibrarySourceChecks.cs",
+      "useful_additions": 90,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "213560fbba70805e9fb22605c73ce305ebc38f51acaf28364d726a003bfad049"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/SupportedLibraryComparison.cs",
+      "useful_additions": 109,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "815d52f795113773eca443f10b4692945506284d441eca0e4fbb131a61e2bf98"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/SupportedLibraryRecord.cs",
+      "useful_additions": 163,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "763ce9619c2314abd008653cbadbff7e6aeff28484dc286b0745c99667c6e87c"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/SupportedLibraryReport.cs",
+      "useful_additions": 167,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "8d5404c190e2d5c9a62f6862068cad51bb15e576952516788f5bc8d3ce5bfa84"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/SupportedLibraryReview.cs",
+      "useful_additions": 106,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "a3bd3a8852e03cfc21f7ccbf8900daab2a7229d285fc073518a47174b447f31b"
+    },
+    {
+      "path": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Parts/SupportedLibrarySnapshot.cs",
+      "useful_additions": 115,
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "67a79227f25c9a0d32a13e4d4ab207f9695b8f273ff3c622724171b7b1da0056"
+    }
+  ]
+}

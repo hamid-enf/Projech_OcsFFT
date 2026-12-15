@@ -74,20 +74,29 @@ namespace Enf.OcsFFT.Core
                     + " samples=" + run.Samples.Count + " complete=" + run.IsComplete);
                 SelfTestHost.Operation("START functional receipt/support/signal review " + kind);
                 SelfTestHost.Check(run.IsComplete,"owner-run functional construction must complete before full-run evidence acceptance");
+                SelfTestHost.Operation("START retained energy/KCL receipts " + kind);
                 var receipts=new FunctionalCircuitReceipts(run,0,run.Samples.Count-1);
                 SelfTestHost.Check(receipts.MaximumNodeResidual<1e-7,"actual installed multiunit circuit closes common-node KCL");
                 SelfTestHost.Check(receipts.Passives.All(p=>Math.Abs(p.Closure)<1e-7&&p.MaximumLawResidual<1e-8),"actual timing feedback hold coupling output capacitors and resistors retain independent BE/heat receipts");
                 SelfTestHost.Check(receipts.Sources.All(p=>Math.Abs(p.Closure)<1e-7&&p.MaximumLawResidual<1e-8),"actual finite input reference address reset and supply source work closes without hidden source replacement");
+                SelfTestHost.Operation("START electrical/thermal support review " + kind);
                 SelfTestHost.Check(new FunctionalCircuitSupportReview(run,0,run.Samples.Count-1).OutsideCount==0,"owner-run default electrical thermal step and signed support expectations");
+                SelfTestHost.Operation("START junction/ambient thermal receipts " + kind);
                 var thermal=new FunctionalThermalReview(run,0,run.Samples.Count-1);
                 SelfTestHost.Check(thermal.Junctions.All(j=>Math.Abs(j.Closure)<1e-7),"actual independent unit junction/ambient receipts reconstruct without invented package heat paths: "+kind+"; "+string.Join("; ",thermal.Junctions.Select(j=>j.Component+" closure_J="+j.Closure+" max_interval_J="+j.MaximumIntervalResidual)));
+                SelfTestHost.Operation("START finite-window signal review " + kind);
                 var output=new FunctionalSignalReview(run,"output","0",0,design.Duration,1/design.Period);
                 SelfTestHost.Check(output.Rms>=output.AcRms&&output.Maximum>=output.Minimum,"accepted right-held finite-window signal RMS and extrema remain ordered");
+                SelfTestHost.Operation("START explicit-threshold pulse review " + kind);
                 var pulses=new FunctionalPulseReview(run,"output","0",0,run.Samples.Count-1,design.Supply*.3,design.Supply*.7,false);
                 SelfTestHost.Check(Math.Abs(pulses.HighSeconds+pulses.LowSeconds-design.Duration)<1e-12,"explicit threshold state dwell partitions the actual retained window");
                 SelfTestHost.Operation("START functional sampled decision review " + kind);
                 foreach(var unit in run.Document.Components.Where(p=>p.Analog?.GeneralIc?.Function==GeneralIcFunction.TimerLatch||p.Analog?.GeneralIc?.Function==GeneralIcFunction.OpenDrainComparator))
-                    SelfTestHost.Check(new GeneralIcAnalogDecisionReview(run,unit.Id).MismatchCount==0,"real RC/positive feedback/window wiring obeys actual pin-based sampled decision contracts");
+                {
+                    SelfTestHost.Operation("START sampled pin decision contract " + kind + " unit=" + unit.Id);
+                    SelfTestHost.Check(new GeneralIcAnalogDecisionReview(run,unit.Id).MismatchCount==0,"real RC/positive feedback/window wiring obeys actual pin-based sampled decision contracts: " + kind + " / " + unit.Id);
+                    SelfTestHost.Operation("END sampled pin decision contract " + kind + " unit=" + unit.Id);
+                }
                 if(kind==FunctionalCircuitKind.AdcDacLoop)
                 {
                     SelfTestHost.Operation("START functional conversion link review " + kind);

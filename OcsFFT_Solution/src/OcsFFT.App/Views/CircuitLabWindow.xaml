@@ -236,6 +236,7 @@
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6,0,6" />
                             <Expander Header="Advanced workbenches, references and evidence" IsExpanded="False">
                                 <StackPanel>
+                                    <Button Content="Technology curves / detailed discrete explorer…" Click="OnExploreDiscreteTechnology" Margin="0,4,0,0" />
                                     <Button Content="Edit selected MAIN physical part…" Click="OnEditProjectPhysical" Margin="0,4,0,0" />
                                     <Button Content="Analyze MAIN physical graph…" Click="OnAnalyzeProjectPhysical" Margin="0,4,0,0" />
                                     <Button Content="Export MAIN physical accepted runtime…" Click="OnExportProjectPhysicalRuntime" Margin="0,4,0,0" />

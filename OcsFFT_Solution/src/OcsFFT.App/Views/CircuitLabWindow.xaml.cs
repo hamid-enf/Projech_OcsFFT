@@ -1223,7 +1223,7 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
-            ConfigureAndPlaceTemplate(template, null, true);
+            ConfigureAndPlaceTemplate(template, null);
         }
 
         private void OnBrowseSupportedLibrary(object sender, RoutedEventArgs e)
@@ -1232,21 +1232,28 @@ namespace Enf.OcsFFT.App.Views
             var browser = new SupportedLibraryWindow(_discreteSourceShelf,
                 PaletteCombo?.SelectedItem as PartTemplate) { Owner = this };
             if (browser.ShowDialog() != true || browser.SelectedTemplate == null) return;
-            ConfigureAndPlaceTemplate(browser.SelectedTemplate, browser.SelectedSourceDefinition, false);
+            ConfigureAndPlaceTemplate(browser.SelectedTemplate, browser.SelectedSourceDefinition);
+        }
+
+        private void OnExploreDiscreteTechnology(object sender, RoutedEventArgs e)
+        {
+            LabLogOperation();
+            var template = PaletteCombo?.SelectedItem as PartTemplate;
+            if (template == null || template.IsSource)
+            {
+                ResultBox.Text = "Select a supported non-source model first. The explorer does not substitute a family automatically.";
+                return;
+            }
+            var picker = new DiscretePartPickerWindow(template, _discreteSourceShelf) { Owner = this };
+            picker.SetResourceReference(FrameworkElement.StyleProperty, "WindowStyle");
+            if (picker.ShowDialog() == true && picker.SelectedTemplate != null)
+                ConfigureAndPlaceTemplate(picker.SelectedTemplate, picker.SelectedSourceDefinition);
         }
 
         private void ConfigureAndPlaceTemplate(PartTemplate template,
-            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition, bool chooseTechnology)
+            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition)
         {
             if (template == null) return;
-            if(chooseTechnology&&!template.IsSource&&sourceDefinition==null)
-            {
-                var picker=new DiscretePartPickerWindow(template,_discreteSourceShelf) {Owner=this};
-                picker.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
-                if(picker.ShowDialog()!=true||picker.SelectedTemplate==null) return;
-                template=picker.SelectedTemplate;
-                sourceDefinition=picker.SelectedSourceDefinition;
-            }
             PartValue configured=sourceDefinition==null?template.NewValue():sourceDefinition.CreateValue();
             if(RgbLedModel.IsDefinition(template.Definition.Value)&&sourceDefinition==null)
             {

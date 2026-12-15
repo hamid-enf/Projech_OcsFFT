@@ -10,13 +10,16 @@
 
         <GroupBox DockPanel.Dock="Top" Header="SELF-TEST">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel>
                     <Button x:Name="RunButton" Content="Run tests" MinWidth="104" Click="OnRun" />
                     <TextBlock Text="Section:" VerticalAlignment="Center" Margin="14,0,6,0" />
                     <ComboBox x:Name="SectionCombo" MinWidth="200" VerticalAlignment="Center" />
-                    <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Margin="14,0,0,0"
-                               FontWeight="SemiBold" />
-                </StackPanel>
+                    <Button Content="Activity details…" Click="OnShowActivity" Margin="10,0,0,0" />
+                    <Button Content="Export log snapshot…" Click="OnExportLogSnapshot" Margin="8,0,0,0" />
+                    <CheckBox x:Name="FollowLogCheck" Content="Follow log" IsChecked="True" Margin="10,4,0,0"
+                              ToolTip="Auto-scroll the log only. Turning this off does not pause tests or stop collecting messages." />
+                </WrapPanel>
+                <TextBlock x:Name="SummaryText" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="The targeted run (R213): only the picked section's cases execute — the section you are working in is preselected; 'All sections (master)' is the full suite the acceptance cards pin."
                            Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />

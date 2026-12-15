@@ -34,10 +34,7 @@ namespace Enf.OcsFFT.App.Dialogs
         // dispatcher (and growing the TextBox per line) made the runner
         // itself a cost of the suite. Lines queue here; a 120 ms timer
         // flushes them in ONE append.
-        // Stopwatch timestamps are monotonic; a clock adjustment must not imply a stalled run.
-        private readonly System.Diagnostics.Stopwatch _runClock = new System.Diagnostics.Stopwatch();
-        private long _lastActivityTicks;
-        private string _activeOperation = "Waiting for first runner message";
+        private readonly SelfTestActivityJournal _activity = new SelfTestActivityJournal();
         private readonly Queue<string> _pending = new Queue<string>();
         private readonly object _pendingGate = new object();
         private DispatcherTimer _flushTimer;
@@ -155,6 +152,13 @@ namespace Enf.OcsFFT.App.Dialogs
 
         private void OnRun(object sender, RoutedEventArgs e)
         {
+            if (_running) return;
+            if (SectionCombo.SelectedItem == null)
+            {
+                SummaryText.Text = "Select a section explicitly before running. No suite was started.";
+                SectionCombo.Focus();
+                return;
+            }
             string section = SectionCombo.SelectedItem as string;
             string filter = section == AllSectionsItem ? null : section;
             if (filter != null) _lastSection = filter;
@@ -165,12 +169,8 @@ namespace Enf.OcsFFT.App.Dialogs
                 : "Running section '" + filter + "'…";
             Output.Clear();
             lock (_pendingGate) { _pending.Clear(); }
-            _runClock.Restart();
-            lock (_pendingGate)
-            {
-                _lastActivityTicks = 0;
-                _activeOperation = "Waiting for first runner message";
-            }
+            _activity.Begin(filter);
+            SectionCombo.IsEnabled = false;
             _flushTimer.Start();
             _running = true;
 
@@ -185,32 +185,26 @@ namespace Enf.OcsFFT.App.Dialogs
                 {
                     result = SelfTestHost.RunAll(delegate(string line)
                     {
-                        lock (_pendingGate)
-                        {
-                            _pending.Enqueue(line);
-                            _lastActivityTicks = _runClock.ElapsedTicks;
-                            string operation = line?.TrimStart();
-                            if (operation != null && (operation.StartsWith("[RUN]", StringComparison.Ordinal)
-                                || operation.StartsWith("[WORK]", StringComparison.Ordinal)))
-                                _activeOperation = operation;
-                        }
+                        _activity.Observe(line);
+                        lock (_pendingGate) { _pending.Enqueue(line); }
                     }, filter);
                 }
                 catch (Exception ex)
                 {
-                    lock (_pendingGate)
-                    {
-                        _pending.Enqueue("RUNNER CRASHED: " + ex);
-                    }
+                    string crash = "RUNNER CRASHED: " + ex;
+                    _activity.Observe(crash);
+                    lock (_pendingGate) { _pending.Enqueue(crash); }
                 }
 
                 SelfTestResult final = result;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _running = false;
-                    _runClock.Stop();
+                    _activity.Complete(final == null ? "Runner crashed; inspect full log"
+                        : "Runner finished; passed=" + final.Passed + "; failed=" + final.Failed + "; skipped=" + final.SkippedCases);
                     FlushPending();
                     RunButton.IsEnabled = true;
+                    SectionCombo.IsEnabled = true;
                     if (final == null)
                     {
                         SummaryText.Text = "Runner crashed — see log";
@@ -242,18 +236,7 @@ namespace Enf.OcsFFT.App.Dialogs
             FlushPending();
             if (_running)
             {
-                string operation;
-                long lastActivity;
-                lock (_pendingGate)
-                {
-                    operation = _activeOperation;
-                    lastActivity = _lastActivityTicks;
-                }
-                double quietSeconds = Math.Max(0, (_runClock.ElapsedTicks - lastActivity)
-                    / (double)System.Diagnostics.Stopwatch.Frequency);
-                SummaryText.Text = "Running · elapsed " + _runClock.Elapsed.ToString(@"hh\:mm\:ss")
-                    + " · last log " + quietSeconds.ToString("F0") + " s ago · " + operation
-                    + " · elapsed time is not solver progress";
+                SummaryText.Text = _activity.Capture().Summary + " · elapsed time is not solver progress";
             }
             lock (_pendingGate)
             {
@@ -277,9 +260,39 @@ namespace Enf.OcsFFT.App.Dialogs
             Output.AppendText(batch.ToString());
         }
 
+        private void OnShowActivity(object sender, RoutedEventArgs e)
+        {
+            new SelfTestActivityWindow(_activity) { Owner = this }.ShowDialog();
+        }
+
+        private void OnExportLogSnapshot(object sender, RoutedEventArgs e)
+        {
+            // The UI cannot flush while this event is copying Output.Text. Copy
+            // the pending queue without consuming it so no worker output is lost.
+            string visible = Output.Text;
+            string[] pending;
+            lock (_pendingGate) { pending = _pending.ToArray(); }
+            var activity = _activity.Capture();
+            var report = new StringBuilder();
+            report.AppendLine("SELF-TEST LOG SNAPSHOT — NOT A NEW TEST RUN");
+            report.AppendLine("The active runner, if any, continues independently. Later messages are not part of this export.");
+            report.AppendLine("Observer and log queue are captured separately; this is a diagnostic snapshot, not an atomic execution trace.");
+            report.AppendLine(activity.Describe());
+            report.AppendLine("DISPLAYED RUNNER LOG");
+            report.Append(visible);
+            if (pending.Length > 0)
+            {
+                report.AppendLine();
+                report.AppendLine("MESSAGES QUEUED BUT NOT YET DISPLAYED AT CAPTURE");
+                foreach (string line in pending) report.AppendLine(line);
+            }
+            Enf.OcsFFT.App.Views.SupportedLibraryWindow.SaveReport(this,
+                "Export current self-test log snapshot", "self-test-log-snapshot.txt", report.ToString(), false);
+        }
+
         private void OnOutputChanged(object sender, TextChangedEventArgs e)
         {
-            Output.ScrollToEnd();
+            if (FollowLogCheck?.IsChecked == true) Output.ScrollToEnd();
         }
     }
 }

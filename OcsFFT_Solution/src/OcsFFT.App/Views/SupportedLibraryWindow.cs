@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -16,10 +15,12 @@ namespace Enf.OcsFFT.App.Views
     /// source identities. Discovery does not authorize placement: exact entries
     /// still pass through the existing document/physics acknowledgement dialog.
     /// </summary>
-    internal sealed class SupportedLibraryWindow : Window
+    internal sealed partial class SupportedLibraryWindow : Window
     {
         private readonly DiscreteSourceShelf _shelf;
-        private readonly List<Entry> _all = new List<Entry>();
+        private SupportedLibrarySnapshot _snapshot;
+        private LibrarySearchQuery _appliedQuery = LibrarySearchQuery.Literal("");
+        private IReadOnlyList<SupportedLibraryRecord> _visible = Array.Empty<SupportedLibraryRecord>();
         private readonly TextBox _search = new TextBox { MaxLength = 200, Margin = new Thickness(0, 4, 0, 8) };
         private readonly ComboBox _scope = new ComboBox { Margin = new Thickness(0, 4, 0, 8) };
         private readonly DataGrid _grid = new DataGrid
@@ -97,16 +98,18 @@ namespace Enf.OcsFFT.App.Views
             Grid.SetRow(filters, 1);
             root.Children.Add(filters);
 
-            AddColumn("Model / exact number", nameof(Entry.Name), 2);
-            AddColumn("Category", nameof(Entry.Category), 1);
-            AddColumn("Identity / evidence", nameof(Entry.Evidence), 1.4);
-            AddColumn("Definition / package", nameof(Entry.DefinitionAndPackage), 2);
+            AddColumn("Model / exact number", nameof(SupportedLibraryRecord.Name), 2);
+            AddColumn("Category", nameof(SupportedLibraryRecord.Category), 1);
+            AddColumn("Identity / evidence", nameof(SupportedLibraryRecord.Evidence), 1.4);
+            AddColumn("Definition / package", nameof(SupportedLibraryRecord.DefinitionAndPackage), 2);
             Grid.SetRow(_grid, 2);
             root.Children.Add(_grid);
-            Grid.SetRow(_details, 3);
-            root.Children.Add(_details);
+            var inspection = BuildInspection();
+            Grid.SetRow(inspection, 3);
+            root.Children.Add(inspection);
 
             var footer = new StackPanel();
+            footer.Children.Add(BuildDiscoveryTools());
             footer.Children.Add(_count);
             var actions = new WrapPanel();
             actions.Children.Add(_continue);
@@ -124,10 +127,11 @@ namespace Enf.OcsFFT.App.Views
             _grid.SelectionChanged += (s, e) => DescribeSelection();
             _continue.Click += (s, e) => Accept();
             exact.Click += (s, e) => ReviewSource(null);
+            InstallKeyboardCommands();
             Loaded += (s, e) => _search.Focus();
             Reload();
             if (initial != null)
-                _grid.SelectedItem = _all.FirstOrDefault(row => row.Source == null && row.Template.Definition == initial.Definition);
+                _grid.SelectedItem = _visible.FirstOrDefault(row => row.Source == null && row.Template.Definition == initial.Definition);
         }
 
         private void AddColumn(string heading, string property, double weight)
@@ -143,85 +147,64 @@ namespace Enf.OcsFFT.App.Views
 
         private void Reload()
         {
-            _all.Clear();
-            foreach (PartTemplate template in PartLibrary.All)
-                _all.Add(new Entry(template, null));
-            foreach (DiscreteShelfEntry source in _shelf.Entries)
-            {
-                PartTemplate template = PartLibrary.Find(new ComponentDefinitionId(source.Definition.BaseDefinition));
-                if (template != null) _all.Add(new Entry(template, source.Definition));
-            }
+            _snapshot = new SupportedLibrarySnapshot(PartLibrary.All, _shelf);
             Refresh();
         }
 
         private void Refresh()
         {
-            string keep = (_grid.SelectedItem as Entry)?.Key;
-            string query = (_search.Text ?? "").Trim();
-            int scope = _scope.SelectedIndex;
-            var matches = _all.Where(row => row.Matches(query) && MatchesScope(row, scope)).ToList();
-            _grid.ItemsSource = matches;
-            _grid.SelectedItem = matches.FirstOrDefault(row => row.Key == keep);
-            _count.Text = matches.Count.ToString(CultureInfo.InvariantCulture) + " matching entries · "
-                + PartLibrary.All.Length.ToString(CultureInfo.InvariantCulture) + " supported templates · "
-                + _shelf.Count.ToString(CultureInfo.InvariantCulture) + " session source identities. "
-                + "Reference-only catalogs are separate and are not silently converted into models.";
-            DescribeSelection();
-        }
-
-        private static bool MatchesScope(Entry entry, int scope)
-        {
-            switch (scope)
+            if (_snapshot == null) return;
+            string keep = (_grid.SelectedItem as SupportedLibraryRecord)?.Key;
+            LibrarySearchQuery query;
+            if (_structured.IsChecked == true)
             {
-                case 1: return entry.Source == null;
-                case 2: return entry.Source != null;
-                case 3: return entry.Template.IsSource;
-                case 4: return entry.Template.Category == PartCategory.Passives;
-                case 5: return entry.Template.Category == PartCategory.Semiconductors;
-                default: return true;
+                if (!LibrarySearchQuery.TryParse(_search.Text, out query, out string error))
+                {
+                    _visible = Array.Empty<SupportedLibraryRecord>();
+                    _grid.ItemsSource = _visible;
+                    _count.Text = "Search not applied: " + error;
+                    _details.Text = "No stale results are presented as matching an invalid query.";
+                    UpdateInspection(null);
+                    _continue.IsEnabled = false;
+                    return;
+                }
             }
+            else query = LibrarySearchQuery.Literal(_search.Text);
+            _appliedQuery = query;
+            var scope = _scope.SelectedIndex < 0 ? LibraryDiscoveryScope.All : (LibraryDiscoveryScope)_scope.SelectedIndex;
+            var sort = _sort.SelectedItem is LibraryDiscoverySort selected ? selected : LibraryDiscoverySort.Name;
+            _visible = _snapshot.Search(query, scope, sort, _descending.IsChecked == true);
+            _grid.ItemsSource = _visible;
+            _grid.SelectedItem = _visible.FirstOrDefault(row => row.Key == keep);
+            _count.Text = _visible.Count.ToString(CultureInfo.InvariantCulture) + " matching entries · "
+                + _snapshot.GenericCount + " supported templates · " + _snapshot.ExactCount + " source identities. "
+                + (_snapshot.Findings.Count == 0 ? "" : _snapshot.Findings.Count + " snapshot findings; see coverage. ")
+                + "Reference-only records are not solver models.";
+            DescribeSelection();
         }
 
         private void DescribeSelection()
         {
-            var entry = _grid.SelectedItem as Entry;
+            var entry = _grid.SelectedItem as SupportedLibraryRecord;
             _continue.IsEnabled = entry != null;
             _continue.Content = entry?.Source == null ? "Configure selected model…" : "Review exact identity before placement…";
             if (entry == null)
             {
+                UpdateInspection(null);
                 _details.Text = "Select an entry. Search never picks a substitute automatically. "
                     + "If an ordering code is absent, import and review an explicit source definition; "
                     + "a part-number spelling or a similar package does not establish electrical equivalence.";
                 return;
             }
-            var text = new StringBuilder();
-            text.AppendLine(entry.Name);
-            text.AppendLine(entry.Evidence);
-            text.AppendLine("Stable supported definition: " + entry.Template.Definition.Value);
-            text.AppendLine("Declared package: " + entry.Template.Footprint.PackageId);
-            if (entry.Source != null)
-            {
-                text.AppendLine("Exact source identity: " + entry.Source.Identity);
-                text.AppendLine("Source revision digest: " + entry.Source.Sha256);
-                text.AppendLine("The next dialog requires explicit document / physics acknowledgement. "
-                    + "An owner assertion is not manufacturer authentication or qualification.");
-            }
-            else if (!entry.Template.IsSource)
-            {
-                text.AppendLine(DiscretePartSelection.Describe(entry.Template));
-            }
-            else
-            {
-                text.AppendLine("An existing source template. Configure its retained source controls after placement; "
-                    + "this entry does not introduce an exact manufacturer ordering code.");
-            }
-            _details.Text = text.ToString();
+            RecordSelection(entry);
+            _details.Text = SupportedLibraryReport.Describe(entry);
             _details.ScrollToHome();
+            UpdateInspection(entry);
         }
 
         private void Accept()
         {
-            var entry = _grid.SelectedItem as Entry;
+            var entry = _grid.SelectedItem as SupportedLibraryRecord;
             if (entry == null) return;
             if (entry.Source != null)
             {
@@ -235,7 +218,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ReviewSource(DiscreteSourceDefinition requested)
         {
-            var current = _grid.SelectedItem as Entry;
+            var current = _grid.SelectedItem as SupportedLibraryRecord;
             var template = current?.Template;
             DiscreteFamily family = requested?.Family ?? (template != null && !template.IsSource
                 ? DiscretePartSelection.FamilyOf(template) : DiscreteFamily.Resistor);
@@ -261,33 +244,5 @@ namespace Enf.OcsFFT.App.Views
             DialogResult = true;
         }
 
-        private sealed class Entry
-        {
-            public PartTemplate Template { get; }
-            public DiscreteSourceDefinition Source { get; }
-            public string Key { get; }
-            public string Name { get; }
-            public string Category { get; }
-            public string Evidence { get; }
-            public string DefinitionAndPackage { get; }
-            private readonly string _searchable;
-
-            public Entry(PartTemplate template, DiscreteSourceDefinition source)
-            {
-                Template = template;
-                Source = source;
-                Key = source == null ? "template:" + template.Definition.Value : "source:" + source.Identity;
-                Name = source == null ? template.TechnologyName : source.Manufacturer + " / " + source.PartNumber;
-                Category = template.Category.ToString();
-                Evidence = source == null ? "Generic / educational supported model" : "Exact identity · owner source assertion";
-                DefinitionAndPackage = template.Definition.Value + " / " + (source?.Footprint ?? template.Footprint).PackageId;
-                _searchable = Name + " " + Category + " " + template.Label + " " + DefinitionAndPackage;
-            }
-
-            public bool Matches(string query)
-            {
-                return query.Length == 0 || _searchable.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-            }
-        }
     }
 }
