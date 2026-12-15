@@ -175,20 +175,13 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Drop refused; original placement and contacts retained. "+planned;
                 return;
             }
-            if(System.Linq.Enumerable.Any(_physicalParts.Ids))
+            LabProject nativeDropSource;
+            try { nativeDropSource=SnapshotBenchDocument(); }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
-                try
-                {
-                    // Use the actual snapped pose, not the lifted pointer preview.
-                    MixedBodyClearance.Inspect(SnapshotBenchDocument(),owner,plan.Placement)
-                        .RequireKnownClear();
-                }
-                catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
-                {
-                    _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                    SelectionLine.Text="Mixed-package drop refused; original retained. "+error.Message;
-                    return;
-                }
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Cannot stage native insertion: "+error.Message;
+                return;
             }
             bool allowShunt=false;
             if (plan.ShuntsComponent)
@@ -204,19 +197,30 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
-            EditResult inserted=BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,owner,proposed,allowShunt,out plan,_dcSupply,_generator,_scope,_values);
-            if (!inserted.Ok)
+            bool nativePublished=false;
+            try
+            {
+                var prepared=NativeProjectInsertion.Prepare(nativeDropSource,owner,proposed,allowShunt);
+                if(!prepared.Ready)
+                {
+                    _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                    SelectionLine.Text="Drop refused; original native contacts retained. "+prepared.Result;
+                    return;
+                }
+                AdoptPhysicalProjectAtomically(prepared.Candidate(),nativeDropSource);
+                nativePublished=true;
+                _activeBoardId=prepared.Plan.Board;
+                RefreshBreadboardChoices(_activeBoardId);
+                _scene.ShowInsertionFeedback(owner);
+                SelectionLine.Text=prepared.Result.Detail;
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                SelectionLine.Text=inserted.ToString();
-                return;
+                SelectionLine.Text=(nativePublished
+                    ?"Native insertion document was published; subsequent visual feedback failed. "
+                    :"Native insertion publication refused. ")+error.Message;
             }
-            _activeBoardId=plan.Board;
-            RefreshBreadboardChoices(plan.Board);
-            RefreshAfterConnectivityEdit();
-            _scene.ShowInsertionFeedback(owner);
-            SelectionLine.Text=inserted.Detail;
         }
     }
 }

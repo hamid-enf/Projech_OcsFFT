@@ -528,3 +528,31 @@ Grammar-only inspection: 28 changed C# files, zero error-bearing files. Whitespa
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SceneBodyBudgetTests.cs | 135 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SceneBodyCsvTests.cs | 160 | 0 |
 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 14 | 0 |
+
+
+## S17 — incomplete publication / native insertion checkpoint (2026-12-06)
+
+Fixed independent baseline `30819c305c6e3ab4efa63b06ccdc8c1cfa87f4b7`. **1585 useful additions / 30 removals / 18 C# files**: **473 production** and **1112 authored regression/fixture/registration** additions. **1585/3000: target NOT met; 1415 useful additions remain.** Any continuation of this request must retain this baseline and count the cumulative normalized diff from it; no previous batch is credited. This checkpoint is not a completed 3000-line delivery.
+
+Whitespace-normalized per-file source-line multiset subtraction excludes unchanged/moved lines, comments, blanks, directives, punctuation-only lines and documentation. Grammar-only parsing: all 18 changed C# files, zero error-bearing files; whitespace diff clean. Seven new registered suites, all NotRun. No build/test/solver/WPF/runtime/CI execution.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs | 17 | 12 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.ProjectPhysical.cs | 37 | 12 |
+| OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs | 12 | 1 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeProjectInsertion.cs | 63 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalPlacementReview.cs | 64 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalRetainedClearance.cs | 2 | 5 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPublicationJournal.cs | 128 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPublicationPlan.cs | 121 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchSelectionBookmark.cs | 29 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeInsertionPublicationTests.cs | 136 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlacementPolicyTests.cs | 124 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationFailureTests.cs | 178 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationFixture.cs | 43 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationJournalTests.cs | 182 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationPlanTests.cs | 140 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PublicationReplayFailureTests.cs | 177 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelectionBookmarkTests.cs | 125 | 0 |
+| OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs | 7 | 0 |

@@ -12,27 +12,53 @@ namespace Enf.OcsFFT.App.Views
     {
         private ProjectPhysicalPartMap _physicalParts=new ProjectPhysicalPartMap();
         private ProjectPhysicalSettings _physicalSettings=new ProjectPhysicalSettings();
-        private void AdoptPhysicalProjectAtomically(LabProject candidate)
+        private readonly ProjectDocumentPublisher _physicalDocumentPublisher=new ProjectDocumentPublisher();
+        private ProjectPublicationReceipt _lastPhysicalDocumentReceipt;
+        private bool _physicalDocumentRecoveryRequired;
+        private void PreflightPhysicalProject(LabProject reviewed)
         {
-            var reviewed=ProjectPhysicalEdits.Copy(candidate);
             foreach(var id in reviewed.PhysicalParts.Ids)
             {
-                if(!reviewed.Placements.TryGet(id,out var placement)) throw new ArgumentException("Physical part lacks actual placement: "+id);
+                if(!reviewed.Placements.TryGet(id,out var placement))
+                    throw new ArgumentException("Physical part lacks actual placement: "+id);
                 var part=reviewed.PhysicalParts.Require(id);
-                if(Math.Abs(placement.X)+part.Span>.5||Math.Abs(placement.Y)+part.Span>.5||Math.Abs(placement.Z)+part.Span>.5) throw new ArgumentException("Physical part exceeds supported workspace: "+id);
-                Enf.OcsFFT.App.Lab.BreakoutCarrierVisual.Wrap(part,Enf.OcsFFT.App.Lab.PhysicalAssemblyVisual.Body(part.Construction(),null,null,false));
+                PhysicalMountGeometry.RequireWorkspace(part,placement);
+                Enf.OcsFFT.App.Lab.BreakoutCarrierVisual.Wrap(part,
+                    Enf.OcsFFT.App.Lab.PhysicalAssemblyVisual.Body(part.Construction(),null,null,false));
             }
-            var previous=SnapshotBenchDocument();
-            try { AdoptProject(reviewed,true); }
-            catch(Exception publication)
-            {
-                try { AdoptProject(previous,true); }
-                catch(Exception recovery)
+        }
+        private void AdoptPhysicalProjectAtomically(LabProject candidate,LabProject expectedOriginal=null)
+        {
+            if(_physicalDocumentRecoveryRequired)
+                throw new InvalidOperationException("Previous physical document recovery was not verified. Reload a known project before another physical publication.");
+            var previous=expectedOriginal??SnapshotBenchDocument();
+            var selectedPin=_lastPin;
+            if(!selectedPin.IsEmpty&&(_lastPicked.IsEmpty||selectedPin.Owner!=_lastPicked))
+                selectedPin=default(PinId);
+            var selection=new WorkbenchSelectionBookmark(_lastPicked,selectedPin,_activeBoardId);
+            var starter=_starterOrigin;
+            string previousSelectionText=SelectionLine.Text;
+            var plan=new ProjectPublicationPlan("Physical project edit",previous,candidate);
+            _lastPhysicalDocumentReceipt=_physicalDocumentPublisher.Publish(plan,SnapshotBenchDocument,
+                project=>
                 {
-                    throw new InvalidOperationException("Physical scene publication failed and recovery also failed. The workspace may be partially replaced; save diagnostics before further edits. Publication: "+publication.Message+"; recovery: "+recovery.Message,publication);
-                }
-                throw new InvalidOperationException("Physical scene publication failed; the previous complete main document was restored. "+publication.Message,publication);
-            }
+                    try { AdoptProject(project,true,true); }
+                    finally { _starterOrigin=starter; }
+                    var resolved=selection.Resolve(project);
+                    _lastPicked=resolved.Component;
+                    _lastPin=resolved.Pin;
+                    if(!resolved.Board.IsEmpty)
+                    {
+                        _activeBoardId=resolved.Board;
+                        RefreshBreadboardChoices(_activeBoardId);
+                    }
+                    ShowValue(_lastPicked);
+                    SelectionLine.Text=resolved.SameSelection(selection)?previousSelectionText:
+                        "Physical document adopted; removed selection identities were cleared.";
+                },PreflightPhysicalProject);
+            _physicalDocumentRecoveryRequired=
+                _lastPhysicalDocumentReceipt.Outcome==ProjectPublicationOutcome.RecoveryFailed;
+            _lastPhysicalDocumentReceipt.RequireAccepted();
         }
         private void OnOperateProjectPhysical(object sender,RoutedEventArgs e)
         {

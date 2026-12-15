@@ -757,6 +757,13 @@ namespace Enf.OcsFFT.Core
             RunCase("S16 PlanarRigidInvariantTests", PlanarRigidInvariantTests.Run);
             RunCase("S16 SceneBodyBudgetTests", SceneBodyBudgetTests.Run);
             RunCase("S16 SceneBodyCsvTests", SceneBodyCsvTests.Run);
+            RunCase("S17 PlacementPolicyTests", PlacementPolicyTests.Run);
+            RunCase("S17 PublicationFailureTests", PublicationFailureTests.Run);
+            RunCase("S17 PublicationJournalTests", PublicationJournalTests.Run);
+            RunCase("S17 PublicationPlanTests", PublicationPlanTests.Run);
+            RunCase("S17 PublicationReplayFailureTests", PublicationReplayFailureTests.Run);
+            RunCase("S17 SelectionBookmarkTests", SelectionBookmarkTests.Run);
+            RunCase("S17 NativeInsertionPublicationTests", NativeInsertionPublicationTests.Run);
             RunCase("Carrier editing boundaries", CarrierEditBoundaryTests.Run);
             RunCase("Carrier seating boundaries", CarrierSeatingBoundaryTests.Run);
             RunCase("Carrier mapping boundaries", CarrierMappingBoundaryTests.Run);

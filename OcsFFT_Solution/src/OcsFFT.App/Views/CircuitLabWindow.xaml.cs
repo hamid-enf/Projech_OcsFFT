@@ -912,7 +912,7 @@ namespace Enf.OcsFFT.App.Views
         {
             AdoptProject(project,false);
         }
-        private void AdoptProject(LabProject project,bool preserveGraphExactly)
+        private void AdoptProject(LabProject project,bool preserveGraphExactly,bool preserveLocalHistory=false)
         {
             _starterOrigin=null;
             _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
@@ -920,8 +920,23 @@ namespace Enf.OcsFFT.App.Views
             InlineWireEditor.Visibility=Visibility.Collapsed; CompactWireSelection.Visibility=Visibility.Collapsed;
             SelectionLine.Text="No selection · workspace replaced; select a part, jumper or instrument on this bench.";
             ClearChart();
-            ResetAuthoredBendHistory();
-            ResetJumperGeometryHistory();
+            if(!preserveLocalHistory)
+            {
+                ResetAuthoredBendHistory();
+                ResetJumperGeometryHistory();
+            }
+            else
+            {
+                // Pending checks reference the old scene version. History records
+                // retain their own replay guards, but prepared edits are never reused.
+                InvalidateAuthoredBendPreparation();
+                InvalidateJumperGeometryPreparation();
+                InvalidateJumperBatchPreparation();
+                CancelJumperRetarget();
+                CancelJumperBendDrag(false);
+                _jumperHandleWire=null;
+                _cableShapeCancellation?.Cancel();
+            }
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
             CancelWireToolPath();
             _selectedJumperId = null;
@@ -1022,6 +1037,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 LabLogException(ex);
                 StatusLine.Text = ex.Message;
+                // Physical publication callers must see rendering failure so that
+                // they can restore the previous authoritative document.
+                if(preserveGraphExactly) throw;
                 return;
             }
 
@@ -1052,6 +1070,7 @@ namespace Enf.OcsFFT.App.Views
                     + "and re-seat those terminals to use the v4 physical model.\n";
             }
 
+            if(!preserveGraphExactly) _physicalDocumentRecoveryRequired=false;
             RefreshGraphLine();
             RefreshNetChoices();
         }

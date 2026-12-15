@@ -58,11 +58,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         }
         public static void RequireClear(LabProject project,ComponentInstanceId owner,Placement pose,double margin=0)
         {
-            MixedBodyClearance.Inspect(project,owner,pose,margin).RequireKnownClear();
-            var review=Inspect(project,owner,pose,margin);
-            if(!review.Clear)
-                throw new ArgumentException("Requested package/carrier body overlaps retained component(s): "+
-                    string.Join(", ",review.Conflicts.Select(c=>c.Owner.Value)));
+            PhysicalPlacementReview.Inspect(project,owner,pose,
+                PhysicalBodyPlacementPolicy.OrientedKnownBodies,margin).RequireAllowed();
         }
         public string Describe()
         {
