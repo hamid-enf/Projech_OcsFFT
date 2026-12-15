@@ -133,6 +133,21 @@ namespace Enf.OcsFFT.App.Views
             Filter();
         }
 
+        internal void FocusTerminal(PinId pin)
+        {
+            RequireDraft();
+            var terminal = _draft.Terminals.FirstOrDefault(item => item.Pin == pin)
+                ?? throw new ArgumentException("This terminal is not a retained physical terminal supported by the named wiring tab. Use its existing native/instrument workflow.");
+            _search.Text = "";
+            _unconnected.IsChecked = false;
+            _editable.IsChecked = false;
+            Filter();
+            _terminals.SelectedItem = terminal;
+            _terminals.ScrollIntoView(terminal);
+            Selected();
+            _status.Text = "Terminal located from document review. Queued assignments were retained; no connection was changed.";
+        }
+
         internal bool ConfirmDiscard(Window owner)
         {
             return !HasPendingChanges || MessageBox.Show(owner,

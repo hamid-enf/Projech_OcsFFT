@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.App.Views
 {
     internal sealed class ProjectPhysicalHarnessWindow : Window
     {
+        private readonly CircuitReviewPanel _circuitReview = new CircuitReviewPanel();
         private readonly FriendlyTerminalPanel _friendly = new FriendlyTerminalPanel();
         private bool _applyingFriendly;
         private LabProject _project;
@@ -67,7 +68,18 @@ namespace Enf.OcsFFT.App.Views
             grid.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(355)});
             root.Children.Add(grid);
             var tabs=new TabControl();
-            tabs.Items.Add(new TabItem {Header="Choose terminals / nets",Content=_friendly});
+            var terminalTab = new TabItem {Header="Choose terminals / nets",Content=_friendly};
+            tabs.Items.Add(terminalTab);
+            tabs.Items.Add(new TabItem {Header="Circuit review / find objects",Content=_circuitReview});
+            _circuitReview.TerminalRequested += pin => {
+                _friendly.FocusTerminal(pin);
+                tabs.SelectedItem = terminalTab;
+            };
+            _circuitReview.NetRequested += net => _primary.Text = net.Value;
+            _circuitReview.ComponentRequested += id => {
+                _project.PhysicalParts.Require(id);
+                _component.SelectedItem = id.Value;
+            };
             tabs.Items.Add(new TabItem {Header="Advanced actual-pin assignments",Content=_assignments});
             _friendly.StageRequested += (label, edit) => {
                 _applyingFriendly = true;
@@ -120,6 +132,7 @@ namespace Enf.OcsFFT.App.Views
             Button(settings,"Export authored route geometry…",()=>Save("main-route-geometry.csv",ProjectPhysicalTopology.Inspect(_project).RoutesCsv()));
             _assignments.Text=ProjectPhysicalHarness.Export(_project);
             _friendly.Load(_project);
+            _circuitReview.Load(_project);
             RefreshComponents();
             Review();
         }
@@ -164,6 +177,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _project=project;
             _friendly.Load(_project);
+            _circuitReview.Load(_project);
             RefreshComponents();
             Review();
         }
