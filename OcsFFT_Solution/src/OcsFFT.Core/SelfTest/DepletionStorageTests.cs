@@ -48,9 +48,34 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(curve.Points.Count==17&&curve.AdjustedNominal==value.Primary.Typ
                     &&curve.Points[8].State==0&&curve.Points[8].StoredEnergyJoules==0,
                     "material preview: actual saved C/L model retains zero-energy datum and ambient nominal");
-                var impedance=DiscreteBiasedImpedance.Sweep(template,value,extent,25,100,1e4,5);
-                SelfTestHost.Check(impedance.Points.Count==5&&impedance.DifferentialStorage>0,
-                    "biased impedance: explicit passive storage tangent works without a silent zero-bias assumption");
+                // Material models do not share one bandwidth (e.g. porous
+                // storage is deliberately low-frequency). Intersect the saved
+                // coefficient bands instead of forcing every model to 100..10k Hz.
+                double lower=double.Epsilon,upper=1e4;
+                foreach(var coefficient in value.All())
+                    if(coefficient.FrequencyValidity!=null)
+                    {
+                        lower=Math.Max(lower,coefficient.FrequencyValidity.Min??double.Epsilon);
+                        upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue);
+                    }
+                lower=Math.Max(lower,Math.Min(100,upper/100));
+                if(!double.IsFinite(lower)||!double.IsFinite(upper)||lower<=0||lower>=upper)
+                    throw new InvalidOperationException("Material preview fixture has no positive-width supported frequency interval: "+profile.DefinitionId);
+                var impedance=DiscreteBiasedImpedance.Sweep(template,value,extent,25,lower,upper,5);
+                SelfTestHost.Check(impedance.Points.Count==5&&impedance.DifferentialStorage>0
+                    &&impedance.Points[0].FrequencyHz==lower&&impedance.Points[4].FrequencyHz==upper,
+                    "biased impedance: explicit passive storage tangent uses retained frequency support: "+profile.DefinitionId);
+                foreach(var coefficient in value.All())
+                    if(coefficient.FrequencyValidity!=null)
+                        foreach(var point in impedance.Points)
+                            SelfTestHost.Check(coefficient.FrequencyValidity.Contains(point.FrequencyHz),
+                                "material preview stays inside coefficient band: "+profile.DefinitionId+" / "+coefficient.Name);
+                var series=value.Passive["seriesR"];
+                double ceiling=series.FrequencyValidity?.Max??double.MaxValue;
+                if(ceiling>0&&ceiling<1e9)
+                    SelfTestHost.CheckThrows<InvalidOperationException>(
+                        ()=>DiscreteBiasedImpedance.Sweep(template,value,extent,25,lower,Math.Min(1e9,ceiling*2),5),
+                        "biased impedance still refuses extrapolation beyond retained seriesR ceiling: "+profile.DefinitionId);
             }
         }
         private static void BuilderAndPersistence()

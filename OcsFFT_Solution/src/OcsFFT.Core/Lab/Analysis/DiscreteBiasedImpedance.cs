@@ -129,7 +129,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(!double.IsFinite(p.Min)||!double.IsFinite(p.Typ)||!double.IsFinite(p.Max)||p.Min>p.Typ||p.Typ>p.Max)
                     throw new InvalidOperationException("Coefficient has invalid finite ordered bounds: "+p.Name);
                 if(p.Validity!=null&&!p.Validity.Contains(p.Typ)) throw new InvalidOperationException("Coefficient outside value validity: "+p.Name);
-                if(p.FrequencyValidity!=null&&!p.FrequencyValidity.Contains(frequency)) throw new InvalidOperationException("Coefficient outside frequency validity: "+p.Name);
+                if(p.FrequencyValidity!=null&&!p.FrequencyValidity.Contains(frequency))
+                    throw new InvalidOperationException("Coefficient outside frequency validity: "+p.Name+"; "+p.FrequencyValidity.DescribeViolation(frequency));
             }
         }
         public static DiscreteBiasedImpedance Sweep(PartTemplate template,PartValue value,double bias,double ambient=25,double minimumHz=10,double maximumHz=1e6,int count=81)
