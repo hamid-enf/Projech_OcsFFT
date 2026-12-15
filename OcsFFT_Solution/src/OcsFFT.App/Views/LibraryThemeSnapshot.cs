@@ -34,7 +34,10 @@ namespace Enf.OcsFFT.App.Views
             foreach (string key in ResourceKeys)
             {
                 object resource = element.TryFindResource(key);
-                if (resource is SolidColorBrush solid && (solid.Transform == null || solid.Transform.IsIdentity) && (solid.RelativeTransform == null || solid.RelativeTransform.IsIdentity))
+                var solid = resource as SolidColorBrush;
+                if (solid != null
+                    && (solid.Transform == null || solid.Transform.Value.IsIdentity)
+                    && (solid.RelativeTransform == null || solid.RelativeTransform.Value.IsIdentity))
                 {
                     Color color = solid.Color;
                     byte alpha = (byte)Math.Round(color.A * solid.Opacity, MidpointRounding.AwayFromZero);

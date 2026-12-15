@@ -125,8 +125,8 @@ namespace Enf.OcsFFT.App.Views
                 error = brush == null ? "missing brush" : brush.GetType().Name;
                 return false;
             }
-            if ((solid.Transform != null && !solid.Transform.IsIdentity)
-                || (solid.RelativeTransform != null && !solid.RelativeTransform.IsIdentity))
+            if ((solid.Transform != null && !solid.Transform.Value.IsIdentity)
+                || (solid.RelativeTransform != null && !solid.RelativeTransform.Value.IsIdentity))
             {
                 error = "transformed brush";
                 return false;
