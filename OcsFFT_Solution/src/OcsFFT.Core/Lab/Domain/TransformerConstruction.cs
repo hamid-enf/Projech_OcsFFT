@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Bounded explicit transformer construction ID required.");
             if(!Enum.IsDefined(typeof(TransformerBodyStyle),style)||windingCount<2||windingCount>3)
                 throw new ArgumentException("Transformer requires a supported body and two/three independent windings.");
-            var list=parameters?.ToList()??throw new ArgumentNullException(nameof(parameters));
+            var list=InstrumentedInputs.Bounded(parameters,Rules(windingCount).Count,nameof(parameters)).ToList();
             var rules=Rules(windingCount);
             if(list.Count!=rules.Count||list.Any(p=>p==null)||list.Select(p=>p.Name).Distinct().Count()!=list.Count)
                 throw new ArgumentException("Complete distinct transformer construction inputs required.");
@@ -117,9 +117,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec Parameter(string key) => Copy(_parameters[key]);
         private static ParameterSpec Copy(ParameterSpec source)
         {
-            var result=ParameterSpec.Exact(source.Name,source.Unit,source.Typ,source.Provenance);
-            if(source.Validity!=null) result.ValidWithin(source.Validity.Min,source.Validity.Max);
-            return result;
+            return source.Clone();
         }
         public TransformerConstruction With(string key,double value,Provenance provenance)
         {

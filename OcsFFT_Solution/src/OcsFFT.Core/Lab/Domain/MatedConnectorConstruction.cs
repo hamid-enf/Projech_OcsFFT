@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public MatedConnectorConstruction(string id,IEnumerable<ParameterSpec> values,IEnumerable<ConnectorPath> paths)
         {
             Inputs=new InstrumentedInputs(id,Rules,values);
-            var list=paths?.ToArray()??throw new ArgumentNullException(nameof(paths));
+            var list=Bounded(paths,16,nameof(paths));
             if(list.Length<1||list.Length>16||list.Any(p=>p==null)||list.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=list.Length) throw new ArgumentException("One to sixteen independently attributed connector paths required.");
             if(Inputs["releaseDepth"]>=Inputs["minimumEngagement"]||Inputs["minimumEngagement"]>=Inputs["fullEngagement"]) throw new ArgumentException("Connector release/contact/full insertion depths must be strictly ordered.");
             if(1+Inputs["alpha"]*(Inputs["minimumKelvin"]-Inputs["referenceKelvin"])<=0) throw new ArgumentException("Metal resistance must remain positive over thermal support.");
@@ -71,8 +71,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public double ResistanceSlope(int index,double depth,bool engaged)
         {
-            if(!engaged) return 0;
-            return Resistance(index,Inputs["referenceKelvin"],depth,true)*Inputs["alpha"];
+            double reference=Resistance(index,Inputs["referenceKelvin"],depth,engaged);
+            return engaged?reference*Inputs["alpha"]:0;
         }
         public double Current(int index,double source,double externalOhms,double kelvin,double depth,bool engaged)
         {

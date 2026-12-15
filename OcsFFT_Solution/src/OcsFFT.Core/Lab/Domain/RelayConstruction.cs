@@ -51,7 +51,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public RelayConstruction(string id,IEnumerable<ParameterSpec> parameters)
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>100) throw new ArgumentException("Explicit relay construction identity required.");
-            var list=parameters?.ToList()??throw new ArgumentNullException(nameof(parameters));
+            var list=InstrumentedInputs.Bounded(parameters,Rules.Count,nameof(parameters)).ToList();
             if(list.Count!=Rules.Count||list.Any(p=>p==null)||list.Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=list.Count)
                 throw new ArgumentException("Complete distinct attributed relay construction inventory required.");
             _parameters=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
@@ -73,9 +73,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IEnumerable<ParameterSpec> Parameters => Rules.Select(r=>Parameter(r.Key));
         private static ParameterSpec Copy(ParameterSpec p)
         {
-            var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-            if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-            return copy;
+            return p.Clone();
         }
         public ParameterSpec Parameter(string key) => Copy(_parameters.TryGetValue(key,out var p)?p:throw new ArgumentException("Unknown relay coefficient."));
         public double Value(string key) => _parameters.TryGetValue(key,out var p)?p.Typ:throw new ArgumentException("Unknown relay coefficient.");

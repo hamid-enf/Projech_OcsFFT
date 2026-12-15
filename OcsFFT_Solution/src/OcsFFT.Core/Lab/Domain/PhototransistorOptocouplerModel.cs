@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public PhototransistorOptocouplerModel(string id,IEnumerable<ParameterSpec> parameters)
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>100) throw new ArgumentException("Explicit phototransistor optocoupler identity required.");
-            var list=parameters?.ToList()??throw new ArgumentNullException(nameof(parameters));
+            var list=InstrumentedInputs.Bounded(parameters,Rules.Count,nameof(parameters)).ToList();
             if(list.Count!=Rules.Count||list.Any(p=>p==null)||list.Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=list.Count)
                 throw new ArgumentException("Complete distinct attributed optocoupler coefficient inventory required.");
             _parameters=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
@@ -40,9 +40,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(p==null||p.Unit!=rule.Unit||!p.IsExact||!double.IsFinite(p.Typ)||p.Typ<rule.Minimum||p.Typ>rule.Maximum
                     ||p.FrequencyValidity!=null||p.Validity!=null&&!p.Validity.Contains(p.Typ)||string.IsNullOrWhiteSpace(p.Provenance?.Reference))
                     throw new ArgumentException("Finite bounded exact attributed optocoupler input required: "+rule.Key);
-                var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-                if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-                _parameters.Add(rule.Key,copy);
+                _parameters.Add(rule.Key,p.Clone());
             }
             Id=id;
             if(Value("saturatedLifetime")<Value("forwardLifetime")) throw new ArgumentException("Saturated charge lifetime must not be shorter than forward lifetime in this storage macro.");
@@ -50,9 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Value(string key) => _parameters.TryGetValue(key,out var p)?p.Typ:throw new ArgumentException("Unknown optocoupler coefficient.");
         public IEnumerable<ParameterSpec> Parameters => Rules.Select(r=> {
             var p=_parameters[r.Key];
-            var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-            if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-            return copy;
+            return p.Clone();
         });
         public double LedCurrent(double sourceVolts,double externalOhms)
         {

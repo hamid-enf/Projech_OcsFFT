@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Enf.OcsFFT.Core.Lab.Analysis;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
@@ -15,6 +16,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             public required double Value { get; set; }
             public required double? MinimumValidity { get; set; }
             public required double? MaximumValidity { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public ScalarValidityRecord ValiditySupport { get; set; }
             public required string Source { get; set; }
             public required string Reference { get; set; }
             public required string Page { get; set; }
@@ -39,12 +42,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return JsonSerializer.Serialize(new Record {
                 Version=1,Law="linear-reluctance-leakage-explicit-terminal-parasitics",Id=construction.Id,Style=construction.Style.ToString(),WindingCount=construction.WindingCount,
                 Parameters=construction.Parameters.Select(p=>new Coefficient {
-                    Name=p.Name,Unit=p.Unit,Value=p.Typ,MinimumValidity=p.Validity?.Min,MaximumValidity=p.Validity?.Max,
+                    Name=p.Name,Unit=p.Unit,Value=p.Typ,MinimumValidity=p.Validity?.Min,MaximumValidity=p.Validity?.Max,ValiditySupport=ScalarValidityJson.Capture(p),
                     Source=p.Provenance.Source.ToString(),Reference=p.Provenance.Reference,Page=p.Provenance.PageOrFigure,Revision=p.Provenance.Revision,UncertaintyPct=p.Provenance.UncertaintyPct
                 }).ToList()
             },Options);
         }
         public static TransformerConstruction Read(string json)
+        {
+            try { return ReadCore(json); }
+            catch(JsonException error)
+            {
+                throw new ArgumentException("Malformed complete transformer construction; no partial adoption.",nameof(json),error);
+            }
+        }
+        private static TransformerConstruction ReadCore(string json)
         {
             if(json==null||json.Length>131072) throw new ArgumentException("Transformer construction exceeds bounded input size.");
             using(var parsed=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=12})) Duplicates(parsed.RootElement);
@@ -59,12 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(row.UncertaintyPct.HasValue&&(!double.IsFinite(row.UncertaintyPct.Value)||row.UncertaintyPct<0)) throw new ArgumentException("Finite nonnegative uncertainty required.");
                 var provenance=new Provenance(Named<SourceKind>(row.Source),row.Reference,row.Page,row.UncertaintyPct,row.Revision);
                 var p=ParameterSpec.Exact(row.Name,row.Unit,row.Value,provenance);
-                if(row.MinimumValidity.HasValue||row.MaximumValidity.HasValue)
-                {
-                    if(row.MinimumValidity.HasValue&&!double.IsFinite(row.MinimumValidity.Value)||row.MaximumValidity.HasValue&&!double.IsFinite(row.MaximumValidity.Value))
-                        throw new ArgumentException("Finite optional validity bounds required.");
-                    p.ValidWithin(row.MinimumValidity,row.MaximumValidity);
-                }
+                ScalarValidityJson.Restore(p,row.MinimumValidity,row.MaximumValidity,row.ValiditySupport);
                 parameters.Add(p);
             }
             return new TransformerConstruction(record.Id,Named<TransformerBodyStyle>(record.Style),record.WindingCount,parameters);

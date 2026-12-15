@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ProtectiveFuseModel(string id,IEnumerable<ParameterSpec> parameters)
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>100) throw new ArgumentException("Explicit protective fuse identity required.");
-            var list=parameters?.ToList()??throw new ArgumentNullException(nameof(parameters));
+            var list=InstrumentedInputs.Bounded(parameters,Rules.Count,nameof(parameters)).ToList();
             if(list.Count!=Rules.Count||list.Any(p=>p==null)||list.Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=list.Count) throw new ArgumentException("Complete attributed fuse inputs required.");
             _parameters=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
             foreach(var rule in Rules)
@@ -32,9 +32,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(p==null||!p.IsExact||p.Unit!=rule.Unit||!double.IsFinite(p.Typ)||p.Typ<rule.Minimum||p.Typ>rule.Maximum
                     ||p.Validity!=null&&!p.Validity.Contains(p.Typ)||p.FrequencyValidity!=null||string.IsNullOrWhiteSpace(p.Provenance?.Reference))
                     throw new ArgumentException("Bounded exact attributed fuse coefficient required: "+rule.Key);
-                var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-                if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-                _parameters.Add(rule.Key,copy);
+                _parameters.Add(rule.Key,p.Clone());
             }
             Id=id;
             if(Value("meltingKelvin")>=Value("maximumKelvin")) throw new ArgumentException("Fuse melting plateau must lie inside temperature support.");
@@ -43,9 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Value(string key) => _parameters.TryGetValue(key,out var p)?p.Typ:throw new ArgumentException("Unknown fuse coefficient.");
         public IEnumerable<ParameterSpec> Parameters => Rules.Select(r=> {
             var p=_parameters[r.Key];
-            var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-            if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-            return copy;
+            return p.Clone();
         });
         public double StartMeltingJoules => Value("heatCapacity")*(Value("meltingKelvin")-Value("ambientKelvin"));
         public double FinishMeltingJoules => StartMeltingJoules+Value("latentJoules");

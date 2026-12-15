@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(string.IsNullOrWhiteSpace(id)||id.Length>100||id.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='.'&&c!='-'&&c!='_')||!Enum.IsDefined(typeof(CoupledDeviceFamily),family)||package?.Family!=family)
                 throw new ArgumentException("Explicit bounded experiment identity, legal family and independent matching physical package required.");
-            var fixture=fixtureInputs?.ToList()??throw new ArgumentNullException(nameof(fixtureInputs));
+            var fixture=InstrumentedInputs.Bounded(fixtureInputs,FixtureRules(family).Count,nameof(fixtureInputs)).ToList();
             var rules=FixtureRules(family);
             if(fixture.Count!=rules.Count||fixture.Any(p=>p==null)||fixture.Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=fixture.Count) throw new ArgumentException("Complete distinct attributed connected fixture inputs required.");
             _fixture=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
@@ -94,9 +94,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         }
         private static ParameterSpec Copy(ParameterSpec p)
         {
-            var copy=ParameterSpec.Exact(p.Name,p.Unit,p.Typ,p.Provenance);
-            if(p.Validity!=null) copy.ValidWithin(p.Validity.Min,p.Validity.Max);
-            return copy;
+            return p.Clone();
         }
         public double FixtureValue(string key) => _fixture.TryGetValue(key,out var p)?p.Typ:throw new ArgumentException("Unknown fixture input: "+key);
         public CoupledFamilyResult Solve(CancellationToken cancellation=default(CancellationToken),double? smallerStep=null)

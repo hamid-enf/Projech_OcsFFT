@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 ||new[] {length,width,height}.Any(v=>!double.IsFinite(v)||v<.001||v>.2)||!double.IsFinite(leadDiameter)||leadDiameter<1e-5||leadDiameter>Math.Min(length,width)*.3
                 ||!double.IsFinite(motionClearance)||motionClearance<0||motionClearance>length*.3||string.IsNullOrWhiteSpace(provenance?.Reference))
                 throw new ArgumentException("Explicit bounded attributed independent physical package required.");
-            var list=pins?.ToList()??throw new ArgumentNullException(nameof(pins));
+            var list=InstrumentedInputs.Bounded(pins,PinNames(family).Count,nameof(pins)).ToList();
             var names=PinNames(family);
             if(list.Count!=names.Count||list.Any(p=>p==null)||list.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=list.Count||list.Select(p=>p.Number).Distinct().Count()!=list.Count)
                 throw new ArgumentException("Complete distinct physical pin names/numbers required.");

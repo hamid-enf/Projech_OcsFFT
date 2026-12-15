@@ -24,6 +24,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             public required double Value { get; set; }
             public required double? MinimumValidity { get; set; }
             public required double? MaximumValidity { get; set; }
+            [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+            public ScalarValidityRecord ValiditySupport { get; set; }
             public required SourceRecord Source { get; set; }
         }
         public sealed class PinRecord
@@ -67,7 +69,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Kind=p.Source.ToString(),Reference=p.Reference,Page=p.PageOrFigure,Revision=p.Revision,UncertaintyPct=p.UncertaintyPct
         };
         private static InputRecord Input(ParameterSpec p) => new InputRecord {
-            Name=p.Name,Unit=p.Unit,Value=p.Typ,MinimumValidity=p.Validity?.Min,MaximumValidity=p.Validity?.Max,Source=Source(p.Provenance)
+            Name=p.Name,Unit=p.Unit,Value=p.Typ,MinimumValidity=p.Validity?.Min,MaximumValidity=p.Validity?.Max,ValiditySupport=ScalarValidityJson.Capture(p),Source=Source(p.Provenance)
         };
         public static string Write(CoupledFamilyExperiment experiment)
         {
@@ -128,7 +130,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(input==null||!double.IsFinite(input.Value)||input.MinimumValidity.HasValue&&!double.IsFinite(input.MinimumValidity.Value)
                 ||input.MaximumValidity.HasValue&&!double.IsFinite(input.MaximumValidity.Value)) throw new ArgumentException("Finite exact input and optional validity bounds required.");
             var p=ParameterSpec.Exact(input.Name,input.Unit,input.Value,ReadSource(input.Source));
-            if(input.MinimumValidity.HasValue||input.MaximumValidity.HasValue) p.ValidWithin(input.MinimumValidity,input.MaximumValidity);
+            ScalarValidityJson.Restore(p,input.MinimumValidity,input.MaximumValidity,input.ValiditySupport);
             return p;
         }
         private static void Duplicates(JsonElement element)

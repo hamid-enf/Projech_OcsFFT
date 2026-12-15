@@ -278,3 +278,43 @@ Base **3f6c686e0194aea3a2034c4e18a1cbf55afa3ca9**. Same normalized-pair exclusio
 | **S11 total** | **3002** | **7** |
 
 Original-base recomputed cumulative **15255 additions / 138 removals** against 515363f9987a0bd87b98dd7ffd80875a560e75f8. Grammar-only inspection: 24 C# files, zero parse errors. Member reading is not compiler binding. No build/test/static battery/solver/runtime substitute/benchmark/CI dispatch. Publication SHA reported after push.
+
+## S12 independent continuation
+
+Base **64511aff476b085880f23f586a0af227095d3cc1**. Independent **3002 useful additions / 45 removals**, **3002/3000 met quantitatively**. Normalized per-file source-line multiset subtraction, excluding blank/comment/directive/punctuation-only and paired unchanged/moved lines. No docs, earlier work, generated files or formatting movement credited. Breakdown **33 production + 2952 authored regression/fixture + 17 registrations**. Not production-only volume and not passing evidence.
+
+| File | Useful additions | Useful removals |
+| --- | ---: | ---: |
+| Lab/Analysis/CoupledFamilyExperiment.cs | 2 | 4 |
+| Lab/Analysis/CoupledFamilyJson.cs | 4 | 2 |
+| Lab/Domain/IsolatedFamilyPackage.cs | 1 | 1 |
+| Lab/Domain/MatedConnectorConstruction.cs | 3 | 3 |
+| Lab/Domain/PhototransistorOptocouplerModel.cs | 3 | 7 |
+| Lab/Domain/ProtectiveFuseModel.cs | 3 | 7 |
+| Lab/Domain/RelayConstruction.cs | 2 | 4 |
+| Lab/Domain/SwitchPackageModel.cs | 1 | 1 |
+| Lab/Domain/ThyristorModel.cs | 3 | 7 |
+| Lab/Domain/TransformerConstruction.cs | 2 | 4 |
+| Lab/Domain/TransformerConstructionJson.cs | 9 | 5 |
+| SelfTest/ConnectorConstructionProducerTests.cs | 153 | 0 |
+| SelfTest/ConnectorSlopeSupportBoundaryTests.cs | 134 | 0 |
+| SelfTest/CoupledBoundaryFixture.cs | 46 | 0 |
+| SelfTest/CoupledFixtureSnapshotBoundaryTests.cs | 181 | 0 |
+| SelfTest/CoupledModelInventoryBoundaryTests.cs | 187 | 0 |
+| SelfTest/CoupledPortableSupportTests.cs | 229 | 0 |
+| SelfTest/CoupledStrictInputRecordTests.cs | 164 | 0 |
+| SelfTest/CoupledStrictPackageRecordTests.cs | 209 | 0 |
+| SelfTest/CoupledSupportBudgetBoundaryTests.cs | 139 | 0 |
+| SelfTest/IsolatedPackageGeometryBoundaryTests.cs | 145 | 0 |
+| SelfTest/IsolatedPackageProducerBoundaryTests.cs | 157 | 0 |
+| SelfTest/RelayConstraintRetentionTests.cs | 135 | 0 |
+| SelfTest/RelayConstructionSnapshotBoundaryTests.cs | 157 | 0 |
+| SelfTest/SelfTestHost.cs | 17 | 0 |
+| SelfTest/SwitchPackageProducerBoundaryTests.cs | 140 | 0 |
+| SelfTest/TransformerConstraintRetentionTests.cs | 132 | 0 |
+| SelfTest/TransformerPortableSupportTests.cs | 279 | 0 |
+| SelfTest/TransformerSnapshotSupportBoundaryTests.cs | 179 | 0 |
+| SelfTest/TransformerStrictRecordBoundaryTests.cs | 186 | 0 |
+| **S12 total** | **3002** | **45** |
+
+Original stabilization base 515363f9987a0bd87b98dd7ffd80875a560e75f8 recomputed cumulative **18257 additions / 183 removals**. All seventeen suites NotRun. Grammar-only inspection of 30 C# files found zero parse errors; source member reading is not compiler binding or assertion evaluation. Whitespace clean. No build/test/static battery/solver/runtime substitute/benchmark/CI dispatch; no generated datasets. Historical deliverables preserved. Publication SHA reported after push.

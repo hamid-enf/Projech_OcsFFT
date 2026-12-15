@@ -73,7 +73,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             SwitchModelRules.Finite(actuatorWidth,"actuator width",.0001,.5);
             SwitchModelRules.Finite(actuatorHeight,"actuator height",.0001,.5);
             SwitchModelRules.Finite(actuatorAngleRadians,"angular travel",0,2*Math.PI);
-            var pinList=pins?.ToList()??throw new ArgumentNullException(nameof(pins));
+            var pinList=InstrumentedInputs.Bounded(pins,136,nameof(pins)).ToList();
             if(pinList.Count<2||pinList.Count>136||pinList.Any(p=>p==null)||pinList.Select(p=>p.Id).Distinct().Count()!=pinList.Count)
                 throw new ArgumentException("Package requires unique explicit terminal geometry.");
             foreach(var pin in pinList)
