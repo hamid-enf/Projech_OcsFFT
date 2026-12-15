@@ -192,7 +192,7 @@ namespace Enf.OcsFFT.Core
         private static void ConflictingLower()
         {
             var record=Record(Supported(0,100));
-            Value(record)["validityMinimum"]=1;
+            Value(record)["validityMinimum"]=1.0;
             Reject(()=>PhysicalAssemblyJson.ReadComponentConstruction(record.ToJsonString()),"primitive explicit/legacy lower conflict refused");
             Check(Value(record)["validityMinimum"].GetValue<double>()==1,"conflict reader never silently repairs input JSON");
         }

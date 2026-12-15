@@ -126,7 +126,12 @@ namespace Enf.OcsFFT.Core
         }
         private static void NonpositiveLaw()
         {
-            Bad("resistanceAlpha",-.02,"endpoint nonpositive ambient law refused even if alpha itself supported");
+            var supported=Model().With("resistanceAlpha",-.02,Evidence);
+            Check(supported.Resistance(true,70)>0,"negative alpha endpoint remains positive at existing 70 C maximum");
+            var zeroEndpoint=Model().With("maximumCelsius",75,Evidence);
+            Reject(()=>zeroEndpoint.With("resistanceAlpha",-.02,Evidence),"zero endpoint law refused at 75 C");
+            var negativeEndpoint=Model().With("maximumCelsius",80,Evidence);
+            Reject(()=>negativeEndpoint.With("resistanceAlpha",-.02,Evidence),"negative endpoint law refused at 80 C");
             var m=Model().With("resistanceAlpha",0,Evidence).With("minimumCelsius",-200,Evidence);
             Reject(()=>m.With("resistanceAlpha",.01,Evidence),"positive alpha cannot drive cold endpoint nonpositive");
         }

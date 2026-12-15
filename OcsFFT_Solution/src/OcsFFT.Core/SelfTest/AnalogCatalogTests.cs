@@ -4,6 +4,7 @@ using System.Linq;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Parts;
+using Enf.OcsFFT.Core.Lab.IntegratedCircuits;
 
 namespace Enf.OcsFFT.Core
 {
@@ -15,6 +16,7 @@ namespace Enf.OcsFFT.Core
             var catalog = new AnalogCatalog();
             CompleteNativeInventory(catalog);
             CompletePhysicalInventory(catalog);
+            IncludedPowerIcTaxonomy(catalog);
             DeterministicSnapshots(catalog);
             FamilyNavigation(catalog);
             SearchContracts(catalog);
@@ -76,6 +78,49 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(catalog.PhysicalCount == eligible, "every eligible existing physical construction is exposed");
             SelfTestHost.Check(catalog.PhysicalCount > 0, "unified browser is not restricted to RLC and LEDs");
+        }
+
+        private static void IncludedPowerIcTaxonomy(AnalogCatalog catalog)
+        {
+            int pwm = 0, bridge = 0;
+            foreach (var descriptor in new ProjectPhysicalCatalog().Entries)
+            {
+                var part = descriptor.Create();
+                var construction = part.Construction();
+                var ic = construction.Analog?.GeneralIc;
+                if (ic == null)
+                    continue;
+                bool included = CircuitLabScope.Includes(ic.Function);
+                var entry = catalog.Find("physical:" + descriptor.Id);
+                SelfTestHost.Check((entry != null) == included, "IC catalog eligibility agrees with owner scope: " + ic.Function);
+                if (!included)
+                {
+                    SelfTestHost.CheckThrows<ArgumentException>(() => AnalogCatalogEntry.Retained(descriptor, part),
+                        "deferred IC remains refused without poisoning eligible catalog rows");
+                    continue;
+                }
+                var category = AnalogCatalogTaxonomy.Classify(construction);
+                SelfTestHost.Check(!string.IsNullOrWhiteSpace(category.Subgroup), "every included IC has explicit taxonomy");
+                if (ic.Function == GeneralIcFunction.ExternalRampPwm)
+                {
+                    pwm++;
+                    SelfTestHost.Check(category.Family == "Regulators and power", "existing analog PWM remains in power family");
+                    SelfTestHost.Check(category.Subgroup == "External-ramp PWM controllers", "PWM is explicitly classified not a generic fallback");
+                    SelfTestHost.Check(category.ReferencePrefix == "U", "PWM reference prefix retained");
+                }
+                if (ic.Function == GeneralIcFunction.HBridgeDriver)
+                {
+                    bridge++;
+                    SelfTestHost.Check(category.Family == "Regulators and power", "existing analog H-bridge remains in power family");
+                    SelfTestHost.Check(category.Subgroup == "H-bridge drivers", "H-bridge explicitly classified without digital scope expansion");
+                    SelfTestHost.Check(category.ReferencePrefix == "U", "H-bridge driver reference prefix retained");
+                }
+            }
+            SelfTestHost.Check(pwm > 0, "existing external-ramp PWM catalog rows were actually covered");
+            SelfTestHost.Check(bridge > 0, "existing H-bridge catalog rows were actually covered");
+            var second = new AnalogCatalog();
+            SelfTestHost.Check(catalog.Entries.Select(e => e.Key).SequenceEqual(second.Entries.Select(e => e.Key)),
+                "repeated catalog opening remains complete after power IC classification");
         }
 
         private static void DeterministicSnapshots(AnalogCatalog catalog)

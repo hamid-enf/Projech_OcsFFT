@@ -398,3 +398,16 @@ Parent `242db070651814f0e8f6384ede2e9c6d9b5abcae`. Narrow correction requested b
 |---|---:|---:|
 | SelfTest/CoupledModelInventoryBoundaryTests.cs | 2 | 2 |
 | SelfTest/AssemblyDriveBoundaryTests.cs | 1 | 0 |
+
+## Owner failure-log hotfix (2026-12-06)
+
+Parent `2206ff6a8036a35af5f546cad36d5157d78591e8`. Narrow repair, not a new >=3000-line batch. Normalized useful source **53 additions / 5 removals**; docs excluded. Six-file grammar zero errors; no agent build/test execution.
+
+| Source | Useful added | Removed |
+|---|---:|---:|
+| Lab/Parts/AnalogCatalogTaxonomy.cs | 4 | 0 |
+| SelfTest/AnalogCatalogTests.cs | 34 | 0 |
+| SelfTest/InstrumentedSupportPersistenceTests.cs | 2 | 2 |
+| SelfTest/PrimitiveSupportPersistenceTests.cs | 1 | 1 |
+| SelfTest/SwitchScalarConstraintBoundaryTests.cs | 6 | 1 |
+| SelfTest/SwitchStrictElectricalRecordTests.cs | 6 | 1 |

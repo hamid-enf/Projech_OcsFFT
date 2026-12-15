@@ -162,7 +162,12 @@ namespace Enf.OcsFFT.Core
         {
             var root=Record();
             Setting(root,"resistanceAlpha")["value"]=-.02;
-            Refuse(root,"ambient law cannot become nonpositive at retained interval endpoint");
+            var supported=SwitchExperimentDocument.FromJson(root.ToJsonString());
+            Check(supported.Assembly.Electrical.Resistance(true,70)>0,"portable negative alpha retains positive law at 70 C");
+            Setting(root,"maximumCelsius")["value"]=75.0;
+            Refuse(root,"ambient law cannot become zero at retained 75 C endpoint");
+            Setting(root,"maximumCelsius")["value"]=80.0;
+            Refuse(root,"ambient law cannot become negative at retained 80 C endpoint");
         }
         private static void InvalidAction()
         {

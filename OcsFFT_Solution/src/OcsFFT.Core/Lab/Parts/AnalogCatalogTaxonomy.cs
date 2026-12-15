@@ -124,6 +124,10 @@ namespace Enf.OcsFFT.Core.Lab.Parts
                     return Group("Analog signal control", "Bilateral switches", "U");
                 case GeneralIcFunction.AnalogMux4:
                     return Group("Analog signal control", "Multiplexers", "U");
+                case GeneralIcFunction.ExternalRampPwm:
+                    return Group("Regulators and power", "External-ramp PWM controllers", "U");
+                case GeneralIcFunction.HBridgeDriver:
+                    return Group("Regulators and power", "H-bridge drivers", "U");
                 case GeneralIcFunction.FloatingPowerSwitch:
                     return Group("Transistors", "Finite power switches", "Q");
                 case GeneralIcFunction.PiecewisePowerRectifier:

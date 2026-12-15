@@ -197,14 +197,14 @@ namespace Enf.OcsFFT.Core
         private static void ConflictingLower()
         {
             var record=Record(Supported(null,null));
-            Input(record)["validityMinimum"]=0;
+            Input(record)["validityMinimum"]=0.0;
             Reject(()=>InstrumentedJson.Read(record.ToJsonString()),"instrumented conflicting explicit/legacy lower refused");
             Check(Input(record)["validityMinimum"].GetValue<double>()==0,"conflict refusal leaves source JSON node untouched");
         }
         private static void ConflictingUpper()
         {
             var record=Record(Supported(null,null));
-            Input(record)["validityMaximum"]=100;
+            Input(record)["validityMaximum"]=100.0;
             Reject(()=>InstrumentedJson.Read(record.ToJsonString()),"instrumented conflicting explicit/legacy upper refused");
             Check(Input(record)["validityMaximum"].GetValue<double>()==100,"conflict refusal cannot repair caller JSON silently");
         }
