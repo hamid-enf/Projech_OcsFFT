@@ -16,6 +16,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly Slider _zoom=new Slider {Minimum=1.2,Maximum=7,Value=2.8,Width=100,Margin=new Thickness(5)};
         private readonly TextBlock _notice=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8)};
         private double _span=.03;
+        private Point3D _target=new Point3D(0,0,0);
+        internal Point3D FramedTarget => _target;
+        internal double FramedSpan => _span;
         public ComponentAssemblyViewport()
         {
             SetResourceReference(BackgroundProperty,"Brush.Surface");
@@ -44,12 +47,17 @@ namespace Enf.OcsFFT.App.Views
         public void SetAssembly(Model3DGroup assembly,double span,string notice)
         {
             if(assembly==null||!double.IsFinite(span)||span<=0) throw new ArgumentException("Bounded physical assembly required.");
+            Rect3D bounds=assembly.Bounds;
+            if(bounds.IsEmpty||!double.IsFinite(bounds.X)||!double.IsFinite(bounds.Y)||!double.IsFinite(bounds.Z)
+                ||!double.IsFinite(bounds.SizeX)||!double.IsFinite(bounds.SizeY)||!double.IsFinite(bounds.SizeZ))
+                throw new ArgumentException("A finite, non-empty package envelope is required for preview framing.");
+            _target=new Point3D(bounds.X+bounds.SizeX*.5,bounds.Y+bounds.SizeY*.5,bounds.Z+bounds.SizeZ*.5);
+            _span=Math.Max(Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ)),Math.Max(.004,span));
             var scene=new Model3DGroup();
             scene.Children.Add(new AmbientLight(Color.FromRgb(100,110,125)));
             scene.Children.Add(new DirectionalLight(Colors.White,new Vector3D(-1,1,-2)));
             scene.Children.Add(new DirectionalLight(Color.FromRgb(140,170,200),new Vector3D(1,-1,-.5)));
             scene.Children.Add(assembly);
-            _span=span;
             _visual.Content=scene;
             _notice.Text=notice;
             UpdateCamera();
@@ -62,9 +70,10 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCamera()
         {
             double distance=_span*_zoom.Value,a=_orbit.Value*Math.PI/180,e=_elevation.Value*Math.PI/180;
-            var p=new Point3D(distance*Math.Cos(e)*Math.Cos(a),distance*Math.Cos(e)*Math.Sin(a),distance*Math.Sin(e));
-            _camera.Position=p;
-            _camera.LookDirection=new Point3D(0,0,0)-p;
+            var offset=new Vector3D(distance*Math.Cos(e)*Math.Cos(a),
+                distance*Math.Cos(e)*Math.Sin(a),distance*Math.Sin(e));
+            _camera.Position=_target+offset;
+            _camera.LookDirection=_target-_camera.Position;
             _camera.UpDirection=new Vector3D(0,0,1);
         }
     }

@@ -264,11 +264,16 @@ namespace Enf.OcsFFT.App.Views
                 _preview.SetAssembly(body, Math.Max(.004, span), "Existing package model · initial state, not a running circuit");
                 _previewKey = entry.Key;
             }
-            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException || ex is NotSupportedException)
+            catch (Exception ex)
             {
-                _preview.Clear("Package preview unavailable: " + ex.Message);
+                // A single malformed package must not take down the whole library
+                // dispatcher. Keep the error visible and leave every other family
+                // searchable; the production-scene acceptance runner records the
+                // corresponding package as a failed contract.
+                _preview.Clear("Package preview unavailable: " + ex.GetType().Name + ": " + ex.Message);
                 _previewKey = null;
-                _status.Text = "Preview failed for this package. Placement still uses transactional graphics validation; no circuit was changed.";
+                _status.Text = "Preview failed for " + entry.Name + " (" + ex.GetType().Name + "). "
+                    + ex.Message + " No circuit or placement was changed.";
             }
         }
 

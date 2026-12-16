@@ -228,11 +228,11 @@
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
                             <TextBlock Text="Choose a component and place it. Defaults are ready; advanced editing is optional."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                            <Button Content="Open component library — all analog families…" Click="OnBrowseSupportedLibrary" MinHeight="38" Margin="0,0,0,8" />
-                            <Expander Header="Quick discrete parts" IsExpanded="False">
+                            <Button Content="Browse complete analog library — amplifiers, ICs, connectors, sensors…" Click="OnBrowseSupportedLibrary" MinHeight="38" Margin="0,0,0,8" />
+                            <Expander Header="Quick passives and discrete semiconductors" IsExpanded="False">
                             <StackPanel>
                             <ComboBox x:Name="PaletteFamilyCombo" SelectedIndex="0" Margin="0,0,0,7" SelectionChanged="OnPaletteFamilyChanged">
-                                <ComboBoxItem Content="All analog families" />
+                                <ComboBoxItem Content="All quick discrete parts" />
                                 <ComboBoxItem Content="Resistors" />
                                 <ComboBoxItem Content="Capacitors" />
                                 <ComboBoxItem Content="Inductors and magnetics" />

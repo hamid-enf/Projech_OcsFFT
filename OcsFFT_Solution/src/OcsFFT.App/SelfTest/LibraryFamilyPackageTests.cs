@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
+using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Analysis;
@@ -75,6 +76,17 @@ namespace Enf.OcsFFT.App
             Check(FiniteBounds(preview.Bounds),entry,"actual library renderer creates a finite nonempty body");
             var shapes=Geometry(preview).ToArray();
             Check(shapes.Length>0,entry,"library preview contains real geometry, not only metadata");
+            // Exercise the same camera framing used by the interactive library.
+            // Many retained packages have asymmetric lead/carrier envelopes;
+            // aiming every preview at world origin can clip them even when the
+            // mesh itself is valid.
+            var viewport=new ComponentAssemblyViewport();
+            double previewSpan=Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ));
+            viewport.SetAssembly(preview,Math.Max(.004,previewSpan),"acceptance preview");
+            var expectedTarget=new Point3D(bounds.X+bounds.SizeX*.5,bounds.Y+bounds.SizeY*.5,bounds.Z+bounds.SizeZ*.5);
+            Check((viewport.FramedTarget-expectedTarget).Length<1e-12,entry,"library preview camera targets the actual package bounds centre");
+            Check(viewport.FramedSpan+1e-12>=Math.Max(.004,previewSpan),entry,"library preview camera uses the full package envelope");
+            CheckProductionMainScene(entry);
             foreach(var shape in shapes)
             {
                 if(!(shape.Geometry is MeshGeometry3D mesh)) continue;
@@ -100,6 +112,46 @@ namespace Enf.OcsFFT.App
                 CheckRetained(entry);
             }
             else CheckNative(entry);
+        }
+        private static void CheckProductionMainScene(AnalogCatalogEntry entry)
+        {
+            var source=new LabProject();
+            var owner=new ComponentInstanceId("main.scene.package");
+            var pose=new Placement(.08,-.06,.025,Math.PI/7);
+            if(entry.PhysicalPart!=null)
+                source=ProjectPhysicalEdits.Add(source,owner,entry.PhysicalPart,pose,entry.ReferencePrefix+"1");
+            else
+            {
+                var template=entry.Template;
+                source.Graph.AddComponent(owner,template.Definition,entry.ReferencePrefix+"1");
+                source.Graph.SetPins(owner,template.Pins);
+                source.Values.Set(owner,entry.CreateValue());
+                source.Placements.Set(owner,pose);
+            }
+            // This audit invokes AddPlacedComponent on the real main-scene
+            // renderer, including physical-part dispatch, native body builders,
+            // exterior leads and per-terminal pick identities. LibraryPreview()
+            // alone is insufficient: it can pass while the production scene
+            // silently takes a different branch.
+            var scene=LabScene3D.InspectActualPackage(source,owner,pose);
+            Check(FiniteBounds(scene.Bounds),entry,"production main workbench renderer publishes a finite visible package");
+            Check(scene.Meshes.Count>0,entry,"production main workbench scene contains actual package meshes");
+            foreach(var mesh in scene.Meshes)
+            {
+                Check(mesh.WorldPositions.Count>=3&&mesh.TriangleIndices.Count>=3,
+                    entry,"production package mesh has visible triangle geometry");
+                Check(mesh.HasMaterial,entry,"production package mesh has a material");
+                Check(mesh.WorldPositions.All(p=>Finite(p.X)&&Finite(p.Y)&&Finite(p.Z)),
+                    entry,"production package world vertices remain finite");
+                Check(mesh.TriangleIndices.All(i=>i>=0&&i<mesh.WorldPositions.Count),
+                    entry,"production package triangles reference valid vertices");
+            }
+            foreach(string pin in entry.PinNames)
+            {
+                var identity=PinId.Of(owner,pin);
+                Check(scene.Meshes.Any(mesh=>mesh.Pin==identity&&mesh.WorldPositions.Count>=3),
+                    entry,"every named terminal has its own visible/pickable production mesh: "+pin);
+            }
         }
         private static void CheckFreeRotation(AnalogCatalogEntry entry)
         {

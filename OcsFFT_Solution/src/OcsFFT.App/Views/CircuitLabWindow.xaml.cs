@@ -1232,7 +1232,7 @@ namespace Enf.OcsFFT.App.Views
                 PartTemplate template = PartLibrary.All[i];
                 if(template.IsSource) continue;
                 string family=(PaletteFamilyCombo?.SelectedItem as ComboBoxItem)?.Content as string;
-                if(!string.IsNullOrEmpty(family)&&family!="All analog families"&&template.LibraryFamily!=family) continue;
+                if(!string.IsNullOrEmpty(family)&&family!="All quick discrete parts"&&template.LibraryFamily!=family) continue;
                 string searchable=template.Label+" "+template.TechnologyName+" "+template.Footprint.PackageId
                     +" "+template.Definition.Value+" "+template.LibraryFamily+" "+template.LibrarySubgroup;
                 bool matches=true;
@@ -1247,7 +1247,8 @@ namespace Enf.OcsFFT.App.Views
             if (select < 0 && PaletteCombo.Items.Count > 0) select = 0;
             PaletteCombo.SelectedIndex = select;
             if (PaletteCountLine != null)
-                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching analog models · bench sources are configured in the instruments";
+                PaletteCountLine.Text = PaletteCombo.Items.Count
+                    + " matching quick-discrete models · use the complete library for amplifiers, ICs, connectors, sensors and retained constructions";
             if (PlacePartButton != null)
                 PlacePartButton.IsEnabled = PaletteCombo.SelectedItem != null;
         }
