@@ -364,17 +364,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     // floating node or an open DC storage branch can produce
                     // f(x)=0 for every voltage. Do not publish an arbitrary
                     // initial guess as a unique operating point.
-                    try
+                    if (n > 0)
                     {
-                        var rankCheck = new DenseLu(n);
-                        rankCheck.RowLabels = sys.RowLabels;
-                        rankCheck.SetMatrix(jac);
-                        rankCheck.Factor();
-                    }
-                    catch (SingularMatrixException ex)
-                    {
-                        result.FailureDetail = "The residual is small, but the operating-point Jacobian is singular: " + ex.Message;
-                        return NewtonStatus.Failed;
+                        try
+                        {
+                            var rankCheck = new DenseLu(n);
+                            rankCheck.RowLabels = sys.RowLabels;
+                            rankCheck.SetMatrix(jac);
+                            rankCheck.Factor();
+                        }
+                        catch (SingularMatrixException ex)
+                        {
+                            result.FailureDetail = "The residual is small, but the operating-point Jacobian is singular: " + ex.Message;
+                            return NewtonStatus.Failed;
+                        }
                     }
 
                     result.Iterations = result.History.Count;
