@@ -11,11 +11,42 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         private readonly LabProject _candidate;
         private readonly LabProject _original;
         public ComponentInstanceId Owner { get; }
-        public EditResult Result { get; }
-        public BreadboardInsertionPlan Plan { get; }
+        private EditResult _result;
+        private BreadboardInsertionPlan _plan;
+        public NativeInsertionEvidence Evidence { get; private set; }
+        public EditResult Result
+        {
+            get => CopyResult(_result);
+            private set => _result=CopyResult(value);
+        }
+        public BreadboardInsertionPlan Plan
+        {
+            get => CopyPlan(_plan);
+            private set => _plan=CopyPlan(value);
+        }
+        private static EditResult CopyResult(EditResult result)
+        {
+            if(result==null) return null;
+            return new EditResult { Ok=result.Ok,Detail=result.Detail??"",Remedy=result.Remedy??"" };
+        }
+        private static BreadboardInsertionPlan CopyPlan(BreadboardInsertionPlan plan)
+        {
+            if(plan==null) return null;
+            return new BreadboardInsertionPlan
+            {
+                Component=plan.Component,
+                Board=plan.Board,
+                Placement=plan.Placement,
+                First=plan.First,
+                Second=plan.Second,
+                ShuntsComponent=plan.ShuntsComponent,
+                LeadContacts=plan.LeadContacts==null?null:
+                    (BreadboardContactLocation[])plan.LeadContacts.Clone()
+            };
+        }
         public MixedBodyClearance BodyReview { get; }
         public ProjectDocumentChangeInventory Changes { get; }
-        public bool Ready => Result.Ok&&_candidate!=null;
+        public bool Ready => _result!=null&&_result.Ok&&_candidate!=null;
         private NativeProjectInsertion(LabProject source,ComponentInstanceId owner,Placement proposed,bool allowShunt)
         {
             if(source==null) throw new ArgumentNullException(nameof(source));
@@ -71,7 +102,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static NativeProjectInsertion Prepare(LabProject source,ComponentInstanceId owner,
             Placement proposed,bool allowShunt=false)
         {
-            return new NativeProjectInsertion(source,owner,proposed,allowShunt);
+            var prepared=new NativeProjectInsertion(source,owner,proposed,allowShunt);
+            var publication=prepared.Ready?prepared.Publication():null;
+            prepared.Evidence=new NativeInsertionEvidence(owner,prepared.Ready,allowShunt,
+                prepared._result,prepared._plan,prepared.BodyReview,publication);
+            return prepared;
         }
         public LabProject Candidate()
         {
