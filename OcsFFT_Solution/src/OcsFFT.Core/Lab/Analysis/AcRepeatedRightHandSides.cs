@@ -22,6 +22,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _real = (double[])system.Real.Clone();
             _imaginary = (double[])system.Imaginary.Clone();
             _solver = new DenseLu(checked(2 * _order));
+            var labels = new string[checked(2 * _order)];
+            for (int i = 0; i < _order; i++)
+            {
+                string label = system.RowLabels != null && i < system.RowLabels.Length
+                    && !string.IsNullOrEmpty(system.RowLabels[i])
+                    ? system.RowLabels[i] : "row " + i;
+                labels[i] = "real " + label;
+                labels[i + _order] = "imaginary " + label;
+            }
+            _solver.RowLabels = labels;
             _solver.SetComplexBlockMatrix(_real, _imaginary);
             _solver.Factor();
         }
