@@ -31,13 +31,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 var instance = new Model3DGroup();
                 foreach (Model3D child in prototype.Children)
-                {
-                    var original = (GeometryModel3D)child;
-                    var model = new GeometryModel3D(original.Geometry, original.Material)
-                    { BackMaterial = original.BackMaterial };
-                    instance.Children.Add(model);
-                    RegisterBoardPickModel(model, board.Id);
-                }
+                    CloneBoardVisual(child, instance, board.Id);
                 if (board.Id == SelectedBoard)
                 {
                     Material accent = MakeMaterial(Color.FromRgb(38, 183, 209),
@@ -82,6 +76,36 @@ namespace Enf.OcsFFT.App.Lab
                 instance.Transform = transform;
                 _scene.Children.Add(instance);
             }
+        }
+
+        private void CloneBoardVisual(Model3D source, Model3DGroup target, BoardId boardId)
+        {
+            if (source is GeometryModel3D geometry)
+            {
+                var clone = new GeometryModel3D(geometry.Geometry, geometry.Material)
+                {
+                    BackMaterial = geometry.BackMaterial,
+                    Transform = geometry.Transform
+                };
+                target.Children.Add(clone);
+                RegisterBoardPickModel(clone, boardId);
+                return;
+            }
+
+            if (source is Model3DGroup nested)
+            {
+                var clone = new Model3DGroup { Transform = nested.Transform };
+                target.Children.Add(clone);
+                foreach (Model3D child in nested.Children)
+                    CloneBoardVisual(child, clone, boardId);
+                return;
+            }
+
+            // Lights or future unsupported visuals must not invalidate every
+            // board instance in the scene.
+            AddSceneWarning("Breadboard '" + boardId
+                + "' contains an unsupported visual node (" + source.GetType().Name
+                + "); that node was omitted.");
         }
 
         internal static Model3DGroup CreateBoardModel(BreadboardDefinition d)
