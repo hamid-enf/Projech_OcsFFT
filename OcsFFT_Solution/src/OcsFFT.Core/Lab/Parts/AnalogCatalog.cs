@@ -54,29 +54,61 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         public int NativeCount { get; }
         public int PhysicalCount { get; }
         public int ExactCount { get; }
+        /// <summary>Source rows skipped during this snapshot; valid catalog
+        /// entries remain available even when an imported identity is invalid.</summary>
+        public IReadOnlyList<string> Warnings { get; }
 
         public AnalogCatalog(IEnumerable<DiscreteSourceDefinition> sources = null)
         {
             var entries = new List<AnalogCatalogEntry>(Shared.Value);
+            var warnings = new List<string>();
+            var sourceIdentities = new HashSet<string>(StringComparer.Ordinal);
             if (sources != null)
             {
+                int sourceIndex = 0;
                 foreach (var source in sources)
                 {
+                    sourceIndex++;
                     if (source == null)
-                        throw new ArgumentException("Null source identities cannot enter the library.");
+                    {
+                        warnings.Add("Imported source row " + sourceIndex + " is null and was skipped.");
+                        continue;
+                    }
+                    string identity = source.Identity ?? string.Empty;
+                    if (!sourceIdentities.Add(identity))
+                    {
+                        warnings.Add("Duplicate imported source identity '" + identity
+                            + "' was skipped; the first occurrence remains selectable.");
+                        continue;
+                    }
+
                     var template = PartLibrary.Find(new ComponentDefinitionId(source.BaseDefinition));
                     if (template == null || template.IsSource)
-                        throw new ArgumentException("Source identity has no supported non-source base model: " + source.Identity);
-                    entries.Add(AnalogCatalogEntry.Native(template, source));
+                    {
+                        warnings.Add("Imported source '" + identity
+                            + "' has no supported non-source base model and was skipped.");
+                        continue;
+                    }
+
+                    try { entries.Add(AnalogCatalogEntry.Native(template, source)); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        warnings.Add("Imported source '" + identity + "' was skipped: " + ex.Message);
+                    }
                 }
             }
+
             _byKey = new Dictionary<string, AnalogCatalogEntry>(StringComparer.Ordinal);
+            var accepted = new List<AnalogCatalogEntry>(entries.Count);
             foreach (var entry in entries)
             {
-                if (!_byKey.TryAdd(entry.Key, entry))
-                    throw new ArgumentException("Duplicate analog library key: " + entry.Key);
+                if (_byKey.TryAdd(entry.Key, entry))
+                    accepted.Add(entry);
+                else
+                    warnings.Add("Duplicate analog catalog key '" + entry.Key + "' was skipped.");
             }
-            Entries = new ReadOnlyCollection<AnalogCatalogEntry>(entries
+            Warnings = Array.AsReadOnly(warnings.ToArray());
+            Entries = new ReadOnlyCollection<AnalogCatalogEntry>(accepted
                 .OrderBy(entry => entry.Family, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Subgroup, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
