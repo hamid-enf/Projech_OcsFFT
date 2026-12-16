@@ -76,9 +76,8 @@ namespace Enf.OcsFFT.App.Lab
                         _pickables.Add(new MeshHit(sleeve,wire.Id));
                     }
                 }
-                catch (Exception ex) when (ex is ArgumentException
-                    || ex is InvalidOperationException
-                    || ex is FormatException)
+                catch (Exception ex) when (!(ex is OutOfMemoryException)
+                    && !(ex is AccessViolationException))
                 {
                     AddSceneWarning("Jumper '" + wire.Id + "' was omitted: " + ex.Message);
                 }
