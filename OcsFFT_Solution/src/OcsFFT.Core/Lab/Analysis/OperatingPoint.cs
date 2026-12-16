@@ -116,12 +116,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double from, double to, int points, NetId measure)
         {
             if (points < 2) throw new ArgumentOutOfRangeException(nameof(points));
+            if (!double.IsFinite(from)) throw new ArgumentOutOfRangeException(nameof(from));
+            if (!double.IsFinite(to)) throw new ArgumentOutOfRangeException(nameof(to));
             var result = new List<DcPoint>(points);
             double[] guess = null;
 
             for (int i = 0; i < points; i++)
             {
-                double value = from + (to - from) * i / (points - 1);
+                double fraction = i / (double)(points - 1);
+                double value = from * (1.0 - fraction) + to * fraction;
+                if (!double.IsFinite(value))
+                    throw new ArgumentOutOfRangeException(nameof(to), "The sweep generated a non-finite source value.");
 
                 // Replace the source value for this step only.
                 var step = new List<LabElement>(elements.Count);
@@ -134,8 +139,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {
                         found = true;
                         step.Add(new LabElement(el.Owner, el.Kind, el.NetA, el.NetB, el.Primary,
-                            ParameterSpec.Exact(el.Source.Name, el.Source.Unit, value,
-                                el.Source.Provenance), el.SeriesResistance));
+                            el.Source.WithExactValue(value, el.Source.Provenance), el.SeriesResistance));
                     }
                     else step.Add(el);
                 }
