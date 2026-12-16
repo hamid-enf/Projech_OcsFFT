@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="OcsFFT · Circuit Laboratory"
-        Width="1600" Height="1000" MinWidth="1260" MinHeight="820"
+        Width="1600" Height="1000" MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
     <Window.Resources>
@@ -39,14 +39,21 @@
         </Grid.RowDefinitions>
 
         <!-- Fixed-height transport only. All settings live in the right inspector. -->
-        <Border Grid.Row="0" Style="{StaticResource LabCard}" Height="48" Padding="6" Margin="0,0,0,6">
-            <DockPanel LastChildFill="False">
+        <Border Grid.Row="0" Style="{StaticResource LabCard}" Padding="6" Margin="0,0,0,6">
+            <WrapPanel>
                 <TextBlock Text="CIRCUIT LAB" Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center" FontWeight="Bold" Margin="8,0,16,0" />
                 <Button Content="▶ Start" Click="OnRuntimePlay" Margin="0,0,5,0" />
                 <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,5,0" />
                 <Button Content="■ Stop" Click="OnRuntimeStop" Margin="0,0,12,0" />
-                <Button Content="Settings" Tag="runtime" Click="OnOpenWorkspaceDock" Margin="0,0,5,0" />
-            </DockPanel>
+                <Button Content="Run settings" Tag="runtime" Click="OnOpenWorkspaceDock" Margin="0,0,5,0" />
+                <Button Content="Open…" Click="OnOpen" Margin="0,0,5,0" ToolTip="Open a circuit project" />
+                <Button Content="Save…" Click="OnSave" Margin="0,0,5,0" ToolTip="Save the current circuit project" />
+                <Button Content="Library…" Click="OnBrowseSupportedLibrary" Margin="0,0,5,0" ToolTip="Browse and place supported components" />
+                <Button Content="Properties" Tag="inspect" Click="OnOpenWorkspaceDock" Margin="0,0,5,0" ToolTip="Selected part, board, wire, analysis settings and physical models" />
+                <Button Content="Undo" Click="OnUndoPhysicalDocument" Margin="0,0,5,0" ToolTip="Undo accepted document edit · Ctrl+Z outside text editors" />
+                <Button Content="Redo" Click="OnRedoPhysicalDocument" Margin="0,0,5,0" ToolTip="Redo accepted document edit · Ctrl+Y / Ctrl+Shift+Z outside text editors" />
+                <Button Content="Find feature · F1" Click="OnFindLabFeature" Margin="0,0,5,0" ToolTip="Search laboratory actions and inputs; open and locate their actual controls without executing them" />
+            </WrapPanel>
         </Border>
 
         <!-- On-demand workspace controls; viewport owns the main area. One scrollable tool column; one uninterrupted 3D workspace -->
@@ -729,6 +736,8 @@
                             <Button x:Name="WireBendEditButton" Content="Edit path bends"
                                     MinHeight="29" Margin="0,5,0,0"
                                     Click="OnToggleWireBendEditMode" />
+                            <Button Content="Edit exact controls / private Undo…" MinHeight="30" Margin="0,5,0,0"
+                                    Click="OnEditExactWirePath" ToolTip="Append, insert, replace, remove, translate and reverse saved control points; preview privately, then Apply as one document Undo step" />
                             <Button Content="Clear bend points" MinHeight="29" Margin="0,5,0,0"
                                     Click="OnClearWireBends" />
                             <Button Content="Delete visual route" MinHeight="29" Margin="0,5,0,0"

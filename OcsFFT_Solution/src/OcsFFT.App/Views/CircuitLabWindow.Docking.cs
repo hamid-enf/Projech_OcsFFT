@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.App.Views
                 Grid.SetColumn(plot,0); Grid.SetColumnSpan(plot,3); Grid.SetColumn(report,0); Grid.SetColumnSpan(report,3);
                 ShowWorkspaceDock(id=="analysis"?"Analysis output":"Simulation report",AnalysisResultsHost); return;
             }
+            RestoreWireInspectorCard();
             foreach(UIElement child in InspectorCards.Children)
             {
                 var card=child as Border; var stack=card==null?null:card.Child as StackPanel;

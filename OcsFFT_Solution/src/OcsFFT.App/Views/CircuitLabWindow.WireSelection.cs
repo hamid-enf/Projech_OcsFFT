@@ -32,21 +32,36 @@ namespace Enf.OcsFFT.App.Views
         {
             LabLogOperation();
             if(string.IsNullOrEmpty(_selectedJumperId)) return;
-            if(_wireEditorHost==null)
+            if(InlineWireEditor.Visibility==Visibility.Visible)
             {
-                DetachWorkspaceElement(JumperInspectorCard);
-                _wireEditorHost=new ScrollViewer {Content=JumperInspectorCard,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-                    HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+                RestoreWireInspectorCard();
+                return;
             }
+            if(_wireEditorHost==null)
+                _wireEditorHost=new ScrollViewer {VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            DetachWorkspaceElement(JumperInspectorCard);
+            _wireEditorHost.Content=JumperInspectorCard;
+            JumperInspectorCard.Visibility=Visibility.Visible;
             if(InlineWireEditor.Content==null) InlineWireEditor.Content=_wireEditorHost;
-            InlineWireEditor.Visibility=InlineWireEditor.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+            InlineWireEditor.Visibility=Visibility.Visible;
             CompactWireSelection.Visibility=Visibility.Visible;
         }
         private void OnCompactDeleteWire(object sender,RoutedEventArgs e)
         {
             LabLogOperation(); DeleteSelectedJumper(); CompactWireSelection.Visibility=Visibility.Collapsed;
         }
+        private void RestoreWireInspectorCard()
+        {
+            InlineWireEditor.Visibility=Visibility.Collapsed;
+            if(_wireEditorHost?.Content==JumperInspectorCard)
+            {
+                _wireEditorHost.Content=null;
+                InspectorCards.Children.Add(JumperInspectorCard);
+                JumperInspectorCard.Visibility=Visibility.Visible;
+            }
+        }
         private void OnDismissWireSelection(object sender,RoutedEventArgs e)
-        { InlineWireEditor.Visibility=Visibility.Collapsed; CompactWireSelection.Visibility=Visibility.Collapsed; }
+        { RestoreWireInspectorCard(); CompactWireSelection.Visibility=Visibility.Collapsed; }
     }
 }

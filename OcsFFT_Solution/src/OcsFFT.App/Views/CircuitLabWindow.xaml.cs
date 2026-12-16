@@ -131,6 +131,7 @@ namespace Enf.OcsFFT.App.Views
         public CircuitLabWindow()
         {
             InitializeComponent();
+            InitializeLabFeatureAccess();
             InitializeLabDiagnostics();
 
             _scene = new LabScene3D(LabViewport);
