@@ -51,6 +51,8 @@ namespace Enf.OcsFFT.App
                     Check(actual.Meshes.All(m=>m.Pickable&&!string.IsNullOrWhiteSpace(m.SelectionToken)
                         &&m.SelectionToken.StartsWith(id,StringComparison.Ordinal)),
                         id+" / actual body/knob/socket selection tokens remain owned by their instrument "+step);
+                    var comparison=PackageHeadingComparison.Compare(zero,actual,1e-8);
+                    Check(comparison.Passed,id+" / per-mesh control heading covariance "+step+": "+comparison);
                     var a=actual.Meshes.SelectMany(m=>m.WorldPositions).ToArray();
                     var b=zero.Meshes.SelectMany(m=>m.WorldPositions).ToArray();
                     bool same=a.Length==b.Length;

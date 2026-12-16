@@ -236,6 +236,15 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Actual bench instrument body knob display and socket geometry at eight headings", "Circuit Laboratory",
                 ActualInstrumentHeadingTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Adversarial per-mesh heading evidence comparator", "Circuit Laboratory",
+                PackageHeadingComparisonTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Actual exterior material label and finish evidence signatures", "Circuit Laboratory",
+                PackageMaterialSignatureTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Actual triangle surface bounded heading evidence queries", "Circuit Laboratory",
+                PackageTriangleSurfaceTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;

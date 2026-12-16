@@ -125,3 +125,31 @@ Windows compilation, WPF execution, manual per-part eight-heading visual and
 functional acceptance, and redistribution-license review remain release gates.
 The previously observed CI billing block has not been bypassed or mistaken for
 a test result. This checkpoint is work in progress, not an accepted deliverable.
+
+## Per-feature audit hardening (2026-12-06, continuation)
+
+Added a per-mesh local-heading comparison alongside aggregate bounds. It checks
+original selection tokens, pin identities, face topology, texture coordinates,
+front/back finish content and bidirectional surface correspondence. It rejects
+nonfinite authoritative poses, which must not pass through NaN comparisons.
+Actual package and instrument heading contracts now invoke this comparison.
+The new nearest-triangle hierarchy handles faceting without confusing distance
+to a sparse vertex with distance to the rendered surface. Adversarial authored
+fixtures cover stationary details inside unchanged bounds, swapped terminals,
+missing finishes, degenerate sphere-pole faces, bounded queries and all eight
+rigid coordinate frames. Material signatures serialize existing WPF material
+content read-only; only frozen material signatures are cached. They do not load
+XAML or replace the production renderer.
+
+New unfiltered catalog history contracts author eight real publication steps,
+whole-document Undo/Redo, no-op preservation of redo, original named-net
+preservation, and opposite-direction history branching for native, retained
+and compatible carrier assemblies. All these C# contracts remain UNEXECUTED.
+
+Portable source-wiring suite: 59 tests passed (18 audit, 12 rotation, 8 family,
+13 assets, 8 access). Tree-sitter parsed all 36 changed/new C# files against the
+ongoing increment baseline; targeted namespace checks found zero issues in 12
+currently changed App/Core files. Neither check establishes compilation.
+Independent useful-added-source count against 3a57e0e7: 2600, still below 3000.
+No Windows/WPF execution or visual/function acceptance is asserted. All earlier
+release gates, including actual build and every-part manual inspection, remain.

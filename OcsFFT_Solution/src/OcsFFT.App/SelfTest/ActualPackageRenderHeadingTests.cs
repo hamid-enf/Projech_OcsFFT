@@ -111,6 +111,8 @@ namespace Enf.OcsFFT.App
                         label+" / every actual body/finish/lead mesh has original selection identity "+step);
                     Check(rendered.Meshes.All(m=>m.HasMaterial),label+" / exterior finish assigned "+step);
                     Check(rendered.Meshes.All(ValidMesh),label+" / finite actual vertices and valid faces "+step);
+                    var comparison=PackageHeadingComparison.Compare(original,rendered,.00005);
+                    Check(comparison.Passed,label+" / per-mesh heading covariance "+step+": "+comparison);
                     var bounds=LocalBounds(rendered);
                     // Native tube/sphere tessellation uses world-frame rings;
                     // allow its small faceting difference, not millimetre-scale

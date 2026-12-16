@@ -164,6 +164,51 @@ class ActualPackageAuditWiringTests(unittest.TestCase):
         self.assertIn("InspectControlPicking(actual,id,step)", instrument)
         self.assertIn("hit.JumperId==token", instrument)
 
+    def test_per_mesh_comparison_is_not_aggregate_bounds_only(self):
+        compare = app("Lab/PackageHeadingComparison.cs")
+        for token in ["CompareMesh(reference.Meshes[index]", "a.SelectionToken!=b.SelectionToken",
+                      "a.TriangleIndices.SequenceEqual(b.TriangleIndices)",
+                      "a.TextureCoordinates.SequenceEqual(b.TextureCoordinates)",
+                      "a.FrontFinish!=b.FrontFinish||a.BackFinish!=b.BackFinish",
+                      "MaximumNearestDistance(pointsA,pointsB,b.TriangleIndices,tolerance)",
+                      "MaximumNearestDistance(pointsB,pointsA,a.TriangleIndices,tolerance)"]:
+            self.assertIn(token, compare)
+        self.assertIn("PackageHeadingComparison.Compare(original,rendered,.00005)",
+                      app("SelfTest/ActualPackageRenderHeadingTests.cs"))
+        self.assertIn("PackageHeadingComparison.Compare(zero,actual,1e-8)",
+                      app("SelfTest/ActualInstrumentHeadingTests.cs"))
+
+    def test_actual_material_snapshot_is_content_based(self):
+        audit = app("Lab/LabScene3D.PackageAudit.cs")
+        self.assertIn("PackageMaterialSignature.Of(shape.Material)", audit)
+        self.assertIn("PackageMaterialSignature.Of(shape.BackMaterial)", audit)
+        self.assertIn("mesh.TextureCoordinates.ToArray()", audit)
+        signature = app("Lab/PackageMaterialSignature.cs")
+        self.assertIn("XamlWriter.Save(material,writer)", signature)
+        self.assertIn("if(material.IsFrozen)", signature)
+        self.assertIn("SHA256.HashData", signature)
+        self.assertNotIn("XamlReader", signature)
+
+    def test_adversarial_comparator_and_finish_contracts_are_registered(self):
+        runner = (ROOT / "tools/PackageAcceptanceRunner/Program.cs").read_text()
+        host = app("App.xaml.cs")
+        for name in ["PackageHeadingComparisonTests", "PackageMaterialSignatureTests"]:
+            self.assertIn(name, runner)
+            self.assertIn(name + ".Run", host)
+        tests = app("SelfTest/PackageHeadingComparisonTests.cs")
+        for scenario in ["StationaryDetail", "SymmetricBoundsAreInsufficient", "SwappedPins",
+                         "InvalidIndices", "ShrunkDetail", "NegativeCoordinates"]:
+            self.assertIn(scenario + "();", tests)
+
+    def test_history_coverage_uses_unfiltered_catalog_and_real_publication(self):
+        history = core("SelfTest/PackageHeadingHistoryTests.cs")
+        self.assertIn("foreach(var template in PartLibrary.All)", history)
+        self.assertIn("foreach(var descriptor in new ProjectPhysicalCatalog().Entries)", history)
+        self.assertIn("journal.Undo(workspace.Read,workspace.Publish).RequireAccepted()", history)
+        self.assertIn("journal.Redo(workspace.Read,workspace.Publish).RequireAccepted()", history)
+        self.assertIn("ProjectPublicationOutcome.NoChange", history)
+        self.assertIn("PackageHeadingHistoryTests.Run", core("SelfTest/SelfTestHost.cs"))
+
     def test_run_identity_does_not_claim_binary_source_or_visual_certification(self):
         text = (ROOT / "tools/PackageAcceptanceRunner/EvidenceRunIdentity.cs").read_text()
         self.assertIn("appBinarySha256=BinaryDigest(app)", text)

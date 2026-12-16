@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Media.Media3D;
@@ -13,6 +14,9 @@ namespace Enf.OcsFFT.App.Lab
     {
         internal IReadOnlyList<Point3D> WorldPositions { get; }
         internal IReadOnlyList<int> TriangleIndices { get; }
+        internal IReadOnlyList<Point> TextureCoordinates { get; }
+        internal string FrontFinish { get; }
+        internal string BackFinish { get; }
         internal ComponentInstanceId Owner { get; }
         internal PinId Pin { get; }
         internal bool Pickable { get; }
@@ -26,6 +30,9 @@ namespace Enf.OcsFFT.App.Lab
             var positions=mesh.Positions.Select(p=>world.Transform(p)).ToArray();
             WorldPositions=Array.AsReadOnly(positions);
             TriangleIndices=Array.AsReadOnly(mesh.TriangleIndices.ToArray());
+            TextureCoordinates=Array.AsReadOnly(mesh.TextureCoordinates.ToArray());
+            FrontFinish=PackageMaterialSignature.Of(shape.Material);
+            BackFinish=PackageMaterialSignature.Of(shape.BackMaterial);
             Owner=owner;
             Pin=pin;
             Pickable=pickable;
