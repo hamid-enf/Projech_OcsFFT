@@ -1811,6 +1811,15 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                if(MeasurementOverlayMotion.Supports(_graph.Component(_lastPicked)))
+                {
+                    if(terminalPivot) throw new ArgumentException("Measurement overlay has no native mechanical terminal pivot.");
+                    var original=SnapshotBenchDocument();
+                    var overlay=MeasurementOverlayMotion.Rotate(original,_lastPicked,degrees*Math.PI/180);
+                    if(overlay.ChangesDocument) AdoptPhysicalProjectAtomically(overlay.After(),overlay.Before());
+                    SelectionLine.Text="Rotated measurement overlay only; logical wiring, probe loading and history retained.";
+                    return;
+                }
                 var pivot = terminalPivot ? NativeRotationPivot.SelectedTerminal : NativeRotationPivot.BodyCentre;
                 var pin = terminalPivot ? _lastPin : default(PinId);
                 var draft = NativeRotationDraft.Prepare(SnapshotBenchDocument(), _lastPicked,

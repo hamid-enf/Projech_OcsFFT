@@ -13,6 +13,7 @@ namespace Enf.OcsFFT.App.Views
         private ComponentInstanceId _componentDragOwner;
         private PhysicalDragSession _componentPhysicalDrag;
         private NativeDragSession _componentNativeDrag;
+        private GlyphDragSession _componentGlyphDrag;
         private Placement _componentDragOriginal, _componentDragProposed;
         private Point3D _componentDragAnchor;
         private bool _componentDragAnchorValid;
@@ -24,6 +25,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_placements.TryGetValue(owner,out original)) return;
             _componentPhysicalDrag=null;
             _componentNativeDrag=null;
+            _componentGlyphDrag=null;
             if(_physicalParts.TryGet(owner,out _))
             {
                 try { _componentPhysicalDrag=new PhysicalDragSession(SnapshotBenchDocument(),owner); }
@@ -36,7 +38,16 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 var component=_graph.Component(owner);
-                if(component!=null&&PartLibrary.Resolve(component,_values)?.Footprint!=null)
+                if(ReferenceMarkerPlacement.IsMarker(component) || MeasurementOverlayMotion.Supports(component))
+                {
+                    try { _componentGlyphDrag=new GlyphDragSession(SnapshotBenchDocument(),owner); }
+                    catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
+                    {
+                        SelectionLine.Text="Cannot begin glyph drag: "+error.Message;
+                        return;
+                    }
+                }
+                else if(component!=null&&PartLibrary.Resolve(component,_values)?.Footprint!=null)
                 {
                     try { _componentNativeDrag=new NativeDragSession(SnapshotBenchDocument(),owner); }
                     catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
@@ -45,6 +56,11 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                 }
+            }
+            if(_componentPhysicalDrag==null && _componentNativeDrag==null && _componentGlyphDrag==null)
+            {
+                SelectionLine.Text="This owner has no supported drag path; unknown packages are not treated as measurement glyphs.";
+                return;
             }
             _componentDragOwner=owner;
             _componentDragOriginal=original;
@@ -73,6 +89,17 @@ namespace Enf.OcsFFT.App.Views
                 _componentDragOriginal.Y+current.Y-_componentDragAnchor.Y,
                 _componentDragOriginal.Z+0.003,_componentDragOriginal.RotationRadians);
             var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
+            if(_componentGlyphDrag!=null)
+            {
+                _componentDragProposed=_componentGlyphDrag.ProposeOffset(current.X-_componentDragAnchor.X,
+                    current.Y-_componentDragAnchor.Y);
+                _scene.RebuildPlacementPreview(_graph,_componentGlyphDrag.PreviewPlacements(),
+                    _componentGlyphDrag.PreviewSeats(),_breadboards,_wireRoutes);
+                SelectionLine.Text=_componentGlyphDrag.Kind==GlyphDragKind.VoltageDatum
+                    ?"Move datum glyph · release near a free actual aperture on the active board; named reference net stays unchanged"
+                    :"Move measurement overlay · presentation only, no physical contact implied; Esc cancels";
+                return;
+            }
             if(_physicalParts.TryGet(_componentDragOwner,out var retained))
             {
                 if(_componentPhysicalDrag!=null)
@@ -131,7 +158,9 @@ namespace Enf.OcsFFT.App.Views
             _componentPhysicalDrag=null;
             var nativeDrag=_componentNativeDrag;
             _componentNativeDrag=null;
-            CommitComponentDrop(owner,proposed,retainedDrag,nativeDrag);
+            var glyphDrag=_componentGlyphDrag;
+            _componentGlyphDrag=null;
+            CommitComponentDrop(owner,proposed,retainedDrag,nativeDrag,glyphDrag);
         }
 
         private void CancelComponentDrag()
@@ -143,11 +172,23 @@ namespace Enf.OcsFFT.App.Views
             _componentPhysicalDrag=null;
             if(_componentNativeDrag?.State==NativeDragState.Active) _componentNativeDrag.Cancel();
             _componentNativeDrag=null;
+            if(_componentGlyphDrag?.State==GlyphDragState.Active) _componentGlyphDrag.Cancel();
+            _componentGlyphDrag=null;
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
         }
 
-        private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null,NativeDragSession nativeDrag=null)
+        private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null,NativeDragSession nativeDrag=null,GlyphDragSession glyphDrag=null)
         {
+            try
+            {
+                DropGestureGuard.Require(SnapshotBenchDocument(),owner,proposed,retainedDrag,nativeDrag,glyphDrag);
+            }
+            catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Mouse-up refused before package dispatch: "+error.Message;
+                return;
+            }
             if(_graph.Component(owner)==null||
                 (retainedDrag!=null&&!_physicalParts.TryGet(owner,out _)))
             {
@@ -183,92 +224,77 @@ namespace Enf.OcsFFT.App.Views
             }
             ComponentInstance component=_graph.Component(owner);
             PartTemplate template=component==null ? null : PartLibrary.Resolve(component,_values);
-            if (template==null)
+            if(ReferenceMarkerPlacement.IsMarker(component) || MeasurementOverlayMotion.Supports(component))
             {
-                // The internal measurement marker is not a through-hole part.
-                _placements[owner]=proposed;
-                _breadboards.Unmount(owner);
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                SelectionLine.Text="Moved measurement marker; no physical insertion was claimed.";
-                return;
-            }
-            // Off-board movement is an explicit unseating operation, not a
-            // failed insertion that sends the part back to its old position.
-            try
-            {
-                var freeSource=SnapshotBenchDocument();
-                if(!NativeBenchMotion.IsOverBoard(freeSource,proposed))
+                try
                 {
-                    if(nativeDrag!=null&&!nativeDrag.Matches(freeSource))
-                        throw new ArgumentException("Workspace changed during drag; restart the gesture.");
-                    var freeCandidate=NativeBenchMotion.Prepare(freeSource,owner,proposed);
-                    AdoptPhysicalProjectAtomically(freeCandidate,freeSource);
-                    SelectionLine.Text="Moved native package to bench; actual board seats detached. Named wire nets retained; no board copper contact is claimed.";
-                    return;
+                    var source=SnapshotBenchDocument();
+                    if(glyphDrag!=null && glyphDrag.Owner!=owner)
+                        throw new ArgumentException("Glyph drag owner does not match mouse-up selection.");
+                    var plan=glyphDrag!=null ? glyphDrag.Prepare(source,_activeBoardId)
+                        :ReferenceMarkerPlacement.IsMarker(component)
+                            ?ReferenceMarkerDrop.Prepare(source,owner,_activeBoardId,proposed).Authorize(source)
+                            :MeasurementOverlayMotion.MoveTo(source,owner,proposed);
+                    if(plan.ChangesDocument) AdoptPhysicalProjectAtomically(plan.After(),plan.Before());
+                    _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                    SelectionLine.Text="Glyph drop reviewed transactionally; named wiring and earlier Undo retained. No native package substitution.";
                 }
-            }
-            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
-            {
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                SelectionLine.Text="Bench movement refused; original document retained. "+error.Message;
-                return;
-            }
-            BreadboardInsertionPlan plan;
-            EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,owner,proposed,out plan,_dcSupply,_generator,_scope,_values);
-            if (!planned.Ok)
-            {
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                SelectionLine.Text="Drop refused; original placement and contacts retained. "+planned;
-                return;
-            }
-            LabProject nativeDropSource;
-            try { nativeDropSource=SnapshotBenchDocument(); }
-            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
-            {
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                SelectionLine.Text="Cannot stage native insertion: "+error.Message;
-                return;
-            }
-            bool allowShunt=false;
-            if (plan.ShuntsComponent)
-            {
-                allowShunt=MessageBox.Show(this,
-                    "Both leads would enter the same continuous copper strip, shunting this component.\n\n"
-                    +"Continue only for a deliberate short-circuit experiment.","Breadboard short-circuit warning",
-                    MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
-                if (!allowShunt)
+                catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
                 {
                     _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                    SelectionLine.Text="Insertion cancelled; the original placement and contacts are unchanged.";
-                    return;
+                    SelectionLine.Text="Glyph drop refused; original document retained. "+error.Message;
                 }
+                return;
             }
             bool nativePublished=false;
             try
             {
-                var prepared=nativeDrag==null
-                    ?NativeProjectInsertion.Prepare(nativeDropSource,owner,proposed,allowShunt)
-                    :nativeDrag.Prepare(nativeDropSource,allowShunt);
-                if(!prepared.Ready)
+                if(template==null) throw new ArgumentException("Unknown package is not a measurement overlay; no direct pose mutation is permitted.");
+                var source=SnapshotBenchDocument();
+                if(nativeDrag!=null && nativeDrag.Owner!=owner)
+                    throw new ArgumentException("Native drag owner does not match mouse-up selection.");
+                var review=nativeDrag==null ? NativeDropDraft.Prepare(source,owner,proposed)
+                    :nativeDrag.ReviewDrop(source);
+                if(!NativePoseGeometry.Same(review.Proposed,proposed))
+                    throw new ArgumentException("Mouse-up pose differs from the frozen gesture proposal; restart drag.");
+                if(!review.Prepared)
+                    throw new ArgumentException(review.Describe());
+                var decision=NativeDropDecision.AcceptOrdinaryDrop;
+                if(review.RequiresShuntConfirmation)
+                {
+                    bool approved=MessageBox.Show(this,review.Describe()
+                        +"\n\nConfirm only this deliberate short-circuit experiment?",
+                        "Breadboard short-circuit warning",MessageBoxButton.YesNo,MessageBoxImage.Warning,
+                        MessageBoxResult.No)==MessageBoxResult.Yes;
+                    decision=approved?NativeDropDecision.ConfirmIntentionalShunt:NativeDropDecision.KeepOriginal;
+                }
+                // Re-read after modal interaction. The frozen candidate and its
+                // consent cannot be applied to a changed workspace or new pose.
+                var current=SnapshotBenchDocument();
+                var plan=nativeDrag==null ? review.Authorize(current,decision)
+                    :nativeDrag.CompleteDrop(review,current,decision);
+                if(!plan.ChangesDocument)
                 {
                     _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                    SelectionLine.Text="Drop refused; original native contacts retained. "+prepared.Result;
+                    SelectionLine.Text="Native drop cancelled or unchanged; original contacts and redo retained.";
                     return;
                 }
-                AdoptPhysicalProjectAtomically(prepared.Candidate(),nativeDropSource);
+                AdoptPhysicalProjectAtomically(plan.After(),plan.Before());
                 nativePublished=true;
-                _activeBoardId=prepared.Plan.Board;
-                RefreshBreadboardChoices(_activeBoardId);
-                _scene.ShowInsertionFeedback(owner);
-                SelectionLine.Text=prepared.Result.Detail;
+                if(!review.Board.IsEmpty)
+                {
+                    _activeBoardId=review.Board;
+                    RefreshBreadboardChoices(_activeBoardId);
+                    _scene.ShowInsertionFeedback(owner);
+                }
+                SelectionLine.Text=review.Detail;
             }
             catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
                 SelectionLine.Text=(nativePublished
-                    ?"Native insertion document was published; subsequent visual feedback failed. "
-                    :"Native insertion publication refused. ")+error.Message;
+                    ?"Native drop document was published; subsequent visual feedback failed. "
+                    :"Native drop refused; original document retained. ")+error.Message;
             }
         }
     }

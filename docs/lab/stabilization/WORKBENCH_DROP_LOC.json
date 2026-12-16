@@ -1,0 +1,286 @@
+{
+  "baseline": "57f9ace3149dc037468f21c6d6a880eaacd80076",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs",
+      "category": "production",
+      "raw_additions": 95,
+      "raw_removals": 69,
+      "useful_additions": 77,
+      "useful_removals": 56
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 9,
+      "raw_removals": 0,
+      "useful_additions": 7,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/DropGestureGuard.cs",
+      "category": "production",
+      "raw_additions": 46,
+      "raw_removals": 0,
+      "useful_additions": 32,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/GlyphDragSession.cs",
+      "category": "production",
+      "raw_additions": 114,
+      "raw_removals": 0,
+      "useful_additions": 83,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/MeasurementOverlayMotion.cs",
+      "category": "production",
+      "raw_additions": 67,
+      "raw_removals": 0,
+      "useful_additions": 49,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeDragSession.cs",
+      "category": "production",
+      "raw_additions": 34,
+      "raw_removals": 1,
+      "useful_additions": 24,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeDropContact.cs",
+      "category": "production",
+      "raw_additions": 65,
+      "raw_removals": 0,
+      "useful_additions": 49,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeDropDraft.cs",
+      "category": "production",
+      "raw_additions": 190,
+      "raw_removals": 0,
+      "useful_additions": 148,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ReferenceMarkerDrop.cs",
+      "category": "production",
+      "raw_additions": 64,
+      "raw_removals": 0,
+      "useful_additions": 50,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DropFixture.cs",
+      "category": "regression",
+      "raw_additions": 101,
+      "raw_removals": 0,
+      "useful_additions": 70,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DropGestureGuardTests.cs",
+      "category": "regression",
+      "raw_additions": 125,
+      "raw_removals": 0,
+      "useful_additions": 94,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DropIndependentOwnerTests.cs",
+      "category": "regression",
+      "raw_additions": 115,
+      "raw_removals": 0,
+      "useful_additions": 86,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DropReviewIntegrityTests.cs",
+      "category": "regression",
+      "raw_additions": 183,
+      "raw_removals": 0,
+      "useful_additions": 146,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DropWorkflowTests.cs",
+      "category": "regression",
+      "raw_additions": 123,
+      "raw_removals": 0,
+      "useful_additions": 100,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/GlyphDragBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 130,
+      "raw_removals": 0,
+      "useful_additions": 97,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/GlyphDragSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 147,
+      "raw_removals": 0,
+      "useful_additions": 116,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MeasurementOverlayBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 122,
+      "raw_removals": 0,
+      "useful_additions": 89,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MeasurementOverlayHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 137,
+      "raw_removals": 0,
+      "useful_additions": 110,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MeasurementOverlayMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 137,
+      "raw_removals": 0,
+      "useful_additions": 104,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDragDropBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 151,
+      "raw_removals": 0,
+      "useful_additions": 116,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDragDropSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 156,
+      "raw_removals": 0,
+      "useful_additions": 123,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropBoardFrameTests.cs",
+      "category": "regression",
+      "raw_additions": 115,
+      "raw_removals": 0,
+      "useful_additions": 88,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropConsentTests.cs",
+      "category": "regression",
+      "raw_additions": 139,
+      "raw_removals": 0,
+      "useful_additions": 106,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropContactTests.cs",
+      "category": "regression",
+      "raw_additions": 148,
+      "raw_removals": 0,
+      "useful_additions": 107,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropDraftTests.cs",
+      "category": "regression",
+      "raw_additions": 141,
+      "raw_removals": 0,
+      "useful_additions": 112,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropFamilyTests.cs",
+      "category": "regression",
+      "raw_additions": 113,
+      "raw_removals": 0,
+      "useful_additions": 78,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 151,
+      "raw_removals": 0,
+      "useful_additions": 124,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 168,
+      "raw_removals": 0,
+      "useful_additions": 131,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDropRefusalTests.cs",
+      "category": "regression",
+      "raw_additions": 135,
+      "raw_removals": 0,
+      "useful_additions": 102,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceDropBoardTests.cs",
+      "category": "regression",
+      "raw_additions": 114,
+      "raw_removals": 0,
+      "useful_additions": 87,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceDropHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 135,
+      "raw_removals": 0,
+      "useful_additions": 108,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceDropOccupancyTests.cs",
+      "category": "regression",
+      "raw_additions": 109,
+      "raw_removals": 0,
+      "useful_additions": 78,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceMarkerDropTests.cs",
+      "category": "regression",
+      "raw_additions": 139,
+      "raw_removals": 0,
+      "useful_additions": 106,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 23,
+      "raw_removals": 0,
+      "useful_additions": 23,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 34,
+  "useful_additions": 3020,
+  "useful_removals": 57,
+  "raw_additions": 3941,
+  "raw_removals": 70,
+  "production_additions": 519,
+  "regression_additions": 2501
+}

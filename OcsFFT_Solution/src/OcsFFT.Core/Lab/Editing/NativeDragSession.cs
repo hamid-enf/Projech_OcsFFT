@@ -111,7 +111,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public bool Matches(LabProject current)
         {
             if(current == null) throw new ArgumentNullException(nameof(current));
-            return string.Equals(_encoded, ProjectPublicationPlan.Encode(current), StringComparison.Ordinal);
+            try { return string.Equals(_encoded, ProjectPublicationPlan.Encode(current), StringComparison.Ordinal); }
+            catch(ArgumentException) { return false; }
         }
 
         public LabProject OriginalSnapshot()
@@ -135,6 +136,38 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 }
                 State = NativeDragState.Prepared;
                 return prepared;
+            }
+            catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
+            {
+                Failure = error.Message;
+                State = NativeDragState.Refused;
+                throw;
+            }
+        }
+
+        public NativeDropDraft ReviewDrop(LabProject authoritative)
+        {
+            RequireActive();
+            if(!Matches(authoritative))
+                throw new ArgumentException("Workspace changed before mouse-up review; restart native drag.");
+            return NativeDropDraft.Prepare(_baseline, Owner, Proposed);
+        }
+
+        public ProjectPublicationPlan CompleteDrop(NativeDropDraft draft, LabProject authoritative,
+            NativeDropDecision decision)
+        {
+            RequireActive();
+            try
+            {
+                if(draft == null) throw new ArgumentNullException(nameof(draft));
+                if(draft.Owner != Owner || !NativePoseGeometry.Same(draft.Proposed, Proposed)
+                    || !draft.Matches(_baseline))
+                    throw new ArgumentException("Drop review does not belong to this gesture and exact pointer proposal.");
+                if(!Matches(authoritative))
+                    throw new ArgumentException("Workspace changed during drop confirmation; original gesture cannot overwrite newer edits.");
+                var plan = draft.Authorize(authoritative, decision);
+                State = decision == NativeDropDecision.KeepOriginal ? NativeDragState.Cancelled : NativeDragState.Prepared;
+                return plan;
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
