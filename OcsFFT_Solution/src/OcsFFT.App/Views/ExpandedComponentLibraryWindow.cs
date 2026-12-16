@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Enf.OcsFFT.Core.Lab.Parts;
 
 namespace Enf.OcsFFT.App.Views
@@ -25,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly DataGrid _pins=Grid();
         private readonly DataGrid _findings=Grid();
         private readonly TextBox _report=ReadOnlyText();
+        private readonly DispatcherTimer _searchDelay = new DispatcherTimer();
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};
         private readonly Button _reportExport=new Button {Content="Export selected report",Margin=new Thickness(4),IsEnabled=false};
         private readonly Button _quantityExport=new Button {Content="Export parameter CSV",Margin=new Thickness(4),IsEnabled=false};
@@ -88,12 +90,16 @@ namespace Enf.OcsFFT.App.Views
             tabs.Items.Add(new TabItem {Header="Pin functions",Content=_pins});
             tabs.Items.Add(new TabItem {Header="Validation findings",Content=_findings});
             System.Windows.Controls.Grid.SetColumn(tabs,2); panes.Children.Add(tabs); root.Children.Add(panes); Content=root;
-            _query.TextChanged+=(s,e)=>Refresh(); _family.SelectionChanged+=(s,e)=>Refresh(); _priority.SelectionChanged+=(s,e)=>Refresh();
+            _searchDelay.Interval = TimeSpan.FromMilliseconds(120);
+            _searchDelay.Tick += (s,e) => { _searchDelay.Stop(); Refresh(); };
+            _query.TextChanged += (s,e) => { _searchDelay.Stop(); _searchDelay.Start(); };
+            _family.SelectionChanged+=(s,e)=>Refresh(); _priority.SelectionChanged+=(s,e)=>Refresh();
             _extracted.Checked+=(s,e)=>Refresh(); _extracted.Unchecked+=(s,e)=>Refresh(); _results.SelectionChanged+=(s,e)=>Select();
             load.Click+=(s,e)=>LoadCatalog(); reset.Click+=(s,e)=>Replace(ExpandedComponentCatalogStorage.LoadBuiltIn());
             catalogExport.Click+=(s,e)=>Save("component-catalog.json","JSON (*.json)|*.json",()=>_catalog.ToJson());
             visibleExport.Click+=(s,e)=>Save("component-search.csv","CSV (*.csv)|*.csv",()=>ExpandedComponentCatalogStorage.SearchCsv(Visible()));
             _reportExport.Click+=(s,e)=>SaveSelected(false,false); _quantityExport.Click+=(s,e)=>SaveSelected(true,false); _dimensionExport.Click+=(s,e)=>SaveSelected(true,true);
+            Closed += (s,e) => _searchDelay.Stop();
             Refresh();
         }
         private IReadOnlyList<ExpandedComponentSearchRow> Visible()
