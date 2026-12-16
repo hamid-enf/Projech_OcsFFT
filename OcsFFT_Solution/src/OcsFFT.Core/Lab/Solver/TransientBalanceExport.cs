@@ -66,9 +66,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 legacyIntegratedDiagnostic=new
                 {
                     suppliedJoules=Finite(run.EnergySupplied),
+                    // Historical key retained for export compatibility;
+                    // EnergyDissipated now includes ordinary diode terminal work
+                    // and explicitly-accounted PIN loss as well as resistor work.
                     resistorDissipatedJoules=Finite(run.EnergyDissipated),
+                    integratedDissipatedJoules=Finite(run.EnergyDissipated),
                     imbalanceJoules=Finite(run.EnergyImbalance),
-                    method="Historical waveform quadrature; not a discrete energy conservation identity, not a complete diode/internal-source heat ledger. Backward Euler has numerical dissipation. Scheduled law discontinuities and coarse samples affect quadrature."
+                    method="Historical waveform quadrature including resistor dissipation, ordinary diode terminal work and explicitly-accounted PIN loss; it is not a discrete energy conservation identity or a complete internal-source heat ledger. Backward Euler has numerical dissipation. Scheduled law discontinuities and coarse samples affect quadrature."
                 },
                 limits="This is one accepted mathematical state, not a calibrated instrument or proof of future stability. Missing/undetermined currents remain blank, not measured zero. Small instantaneous KCL/power residuals are not a global integration-accuracy certificate. Source powers are terminal powers; storage absorption is not heat. No circuit or full trajectory is embedded."
             },new JsonSerializerOptions {WriteIndented=true});
