@@ -47,8 +47,8 @@ namespace Enf.OcsFFT.App.Views
         private bool _buildingTree;
         private bool _refreshing;
         private string _previewKey;
-        private static string _lastKey;
-        private static string _lastSearch = "";
+        private string _lastKey;
+        private string _lastSearch = "";
 
         public AnalogCatalogEntry SelectedEntry { get; private set; }
         public bool EditBeforePlacement { get; private set; }
