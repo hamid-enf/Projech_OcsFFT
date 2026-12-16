@@ -55,9 +55,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             double z = Distance * Math.Sin(pitch);
             Eye = new WorkbenchCameraPoint(Target.X + x, Target.Y + y, Target.Z + z);
             Look = new WorkbenchCameraPoint(-x, -y, -z);
-            Up = PitchDegrees > 84
-                ? new WorkbenchCameraPoint(0, 1, 0)
-                : new WorkbenchCameraPoint(0, 0, 1);
+            // Project world-up continuously into the camera plane. The
+            // previous hard switch at 84 degrees changed roll by nearly 90°
+            // in one mouse increment. This basis stays unit length and
+            // perpendicular to Look all the way to MaximumPitch.
+            Up = new WorkbenchCameraPoint(
+                -Math.Sin(pitch) * Math.Cos(yaw),
+                -Math.Sin(pitch) * Math.Sin(yaw),
+                Math.Cos(pitch));
         }
 
         private static void RequireFinite(double value, string name)
