@@ -119,7 +119,7 @@ namespace Enf.OcsFFT.App.Lab
                 var grid=new Pen(new SolidColorBrush(Color.FromRgb(42,62,77)),1);
                 for(int i=0;i<=10;i++) dc.DrawLine(grid,new Point(28+i*58,36),new Point(28+i*58,308));
                 for(int i=0;i<=8;i++) dc.DrawLine(grid,new Point(28,36+i*34),new Point(608,36+i*34));
-                var frame=currentFrame as ScopeFrame;
+                var frame=currentFrame;
                 ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsHistorySummary?"SIMULATED · ROLL PEAK HISTORY":frame.IsStatic?"SIMULATED · DC SNAPSHOT":Scope.Settings.Mode==ScopeTriggerMode.Roll?"SIMULATED · ROLL":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
                     16,Brushes.LightSteelBlue,new Point(28,7));
                 double displaySpan=frame!=null&&frame.Ok
@@ -190,6 +190,17 @@ namespace Enf.OcsFFT.App.Lab
                 };
                 _scopeScreenSurface=SupplyMesh(mesh,material,"$scope");
             }
+
+            if (!_scene.Children.Contains(_scopeScreenSurface))
+            {
+                _scopeScreenSurface.Transform = InstrumentTransform("$scope");
+                _scene.Children.Add(_scopeScreenSurface);
+                _pickables.Add(new MeshHit(_scopeScreenSurface, "$scope"));
+                if (_instrumentBodyMeshes != null)
+                    _instrumentBodyMeshes.Add(_scopeScreenSurface);
+            }
+            _scopeScreenFrame = currentFrame;
+            _scopeScreenDirty = false;
         }
     }
 }
