@@ -863,6 +863,21 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
+                var graphProblems = project.Validate();
+                var graphErrors = new System.Text.StringBuilder();
+                for (int i = 0; i < graphProblems.Count; i++)
+                {
+                    if (string.Equals(graphProblems[i].Severity, "error", StringComparison.Ordinal))
+                        graphErrors.AppendLine(graphProblems[i].ToString());
+                }
+                if (graphErrors.Length > 0)
+                {
+                    StatusLine.Text = "Save refused: the circuit graph is inconsistent.";
+                    ResultBox.Text = "The project was not written. Correct these graph errors first:\n\n"
+                        + graphErrors.ToString();
+                    return;
+                }
+
                 SaveProjectAtomically(dialog.FileName, project.ToJson());
                 StatusLine.Text = "Saved " + project.Graph.ComponentCount + " parts and "
                     + project.Placements.Count + " placements to " + dialog.FileName;
