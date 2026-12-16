@@ -27,6 +27,47 @@ namespace Enf.OcsFFT.Core
             return new TransientSession(elements,graph,new Dictionary<ComponentInstanceId,Func<double,double>>{{V,drive}},.00001,.002,
                 IntegrationMethod.BackwardEuler,null,capacity);
         }
+        private static void OrdinaryDiodeWorkClosesLegacyEnergyDissipation()
+        {
+            var graph = new CircuitGraph();
+            var ground = new NetId("energy.gnd");
+            var input = new NetId("energy.in");
+            var output = new NetId("energy.out");
+            graph.AddNet(ground, true);
+            graph.AddNet(input, false);
+            graph.AddNet(output, false);
+            var elements = new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("energy.v"), ElementKind.VoltageSource,
+                    input, ground, null, P("V", "V", 0.0)),
+                new LabElement(new ComponentInstanceId("energy.r"), ElementKind.Resistor,
+                    input, output, P("R", "ohm", 1000.0))
+            };
+            var diodeModel = new DiodeModel(P("Is", "A", 1e-14), P("n", "", 1.0), null, 300.0);
+            var diodes = new List<DiodeElement>
+            {
+                new DiodeElement(new ComponentInstanceId("energy.d"), output, ground, diodeModel)
+            };
+            var session = new TransientSession(elements, graph,
+                new Dictionary<ComponentInstanceId, Func<double, double>>
+                {
+                    { new ComponentInstanceId("energy.v"), t => t == 0.0 ? 0.0 : 1.0 }
+                },
+                1e-6, 1e-5, IntegrationMethod.BackwardEuler, diodes, 16);
+
+            session.Play();
+            session.Advance(1);
+            TransientResult result = session.Snapshot();
+            double diodeWork = result.WorkLedger?.KnownDiodeAbsorbedWorkJoules ?? double.NaN;
+            SelfTestHost.Check(result.Ok && diodeWork > 0.0
+                && result.EnergyDissipated >= diodeWork
+                && Math.Abs(result.EnergyDissipated
+                    - ((result.WorkLedger?.KnownResistorAbsorbedWorkJoules ?? 0.0) + diodeWork)) < 1e-12,
+                "runtime energy: legacy dissipation includes ordinary diode terminal work consistently with the accepted work ledger",
+                result.FailureDetail + "; dissipated=" + result.EnergyDissipated.ToString("R", CultureInfo.InvariantCulture)
+                + "; diodeWork=" + diodeWork.ToString("R", CultureInfo.InvariantCulture));
+        }
+
         private static void SupplySharesTrajectory()
         {
             var graph=new CircuitGraph(); var supply=new DcPowerSupply(); var channel=supply.Channel(1);
@@ -60,6 +101,7 @@ namespace Enf.OcsFFT.Core
         {
             TransientIndexOptimizationTests.Run();
             SupplySharesTrajectory();
+            OrdinaryDiodeWorkClosesLegacyEnergyDissipation();
             var continuous=Create(); var resumed=Create();
             SelfTestHost.Check(continuous.State==SimulationRunState.Ready&&continuous.Time==0&&continuous.BufferedSamples==1,
                 "runtime: initialization solves equilibrium without advancing the clock");
