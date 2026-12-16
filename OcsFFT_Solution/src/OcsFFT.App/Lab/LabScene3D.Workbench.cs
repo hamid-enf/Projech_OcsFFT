@@ -1010,9 +1010,9 @@ namespace Enf.OcsFFT.App.Lab
             RestoreCameraPose(CaptureCameraPose().Zoom(Math.Clamp(factor,1e-100,1e100)));
         }
 
-        public Vector BoardDeltaFromPixels(double deltaX, double deltaY, double viewportHeight)
+        public Vector BoardDeltaFromPixels(double deltaX, double deltaY, double viewportWidth)
         {
-            if (viewportHeight < 1.0) return new Vector();
+            if (viewportWidth < 1.0) return new Vector();
             ProjectionCamera camera = _viewport.Camera as ProjectionCamera;
             if (camera == null) return new Vector();
             Vector3D forward = camera.LookDirection;
@@ -1026,7 +1026,7 @@ namespace Enf.OcsFFT.App.Lab
             screenUp.Normalize();
 
             double scale = 2.0 * _cameraDistance * Math.Tan(21.0 * Math.PI / 180.0)
-                / viewportHeight;
+                / viewportWidth;
             Vector3D delta = right * (deltaX * scale) + screenUp * (-deltaY * scale);
             return new Vector(delta.X, delta.Y);
         }
