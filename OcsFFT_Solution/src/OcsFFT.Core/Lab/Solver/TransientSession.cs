@@ -567,15 +567,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var diode in _diodes)
             {
                 double voltage=diode.VoltageAcross(x,system),conductance;
-                diode.Model.Extension?.CheckVoltage(voltage);
                 if(diode.Pin!=null)
                 {
+                    diode.Model.CheckValidity(voltage);
                     var carrier=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(system,x));
                     states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,carrier.TerminalAmps,carrier.ElectricalStorageJoules,true,true,storageDissipationWatts:carrier.DissipationWatts));
                     continue;
                 }
                 double current=diode.Model.Current(voltage,out conductance);
-                diode.Model.Extension?.Illumination?.CheckConductionPower(voltage,current);
+                double validityVoltage=diode.Model.Extension==null
+                    ?voltage-current*(diode.Model.SeriesResistance?.Typ??0.0)
+                    :voltage;
+                diode.Model.CheckValidity(validityVoltage);
                 states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,current,0,false,true));
             }
             return states.AsReadOnly();
