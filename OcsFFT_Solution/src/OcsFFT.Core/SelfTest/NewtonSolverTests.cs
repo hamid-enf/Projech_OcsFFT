@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core
             TheAnswerMatchesAnIndependentSolution();
             ZeroResidualDoesNotAcceptASingularOperatingPoint();
             DcAssemblyEnforcesParameterValidity();
+            DcRejectsBaseDiodeReverseBreakdown();
         }
 
         /// <summary>
@@ -248,6 +249,33 @@ namespace Enf.OcsFFT.Core
                 "newton: at the answer the resistor and diode currents agree to 1e-10 relative",
                 "resistor " + iResistor.ToString("R", CultureInfo.InvariantCulture)
                 + " vs diode " + iDiode.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static void DcRejectsBaseDiodeReverseBreakdown()
+        {
+            var graph = new CircuitGraph();
+            NetId ground = new NetId("gnd");
+            NetId input = new NetId("input");
+            graph.AddNet(ground, true);
+            graph.AddNet(input, false);
+            var provenance = new Provenance(SourceKind.UserDefined, "reverse-breakdown fixture");
+            var elements = new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("v1"), ElementKind.VoltageSource,
+                    input, ground, null, ParameterSpec.Exact("V", "V", -1.0, provenance))
+            };
+            var diodes = new List<DiodeElement>
+            {
+                new DiodeElement(new ComponentInstanceId("d1"), input, ground, MakeDiode())
+            };
+
+            NewtonResult result = NewtonSolver.Solve(
+                MnaAssembler.AssembleDc(elements, graph, out AssemblyFailure failure, out string detail),
+                diodes);
+            SelfTestHost.Check(result.Status == NewtonStatus.Failed
+                && result.FailureDetail.IndexOf("reverse breakdown", StringComparison.OrdinalIgnoreCase) >= 0,
+                "newton: a base Shockley diode is not accepted beyond its reverse-validity limit",
+                result.FailureDetail);
         }
 
         private static void DcAssemblyEnforcesParameterValidity()
