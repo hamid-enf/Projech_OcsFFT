@@ -1359,7 +1359,15 @@ namespace Enf.OcsFFT.App.Views
                     _activeBoardId,id,reference);
                 if(!staged.Ready)
                 {
-                    ResultBox.Text="Part not placed: "+staged.Result;
+                    string reason=staged.SearchReport==null
+                        ?staged.Result.ToString()
+                        :staged.SearchReport.Describe();
+                    if(!string.IsNullOrWhiteSpace(staged.LastBodyRefusal))
+                        reason+="\nLast body-clearance refusal: "+staged.LastBodyRefusal;
+                    if(staged.SearchBudgetExhausted)
+                        reason+="\nThe bounded placement/clearance review budget was exhausted; this does not prove that the board has no possible fit.";
+                    StatusLine.Text="Not placed: "+template.TechnologyName+" — "+(staged.SearchReport?.Outcome.ToString()??"placement refused");
+                    ResultBox.Text="The selected component was not added. The existing document is unchanged.\n\n"+reason;
                     return;
                 }
                 AdoptPhysicalProjectAtomically(staged.Candidate(),original);
