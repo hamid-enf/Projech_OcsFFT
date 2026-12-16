@@ -107,12 +107,16 @@ namespace Enf.OcsFFT.Core
 
         private static void Refusals(DiscreteSourceDefinition source)
         {
-            SelfTestHost.CheckThrows<ArgumentException>(
-                () => new AnalogCatalog(new[] { source, source }),
-                "duplicate source identity cannot produce ambiguous selection keys");
-            SelfTestHost.CheckThrows<ArgumentException>(
-                () => new AnalogCatalog(new DiscreteSourceDefinition[] { null }),
-                "null imported source cannot masquerade as selectable model");
+            var duplicateOverlay = new AnalogCatalog(new[] { source, source });
+            SelfTestHost.Check(duplicateOverlay.ExactCount == 1
+                && duplicateOverlay.Warnings.Count == 1
+                && duplicateOverlay.Warnings[0].Contains(source.Identity, StringComparison.Ordinal),
+                "duplicate source identity skips only the duplicate row and reports the identity");
+            var nullOverlay = new AnalogCatalog(new DiscreteSourceDefinition[] { null });
+            SelfTestHost.Check(nullOverlay.ExactCount == 0
+                && nullOverlay.Warnings.Count == 1
+                && nullOverlay.Entries.Count == baseline.Entries.Count,
+                "null imported source is reported without disabling generic or physical catalog entries");
             var wrong = PartLibrary.Find(new ComponentDefinitionId("capacitor.ceramic.x7r"));
             SelfTestHost.CheckThrows<ArgumentException>(
                 () => AnalogCatalogEntry.Native(wrong, source),
