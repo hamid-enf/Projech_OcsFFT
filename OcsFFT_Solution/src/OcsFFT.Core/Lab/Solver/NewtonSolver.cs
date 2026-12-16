@@ -391,6 +391,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             result.FailureDetail = "The residual is small, but the operating-point Jacobian is singular: " + ex.Message;
                             return NewtonStatus.Failed;
                         }
+                        catch (ArgumentException ex)
+                        {
+                            result.FailureDetail = "The residual is small, but the operating-point Jacobian is invalid or non-finite: " + ex.Message;
+                            return NewtonStatus.Failed;
+                        }
                     }
 
                     result.Iterations = result.History.Count;
