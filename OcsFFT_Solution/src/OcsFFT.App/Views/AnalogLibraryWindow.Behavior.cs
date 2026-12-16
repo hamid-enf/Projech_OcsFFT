@@ -118,6 +118,13 @@ namespace Enf.OcsFFT.App.Views
                 _search.Text = _lastSearch;
                 _searchDelay.Stop();
                 RefreshRows();
+                if (catalog.Warnings.Count > 0)
+                {
+                    _status.Text += " · " + catalog.Warnings.Count
+                        + " invalid imported source row(s) skipped: "
+                        + string.Join(" | ", catalog.Warnings);
+                    _status.ToolTip = string.Join(Environment.NewLine, catalog.Warnings);
+                }
                 _search.Focus();
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
