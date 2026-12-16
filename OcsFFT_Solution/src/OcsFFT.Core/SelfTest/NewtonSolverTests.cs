@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.Core
             ZeroResidualDoesNotAcceptASingularOperatingPoint();
             DcAssemblyEnforcesParameterValidity();
             DcRejectsBaseDiodeReverseBreakdown();
+            EmptyOperatingPointIsAValidEmptySolution();
         }
 
         /// <summary>
@@ -249,6 +250,24 @@ namespace Enf.OcsFFT.Core
                 "newton: at the answer the resistor and diode currents agree to 1e-10 relative",
                 "resistor " + iResistor.ToString("R", CultureInfo.InvariantCulture)
                 + " vs diode " + iDiode.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static void EmptyOperatingPointIsAValidEmptySolution()
+        {
+            var empty = new MnaSystem
+            {
+                A = new double[0, 0],
+                B = Array.Empty<double>(),
+                RowLabels = Array.Empty<string>(),
+                RowNet = Array.Empty<NetId>(),
+                NodeRows = 0,
+                BranchRows = 0
+            };
+            NewtonResult result = NewtonSolver.Solve(empty, null);
+            SelfTestHost.Check(result.Status == NewtonStatus.Converged
+                && result.X != null && result.X.Length == 0,
+                "newton: an empty zero-unknown operating point is handled as an empty solution",
+                result.FailureDetail);
         }
 
         private static void DcRejectsBaseDiodeReverseBreakdown()
