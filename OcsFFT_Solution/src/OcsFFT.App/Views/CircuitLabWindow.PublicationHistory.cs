@@ -33,6 +33,16 @@ namespace Enf.OcsFFT.App.Views
                         _scene.InstrumentLayout=presentation.Layout(current);
                         _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
                     }
+                    else if(WirePathPresentationUpdate.TryPrepare(current,project,out var wirePresentation))
+                    {
+                        var selectedRoute=_selectedWireRouteId;
+                        _wireRoutes=wirePresentation.Routes(current);
+                        InvalidateAuthoredBendPreparation();
+                        _cableShapeCancellation?.Cancel();
+                        _scene.ClearCableGeometryPreview();
+                        _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                        RefreshWireRouteChoices(selectedRoute);
+                    }
                     else AdoptProject(project,true,true);
                 }
                 finally

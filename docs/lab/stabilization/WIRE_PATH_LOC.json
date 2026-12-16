@@ -1,0 +1,358 @@
+{
+  "baseline": "5f9492448ecc1dd5727b8b7295ed69cf5821b6a7",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.PublicationHistory.cs",
+      "category": "production",
+      "raw_additions": 10,
+      "raw_removals": 0,
+      "useful_additions": 8,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.WirePathEditing.cs",
+      "category": "production",
+      "raw_additions": 44,
+      "raw_removals": 0,
+      "useful_additions": 27,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 17,
+      "raw_removals": 76,
+      "useful_additions": 17,
+      "useful_removals": 60
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WireAppearanceInput.cs",
+      "category": "production",
+      "raw_additions": 42,
+      "raw_removals": 0,
+      "useful_additions": 30,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WireControlDragSession.cs",
+      "category": "production",
+      "raw_additions": 111,
+      "raw_removals": 0,
+      "useful_additions": 78,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathDraft.cs",
+      "category": "production",
+      "raw_additions": 77,
+      "raw_removals": 0,
+      "useful_additions": 55,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathEdit.cs",
+      "category": "production",
+      "raw_additions": 120,
+      "raw_removals": 0,
+      "useful_additions": 92,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathInspection.cs",
+      "category": "production",
+      "raw_additions": 172,
+      "raw_removals": 0,
+      "useful_additions": 125,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathPresentationUpdate.cs",
+      "category": "production",
+      "raw_additions": 34,
+      "raw_removals": 0,
+      "useful_additions": 20,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathSelectionDraft.cs",
+      "category": "production",
+      "raw_additions": 71,
+      "raw_removals": 0,
+      "useful_additions": 49,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePathSession.cs",
+      "category": "production",
+      "raw_additions": 130,
+      "raw_removals": 0,
+      "useful_additions": 91,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WirePointerAppend.cs",
+      "category": "production",
+      "raw_additions": 23,
+      "raw_removals": 0,
+      "useful_additions": 15,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 29,
+      "raw_removals": 0,
+      "useful_additions": 29,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WireAppearanceParsingTests.cs",
+      "category": "regression",
+      "raw_additions": 89,
+      "raw_removals": 0,
+      "useful_additions": 66,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WireControlDragBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 98,
+      "raw_removals": 0,
+      "useful_additions": 77,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WireControlDragLifecycleTests.cs",
+      "category": "regression",
+      "raw_additions": 88,
+      "raw_removals": 0,
+      "useful_additions": 71,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WireControlDragTests.cs",
+      "category": "regression",
+      "raw_additions": 118,
+      "raw_removals": 0,
+      "useful_additions": 93,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathArchiveTests.cs",
+      "category": "regression",
+      "raw_additions": 123,
+      "raw_removals": 0,
+      "useful_additions": 100,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathBatchTests.cs",
+      "category": "regression",
+      "raw_additions": 98,
+      "raw_removals": 0,
+      "useful_additions": 77,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathControlEditTests.cs",
+      "category": "regression",
+      "raw_additions": 108,
+      "raw_removals": 0,
+      "useful_additions": 83,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathControlPickingTests.cs",
+      "category": "regression",
+      "raw_additions": 92,
+      "raw_removals": 0,
+      "useful_additions": 69,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathDocumentPreservationTests.cs",
+      "category": "regression",
+      "raw_additions": 123,
+      "raw_removals": 0,
+      "useful_additions": 92,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathDraftIsolationTests.cs",
+      "category": "regression",
+      "raw_additions": 110,
+      "raw_removals": 0,
+      "useful_additions": 85,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathFixture.cs",
+      "category": "regression",
+      "raw_additions": 71,
+      "raw_removals": 0,
+      "useful_additions": 50,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathGeometryInvariantTests.cs",
+      "category": "regression",
+      "raw_additions": 98,
+      "raw_removals": 0,
+      "useful_additions": 73,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathInspectionTests.cs",
+      "category": "regression",
+      "raw_additions": 120,
+      "raw_removals": 0,
+      "useful_additions": 91,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathInstructionContractTests.cs",
+      "category": "regression",
+      "raw_additions": 98,
+      "raw_removals": 0,
+      "useful_additions": 71,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathLegPickingTests.cs",
+      "category": "regression",
+      "raw_additions": 104,
+      "raw_removals": 0,
+      "useful_additions": 79,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathLifecycleTests.cs",
+      "category": "regression",
+      "raw_additions": 116,
+      "raw_removals": 0,
+      "useful_additions": 93,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathMixedHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 112,
+      "raw_removals": 0,
+      "useful_additions": 92,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathPickRepairTests.cs",
+      "category": "regression",
+      "raw_additions": 84,
+      "raw_removals": 0,
+      "useful_additions": 65,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathPrecisionTests.cs",
+      "category": "regression",
+      "raw_additions": 82,
+      "raw_removals": 0,
+      "useful_additions": 61,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathPresentationTests.cs",
+      "category": "regression",
+      "raw_additions": 105,
+      "raw_removals": 0,
+      "useful_additions": 82,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathPublicationTests.cs",
+      "category": "regression",
+      "raw_additions": 124,
+      "raw_removals": 0,
+      "useful_additions": 101,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 167,
+      "raw_removals": 0,
+      "useful_additions": 126,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathSelectionAtomicityTests.cs",
+      "category": "regression",
+      "raw_additions": 116,
+      "raw_removals": 0,
+      "useful_additions": 91,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathSelectionRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 101,
+      "raw_removals": 0,
+      "useful_additions": 78,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathSelectionTests.cs",
+      "category": "regression",
+      "raw_additions": 127,
+      "raw_removals": 0,
+      "useful_additions": 98,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathSerializationTests.cs",
+      "category": "regression",
+      "raw_additions": 119,
+      "raw_removals": 0,
+      "useful_additions": 90,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 123,
+      "raw_removals": 0,
+      "useful_additions": 100,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathWorkflowTests.cs",
+      "category": "regression",
+      "raw_additions": 112,
+      "raw_removals": 0,
+      "useful_additions": 93,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePathWorkspaceTests.cs",
+      "category": "regression",
+      "raw_additions": 114,
+      "raw_removals": 0,
+      "useful_additions": 87,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WirePointerAppendTests.cs",
+      "category": "regression",
+      "raw_additions": 93,
+      "raw_removals": 0,
+      "useful_additions": 70,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 43,
+  "useful_additions": 3140,
+  "useful_removals": 60,
+  "raw_additions": 4113,
+  "raw_removals": 76,
+  "production_additions": 607,
+  "regression_additions": 2533
+}

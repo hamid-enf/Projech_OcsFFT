@@ -746,43 +746,18 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            string colourText = (WireColorBox.Text ?? "").Trim().TrimStart('#');
-            if (colourText.Length == 6) colourText = "FF" + colourText;
-            uint colour;
-            if (colourText.Length != 8
-                || !uint.TryParse(colourText,
-                    System.Globalization.NumberStyles.HexNumber,
-                    System.Globalization.CultureInfo.InvariantCulture, out colour))
-            {
-                StatusLine.Text = "Wire colour must be six-digit RGB or eight-digit ARGB hexadecimal.";
-                return;
-            }
-
-            double radiusMm;
-            if (!double.TryParse(WireRadiusBox.Text,
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out radiusMm)
-                || double.IsNaN(radiusMm) || double.IsInfinity(radiusMm)
-                || radiusMm < 0.10 || radiusMm > 2.50)
-            {
-                StatusLine.Text = "Wire insulation radius must be between 0.10 and 2.50 mm.";
-                return;
-            }
-
             try
             {
                 int index=WireRoutingModeCombo==null?0:Math.Max(0,WireRoutingModeCombo.SelectedIndex);
                 WireRoutingMode mode=index==0?WireRoutingMode.SmoothCurve:index==1?WireRoutingMode.Polyline:(WireRoutingMode)index;
-                _wireRoutes.Set(route.WithAppearance(colour, radiusMm * 0.001)
-                    .WithMode(mode));
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                RefreshWireRouteChoices(route.Id);
-                StatusLine.Text = "Wire appearance updated. CircuitGraph and simulation topology are unchanged.";
+                var input=WireAppearanceInput.Parse(WireColorBox.Text,WireRadiusBox.Text,mode);
+                var source=SnapshotBenchDocument();
+                PublishWirePathDraft(input.Prepare(source,route.Id),source);
             }
-            catch (ArgumentOutOfRangeException ex)
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
-                LabLogException(ex);
-                StatusLine.Text = "Wire appearance refused: " + ex.Message;
+                LabLogException(error);
+                StatusLine.Text="Wire appearance refused: "+error.Message;
             }
         }
 
@@ -844,36 +819,19 @@ namespace Enf.OcsFFT.App.Views
             double planeZ = _breadboards != null
                 && _breadboards.TryGet(_activeBoardId, out board)
                     ? board.Placement.Z + 0.010 : 0.010;
-            Point3D worldPoint;
-            if (!_scene.TryProjectToWorkbenchPlane(point,
-                new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
-                planeZ, out worldPoint))
-            {
-                StatusLine.Text = "Could not project this pointer position onto the workbench plane.";
-                return;
-            }
-
-            var points = new List<WireRoutePoint>(route.ControlPoints);
-            if (points.Count >= WireRoute.MaximumControlPoints)
-            {
-                StatusLine.Text = "This route already contains the maximum of "
-                    + WireRoute.MaximumControlPoints + " bend points.";
-                return;
-            }
-
-            points.Add(new WireRoutePoint(worldPoint.X, worldPoint.Y, worldPoint.Z));
             try
             {
-                _wireRoutes.Set(route.WithControlPoints(points));
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                RefreshWireRouteChoices(route.Id);
-                StatusLine.Text = "Added bend point " + points.Count + " to " + route.Id
-                    + ". The electrical graph is unchanged.";
+                if(!_scene.TryCaptureWorkbenchProjection(
+                    new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),out var frame))
+                    throw new ArgumentException("No finite perspective frame available for authored bend click.");
+                var source=SnapshotBenchDocument();
+                var draft=WirePointerAppend.Prepare(source,route.Id,frame,point.X,point.Y,planeZ);
+                PublishWirePathDraft(draft,source);
             }
-            catch (ArgumentException ex)
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
-                LabLogException(ex);
-                StatusLine.Text = "Bend point refused: " + ex.Message;
+                LabLogException(error);
+                StatusLine.Text="Bend point refused: "+error.Message;
             }
         }
 
@@ -887,28 +845,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            var points = new List<WireRoutePoint>(route.ControlPoints);
-            points.RemoveAt(points.Count - 1);
-            _wireRoutes.Set(route.WithControlPoints(points));
-            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-            RefreshWireRouteChoices(route.Id);
-            StatusLine.Text = "Removed the last bend point from " + route.Id + ".";
+            ApplySelectedWirePathEdit(WirePathEdit.Remove(route.ControlPoints.Count-1));
         }
 
         private void OnClearWireBends(object sender, RoutedEventArgs e)
-        { LabLogOperation();
-            WireRoute route;
-            if (!TryGetSelectedWireRoute(out route))
-            {
-                StatusLine.Text = "Select a saved wire route first.";
-                return;
-            }
-
-            _wireRoutes.Set(route.WithControlPoints(new WireRoutePoint[0]));
-            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-            RefreshWireRouteChoices(route.Id);
-            StatusLine.Text = "Wire bend points cleared. Electrical connectivity is unchanged.";
-        }
+        { LabLogOperation(); ApplySelectedWirePathEdit(WirePathEdit.Clear()); }
 
         private void OnDeleteWireRoute(object sender, RoutedEventArgs e)
         { LabLogOperation();
