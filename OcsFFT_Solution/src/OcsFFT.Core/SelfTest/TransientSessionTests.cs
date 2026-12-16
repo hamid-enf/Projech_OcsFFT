@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Solver;
@@ -53,16 +54,16 @@ namespace Enf.OcsFFT.Core
                 {
                     { new ComponentInstanceId("energy.v"), t => t == 0.0 ? 0.0 : 1.0 }
                 },
-                1e-6, 1e-5, IntegrationMethod.BackwardEuler, diodes, 16);
+                1e-6, 1e-5, IntegrationMethod.Trapezoidal, diodes, 16);
 
             session.Play();
             session.Advance(1);
             TransientResult result = session.Snapshot();
             double diodeWork = result.WorkLedger?.KnownDiodeAbsorbedWorkJoules ?? double.NaN;
             SelfTestHost.Check(result.Ok && diodeWork > 0.0
-                && result.EnergyDissipated >= diodeWork
+                && result.EnergyDissipated > diodeWork
                 && Math.Abs(result.EnergyDissipated
-                    - ((result.WorkLedger?.KnownResistorAbsorbedWorkJoules ?? 0.0) + diodeWork)) < 1e-12,
+                    - ((result.WorkLedger?.KnownResistorAbsorbedWorkJoules ?? 0.0) + diodeWork)) < 1e-15,
                 "runtime energy: legacy dissipation includes ordinary diode terminal work consistently with the accepted work ledger",
                 result.FailureDetail + "; dissipated=" + result.EnergyDissipated.ToString("R", CultureInfo.InvariantCulture)
                 + "; diodeWork=" + diodeWork.ToString("R", CultureInfo.InvariantCulture));
