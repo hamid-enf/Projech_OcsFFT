@@ -282,6 +282,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double v = Math.Abs(x[i]);
                 if (v > worst) { worst = v; worstRow = i; }
             }
+            string underlyingFailure = result.FailureDetail;
             result.FailureDetail =
                 "Newton did not converge in " + maxIterations + " iterations at source scale "
                 + sourceScale.ToString("F2", CultureInfo.InvariantCulture)
@@ -290,7 +291,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 + " with residual " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture)
                 + ". Common causes: a diode with no series resistance driven from an ideal"
                 + " voltage source, a floating node, or a circuit with two stable states"
-                + " that needs an initial condition.";
+                + " that needs an initial condition."
+                + (string.IsNullOrWhiteSpace(underlyingFailure)
+                    ? ""
+                    : " Last detailed solver refusal: " + underlyingFailure);
             return result;
         }
 
