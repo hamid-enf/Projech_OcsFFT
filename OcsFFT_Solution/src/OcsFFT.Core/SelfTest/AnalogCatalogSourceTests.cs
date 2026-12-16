@@ -107,6 +107,7 @@ namespace Enf.OcsFFT.Core
 
         private static void Refusals(DiscreteSourceDefinition source)
         {
+            int baselineCount = new AnalogCatalog().Entries.Count;
             var duplicateOverlay = new AnalogCatalog(new[] { source, source });
             SelfTestHost.Check(duplicateOverlay.ExactCount == 1
                 && duplicateOverlay.Warnings.Count == 1
