@@ -27,6 +27,8 @@ namespace Enf.OcsFFT.Core
             CsvQuote();
             CsvNewline();
             FormulaEscape();
+            InvalidOwnerIdentitiesRefused();
+            ValidOwnerFormulaEscape();
             ConflictColumns();
             ConflictMargin();
             ConflictIdentityEscape();
@@ -93,6 +95,7 @@ namespace Enf.OcsFFT.Core
         {
             var project=AddNative(new LabProject(),Other,new Placement());
             var rows=Parse(PhysicalSceneBodyReview.Inspect(project).ToCsv());
+            Check(rows[1].Length==10,"actual native diagnostic text remains inside fixed ten-column export schema");
             Check(rows[1][1]=="NativeReserve","native CSV does not mislabel generic reserve as CAD");
             Check(rows[1][2]=="declared-native-package-reserve","native CSV role explicit");
             Check(rows[1][9].Contains("manufacturer"),"native CSV detail preserves scope caveat");
@@ -146,30 +149,41 @@ namespace Enf.OcsFFT.Core
             Check(one==two,"equivalent copied project produces stable body CSV");
             Check(Parse(one)[1][0]=="a.other","CSV ordinal inventory ordering");
         }
+        private static string CellRoundTrip(string value)
+        {
+            // Exercise the production cell encoder directly. A ComponentInstanceId
+            // intentionally cannot contain commas, quotes, whitespace or '='.
+            var rows=Parse(PhysicalSceneBodyReview.Csv(value)+"\n");
+            Check(rows.Count==1&&rows[0].Length==1,"encoded arbitrary text remains exactly one CSV cell");
+            return rows[0][0];
+        }
         private static void CsvComma()
         {
-            var rows=Parse(PhysicalSceneBodyReview.Inspect(Named("datum,comma")).ToCsv());
-            Check(rows[1][0]=="datum,comma","owner containing comma stays in one CSV field");
-            Check(rows[1].Length==10,"quoted comma does not alter schema width");
+            Check(CellRoundTrip("detail,comma")=="detail,comma","comma in text stays in one CSV field");
         }
         private static void CsvQuote()
         {
-            var rows=Parse(PhysicalSceneBodyReview.Inspect(Named("datum\"quoted")).ToCsv());
-            Check(rows[1][0]=="datum\"quoted","owner quote round trips through doubled quote encoding");
+            Check(CellRoundTrip("detail\"quoted")=="detail\"quoted","text quote round trips through doubled quote encoding");
         }
         private static void CsvNewline()
         {
-            var rows=Parse(PhysicalSceneBodyReview.Inspect(Named("datum\nmultiline")).ToCsv());
-            Check(rows.Count==2&&rows[1][0]=="datum\nmultiline","embedded newline quoted, not extra owner row");
+            Check(CellRoundTrip("detail\nmultiline")=="detail\nmultiline","embedded text newline quoted, not an extra record");
         }
         private static void FormulaEscape()
         {
-            foreach(string id in new[] {"=datum","+datum","-datum","@datum"," datum","\tdatum"})
-            {
-                var rows=Parse(PhysicalSceneBodyReview.Inspect(Named(id)).ToCsv());
-                Check(rows[1][0]=="'"+id,"spreadsheet-dangerous first character escaped: "+id);
-                Check(rows[1].Length==10,"escaped identifier does not alter CSV schema");
-            }
+            foreach(string text in new[] {"=datum","+datum","-datum","@datum"," datum","\tdatum"})
+                Check(CellRoundTrip(text)=="'"+text,"spreadsheet-dangerous text prefix protected: "+text);
+        }
+        private static void InvalidOwnerIdentitiesRefused()
+        {
+            foreach(string id in new[] {"datum,comma","datum\"quoted","datum\nmultiline","=datum","+datum","@datum"," datum","\tdatum"})
+                Reject(()=>Named(id),"CSV coverage must not weaken domain identity validation: "+id);
+        }
+        private static void ValidOwnerFormulaEscape()
+        {
+            var rows=Parse(PhysicalSceneBodyReview.Inspect(Named("-datum")).ToCsv());
+            Check(rows.Count==2&&rows[1].Length==10,"valid formula-prefixed owner exports fixed inventory schema");
+            Check(rows[1][0]=="'-datum","valid leading-minus identity protected by actual inventory exporter");
         }
         private static void ConflictColumns()
         {
@@ -188,9 +202,9 @@ namespace Enf.OcsFFT.Core
         }
         private static void ConflictIdentityEscape()
         {
-            var source=AddRetained(Project(Primitive()),"=formula",MountMotionFixture.Current(Project(Primitive())));
+            var source=AddRetained(Project(Primitive()),"-formula",MountMotionFixture.Current(Project(Primitive())));
             var rows=Parse(PhysicalSceneBodyReview.Inspect(source).ConflictCsv());
-            Check(rows[1][0]=="'=formula","conflict CSV protects imported owner identifier too");
+            Check(rows[1][0]=="'-formula","conflict CSV protects imported owner identifier too");
         }
         private static void NoBomOrCr()
         {

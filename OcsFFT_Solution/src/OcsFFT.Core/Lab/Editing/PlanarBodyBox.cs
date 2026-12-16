@@ -8,6 +8,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     /// <summary>Vertical prism with a rigid planar orientation; geometry only.</summary>
     public sealed class PlanarBodyBox
     {
+        // Numerical allowance on planar SAT projections, in metres. This is
+        // not a normalized sweep-fraction tolerance or a clearance margin.
+        internal const double PlanarContactToleranceM=1e-12;
         public double X { get; }
         public double Y { get; }
         public double Z { get; }
@@ -76,7 +79,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             bool Separated(double ax,double ay)
             {
                 double gap=Math.Abs((X-other.X)*ax+(Y-other.Y)*ay);
-                return gap>RadiusOn(ax,ay)+other.RadiusOn(ax,ay)+margin+1e-12;
+                return gap>RadiusOn(ax,ay)+other.RadiusOn(ax,ay)+margin+PlanarContactToleranceM;
             }
             return !Separated(cosine,sine)&&!Separated(-sine,cosine)&&
                 !Separated(otherCosine,otherSine)&&!Separated(-otherSine,otherCosine);

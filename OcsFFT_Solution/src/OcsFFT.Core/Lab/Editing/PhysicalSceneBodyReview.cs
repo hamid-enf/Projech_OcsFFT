@@ -148,7 +148,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             return value.ToString("G17",CultureInfo.InvariantCulture);
         }
-        private static string Csv(string value)
+        internal static string Csv(string value)
         {
             value=value??"";
             // Spreadsheet formula escaping is separate from CSV quoting. Prefix

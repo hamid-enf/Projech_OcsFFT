@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core
             EntryExit();
             ReversePath();
             StartsInside();
+            StartOverlapToleranceScalesWithTravel();
             EndsInside();
             FullyInside();
             StationaryInside();
@@ -68,7 +69,25 @@ namespace Enf.OcsFFT.Core
             var sweep=PlanarBodySweep.Inspect(Moving(0),Moving(.01),Obstacle());
             Check(sweep.StartsInContact&&!sweep.EndsInContact,"start overlap and finish separation distinguished");
             Near(sweep.EntryFraction.Value,0,"start-overlap interval clipped to gesture start");
-            Near(sweep.ExitFraction.Value,.3,"start-overlap exit time");
+            // SAT expands the planar contact radius by a spatial allowance.
+            // Dividing that allowance by 10 mm moves the exit fraction by
+            // 1e-10, right at (and in binary slightly beyond) Near's tolerance.
+            double expected=(.001+.002+PlanarBodyBox.PlanarContactToleranceM)/.01;
+            Near(sweep.ExitFraction.Value,expected,"start-overlap exit includes planar spatial allowance");
+            Check(Math.Abs(sweep.ExitFraction.Value-expected)<1e-14,"start-overlap exit agrees with analytic expanded-radius result");
+        }
+        private static void StartOverlapToleranceScalesWithTravel()
+        {
+            foreach(double travel in new[] {.005,.01,.02})
+            {
+                var sweep=PlanarBodySweep.Inspect(Moving(0),Moving(travel),Obstacle());
+                double expected=(.003+PlanarBodyBox.PlanarContactToleranceM)/travel;
+                Check(Math.Abs(sweep.ExitFraction.Value-expected)<1e-14,"spatial SAT allowance converted to fraction using actual displacement");
+                double before=sweep.ExitFraction.Value-1e-7;
+                double after=sweep.ExitFraction.Value+1e-7;
+                Check(Moving(sweep.CentreAt(before).X).Intersects(Obstacle()),"position just before reported exit still contacts obstacle");
+                Check(!Moving(sweep.CentreAt(after).X).Intersects(Obstacle()),"position just after reported exit clears obstacle");
+            }
         }
         private static void EndsInside()
         {

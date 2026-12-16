@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 double distance=(start.X-obstacle.X)*x+(start.Y-obstacle.Y)*y;
                 double travel=(finish.X-start.X)*x+(finish.Y-start.Y)*y;
-                double radius=start.RadiusOn(x,y)+obstacle.RadiusOn(x,y)+margin+1e-12;
+                double radius=start.RadiusOn(x,y)+obstacle.RadiusOn(x,y)+margin+PlanarBodyBox.PlanarContactToleranceM;
                 return Clip(distance,travel,radius);
             }
             bool collision=Clip(start.Z-obstacle.Z,finish.Z-start.Z,
