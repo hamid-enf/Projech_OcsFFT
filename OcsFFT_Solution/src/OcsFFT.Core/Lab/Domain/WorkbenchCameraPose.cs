@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public sealed class WorkbenchCameraPose
     {
         public const double MinimumDistance = .055;
-        public const double MaximumDistance = 3;
+        public const double MaximumDistance = 100;
         public const double MinimumPitch = 5;
         public const double MaximumPitch = 88.5;
         public WorkbenchCameraPoint Target { get; }
