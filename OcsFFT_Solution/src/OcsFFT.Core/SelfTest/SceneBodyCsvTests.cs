@@ -30,6 +30,8 @@ namespace Enf.OcsFFT.Core
             InvalidOwnerIdentitiesRefused();
             ValidOwnerFormulaEscape();
             ConflictColumns();
+            ConflictColumnsRetainedFirst();
+            ConflictOrderingIndependentOfInsertion();
             ConflictMargin();
             ConflictIdentityEscape();
             NoBomOrCr();
@@ -191,9 +193,38 @@ namespace Enf.OcsFFT.Core
             var rows=Parse(report.ConflictCsv());
             Check(rows.Count>1,"known collision exports contact row");
             Check(rows.All(r=>r.Length==5),"every conflict row has fixed schema width");
-            Check(rows[1][0]==Owner.Value&&rows[1][1]==Other.Value,"canonical conflict owner order");
-            Check(rows[1][2]=="original-device-body-and-actuator","moving solid role exported");
-            Check(rows[1][3]=="declared-native-package-reserve","native obstacle role exported");
+            // This is an unordered scene pair, not a moving/obstacle sweep.
+            // carrier.other sorts before carrier.part under ordinal identity order.
+            Check(string.CompareOrdinal(Other.Value,Owner.Value)<0,"authored native owner precedes retained owner ordinally");
+            Check(rows.Skip(1).All(r=>r[0]==Other.Value&&r[1]==Owner.Value),"canonical conflict owner order");
+            Check(rows.Skip(1).All(r=>r[2]=="declared-native-package-reserve"),"first owner's native solid role exported");
+            Check(rows.Skip(1).All(r=>r[3]=="original-device-body-and-actuator"),"second owner's retained solid role exported");
+        }
+        private static LabProject OrderedConflict(bool nativeInsertedFirst)
+        {
+            var retained=new ComponentInstanceId("a.retained");
+            var native=new ComponentInstanceId("z.native");
+            var pose=new Placement(.2,.1,.03,0);
+            if(nativeInsertedFirst)
+            {
+                var source=AddNative(new LabProject(),native,pose);
+                return ProjectPhysicalEdits.Add(source,retained,Primitive(),pose,"R2");
+            }
+            var first=ProjectPhysicalEdits.Add(new LabProject(),retained,Primitive(),pose,"R2");
+            return AddNative(first,native,pose);
+        }
+        private static void ConflictColumnsRetainedFirst()
+        {
+            var rows=Parse(PhysicalSceneBodyReview.Inspect(OrderedConflict(false)).ConflictCsv());
+            Check(rows.Count>1&&rows.All(r=>r.Length==5),"retained-first conflict exports contact rows in fixed schema");
+            Check(rows.Skip(1).All(r=>r[0]=="a.retained"&&r[1]=="z.native"),"retained owner precedes native owner when its actual identity sorts first");
+            Check(rows.Skip(1).All(r=>r[2]=="original-device-body-and-actuator"&&r[3]=="declared-native-package-reserve"),"both solid roles remain attached to correct owner after pair ordering reverses");
+        }
+        private static void ConflictOrderingIndependentOfInsertion()
+        {
+            string retainedFirst=PhysicalSceneBodyReview.Inspect(OrderedConflict(false)).ConflictCsv();
+            string nativeFirst=PhysicalSceneBodyReview.Inspect(OrderedConflict(true)).ConflictCsv();
+            Check(retainedFirst==nativeFirst,"canonical scene conflict CSV depends on ordinal owner identity, not graph insertion order");
         }
         private static void ConflictMargin()
         {
