@@ -271,21 +271,12 @@ namespace Enf.OcsFFT.Core
                     input, ground, null, bounded)
             };
 
-            bool refused = false;
-            string detail = "";
-            try
-            {
-                AssemblyFailure failure;
-                MnaAssembler.AssembleDc(elements, graph, out failure, out detail);
-            }
-            catch (InvalidOperationException ex)
-            {
-                refused = true;
-                detail = ex.Message;
-            }
-            SelfTestHost.Check(refused
+            AssemblyFailure failure;
+            string detail;
+            MnaSystem system = MnaAssembler.AssembleDc(elements, graph, out failure, out detail);
+            SelfTestHost.Check(system == null && failure == AssemblyFailure.OutOfValidityRange
                 && detail.IndexOf("validity range", StringComparison.OrdinalIgnoreCase) >= 0,
-                "dc: operating-point assembly refuses a source value outside its declared model range",
+                "dc: operating-point assembly reports a source value outside its declared model range",
                 detail);
         }
 
