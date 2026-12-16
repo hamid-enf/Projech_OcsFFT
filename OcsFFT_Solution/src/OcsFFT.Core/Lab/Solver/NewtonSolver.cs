@@ -114,6 +114,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double[] X;
         public int Iterations;
         public double FinalResidual;
+        /// <summary>Equation row with the largest absolute residual in the
+        /// most recent Newton iteration, or -1 when no iteration was run.</summary>
+        public int LargestResidualRow = -1;
+        public double LargestResidualMagnitude;
         public readonly List<NewtonIteration> History = new List<NewtonIteration>();
         /// <summary>Which stage produced the answer.</summary>
         public string Stage = "newton";
@@ -275,20 +279,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             result.Status = NewtonStatus.Failed;
             result.Stage = "failed";
             result.X = x;
-            int worstRow = 0;
-            double worst = 0.0;
-            for (int i = 0; i < sys.Order; i++)
-            {
-                double v = Math.Abs(x[i]);
-                if (v > worst) { worst = v; worstRow = i; }
-            }
+            string residualLocation = result.LargestResidualRow >= 0
+                ? sys.DescribeRow(result.LargestResidualRow) + " = "
+                    + result.LargestResidualMagnitude.ToString("G4", CultureInfo.InvariantCulture)
+                : "unavailable (no Newton iteration was completed)";
             string underlyingFailure = result.FailureDetail;
             result.FailureDetail =
                 "Newton did not converge in " + maxIterations + " iterations at source scale "
                 + sourceScale.ToString("F2", CultureInfo.InvariantCulture)
-                + "; largest unknown " + sys.DescribeRow(worstRow) + " = "
-                + x[worstRow].ToString("G6", CultureInfo.InvariantCulture)
-                + " with residual " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture)
+                + "; largest residual equation " + residualLocation
+                + " (residual norm " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture) + ")";
                 + ". Common causes: a diode with no series resistance driven from an ideal"
                 + " voltage source, a floating node, or a circuit with two stable states"
                 + " that needs an initial condition."
@@ -350,6 +350,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double[] f = Residual(sys, diodes, x, gminDiag, sourceScale, workspace,out double[,] jac);
 
                 double norm = Norm(f);
+                int largestResidualRow = -1;
+                double largestResidual = 0.0;
+                for (int row = 0; row < f.Length; row++)
+                {
+                    double magnitude = Math.Abs(f[row]);
+                    if (magnitude > largestResidual)
+                    {
+                        largestResidual = magnitude;
+                        largestResidualRow = row;
+                    }
+                }
+                result.LargestResidualRow = largestResidualRow;
+                result.LargestResidualMagnitude = largestResidual;
                 result.History.Add(new NewtonIteration
                 {
                     Index = result.History.Count,
