@@ -164,8 +164,61 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             ComponentInstance instance = Component(id);
             if (instance == null)
                 throw new InvalidOperationException("No component '" + id + "'.");
+
+            // Materialise and validate before touching the live instance. A
+            // caller may pass a lazy sequence that throws halfway through, and
+            // a duplicate/null pin name would make PinId identity ambiguous.
+            var replacement = new List<PinDefinition>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            if (pins != null)
+            {
+                foreach (PinDefinition pin in pins)
+                {
+                    if (pin == null)
+                        throw new ArgumentException("A component pin definition cannot be null.", nameof(pins));
+                    if (string.IsNullOrEmpty(pin.Name))
+                        throw new ArgumentException("A component pin must have a non-empty name.", nameof(pins));
+                    if (!Enum.IsDefined(typeof(PinElectricalType), pin.Type))
+                        throw new ArgumentException("Pin '" + pin.Name + "' has an unknown electrical type.", nameof(pins));
+                    if (!names.Add(pin.Name))
+                        throw new ArgumentException("Component '" + id + "' declares pin '" + pin.Name + "' more than once.", nameof(pins));
+
+                    // Do not retain mutable objects owned by the caller.
+                    replacement.Add(new PinDefinition(pin.Name, pin.Type, pin.Number));
+                }
+            }
+
+            // A connected PinId is an electrical identity. Removing it,
+            // renaming it, or changing its electrical type would leave Net.Pins
+            // and _netOfPin describing a connection to a pin the component no
+            // longer exposes. Refuse the entire change atomically; callers must
+            // explicitly disconnect/rebuild the graph before changing identity.
+            for (int i = 0; i < instance.Pins.Count; i++)
+            {
+                PinDefinition current = instance.Pins[i];
+                NetId existingNet;
+                if (!_netOfPin.TryGetValue(PinId.Of(id, current.Name), out existingNet))
+                    continue;
+
+                PinDefinition next = null;
+                for (int p = 0; p < replacement.Count; p++)
+                {
+                    if (string.Equals(replacement[p].Name, current.Name, StringComparison.Ordinal))
+                    {
+                        next = replacement[p];
+                        break;
+                    }
+                }
+
+                if (next == null || next.Type != current.Type)
+                    throw new InvalidOperationException(
+                        "Cannot redefine connected pin '" + current.Name + "' on component '" + id
+                        + "' (net '" + existingNet + "'). Disconnect the pin before removing, renaming,"
+                        + " or changing its electrical type.");
+            }
+
             instance.Pins.Clear();
-            if (pins != null) instance.Pins.AddRange(pins);
+            instance.Pins.AddRange(replacement);
         }
 
         /// <summary>Removes a component and every net membership it owned, so a
