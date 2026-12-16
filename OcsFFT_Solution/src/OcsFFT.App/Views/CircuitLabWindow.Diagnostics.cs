@@ -40,7 +40,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnLabDiagnosticAction(object sender,RoutedEventArgs e)
         {
             var button=e.OriginalSource as ButtonBase;
-            if(button==null||button.Name.StartsWith("LabDiagnostic",StringComparison.Ordinal)) return;
+            if(button==null||string.IsNullOrEmpty(button.Name)
+                ||button.Name.StartsWith("LabDiagnostic",StringComparison.Ordinal)) return;
             string label=button.Content as string;
             LabLog(LabLogLevel.Info,"ui.action","control="+button.Name+" label="+label+" tag="+(button.Tag as string)+
                 " epoch="+_runtimeEpoch+" selected="+_lastPicked);
