@@ -27,9 +27,18 @@ namespace Enf.OcsFFT.App.Views
                 catch(ArgumentException ex) { potEvidence="Project endpoint unavailable: "+ex.Message; }
             }
             var configured=ConfigurePassive(ref template,value,true,potEvidence); if(configured==null) return;
-            _values.Set(_lastPicked,configured); RebuildElements(); ShowValue(_lastPicked);
-            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-            StatusLine.Text="Passive equivalent updated; the next Play initializes the changed network.";
+            try
+            {
+                var original=SnapshotBenchDocument();
+                var candidate=Enf.OcsFFT.Core.Lab.Editing.ProjectPhysicalEdits.Copy(original);
+                candidate.Values.Set(_lastPicked,configured);
+                AdoptPhysicalProjectAtomically(candidate,original);
+                StatusLine.Text="Passive equivalent updated in document history; the next Play initializes the changed network.";
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                StatusLine.Text="Passive edit refused; original document retained. "+error.Message;
+            }
         }
         private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false,string potentiometerEvidence=null)
         {

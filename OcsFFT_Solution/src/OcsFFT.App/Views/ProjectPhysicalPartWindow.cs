@@ -26,6 +26,14 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _record=new TextBox {AcceptsReturn=true,AcceptsTab=true,FontFamily=new FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly TextBlock _notice=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6)};
         private readonly ComponentAssemblyViewport _preview=new ComponentAssemblyViewport();
+        private readonly CheckBox _useCarrier=new CheckBox
+        {
+            Content="Separate DIP breakout adapter (optional; original package and named leads retained)",
+            Margin=new Thickness(5),
+            ToolTip="Leave unchecked for original leads. Exact breadboard fit is reviewed at insertion; checking this does not certify a fit."
+        };
+        private double _carrierPitch=DipBreakoutCarrier.StandardPitch;
+        private double _carrierRows=4*DipBreakoutCarrier.StandardPitch;
         private readonly TextBox[] _pose=Enumerable.Range(0,4).Select(_=>new TextBox {Width=75,Margin=new Thickness(4)}).ToArray();
         public ProjectPhysicalPart Result { get; private set; }
         public Placement Placement { get; private set; }
@@ -46,6 +54,7 @@ namespace Enf.OcsFFT.App.Views
             DockPanel.SetDock(bottom,Dock.Bottom);
             root.Children.Add(bottom);
             bottom.Children.Add(_notice);
+            bottom.Children.Add(_useCarrier);
             var actions=new StackPanel {Orientation=Orientation.Horizontal};
             Button(actions,existing==null?"Place on main graph":"Replace selected construction",Accept);
             Button(actions,"Preview staged construction",Preview);
@@ -132,6 +141,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void ShowPart(ProjectPhysicalPart part,string description)
         {
+            _useCarrier.IsChecked=part.Carrier!=null;
+            _carrierPitch=part.Carrier?.Pitch??DipBreakoutCarrier.StandardPitch;
+            _carrierRows=part.Carrier?.RowSpacing??4*DipBreakoutCarrier.StandardPitch;
             _catalogId.Text=part.CatalogId;
             _name.Text=part.Name;
             _record.Text=PhysicalAssemblyJson.WriteComponentConstruction(part.Construction());
@@ -149,12 +161,13 @@ namespace Enf.OcsFFT.App.Views
                 throw new ArgumentException(CircuitLabScope.DeferredReason);
             if(construction.Id!="construction"||construction.Terminals.Values.Any(n=>n!="unbound")||construction.Pose.X!=0||construction.Pose.Y!=0||construction.Pose.Z!=0||construction.Pose.Degrees!=0)
                 throw new ArgumentException("This record owns laws/package/boundaries only. Edit actual wiring and placement in the main graph; do not embed a competing topology here.");
-            return new ProjectPhysicalPart(_catalogId.Text.Trim(),_name.Text.Trim(),construction);
+            var staged=new ProjectPhysicalPart(_catalogId.Text.Trim(),_name.Text.Trim(),construction);
+            return _useCarrier.IsChecked==true?staged.WithCarrier(_carrierPitch,_carrierRows):staged;
         }
         private void Preview()
         {
             var part=ReadStaged();
-            var body=PhysicalAssemblyVisual.Body(part.Construction(),null,null,true);
+            var body=BreakoutCarrierVisual.Wrap(part,PhysicalAssemblyVisual.Body(part.Construction(),null,null,true));
             _preview.SetAssembly(body,part.Span+.01,"Independent physical geometry; initial prescribed actuator/temperature only. Not an accepted electrical operating point or manufacturer CAD qualification.");
         }
         private void Accept()

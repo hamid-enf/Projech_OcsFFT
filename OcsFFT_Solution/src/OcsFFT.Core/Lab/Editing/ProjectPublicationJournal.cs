@@ -128,6 +128,55 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             finally { _busy=false; }
         }
+        /// <summary>
+        /// Review a legacy authoring delta without dropping any undo entries.
+        /// The caller must obtain explicit user approval before capture. This
+        /// does not certify or replay external mutations as a new publication.
+        /// </summary>
+        public ProjectWorkspaceCapture ReviewWorkspaceCapture(LabProject authoritative)
+        {
+            RequireIdle();
+            return new ProjectWorkspaceCapture(this, Revision, _cursor,
+                new ProjectPublicationPlan("Capture reviewed workspace edits", Snapshot(), authoritative),
+                RedoCount);
+        }
+
+        public void CaptureWorkspace(ProjectWorkspaceCapture review,
+            Func<LabProject> readback, bool approveRedoReplacement)
+        {
+            RequireIdle();
+            if(review == null) throw new ArgumentNullException(nameof(review));
+            if(readback == null) throw new ArgumentNullException(nameof(readback));
+            _busy = true;
+            try
+            {
+                review.RequireOwner(this, Revision, _cursor, Snapshot());
+                if(!review.MatchesWorkspace(readback()))
+                    throw new ArgumentException("Workspace changed after review; no history was captured.");
+                if(!review.ChangesDocument) return;
+                if(review.RedoEntries > 0 && !approveRedoReplacement)
+                    throw new ArgumentException("Capturing a new branch requires explicit approval to replace the redo tail.");
+                var plan = review.Plan();
+                var next = new List<ProjectPublicationPlan>(_entries.Take(_cursor));
+                next.Add(plan);
+                Trim(next);
+                long revision = checked(Revision + 1);
+                string encoded = ProjectPublicationPlan.Encode(plan.After());
+                // Read twice around canonicalization and budget validation.
+                // No journal field changes before all fallible work completes.
+                if(!review.MatchesWorkspace(readback()))
+                    throw new ArgumentException("Workspace changed while capture was being verified.");
+                _entries.Clear();
+                _entries.AddRange(next);
+                _cursor = next.Count;
+                _current = encoded;
+                Revision = revision;
+                // Capturing existing edits is not an external publication.
+                LastReceipt = null;
+            }
+            finally { _busy = false; }
+        }
+
         public ProjectPublicationPlan ReviewUndo()
         {
             RequireIdle();

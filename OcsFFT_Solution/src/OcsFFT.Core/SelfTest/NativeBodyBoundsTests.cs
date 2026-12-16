@@ -145,7 +145,7 @@ namespace Enf.OcsFFT.Core
         private static void CompoundConstructionNotSubstituted()
         {
             var template=PartLibrary.All.First(t=>t.NewValue().Passive?.Winding!=null||
-                t.NewValue().Passive?.Tuning!=null||t.NewValue().Potentiometer!=null);
+                t.NewValue().Passive?.Tuning!=null);
             var project=AddNative(new LabProject(),Other,new Placement(),template);
             var row=NativeBodyBounds.Inspect(project,Other);
             Check(row.Coverage==NativeBodyCoverage.Unresolved,"compound native geometry not falsely enclosed by generic footprint");

@@ -31,9 +31,9 @@ namespace Enf.OcsFFT.Core
         private static bool Compound(PartValue value)
         {
             var p=value.Passive;
-            return value.Magnetic!=null||value.Potentiometer!=null||p?.Tuning!=null||
+            return value.Magnetic!=null||p?.Tuning!=null||
                 p?.Winding!=null||p?.Construction!=null||p?.FilmRoll!=null||
-                p?.Layered!=null||p?.Oxide!=null||p?.DoubleLayer!=null;
+                p?.Oxide!=null||p?.DoubleLayer!=null;
         }
         private static void UniqueLibraryDefinitions()
         {
@@ -135,7 +135,7 @@ namespace Enf.OcsFFT.Core
         private static void MovingStylesUnresolved()
         {
             foreach(var template in PartLibrary.All.Where(t=>t.Footprint!=null&&
-                (t.Footprint.Style==FootprintStyle.Potentiometer||t.Footprint.Style==FootprintStyle.MagneticAssembly||
+                (t.Footprint.Style==FootprintStyle.MagneticAssembly||
                  t.Footprint.Style==FootprintStyle.AirVariable||t.Footprint.Style==FootprintStyle.CeramicTrimmer)))
             {
                 var row=NativeBodyBounds.Inspect(AddNative(new LabProject(),Other,new Placement(),template),Other);

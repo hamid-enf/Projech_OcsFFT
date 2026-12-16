@@ -765,25 +765,31 @@ namespace Enf.OcsFFT.App.Lab
         // Camera navigation. Z is world-up, metres are the scene units.
         // -----------------------------------------------------------------
 
+        public WorkbenchCameraPose CaptureCameraPose()
+        {
+            return new WorkbenchCameraPose(new WorkbenchCameraPoint(
+                _cameraTarget.X,_cameraTarget.Y,_cameraTarget.Z),
+                _cameraDistance,_cameraYaw,_cameraPitch);
+        }
+
+        public void RestoreCameraPose(WorkbenchCameraPose pose)
+        {
+            if(pose==null) throw new ArgumentNullException(nameof(pose));
+            ApplyCameraPose(new Point3D(pose.Target.X,pose.Target.Y,pose.Target.Z),
+                pose.Distance,pose.YawDegrees,pose.PitchDegrees);
+        }
+
         private void ApplyCameraPose(Point3D target, double distance, double yawDegrees, double pitchDegrees)
         {
+            var pose=new WorkbenchCameraPose(new WorkbenchCameraPoint(target.X,target.Y,target.Z),
+                distance,yawDegrees,pitchDegrees);
             _cameraTarget = target;
-            _cameraDistance = Math.Max(0.055, Math.Min(3.0, distance));
-            _cameraYaw = yawDegrees;
-            _cameraPitch = Math.Max(5.0, Math.Min(88.5, pitchDegrees));
-
-            double yaw = _cameraYaw * Math.PI / 180.0;
-            double pitch = _cameraPitch * Math.PI / 180.0;
-            double horizontal = _cameraDistance * Math.Cos(pitch);
-            var offset = new Vector3D(
-                horizontal * Math.Cos(yaw),
-                horizontal * Math.Sin(yaw),
-                _cameraDistance * Math.Sin(pitch));
-            Point3D eye = _cameraTarget + offset;
-            Vector3D look = _cameraTarget - eye;
-            Vector3D up = _cameraPitch > 84.0
-                ? new Vector3D(0, 1, 0)
-                : new Vector3D(0, 0, 1);
+            _cameraDistance = pose.Distance;
+            _cameraYaw = pose.YawDegrees;
+            _cameraPitch = pose.PitchDegrees;
+            var eye=new Point3D(pose.Eye.X,pose.Eye.Y,pose.Eye.Z);
+            var look=new Vector3D(pose.Look.X,pose.Look.Y,pose.Look.Z);
+            var up=new Vector3D(pose.Up.X,pose.Up.Y,pose.Up.Z);
 
             _viewport.Camera = new PerspectiveCamera(eye, look, up, 42.0)
             {
@@ -920,9 +926,7 @@ namespace Enf.OcsFFT.App.Lab
 
         public void OrbitPixels(double deltaX, double deltaY)
         {
-            ApplyCameraPose(_cameraTarget, _cameraDistance,
-                _cameraYaw - deltaX * 0.34,
-                _cameraPitch + deltaY * 0.30);
+            RestoreCameraPose(CaptureCameraPose().Orbit(-deltaX*.34,deltaY*.30));
         }
 
         public void NavigateWorkbench(double horizontal,double vertical,double speed)
@@ -960,7 +964,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             if (wheelDelta == 0) return;
             double factor = Math.Pow(0.86, wheelDelta / 120.0);
-            ApplyCameraPose(_cameraTarget, _cameraDistance * factor, _cameraYaw, _cameraPitch);
+            RestoreCameraPose(CaptureCameraPose().Zoom(Math.Clamp(factor,1e-100,1e100)));
         }
 
         /// <summary>
@@ -972,7 +976,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             if (Math.Abs(deltaY) < 0.01) return;
             double factor = Math.Exp(deltaY * 0.006);
-            ApplyCameraPose(_cameraTarget, _cameraDistance * factor, _cameraYaw, _cameraPitch);
+            RestoreCameraPose(CaptureCameraPose().Zoom(Math.Clamp(factor,1e-100,1e100)));
         }
 
         public Vector BoardDeltaFromPixels(double deltaX, double deltaY, double viewportHeight)

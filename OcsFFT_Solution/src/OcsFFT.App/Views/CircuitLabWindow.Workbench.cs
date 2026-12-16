@@ -407,6 +407,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWorkbenchKeyDown(object sender, KeyEventArgs e)
         {
             if(e.Key==Key.Escape&&_referencePlacementArmed) { _referencePlacementArmed=false; StatusLine.Text="Reference placement cancelled."; e.Handled=true; return; }
+            if(TryAdjustSelectedPotentiometer(e)) return;
             const double pitch = 2.54e-3;
             switch (e.Key)
             {
@@ -1808,56 +1809,12 @@ namespace Enf.OcsFFT.App.Views
                 catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Rotation refused: "+error.Message; }
                 return;
             }
-            if (HasBreadboardInsertedPins(_lastPicked))
-            {
-                SelectionLine.Text = "Disconnect the component's seated terminal(s) before rotating it.";
-                return;
-            }
-
-            BreadboardInstance board;
-            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
-            {
-                SelectionLine.Text = "Choose an existing breadboard before rotating a through-hole package.";
-                return;
-            }
-
-            Placement placement;
-            if (!_placements.TryGetValue(_lastPicked, out placement)) return;
+            if (!_placements.TryGetValue(_lastPicked, out var placement)) return;
             placement.RotationRadians += degrees * Math.PI / 180.0;
-
-            ComponentInstance component = _graph.Component(_lastPicked);
-            PartTemplate template = component == null ? null : PartLibrary.Resolve(component,_values);
-            if (template != null && template.Footprint != null)
-            {
-                Placement snapped;
-                if (!TrySnapPlacementOnBoard(placement, template.Footprint, board, out snapped))
-                {
-                    SelectionLine.Text = "This package cannot fit the holes on " + board.Name
-                        + " at that angle. Through-hole parts rotate in 90-degree increments.";
-                    return;
-                }
-                if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
-                {
-                    SelectionLine.Text = "Rotation refused: the package would overlap another part "
-                        + "or extend beyond " + board.Name + ".";
-                    return;
-                }
-                placement = snapped;
-            }
-
-            _placements[_lastPicked] = placement;
-            try
-            {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                SelectionLine.Text = "Rotated " + _lastPicked + " by "
-                    + degrees.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
-                    + "° relative to " + board.Name + ". Electrical nets are unchanged.";
-            }
-            catch (InvalidOperationException ex)
-            {
-                LabLogException(ex);
-                StatusLine.Text = ex.Message;
-            }
+            // A seated native part can rotate only if its destination passes
+            // the same exact-hole, occupancy and short-circuit review as drop.
+            // Failure retains the original contacts instead of first unseating.
+            CommitComponentDrop(_lastPicked,placement);
         }
 
         private void RestoreAutomaticCableMode(WireRoutingMode mode)

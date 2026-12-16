@@ -36,12 +36,13 @@ namespace Enf.OcsFFT.App.Views
             if(_physicalPublicationJournal==null)
                 _physicalPublicationJournal=new ProjectPublicationJournal(previous);
             if(!_physicalPublicationJournal.Matches(previous))
-                throw new InvalidOperationException("The workspace changed outside document history. Use Start document history here explicitly; existing history was not silently discarded.");
+                ReviewAndCaptureLegacyWorkspace(previous);
             var publish=PhysicalPublicationCallback();
             _lastPhysicalDocumentReceipt=null;
             var receipt=_physicalPublicationJournal.Apply("Physical project edit",previous,
                 ignored=>candidate,SnapshotBenchDocument,publish,PreflightPhysicalProject);
             ObservePhysicalPublicationReceipt(receipt);
+            receipt.RequireAccepted();
         }
 
         private void OnOperateProjectPhysical(object sender,RoutedEventArgs e)

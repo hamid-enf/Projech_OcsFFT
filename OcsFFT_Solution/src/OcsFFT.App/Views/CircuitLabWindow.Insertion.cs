@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private ComponentInstanceId _componentDragOwner;
         private PhysicalDragSession _componentPhysicalDrag;
+        private NativeDragSession _componentNativeDrag;
         private Placement _componentDragOriginal, _componentDragProposed;
         private Point3D _componentDragAnchor;
         private bool _componentDragAnchorValid;
@@ -22,6 +23,7 @@ namespace Enf.OcsFFT.App.Views
             Placement original;
             if (!_placements.TryGetValue(owner,out original)) return;
             _componentPhysicalDrag=null;
+            _componentNativeDrag=null;
             if(_physicalParts.TryGet(owner,out _))
             {
                 try { _componentPhysicalDrag=new PhysicalDragSession(SnapshotBenchDocument(),owner); }
@@ -29,6 +31,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     SelectionLine.Text="Cannot begin retained drag: "+error.Message;
                     return;
+                }
+            }
+            else
+            {
+                var component=_graph.Component(owner);
+                if(component!=null&&PartLibrary.Resolve(component,_values)?.Footprint!=null)
+                {
+                    try { _componentNativeDrag=new NativeDragSession(SnapshotBenchDocument(),owner); }
+                    catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+                    {
+                        SelectionLine.Text="Cannot begin native drag: "+error.Message;
+                        return;
+                    }
                 }
             }
             _componentDragOwner=owner;
@@ -77,7 +92,14 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             BreadboardInsertionPlan target;
-            EditResult preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
+            EditResult preview;
+            if(_componentNativeDrag!=null)
+            {
+                _componentDragProposed=_componentNativeDrag.ProposeOffset(
+                    current.X-_componentDragAnchor.X,current.Y-_componentDragAnchor.Y);
+                preview=_componentNativeDrag.Review(out target);
+            }
+            else preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
                 _breadboardSeats,_componentDragOwner,_componentDragProposed,out target,_dcSupply,_generator,_scope,_values);
             Placement renderPose=_componentDragProposed;
             if (preview.Ok)
@@ -94,7 +116,7 @@ namespace Enf.OcsFFT.App.Views
             if (target!=null) _scene.ShowInsertionTargets(target.Contacts,preview.Ok,target.ShuntsComponent);
             SelectionLine.Text=preview.Ok
                 ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · all lead holes available")
-                : "Cannot insert here: "+preview.Detail+" · Esc restores the original";
+                : "No seated preview: "+preview.Detail+" · Outside all boards, release to move onto bench with contacts detached; Esc cancels";
         }
 
         private void FinishComponentDrag()
@@ -107,7 +129,9 @@ namespace Enf.OcsFFT.App.Views
             _componentDragAnchorValid=false;
             var retainedDrag=_componentPhysicalDrag;
             _componentPhysicalDrag=null;
-            CommitComponentDrop(owner,proposed,retainedDrag);
+            var nativeDrag=_componentNativeDrag;
+            _componentNativeDrag=null;
+            CommitComponentDrop(owner,proposed,retainedDrag,nativeDrag);
         }
 
         private void CancelComponentDrag()
@@ -117,10 +141,12 @@ namespace Enf.OcsFFT.App.Views
             _componentDragAnchorValid=false;
             if(_componentPhysicalDrag?.State==PhysicalDragState.Active) _componentPhysicalDrag.Cancel();
             _componentPhysicalDrag=null;
+            if(_componentNativeDrag?.State==NativeDragState.Active) _componentNativeDrag.Cancel();
+            _componentNativeDrag=null;
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
         }
 
-        private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null)
+        private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null,NativeDragSession nativeDrag=null)
         {
             if(_graph.Component(owner)==null||
                 (retainedDrag!=null&&!_physicalParts.TryGet(owner,out _)))
@@ -166,6 +192,27 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Moved measurement marker; no physical insertion was claimed.";
                 return;
             }
+            // Off-board movement is an explicit unseating operation, not a
+            // failed insertion that sends the part back to its old position.
+            try
+            {
+                var freeSource=SnapshotBenchDocument();
+                if(!NativeBenchMotion.IsOverBoard(freeSource,proposed))
+                {
+                    if(nativeDrag!=null&&!nativeDrag.Matches(freeSource))
+                        throw new ArgumentException("Workspace changed during drag; restart the gesture.");
+                    var freeCandidate=NativeBenchMotion.Prepare(freeSource,owner,proposed);
+                    AdoptPhysicalProjectAtomically(freeCandidate,freeSource);
+                    SelectionLine.Text="Moved native package to bench; actual board seats detached. Named wire nets retained; no board copper contact is claimed.";
+                    return;
+                }
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Bench movement refused; original document retained. "+error.Message;
+                return;
+            }
             BreadboardInsertionPlan plan;
             EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
                 _breadboardSeats,owner,proposed,out plan,_dcSupply,_generator,_scope,_values);
@@ -200,7 +247,9 @@ namespace Enf.OcsFFT.App.Views
             bool nativePublished=false;
             try
             {
-                var prepared=NativeProjectInsertion.Prepare(nativeDropSource,owner,proposed,allowShunt);
+                var prepared=nativeDrag==null
+                    ?NativeProjectInsertion.Prepare(nativeDropSource,owner,proposed,allowShunt)
+                    :nativeDrag.Prepare(nativeDropSource,allowShunt);
                 if(!prepared.Ready)
                 {
                     _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);

@@ -188,7 +188,7 @@ namespace Enf.OcsFFT.App.Lab
             else
             {
                 Box(group,0,0,-p.Height*.4,p.Length,p.Width,p.Height*.2,body);
-                Box(group,0,0,-p.Height*.15,p.Length*.3,p.Width*.45,p.Height*.1,ceramic);
+                group.Children.Add(EducationalIcArtworkVisual.Create(p.Length,p.Width,p.Height,1));
                 foreach(var pin in p.Pins)
                     Rod(group,Point(pin.Anchor),new Point3D(pin.Anchor.X*.3,0,0),.00005,bond);
             }

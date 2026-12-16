@@ -1,0 +1,326 @@
+{
+  "baseline": "3b18f59",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/AssemblyAnalogVisual.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/EducationalIcArtworkVisual.cs",
+      "category": "production",
+      "raw_additions": 79,
+      "raw_removals": 0,
+      "useful_additions": 55,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/InstrumentedAssemblyVisual.cs",
+      "category": "production",
+      "raw_additions": 5,
+      "raw_removals": 3,
+      "useful_additions": 5,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs",
+      "category": "production",
+      "raw_additions": 25,
+      "raw_removals": 21,
+      "useful_additions": 19,
+      "useful_removals": 20
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs",
+      "category": "production",
+      "raw_additions": 54,
+      "raw_removals": 5,
+      "useful_additions": 38,
+      "useful_removals": 5
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Passives.cs",
+      "category": "production",
+      "raw_additions": 12,
+      "raw_removals": 3,
+      "useful_additions": 8,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.PotentiometerKeys.cs",
+      "category": "production",
+      "raw_additions": 49,
+      "raw_removals": 0,
+      "useful_additions": 34,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.ProjectPhysical.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 1,
+      "useful_additions": 2,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.PublicationHistory.cs",
+      "category": "production",
+      "raw_additions": 8,
+      "raw_removals": 1,
+      "useful_additions": 4,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 6,
+      "raw_removals": 49,
+      "useful_additions": 3,
+      "useful_removals": 31
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.WorkspaceCapture.cs",
+      "category": "production",
+      "raw_additions": 38,
+      "raw_removals": 0,
+      "useful_additions": 28,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs",
+      "category": "production",
+      "raw_additions": 26,
+      "raw_removals": 58,
+      "useful_additions": 17,
+      "useful_removals": 43
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ProjectPhysicalPartWindow.cs",
+      "category": "production",
+      "raw_additions": 15,
+      "raw_removals": 2,
+      "useful_additions": 13,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/EducationalIcArtwork.cs",
+      "category": "production",
+      "raw_additions": 206,
+      "raw_removals": 0,
+      "useful_additions": 149,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/WorkbenchCameraPose.cs",
+      "category": "production",
+      "raw_additions": 94,
+      "raw_removals": 0,
+      "useful_additions": 66,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeBenchMotion.cs",
+      "category": "production",
+      "raw_additions": 61,
+      "raw_removals": 0,
+      "useful_additions": 47,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeBodyBounds.cs",
+      "category": "production",
+      "raw_additions": 7,
+      "raw_removals": 0,
+      "useful_additions": 5,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeConstructionReserve.cs",
+      "category": "production",
+      "raw_additions": 72,
+      "raw_removals": 0,
+      "useful_additions": 50,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeDragSession.cs",
+      "category": "production",
+      "raw_additions": 155,
+      "raw_removals": 0,
+      "useful_additions": 99,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPublicationJournal.cs",
+      "category": "production",
+      "raw_additions": 49,
+      "raw_removals": 0,
+      "useful_additions": 33,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectWorkspaceCapture.cs",
+      "category": "production",
+      "raw_additions": 79,
+      "raw_removals": 0,
+      "useful_additions": 45,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchNativePlacement.cs",
+      "category": "production",
+      "raw_additions": 95,
+      "raw_removals": 0,
+      "useful_additions": 61,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchPotentiometerEdit.cs",
+      "category": "production",
+      "raw_additions": 64,
+      "raw_removals": 0,
+      "useful_additions": 40,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/EducationalIcArtworkTests.cs",
+      "category": "regression",
+      "raw_additions": 264,
+      "raw_removals": 0,
+      "useful_additions": 169,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeBenchMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 228,
+      "raw_removals": 0,
+      "useful_additions": 157,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeBodyBoundsTests.cs",
+      "category": "regression",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeBodyCoverageMatrixTests.cs",
+      "category": "regression",
+      "raw_additions": 3,
+      "raw_removals": 3,
+      "useful_additions": 3,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeConstructionReserveTests.cs",
+      "category": "regression",
+      "raw_additions": 242,
+      "raw_removals": 0,
+      "useful_additions": 152,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeConstructionSafetyTests.cs",
+      "category": "regression",
+      "raw_additions": 208,
+      "raw_removals": 0,
+      "useful_additions": 134,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeDragSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 274,
+      "raw_removals": 0,
+      "useful_additions": 202,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 13,
+      "raw_removals": 0,
+      "useful_additions": 13,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchAuthoringWorkflowTests.cs",
+      "category": "regression",
+      "raw_additions": 226,
+      "raw_removals": 0,
+      "useful_additions": 179,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchCameraPoseTests.cs",
+      "category": "regression",
+      "raw_additions": 256,
+      "raw_removals": 0,
+      "useful_additions": 190,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchNativePlacementTests.cs",
+      "category": "regression",
+      "raw_additions": 213,
+      "raw_removals": 0,
+      "useful_additions": 155,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchNativeRelocationTests.cs",
+      "category": "regression",
+      "raw_additions": 203,
+      "raw_removals": 0,
+      "useful_additions": 141,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchPotentiometerDocumentTests.cs",
+      "category": "regression",
+      "raw_additions": 262,
+      "raw_removals": 0,
+      "useful_additions": 179,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchPotentiometerEditTests.cs",
+      "category": "regression",
+      "raw_additions": 95,
+      "raw_removals": 0,
+      "useful_additions": 74,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkspaceCaptureRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 201,
+      "raw_removals": 0,
+      "useful_additions": 150,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkspaceCaptureTests.cs",
+      "category": "regression",
+      "raw_additions": 368,
+      "raw_removals": 0,
+      "useful_additions": 290,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 39,
+  "useful_additions": 3011,
+  "useful_removals": 114,
+  "raw_additions": 4259,
+  "raw_removals": 148,
+  "production_additions": 822,
+  "regression_additions": 2189
+}

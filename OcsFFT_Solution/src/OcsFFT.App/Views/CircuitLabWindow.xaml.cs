@@ -699,35 +699,13 @@ namespace Enf.OcsFFT.App.Views
                 catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Move refused; original retained. "+error.Message; }
                 return;
             }
-            if (HasBreadboardInsertedPins(_lastPicked))
-            {
-                SelectionLine.Text = "This component has a terminal inserted into the breadboard. "
-                    + "Disconnect its seated terminal(s) before moving it.";
-                return;
-            }
-            Placement place;
-            if (!_placements.TryGetValue(_lastPicked, out place)) return;
-            _breadboards.Unmount(_lastPicked);
+            // Use exactly the same insertion review and document publication as
+            // a mouse drop. Directly mutating the placement map bypassed undo
+            // and left the next physical edit facing a stale journal baseline.
+            if (!_placements.TryGetValue(_lastPicked, out var place)) return;
             place.X += dx;
             place.Y += dy;
-            _placements[_lastPicked] = place;
-
-            string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
-            try
-            {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-            }
-            catch (InvalidOperationException ex)
-            {
-                LabLogException(ex);
-                StatusLine.Text = ex.Message;
-                return;
-            }
-            string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
-            SelectionLine.Text = "Moved " + _lastPicked + " to "
-                + (place.X * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + ", "
-                + (place.Y * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + " mm"
-                + ". The circuit is " + (before == after ? "UNCHANGED" : "CHANGED -- that is a bug");
+            CommitComponentDrop(_lastPicked,place);
         }
 
         /// <summary>
@@ -1032,7 +1010,12 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                _scene.FitWorkbench(_breadboards, _placements);
+                // In-place publication (including undo, redo and rollback) must
+                // not behave like opening a different workspace. Rebuild owns
+                // models, not the user's pan, orbit or zoom. Explicit Fit and
+                // ordinary project opening still establish a fresh overview.
+                if(!preserveLocalHistory)
+                    _scene.FitWorkbench(_breadboards, _placements);
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
                     + _breadboards.Count + " board(s)";
             }
@@ -1342,41 +1325,26 @@ namespace Enf.OcsFFT.App.Views
             string reference = _editor.NextReference(template.ReferencePrefix);
             var id = new ComponentInstanceId(reference.ToLowerInvariant());
 
-            EditResult placed = _editor.Place(id, template.Definition, reference, template.Pins);
-            if (!placed.Ok)
+            try
             {
-                ResultBox.Text = "The part could not be placed.\n\n" + placed;
+                RequirePhysicalPublicationIdle();
+                var original=SnapshotBenchDocument();
+                var staged=WorkbenchNativePlacement.Prepare(original,template,configured,
+                    _activeBoardId,id,reference);
+                if(!staged.Ready)
+                {
+                    ResultBox.Text="Part not placed: "+staged.Result;
+                    return;
+                }
+                AdoptPhysicalProjectAtomically(staged.Candidate(),original);
+                if(staged.BodyCoverage==NativeBodyCoverage.Unresolved)
+                    ResultBox.Text="Part inserted using its existing footprint/actual-hole checks. Complete mixed-body reserve is unresolved: "+staged.BodyNotice;
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                ResultBox.Text="Part addition refused; previous document retained. "+error.Message;
                 return;
             }
-
-            _values.Set(id,configured);
-            BreadboardInsertionPlan freePlan;
-            if(!BreadboardInsertion.FindFreePlacement(_graph,_placements,_breadboards,_breadboardSeats,id,_activeBoardId,
-                out freePlan,_dcSupply,_generator,_scope,_values))
-            {
-                var assessment=BreadboardInsertionFailure(id);
-                _editor.Remove(id); _values.Remove(id);
-                ResultBox.Text=assessment;
-                MessageBox.Show(this,assessment,"Part insertion refused",MessageBoxButton.OK,MessageBoxImage.Information);
-                return;
-            }
-            Placement newPlacement=freePlan.Placement;
-
-            // A free spot: scan the board's existing placements for a gap so
-            // two parts never land on top of each other, where the second
-            // cannot be clicked.
-            _placements[id] = newPlacement;
-            BreadboardInsertionPlan insertion;
-            EditResult inserted = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply,_generator,_scope,_values);
-            if (!inserted.Ok)
-            {
-                _editor.Remove(id); _values.Remove(id); _placements.Remove(id);
-                ResultBox.Text="Part not placed: "+inserted;
-                return;
-            }
-
-            if(!TryPublishPlacedComponent(id,template)) return;
 
             ResolveMeasurementNets();
             RefreshNetChoices();

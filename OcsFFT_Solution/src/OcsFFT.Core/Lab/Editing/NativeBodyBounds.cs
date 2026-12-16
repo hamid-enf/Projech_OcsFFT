@@ -51,6 +51,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 Reason="Missing configured native value; package-bound custom construction cannot be reviewed.";
                 return;
             }
+            if(NativeConstructionReserve.TryCreate(component,value,f,pose,out var constructionBodies,out var constructionReason))
+            {
+                Bodies=constructionBodies;
+                Coverage=NativeBodyCoverage.DeclaredFootprint;
+                Reason=constructionReason;
+                return;
+            }
             var passive=value.Passive;
             if(value.Magnetic!=null||value.Potentiometer!=null||passive?.Tuning!=null||
                 passive?.Winding!=null||passive?.Construction!=null||passive?.FilmRoll!=null||

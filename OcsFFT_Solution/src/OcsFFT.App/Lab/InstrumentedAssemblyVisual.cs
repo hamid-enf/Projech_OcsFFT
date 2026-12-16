@@ -90,6 +90,9 @@ namespace Enf.OcsFFT.App.Lab
                 PotentiometerVisual.Add(assembly,Ellipsoid(l*.5,w*.5,h*.5),shell);
             else if(experiment.Photodiode!=null)
                 PotentiometerVisual.Add(assembly,ApertureBody(l,w,h,package.WindowDiameter*.5),shell);
+            else if(experiment.Amplifier!=null&&!cutaway)
+                assembly.Children.Add(MoldedIcPackageVisual.Create(l,w,h,
+                    experiment.Family==InstrumentedFamily.InstrumentationAmplifier?"INSTRUMENT AMP":"VOLTAGE AMP"));
             else Box(assembly,0,0,0,l,w,h,shell);
             if(experiment.Family!=InstrumentedFamily.NtcThermistor) Box(assembly,0,0,-h*.43,l*.85,w*.85,h*.1,ceramic);
             if(experiment.Temperature!=null)
@@ -162,9 +165,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 if(experiment.Amplifier!=null)
                 {
-                    int blocks=experiment.Family==InstrumentedFamily.InstrumentationAmplifier?3:2;
-                    for(int block=0;block<blocks;block++)
-                        Box(assembly,(block-(blocks-1)*.5)*l*.13,0,h*.12,l*.09,w*.28,h*.03,gold);
+                    int channels=experiment.Family==InstrumentedFamily.InstrumentationAmplifier?3:1;
+                    if(cutaway) assembly.Children.Add(EducationalIcArtworkVisual.Create(l,w,h,channels));
                 }
             }
             var first=package.Pins[0];

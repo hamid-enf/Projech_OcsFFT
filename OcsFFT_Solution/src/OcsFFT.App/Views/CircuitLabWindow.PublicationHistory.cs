@@ -19,11 +19,18 @@ namespace Enf.OcsFFT.App.Views
                 selectedPin=default(PinId);
             var selection=new WorkbenchSelectionBookmark(_lastPicked,selectedPin,_activeBoardId);
             var starter=_starterOrigin;
+            var camera=_scene.CaptureCameraPose();
             string previousSelectionText=SelectionLine.Text;
             return project=>
             {
                 try { AdoptProject(project,true,true); }
-                finally { _starterOrigin=starter; }
+                finally
+                {
+                    _starterOrigin=starter;
+                    // Also restore when rendering throws and publication rolls
+                    // back. Camera is local UI state, not document content.
+                    _scene.RestoreCameraPose(camera);
+                }
                 var resolved=selection.Resolve(project);
                 _lastPicked=resolved.Component;
                 _lastPin=resolved.Pin;
