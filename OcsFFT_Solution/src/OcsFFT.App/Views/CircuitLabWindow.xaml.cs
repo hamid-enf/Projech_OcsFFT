@@ -135,6 +135,12 @@ namespace Enf.OcsFFT.App.Views
             InitializeLabDiagnostics();
 
             _scene = new LabScene3D(LabViewport);
+            _scene.SceneWarningsUpdated += warnings =>
+            {
+                StatusLine.Text = "Scene warning: " + warnings.Count
+                    + " component/visual item(s) were omitted; circuit data was not changed.";
+                ResultBox.Text = string.Join(Environment.NewLine, warnings);
+            };
             InitializeCableGeometryPreview();
             _scene.CableRoutesUpdated += count =>
             {
