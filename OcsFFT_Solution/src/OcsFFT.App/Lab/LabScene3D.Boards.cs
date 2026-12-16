@@ -11,8 +11,13 @@ namespace Enf.OcsFFT.App.Lab
     public sealed partial class LabScene3D
     {
         public BoardId SelectedBoard { get; set; }
+        private const int BoardModelCacheCapacity = 32;
         private readonly Dictionary<BreadboardDefinition, Model3DGroup> _boardModels =
             new Dictionary<BreadboardDefinition, Model3DGroup>();
+        private readonly LinkedList<BreadboardDefinition> _boardModelLru =
+            new LinkedList<BreadboardDefinition>();
+        private readonly Dictionary<BreadboardDefinition, LinkedListNode<BreadboardDefinition>> _boardModelLruNodes =
+            new Dictionary<BreadboardDefinition, LinkedListNode<BreadboardDefinition>>();
 
         private void AddBreadboardInstances(BreadboardWorkspace workspace)
         {
@@ -21,13 +26,35 @@ namespace Enf.OcsFFT.App.Lab
             foreach (BreadboardInstance board in workspace.Boards)
             {
                 Model3DGroup prototype;
-                if (!_boardModels.TryGetValue(board.Definition, out prototype))
+                if (_boardModels.TryGetValue(board.Definition, out prototype))
+                {
+                    // True LRU: repeatedly used definitions stay resident;
+                    // a new definition evicts only one oldest prototype rather
+                    // than flushing every cached 830-contact board mesh.
+                    if (_boardModelLruNodes.TryGetValue(board.Definition, out var node))
+                    {
+                        _boardModelLru.Remove(node);
+                        _boardModelLru.AddLast(node);
+                    }
+                }
+                else
                 {
                     // Geometry is cached, instance identities must NOT be shared:
                     // WPF hit testing returns ModelHit rather than the wrapper.
                     prototype = CreateBoardModel(board.Definition);
-                    if (_boardModels.Count >= 32) _boardModels.Clear();
-                    _boardModels[board.Definition] = prototype;
+                    if (_boardModels.Count >= BoardModelCacheCapacity)
+                    {
+                        var oldest = _boardModelLru.First;
+                        if (oldest != null)
+                        {
+                            _boardModels.Remove(oldest.Value);
+                            _boardModelLruNodes.Remove(oldest.Value);
+                            _boardModelLru.RemoveFirst();
+                        }
+                    }
+                    _boardModels.Add(board.Definition, prototype);
+                    var added = _boardModelLru.AddLast(board.Definition);
+                    _boardModelLruNodes.Add(board.Definition, added);
                 }
                 var instance = new Model3DGroup();
                 foreach (Model3D child in prototype.Children)
