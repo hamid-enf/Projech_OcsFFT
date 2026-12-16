@@ -8,6 +8,10 @@ namespace Enf.OcsFFT.Core.Lab.Parts
 {
     public sealed partial class DiscreteSourceDefinition
     {
+        private readonly object _templateCacheGate = new object();
+        private PartTemplate _originalTemplate;
+        private PartTemplate _modifiedTemplate;
+
         public PartValue CreateValue()
         {
             var template=PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
@@ -57,10 +61,28 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         }
         public PartTemplate ResolveTemplate(PartValue value)
         {
-            var basis=PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
-            return new PartTemplate(basis.Definition,Manufacturer+" · "+PartNumber+" [source asserted]",basis.Symbol,basis.Unit,basis.Default,
-                false,basis.Kind,basis.ReferencePrefix,basis.Pins,basis.Category,Footprint,basis.IsDiode,basis.DiodeEmission,basis.DiodeSeriesResistance,
-                Technology+(HasOriginalElectricalValues(value)?" [declared coefficients]":" [MODIFIED electrical values]"));
+            bool original = HasOriginalElectricalValues(value);
+            PartTemplate cached = original ? _originalTemplate : _modifiedTemplate;
+            if (cached != null) return cached;
+
+            lock (_templateCacheGate)
+            {
+                cached = original ? _originalTemplate : _modifiedTemplate;
+                if (cached != null) return cached;
+
+                var basis = PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
+                var created = new PartTemplate(basis.Definition,
+                    Manufacturer + " · " + PartNumber + " [source asserted]",
+                    basis.Symbol, basis.Unit, basis.Default, false, basis.Kind,
+                    basis.ReferencePrefix, basis.Pins, basis.Category, Footprint,
+                    basis.IsDiode, basis.DiodeEmission, basis.DiodeSeriesResistance,
+                    Technology + (original
+                        ? " [declared coefficients]"
+                        : " [MODIFIED electrical values]"));
+                if (original) _originalTemplate = created;
+                else _modifiedTemplate = created;
+                return created;
+            }
         }
         public string Describe(PartValue value=null)
         {
