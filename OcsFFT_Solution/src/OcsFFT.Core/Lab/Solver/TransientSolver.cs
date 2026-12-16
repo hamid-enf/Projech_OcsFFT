@@ -188,9 +188,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 LabElement e = work[i];
                 if (e != null && e.Owner.Equals(source.Owner))
+                {
+                    ParameterSpec replacement = e.Source.WithExactValue(value, e.Source.Provenance);
+                    if (replacement.Validity != null && !replacement.Validity.Contains(value))
+                        throw new InvalidOperationException("Transient source '" + e.Owner + "' is "
+                            + replacement.Validity.DescribeViolation(value));
                     work[i] = new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
-                        e.Primary, ParameterSpec.Exact(e.Source.Name, e.Source.Unit, value,
-                            e.Source.Provenance), e.SeriesResistance);
+                        e.Primary, replacement, e.SeriesResistance);
+                }
             }
         }
 
