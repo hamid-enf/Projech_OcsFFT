@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core
             var b=WorkbenchCommandFixture.Hole(source,21,0);
             var remote=new BreadboardContactLocation(second.Id,b.StripId,b.Position,b.Kind);
             source.Breadboards.AddJumper(BreadboardJumper.Estimated("internal.wire",a,b,JumperRole.Signal,"#112233"));
-            source.Breadboards.AddJumper(BreadboardJumper.Estimated("crossing.wire",b,remote,JumperRole.Signal,"#445566"));
+            source.Breadboards.AddJumper(BreadboardJumper.Estimated("crossing.wire",WorkbenchCommandFixture.Hole(source,22,0),remote,JumperRole.Signal,"#445566"));
             var main=BoardAssemblyInventory.Inspect(source,Main);
             Check(main.InternalJumpers.SequenceEqual(new[] {"internal.wire"}),"same-board jumper classified internal");
             Check(main.CrossingJumpers.SequenceEqual(new[] {"crossing.wire"}),"different-board jumper classified crossing");

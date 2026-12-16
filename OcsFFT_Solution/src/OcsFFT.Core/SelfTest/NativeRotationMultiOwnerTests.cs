@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.Core
         }
         private static LabProject WithOtherSelected()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             return MixedBodyFixture.AddNative(source, Other, new Placement(.35, .2, .04, -.2),
                 PartLibrary.Find(new ComponentDefinitionId("resistor.carbon-film")));
         }

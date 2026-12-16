@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void NumericalNoTravel()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var pose = Pose(source);
             pose.X += NativePoseGeometry.PositionTolerance / 2;
             var draft = NativeDropDraft.Prepare(source, Owner, pose);
@@ -149,7 +149,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MalformedNewerReadback()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Bench(source));
             source.Placements.Remove(Owner);
             Check(!draft.Matches(source), "invalid newer document is not silently repaired by old complete drop baseline");

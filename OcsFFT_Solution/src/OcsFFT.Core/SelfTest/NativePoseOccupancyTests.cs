@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         private static void Block(Action<LabProject, BreadboardContactLocation> occupy,
             NativePoseProblem problem, string label)
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var next = Next(source);
             var hole = Target(source, next);
             occupy(source, hole);
@@ -73,7 +73,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OtherComponent()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var next = Next(source);
             var hole = Target(source, next);
             source = MixedBodyFixture.AddNative(source, Other, new Placement(.3, .2, .04, 0),
@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OwnContact()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = Review(source);
             Check(!review.Has(NativePoseProblem.OccupiedByComponent), "own complete existing contacts are ignored as obstacles");
             Check(review.Terminals.All(t => !t.Occupied), "own contacts remain explicitly free for same rigid owner");
@@ -97,7 +97,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MultipleCauses()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var next = Next(source);
             source.Scope.Channel(1).Attach(true, Target(source, next));
             source.Generator.Channel(1).Attach(true, Target(source, next, 1));
@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void RemovedInstrument()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var next = Next(source);
             source.Scope.Channel(1).Attach(true, Target(source, next));
             var blocked = Review(source, next);
@@ -122,7 +122,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void UnrelatedInstrument()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             source.Scope.Channel(2).Attach(true, Hole(source, 48, 4));
             var next = Next(source);
             var review = Review(source, next);

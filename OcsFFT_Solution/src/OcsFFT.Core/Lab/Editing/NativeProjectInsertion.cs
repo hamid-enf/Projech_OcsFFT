@@ -112,7 +112,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             // Failure here leaves the input source and all actual seats untouched.
             _candidate=ProjectPhysicalEdits.Copy(next);
             Changes=ProjectDocumentChangeInventory.Inspect(_original,_candidate);
-            Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats","state","scope","dcSupply"});
+            Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats","state","modelVersions","scope","dcSupply"});
         }
         public static NativeProjectInsertion Prepare(LabProject source,ComponentInstanceId owner,
             Placement proposed,bool allowShunt=false,NativeInsertionBodyPolicy bodyPolicy=NativeInsertionBodyPolicy.KnownBodies)

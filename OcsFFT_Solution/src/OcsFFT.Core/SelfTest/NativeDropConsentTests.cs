@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void CancelOrdinary()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Bench(source));
             var cancellation = draft.Authorize(source, NativeDropDecision.KeepOriginal);
             Check(!cancellation.ChangesDocument, "cancelled bench detachment does not remove contacts");

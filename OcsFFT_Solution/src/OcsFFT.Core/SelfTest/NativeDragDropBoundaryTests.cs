@@ -118,9 +118,10 @@ namespace Enf.OcsFFT.Core
         private static void FailedConsentCloses()
         {
             var source = Free("capacitor.ceramic.x7r");
-            var session = new NativeDragSession(source, Owner);
             var target = Shunt(source);
             var pose = Pose(source);
+            source.Placements.Set(Owner,new Placement(pose.X,pose.Y,target.Z,target.RotationRadians));
+            var session = new NativeDragSession(source, Owner);
             session.ProposeOffset(target.X - pose.X, target.Y - pose.Y);
             var review = session.ReviewDrop(source);
             Reject(() => session.CompleteDrop(review, source, NativeDropDecision.AcceptOrdinaryDrop), "ordinary acceptance of intentional short gesture");
@@ -129,7 +130,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MalformedReadback()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var session = new NativeDragSession(source, Owner);
             source.Placements.Remove(Owner);
             Check(!session.Matches(source), "malformed newer document is not frozen valid drag baseline");

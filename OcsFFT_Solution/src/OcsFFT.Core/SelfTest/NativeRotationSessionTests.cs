@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void ContactIsolation()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var session = new NativeRotationSession(source, Owner);
             var preview = session.PreviewSeats();
             Check(!preview.ContainsOwner(Owner), "rotating preview has no certified selected-owner copper contacts");
@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void BoardReview()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var session = new NativeRotationSession(source, Owner);
             var review = session.Review();
             Check(review.ReadyForPreparation, "unchanged seated preview reviews as exact original pose");

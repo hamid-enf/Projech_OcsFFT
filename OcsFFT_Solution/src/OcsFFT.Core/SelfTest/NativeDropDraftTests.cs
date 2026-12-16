@@ -51,7 +51,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void SeatedMove()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var next = Next(source);
             var draft = NativeDropDraft.Prepare(source, Owner, next);
             Is(draft, NativeDropOutcome.SeatOnBoard, "fully seated exact column drop");
@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DetachToBench()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Bench(source));
             Is(draft, NativeDropOutcome.FreeBench, "seated package bench detachment");
             Check(draft.OriginalContactCount == 2 && draft.Contacts.Count == 0, "bench review exposes removal of original contacts without inventing target holes");
@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void SeatedNoOp()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Pose(source));
             Is(draft, NativeDropOutcome.NoChange, "no-travel seated release");
             Check(draft.OriginalContactCount == 2 && draft.TerminalContacts.Count == 2, "no-op preserves original complete named contact evidence");
@@ -99,7 +99,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DetachedOriginal()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Next(source));
             var original = draft.Original();
             original.BreadboardSeats.RemoveComponent(Owner);

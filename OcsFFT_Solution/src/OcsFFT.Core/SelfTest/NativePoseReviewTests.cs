@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            FixtureKindsRemainDistinct();
             CurrentPose();
             NextPose();
             WrongHeight();
@@ -27,9 +28,18 @@ namespace Enf.OcsFFT.Core
             NullSource();
             NonfinitePose();
         }
+        private static void FixtureKindsRemainDistinct()
+        {
+            var native=NativeReviewFixture.Seated();
+            Check(!native.PhysicalParts.TryGet(Owner,out _),"native default fixture must not resolve the parameterless retained fixture overload");
+            Check(PartLibrary.Resolve(native.Graph.Component(Owner),native.Values)?.Footprint!=null,"native default fixture owns a library footprint");
+            Check(native.BreadboardSeats.Count==2,"native default resistor fixture has exactly two actual leads");
+            var retained=CarrierBoundaryFixture.Seated();
+            Check(retained.PhysicalParts.TryGet(Owner,out _),"explicit retained fixture remains available and is not converted to native");
+        }
         private static void CurrentPose()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = Review(source);
             Check(review.Owner == Owner && review.Board == Board(source).Id, "review identifies exact owner and board");
             Check(review.PlannerReviewed && review.PlannerReady, "existing pose is reviewed by original insertion preparation");
@@ -40,7 +50,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void NextPose()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Next(source);
             var review = Review(source, pose);
             Check(review.ReadyForPreparation, "known one-column compatible destination passes explanatory review");
@@ -51,7 +61,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void WrongHeight()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.Z += .003;
             var review = Review(source, pose);
@@ -62,7 +72,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OffHole()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X += .0002;
             var review = Review(source, pose);
@@ -72,7 +82,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void HalfPitch()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X += Board(source).Definition.PitchM / 2;
             var review = Review(source, pose);
@@ -81,7 +91,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void WrongHeading()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.RotationRadians += .03;
             var review = Review(source, pose);
@@ -90,7 +100,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MissingSelection()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = NativePoseReview.Inspect(source, Other, Board(source).Id, Pose(source));
             Has(review, NativePoseProblem.MissingOwner, "review refuses missing selected owner");
             Check(!review.PlannerReviewed && review.Terminals.Count == 0, "missing owner does not fall through to another native body");
@@ -98,7 +108,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MissingBoard()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = NativePoseReview.Inspect(source, Owner, new BoardId("absent.board"), Pose(source));
             Has(review, NativePoseProblem.MissingBoard, "review keeps explicit missing board identity");
             Check(!review.PlannerReviewed, "missing board never substitutes overlapping main board");
@@ -121,13 +131,13 @@ namespace Enf.OcsFFT.Core
         }
         private static void SourceIsolation()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             Stable(source, () => Review(source, Next(source)), "inspection cannot edit document contacts or configured values");
             Stable(source, () => Review(source, new Placement(.4, .4, .03, 0)), "failed distant review cannot edit source");
         }
         private static void FrozenEvidence()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = Review(source);
             string text = review.Describe();
             source.BreadboardSeats.RemoveComponent(Owner);
@@ -143,7 +153,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void NonfinitePose()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X = double.PositiveInfinity;
             Reject(() => Review(source, pose), "nonfinite review x");

@@ -46,7 +46,7 @@ namespace Enf.OcsFFT.Core
             var report = PlacementSearchFixture.Search(source, p =>
             {
                 Board(source).WorldToLocal(p.X, p.Y, p.Z, out var x, out var y, out _);
-                return Math.Abs(x) < .015 && Math.Abs(y) < .02 ? null : "choose interior fixture aperture";
+                return Math.Abs(x) < .015 && Math.Abs(y) > .009 && Math.Abs(y) < .013 ? null : "choose interior fixture aperture";
             });
             Check(report.Found, "keyboard regression owns an interior actual native destination: " + definition);
             var insertion = NativeProjectInsertion.Prepare(source, Owner, report.Plan().Placement);

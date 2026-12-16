@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DetachUndoRedo()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var workspace = new Workspace(source);
             var journal = new ProjectPublicationJournal(source);
             var draft = NativeDropDraft.Prepare(source, Owner, Bench(source));

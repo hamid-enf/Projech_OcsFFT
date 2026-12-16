@@ -141,7 +141,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void RefusedCommit()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var session = new NativeRotationSession(source, Owner);
             session.Propose(.17);
             string saved = source.ToJson();

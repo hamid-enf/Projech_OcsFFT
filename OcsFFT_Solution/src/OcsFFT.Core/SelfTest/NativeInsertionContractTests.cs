@@ -17,6 +17,8 @@ namespace Enf.OcsFFT.Core
             ProbePreserved();
             LayoutPreserved();
             SavedStateInvalidated();
+            UnconnectedTerminalsGetIndependentNodes();
+            ExistingLogicalNodesArePreserved();
             RefusedInsertionKeepsSavedState();
             CandidateCannotRestoreSavedState();
             OtherOwnerPreserved();
@@ -73,6 +75,38 @@ namespace Enf.OcsFFT.Core
             SameField(source,candidate,"dcSupply");
             SameField(source,candidate,"generator");
         }
+        private static void UnconnectedTerminalsGetIndependentNodes()
+        {
+            var source=NativeSource();
+            var candidate=NativePrepared(source).Candidate();
+            var nodes=new System.Collections.Generic.HashSet<NetId>();
+            foreach(var terminal in source.Graph.Component(Owner).Pins)
+            {
+                var pin=PinId.Of(Owner,terminal.Name);
+                Check(source.Graph.NetOf(pin).IsEmpty,"unconnected insertion fixture starts without logical nodes");
+                var node=candidate.Graph.NetOf(pin);
+                Check(!node.IsEmpty&&candidate.Graph.Net(node)!=null,"first insertion creates a saved terminal node");
+                Check(nodes.Add(node),"first insertion never merges distinct pins into an ideal shared net");
+                Check(candidate.BreadboardSeats.TryGet(pin,out _),"new terminal node has its explicit actual contact");
+            }
+        }
+        private static void ExistingLogicalNodesArePreserved()
+        {
+            var source=NativeSource();
+            foreach(var terminal in source.Graph.Component(Owner).Pins)
+            {
+                var pin=PinId.Of(Owner,terminal.Name);
+                var net=new NetId("insertion.regression."+pin.Value);
+                source.Graph.AddNet(net,false);
+                source.Graph.Connect(pin,net);
+            }
+            var candidate=NativePrepared(source).Candidate();
+            foreach(var terminal in source.Graph.Component(Owner).Pins)
+            {
+                var pin=PinId.Of(Owner,terminal.Name);
+                Check(source.Graph.NetOf(pin)==candidate.Graph.NetOf(pin),"insertion preserves explicit pre-existing logical node identity");
+            }
+        }
         private static void SavedStateInvalidated()
         {
             var source=NativeSource();
@@ -86,7 +120,9 @@ namespace Enf.OcsFFT.Core
             var publication=NativePrepared(source).Publication();
             Check(publication.MatchesBefore(source),"saved-state invalidation retains the exact Undo precondition");
             Check(publication.MatchesAfter(candidate),"saved-state invalidation is included in publication evidence");
-            SameField(source,candidate,"modelVersions");
+            using(var document=JsonDocument.Parse(candidate.ToJson()))
+                Check(!document.RootElement.GetProperty("modelVersions").EnumerateObject().Any(),
+                    "discarding obsolete saved state also discards its model compatibility tags");
             var second=NativePrepared(source).Candidate();
             Check(second.State==null,"each independent candidate invalidates stale saved state");
             Check(source.State.ModelVersions["resistor.metal-film"]==1,

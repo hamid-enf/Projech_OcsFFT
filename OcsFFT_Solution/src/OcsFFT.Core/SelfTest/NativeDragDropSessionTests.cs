@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void FreeCompletion()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var session = At(source, Bench(source));
             var draft = session.ReviewDrop(source);
             var plan = session.CompleteDrop(draft, source, NativeDropDecision.AcceptOrdinaryDrop);
@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void SeatedCompletion()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var session = At(source, Next(source));
             var review = session.ReviewDrop(source);
             var plan = session.CompleteDrop(review, source, NativeDropDecision.AcceptOrdinaryDrop);
@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void NoTravelCompletion()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var session = new NativeDragSession(source, Owner);
             var review = session.ReviewDrop(source);
             Is(review, NativeDropOutcome.NoChange, "no-travel native gesture");
@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void UnchangedSource()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var session = At(source, Bench(source));
             var review = session.ReviewDrop(source);
             Unchanged(source, () => session.CompleteDrop(review, source, NativeDropDecision.AcceptOrdinaryDrop), "gesture completion prepares only; external verified publication still required");

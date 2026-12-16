@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
         }
         private static LabProject Transform(double x, double y, double z, double radians)
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var board = Board(source);
             var pose = Pose(source);
             board.WorldToLocal(pose.X, pose.Y, pose.Z, out var lx, out var ly, out var lz);
@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MissingBoardFrame()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var originalBoard = Board(source).Id;
             source.BreadboardSeats.RemoveComponent(Owner);
             source.Breadboards.Unmount(Owner);

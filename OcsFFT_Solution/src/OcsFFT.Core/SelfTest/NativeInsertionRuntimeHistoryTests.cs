@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core
                     Check(section.BeforeDigest!=section.AfterDigest,"state invalidation evidence records changed canonical digest");
                 }
             Check(found,"state invalidation appears in accepted insertion inventory");
-            prepared.Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats","state","scope","dcSupply"});
+            prepared.Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats","state","modelVersions","scope","dcSupply"});
             Check(!prepared.Changes.HasUnknownSectionChange,"saved-state invalidation needs no unknown-section escape hatch");
         }
         private static void UndoRestoresOriginalSnapshot()

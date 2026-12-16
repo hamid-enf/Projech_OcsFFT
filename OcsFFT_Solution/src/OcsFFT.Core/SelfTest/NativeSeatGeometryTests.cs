@@ -123,7 +123,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void HeightIdentity()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             Check(NativeSeatGeometry.IsAtInsertionHeight(Board(source), Footprint(source), 2, pose), "saved native seat has supported body altitude");
             pose.Z += .0001;

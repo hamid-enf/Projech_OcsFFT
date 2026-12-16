@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             foreach(var id in next.Placements.Ids)
                 if(next.Placements.TryGet(id,out var pose)) placements.Add(id,pose);
             var result=BreadboardAssembly.Move(next.Graph,placements,next.Breadboards,
-                next.BreadboardSeats,next.WireRoutes,boardId,requested,next.Values);
+                next.BreadboardSeats,next.WireRoutes,boardId,requested,next.Values,next.PhysicalParts);
             if(!result.Ok) throw new ArgumentException(result.Detail+" "+result.Remedy);
             foreach(var pair in placements) next.Placements.Set(pair.Key,pair.Value);
             foreach(var owner in MovingOwners)

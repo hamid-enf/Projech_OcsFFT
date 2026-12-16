@@ -9,7 +9,21 @@ namespace Enf.OcsFFT.Core
 {
     internal static class DropFixture
     {
-        internal static LabProject Free(string definition = "resistor.metal-film") => Native(definition);
+        internal static LabProject Free(string definition = "resistor.metal-film")
+        {
+            var source=Native(definition);
+            // These movement tests exercise preservation of existing logical
+            // wiring. First insertion of an unconnected terminal is covered by
+            // NativeInsertionContractTests and legitimately creates a node.
+            foreach(var pin in source.Graph.Component(Owner).Pins)
+            {
+                var id=PinId.Of(Owner,pin.Name);
+                var net=new NetId("drop.fixture."+id.Value);
+                source.Graph.AddNet(net,false);
+                source.Graph.Connect(id,net);
+            }
+            return source;
+        }
         internal static LabProject Seated(string definition = "resistor.metal-film") => NativeReviewFixture.Seated(definition);
         internal static Placement Pose(LabProject source, ComponentInstanceId? owner = null)
         {

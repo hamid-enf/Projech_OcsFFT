@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OriginalApertures()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var draft = NativeDropDraft.Prepare(source, Owner, Next(source));
             foreach(var contact in draft.TerminalContacts)
             {
@@ -113,7 +113,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void PartialOriginalRefused()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var first = source.BreadboardSeats.Seats.First(s => s.Pin.Owner == Owner);
             source.BreadboardSeats.RemoveComponent(Owner);
             source.BreadboardSeats.Seat(first.Pin, first.Location);
@@ -122,7 +122,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void ForeignOriginalPin()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             var old = Contact(source, Owner);
             source.BreadboardSeats.RemoveComponent(Owner);
             source.BreadboardSeats.Seat(PinId.Of(Owner, "invented"), old);
@@ -130,7 +130,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DuplicateApertureRefused()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             source.BreadboardSeats.Seat(Pin(source, 1), Contact(source, Owner));
             Reject(() => NativeDropDraft.Prepare(source, Owner, Pose(source)), "invalid duplicate actual aperture is refused before no-op consent");
         }

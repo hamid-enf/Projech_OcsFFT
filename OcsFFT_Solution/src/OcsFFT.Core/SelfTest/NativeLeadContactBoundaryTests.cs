@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core
         }
         private static LabProject LegacySource()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             source.BreadboardSeats.RemoveComponent(Owner);
             source.Breadboards.Unmount(Owner);
             return source;
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void InvalidSavedOverridesLegacy()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X += .0001;
             var lead = Lead(source, pose, legacy: true, net: new NetId("bb.legacy.visual"));
@@ -84,7 +84,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DifferentBoardIdentity()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var old = Contact(source);
             var other = new BreadboardInstance(new BoardId("lead.other"), "Other lead board", Board(source).Definition,
                 Board(source).Placement, BreadboardElectricalProfile.CreateGenericEstimate());
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void MissingBoard()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var old = Contact(source);
             var map = new BreadboardSeatMap();
             map.Seat(Pin(source), new BreadboardContactLocation(new BoardId("missing.lead.board"), old.StripId, old.Position, old.Kind));
@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void RaisedBoard()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             var board = Board(source);
             var old = board.Placement;
@@ -142,7 +142,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void SeatedPathLength()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var lead = Lead(source);
             double length = 0;
             for(int i = 1; i < lead.Path.Count; i++)
@@ -157,7 +157,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void CorruptSeatPosition()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var hole = Contact(source);
             var seats = new BreadboardSeatMap();
             seats.Seat(Pin(source), new BreadboardContactLocation(hole.BoardId, hole.StripId, 999, hole.Kind));

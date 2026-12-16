@@ -42,9 +42,10 @@ namespace Enf.OcsFFT.Core
         }
         private static void LegacyWiring()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var net = new NetId("bb.review.legacy");
             source.Graph.AddNet(net, false);
+            source.Graph.Disconnect(Pin(source));
             source.Graph.Connect(Pin(source), net);
             var review = Review(source);
             Has(review, NativePoseProblem.LegacyIdealNet, "legacy logical topology receives explicit migration diagnostic");
@@ -63,7 +64,7 @@ namespace Enf.OcsFFT.Core
         }
         private static LabProject Crowded()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var hole = Contact(source);
             for(int index = 0; index < NativePoseReview.MaximumFindings + 10; index++)
                 source.BreadboardSeats.Seat(PinId.Of(new ComponentInstanceId("diagnostic.obstacle." + index), "1"), hole);
@@ -82,7 +83,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OmittedFindingNotice()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X += .0002;
             pose.Z += .003;
@@ -95,7 +96,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void DeterministicText()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var pose = Pose(source);
             pose.X += .0002;
             var first = Review(source, pose);
@@ -106,7 +107,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void CultureIndependentNumbers()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = Review(source);
             var original = CultureInfo.CurrentCulture;
             try
@@ -121,7 +122,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void ReportLimitArguments()
         {
-            var review = Review(Seated());
+            var review = Review(NativeReviewFixture.Seated());
             Reject(() => review.Describe(0), "empty textual finding budget");
             Reject(() => review.Describe(-1), "negative textual finding budget");
             Reject(() => review.Describe(NativePoseReview.MaximumFindings + 1), "unbounded textual finding budget");
@@ -129,13 +130,13 @@ namespace Enf.OcsFFT.Core
         }
         private static void UnknownProblem()
         {
-            var review = Review(Seated());
+            var review = Review(NativeReviewFixture.Seated());
             Check(!review.Has((NativePoseProblem)999), "unknown query kind does not fabricate a finding");
             Check(review.ReadyForPreparation, "read-only finding query cannot alter review readiness");
         }
         private static void NoAcceptanceClaim()
         {
-            var review = Review(Seated());
+            var review = Review(NativeReviewFixture.Seated());
             string text = review.Describe();
             Check(text.Contains("Explanation only"), "report explicitly separates diagnostics from publication acceptance");
             Check(text.Contains("verified publication"), "report does not imply that preparation publishes the document");
@@ -143,7 +144,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void InvalidSourceEvidence()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             source.Placements.Remove(Owner);
             var review = Review(source, new Placement(0, 0, .003, 0));
             Has(review, NativePoseProblem.PlannerRefusal, "strict source copy refusal is represented as diagnostic rather than discarded");
@@ -152,7 +153,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void CopperIdentity()
         {
-            var source = Seated();
+            var source = NativeReviewFixture.Seated();
             var review = Review(source);
             foreach(var terminal in review.Terminals)
             {

@@ -80,7 +80,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 || Math.Abs(requested.Z - accepted.Z) > tolerance
                 || Math.Abs(Math.Sin(requested.RotationRadians - accepted.RotationRadians)) > tolerance
                 || Math.Cos(requested.RotationRadians - accepted.RotationRadians) < 0)
-                throw new ArgumentException("Planner proposed a different pose. Keyboard move refused instead of snapping back or shifting terminal order.");
+                throw new ArgumentException("Planner proposed a different pose. Keyboard move refused instead of snapping back or shifting terminal order. "
+                    +"Requested XYZ/angle: "+requested.X+", "+requested.Y+", "+requested.Z+" / "+requested.RotationRadians
+                    +"; accepted: "+accepted.X+", "+accepted.Y+", "+accepted.Z+" / "+accepted.RotationRadians);
         }
         public static NativeKeyboardMotion Prepare(LabProject source, ComponentInstanceId owner, double dx, double dy)
         {

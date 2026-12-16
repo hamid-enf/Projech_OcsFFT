@@ -59,8 +59,11 @@ namespace Enf.OcsFFT.Core
         private static void AttemptLimitedAddition()
         {
             var source = new LabProject();
+            var seed=Prepare(source);
+            Check(seed.Ready,"attempt-limit fixture first resolves an actual candidate");
+            source=MixedBodyFixture.AddNative(source,Other,seed.SearchReport.Plan().Placement,Template());
             var prepared = Prepare(source, new PlacementSearchOptions(1, 1));
-            Check(!prepared.Ready, "one edge candidate does not create a false accepted native addition");
+            Check(!prepared.Ready, "occupied first candidate does not create a false accepted native addition");
             Check(prepared.SearchBudgetExhausted, "attempt-limited native authoring explicitly reports exhausted budget");
             Check(prepared.Result.Detail.Contains("AttemptBudgetExhausted"), "attempt-limited refusal names stop condition rather than claiming physical no-fit");
         }

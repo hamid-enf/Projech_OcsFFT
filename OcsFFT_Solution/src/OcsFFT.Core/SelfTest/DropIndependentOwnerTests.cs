@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void OtherSeats()
         {
-            var source = Seated();
+            var source = DropFixture.Seated();
             source = MixedBodyFixture.AddNative(source, Other, new Placement(.35, .2, .03, -.2));
             var draft = NativeDropDraft.Prepare(source, Other, new Placement(.36, .2, .03, -.2));
             var next = Accept(draft, source).After();
