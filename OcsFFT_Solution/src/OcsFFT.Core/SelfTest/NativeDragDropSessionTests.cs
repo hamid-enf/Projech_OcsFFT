@@ -63,12 +63,28 @@ namespace Enf.OcsFFT.Core
             Check(plan.BeforeFingerprint == review.Authorize(source, NativeDropDecision.AcceptOrdinaryDrop).BeforeFingerprint, "gesture completion retains exact reviewed original fingerprint");
             Check(NativePoseGeometry.Same(Pose(plan.After()), review.Destination.Value), "gesture completion adopts frozen reviewed destination");
         }
+        private static NativeDragSession AtShunt(LabProject source)
+        {
+            var target = Shunt(source);
+            var old = Pose(source);
+            // A drag translates XY; it does not rotate the package or change
+            // insertion height. Align the unseated fixture before pointer-down.
+            source.Placements.Set(Owner,
+                new Placement(old.X, old.Y, target.Z, target.RotationRadians));
+            var session = At(source, target);
+            Check(NativePoseGeometry.Same(session.Proposed, target),
+                "shunt gesture reaches the complete authored pose by translation alone");
+            return session;
+        }
         private static void ConfirmedShunt()
         {
             var source = Free("capacitor.ceramic.x7r");
-            var session = At(source, Shunt(source));
+            var session = AtShunt(source);
             var review = session.ReviewDrop(source);
             Check(review.RequiresShuntConfirmation, "gesture review marks physical shared-copper destination before consent");
+            Is(review, NativeDropOutcome.IntentionalShuntReview, "confirmed gesture reviews actual copper sharing");
+            Reject(() => review.Authorize(source, NativeDropDecision.AcceptOrdinaryDrop),
+                "ordinary consent cannot authorize the shunt reviewed by the gesture");
             var plan = session.CompleteDrop(review, source, NativeDropDecision.ConfirmIntentionalShunt);
             Check(plan.ChangesDocument, "explicit gesture consent authorizes frozen deliberate short candidate");
             Check(session.State == NativeDragState.Prepared, "explicit gesture consent closes prepared state once");
@@ -77,8 +93,9 @@ namespace Enf.OcsFFT.Core
         private static void DeclinedShunt()
         {
             var source = Free("capacitor.ceramic.x7r");
-            var session = At(source, Shunt(source));
+            var session = AtShunt(source);
             var review = session.ReviewDrop(source);
+            Is(review, NativeDropOutcome.IntentionalShuntReview, "declined gesture reviews an actual shunt, not an ordinary move");
             var plan = session.CompleteDrop(review, source, NativeDropDecision.KeepOriginal);
             Check(session.State == NativeDragState.Cancelled, "declined frozen short closes gesture as cancelled, not prepared");
             Check(!plan.ChangesDocument, "declined short does not create serialized edit");
