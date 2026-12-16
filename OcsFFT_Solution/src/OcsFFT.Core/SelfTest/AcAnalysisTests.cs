@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core
             TheBandwidthBelongsToTheResistorVoltage();
             ThePhaseIsNinetyDegreesAtResonance();
             TheDcSweepOfADiodeIsNonlinearAndConverges();
+            SingularAcReportsCircuitRows();
         }
 
         private static void SingleFrequencyUsesTheRequestedFrequency()
@@ -77,9 +78,38 @@ namespace Enf.OcsFFT.Core
             {
                 AcPoint? rejected = AcAnalysis.AtFrequency(elements, graph, invalid,
                     n2, ground, out failure, out detail);
-                SelfTestHost.Check(!rejected.HasValue && !string.IsNullOrEmpty(detail),
-                    "single AC: invalid frequency is rejected with a reason", detail);
+                SelfTestHost.Check(!rejected.HasValue
+                    && failure == AssemblyFailure.OutOfValidityRange
+                    && !string.IsNullOrEmpty(detail),
+                    "single AC: invalid frequency is rejected with an explicit validity status", detail);
             }
+        }
+
+        private static void SingularAcReportsCircuitRows()
+        {
+            var graph = new CircuitGraph();
+            NetId ground = new NetId("gnd");
+            NetId input = new NetId("vin");
+            graph.AddNet(ground, true);
+            graph.AddNet(input, false);
+            var provenance = new Provenance(SourceKind.UserDefined, "singular AC fixture");
+            var elements = new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("v1"), ElementKind.VoltageSource,
+                    input, ground, null, ParameterSpec.Exact("V", "V", 1.0, provenance)),
+                new LabElement(new ComponentInstanceId("v2"), ElementKind.VoltageSource,
+                    input, ground, null, ParameterSpec.Exact("V", "V", 1.0, provenance))
+            };
+
+            AssemblyFailure failure;
+            string detail;
+            AcPoint? point = AcAnalysis.AtFrequency(elements, graph, 1000.0,
+                input, ground, out failure, out detail);
+            SelfTestHost.Check(!point.HasValue && failure == AssemblyFailure.FloatingTerminal,
+                "ac: parallel ideal sources produce a singular system, not a measured point", detail);
+            SelfTestHost.Check(detail.IndexOf("branch:v1", StringComparison.OrdinalIgnoreCase) >= 0
+                || detail.IndexOf("branch:v2", StringComparison.OrdinalIgnoreCase) >= 0,
+                "ac: singular complex factorisation identifies a circuit branch row", detail);
         }
 
         private static double F0 => 1.0 / (2.0 * Math.PI * Math.Sqrt(Inductance * Capacitance));
