@@ -80,6 +80,7 @@ namespace Enf.OcsFFT.App
             // Many retained packages have asymmetric lead/carrier envelopes;
             // aiming every preview at world origin can clip them even when the
             // mesh itself is valid.
+            var bounds=preview.Bounds;
             var viewport=new ComponentAssemblyViewport();
             double previewSpan=Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ));
             viewport.SetAssembly(preview,Math.Max(.004,previewSpan),"acceptance preview");
@@ -95,7 +96,6 @@ namespace Enf.OcsFFT.App
                 Check(shape.Material!=null,entry,"surface has an assigned material");
             }
             // All eight 45-degree poses must remain finite and preserve body height.
-            var bounds=preview.Bounds;
             for(int quarter=0;quarter<8;quarter++)
             {
                 var posed=new Model3DGroup(); posed.Children.Add(preview);
