@@ -6,6 +6,35 @@ namespace Enf.OcsFFT.Core.Lab.Editing
 {
     public static class ReferenceMarkerMotion
     {
+        /// <summary>Rotate ink about its single actual datum contact; no copper movement.</summary>
+        public static ProjectPublicationPlan Rotate(LabProject source,ComponentInstanceId owner,double degrees)
+        {
+            PackageRotation.RequireStep(degrees);
+            if(source==null) throw new ArgumentNullException(nameof(source));
+            var original=ProjectPhysicalEdits.Copy(source);
+            var component=original.Graph.Component(owner);
+            if(!ReferenceMarkerPlacement.IsMarker(component)||component.Pins.Count!=1
+                ||component.Pins[0].Name!=ReferenceMarkerPlacement.Terminal)
+                throw new ArgumentException("Datum rotation requires the actual single ref terminal marker.");
+            var pin=PinId.Of(owner,ReferenceMarkerPlacement.Terminal);
+            if(!original.BreadboardSeats.TryGet(pin,out _))
+                throw new ArgumentException("Datum rotation requires its original real contact.");
+            var seat=original.BreadboardSeats.Seats.Single(s=>s.Pin==pin);
+            string failure=ReferenceMarkerPlacement.Failure(component,original.Placements,original.Breadboards,seat);
+            if(failure!=null) throw new ArgumentException(failure);
+            if(!original.Placements.TryGet(owner,out var pose))
+                throw new ArgumentException("Datum rotation requires authoritative glyph placement.");
+            if(NativePoseGeometry.IsWholeTurn(degrees*Math.PI/180))
+                return new ProjectPublicationPlan("Rotate voltage reference glyph",original,original);
+            var next=ProjectPhysicalEdits.Copy(original);
+            next.Placements.Set(owner,new Placement(pose.X,pose.Y,pose.Z,
+                NativePoseGeometry.Normalize(pose.RotationRadians+degrees*Math.PI/180)));
+            // A glyph heading is presentation-only. Do not invalidate an
+            // accepted solver record or alter the reference-domain topology.
+            ProjectDocumentChangeInventory.Inspect(original,next).RequireOnlySections(new[]{"placements"});
+            return new ProjectPublicationPlan("Rotate voltage reference glyph",original,next);
+        }
+
         public static ProjectPublicationPlan MoveTo(LabProject source, ComponentInstanceId owner,
             BreadboardContactLocation destination)
         {
@@ -18,6 +47,14 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(!next.BreadboardSeats.TryGet(pin, out var current))
                 throw new ArgumentException("Reference marker requires its existing actual datum contact.");
             var pose = ReferenceMarkerPlacement.AtHole(next.Breadboards, destination);
+            if(!next.Placements.TryGet(owner,out var previous)
+                ||!next.Breadboards.TryGet(current.BoardId,out var originalBoard))
+                throw new ArgumentException("Datum movement requires its original glyph and owning board.");
+            // Preserve the user's heading relative to its board when moving
+            // within or between boards. AtHole supplies a default heading only
+            // for initial creation, not permission to erase a later rotation.
+            pose.RotationRadians=NativePoseGeometry.Normalize(pose.RotationRadians
+                +NativePoseGeometry.Normalize(previous.RotationRadians-originalBoard.Placement.RotationRadians));
             if(current.Equals(destination))
                 return new ProjectPublicationPlan("Move voltage reference marker", source, source);
             if(next.BreadboardSeats.Seats.Any(s => s.Pin != pin && s.Location.Equals(destination))

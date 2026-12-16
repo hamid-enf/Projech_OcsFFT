@@ -33,10 +33,7 @@ namespace Enf.OcsFFT.App.Lab
                 _activeGraph = graph
             };
             var pose = new Placement(0, 0, 0, 0);
-            renderer.AddComponentBody(component, pose);
-            for (int index = 0; index < component.Pins.Count; index++)
-                renderer.AddPin(owner, component.Pins[index].Name, pose, index, component.Pins.Count);
-            renderer.AddComponentDetails(component, pose);
+            renderer.AddPlacedComponent(component,pose);
             return renderer.Scene;
         }
     }

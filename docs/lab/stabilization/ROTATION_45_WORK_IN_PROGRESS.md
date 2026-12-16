@@ -97,3 +97,31 @@ limits; that is not evidence of a compiler error or a successful build.
    data, or reuse historical increments to claim that requirement.
 6. Do not announce completion, stable output, universal acceptance or a new
    deliverable until the user's conditions have actually been established.
+
+## Additional unaccepted audit work (2026-12-06)
+
+Actual package and instrument render paths now expose world-space mesh,
+material, terminal identity and production WPF ray-picking audit records.
+Authored eight-heading tests exercise the real package builders, instrument
+controls and sockets, terminal covariance, immutable source documents and
+reference-marker contact preservation. These tests have NOT executed here.
+The standalone Windows runner can save fitted-camera PNG evidence with a
+filterable inventory and bounded provenance records. Captured images alone do
+not establish visual approval; source/binary correspondence is explicitly not
+independently established. No evidence images were generated in this sandbox.
+
+Publication failures no longer trigger a misleading detached-rotation offer.
+An unverified rollback instead tells the operator to stop and reload a known
+project. Whole-turn retained-package rotations are normalized to the same
+no-op policy as native packages. Runtime semantics remain unverified.
+
+Portable source-wiring suite: 55 tests passed (14 audit, 12 rotation, 8 family,
+13 assets, 8 access). Tree-sitter parsed 18 changed/new C# files; this is NOT
+compilation. A targeted namespace scan found zero issues in 15 App/Core files
+before the last ray-picking additions. The independent useful-added-source
+recount against 3a57e0e7 is 1889, excluding blank/comment/brace-only lines. The
+3000-line condition remains unmet; previous increments are not recounted.
+Windows compilation, WPF execution, manual per-part eight-heading visual and
+functional acceptance, and redistribution-license review remain release gates.
+The previously observed CI billing block has not been bypassed or mistaken for
+a test result. This checkpoint is work in progress, not an accepted deliverable.

@@ -42,4 +42,5 @@ jobs:
             package-build.log
             package-contracts.log
             package-contract-results.json
+            package-render-evidence/
           if-no-files-found: warn

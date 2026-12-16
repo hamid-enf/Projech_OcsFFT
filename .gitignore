@@ -74,3 +74,6 @@ firmware/*
 /package-contract-results.json
 /package-build.log
 /package-contracts.log
+
+# Actual Windows package mesh screenshot inventories (run artifacts).
+/package-render-evidence/

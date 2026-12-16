@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             var model=new GeometryModel3D(mesh,material) { BackMaterial=material, Transform=InstrumentTransform(_instrumentDrawingId) };
             FreezeGeometryAndMaterial(model); _scene.Children.Add(model);
+            if(_instrumentBodyMeshes!=null&&_instrumentDrawingId!=null) _instrumentBodyMeshes.Add(model);
             _pickables.Add(new MeshHit(model,identity)); return model;
         }
         private void SupplyBox(Point3D p,double x,double y,double z,Material material,string identity="$supply")

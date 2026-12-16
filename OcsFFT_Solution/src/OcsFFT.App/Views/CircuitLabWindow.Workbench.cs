@@ -1736,19 +1736,29 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Finish or cancel the active drag before rotating authoritative placement.";
                 return;
             }
+            bool exactPrepared=false;
             try
             {
                 var source=SnapshotBenchDocument();
                 var pivot=terminalPivot?NativeRotationPivot.SelectedTerminal:NativeRotationPivot.BodyCentre;
                 var pin=terminalPivot?_lastPin:default(PinId);
                 var plan=PackageRotation.Exact(source,_lastPicked,degrees,pivot,pin);
+                exactPrepared=true;
                 if(plan.ChangesDocument) AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
                 SelectionLine.Text="Exact 45-degree rotation accepted; package identity and real contacts preserved.";
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
+                if(_physicalDocumentRecoveryRequired)
+                {
+                    SelectionLine.Text="Rotation publication recovery is unverified. Stop editing and reload a known project. "+error.Message;
+                    return;
+                }
                 SelectionLine.Text="Exact rotation refused; original pose and contacts retained. "+error.Message;
-                if(!terminalPivot) OfferDetachedPackageRotation(degrees);
+                // A renderer/publication failure is not evidence that the
+                // package needs unseating. Offer relocation only when exact
+                // geometric preparation itself failed, never after adoption.
+                if(!exactPrepared&&!terminalPivot) OfferDetachedPackageRotation(degrees);
             }
         }
 
@@ -1785,7 +1795,9 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
-                SelectionLine.Text="No rotation published; original pose and contacts retained. "+error.Message;
+                SelectionLine.Text=(_physicalDocumentRecoveryRequired
+                    ?"Rotation recovery is unverified. Stop editing and reload a known project. "
+                    :"No rotation published; original pose and contacts retained. ")+error.Message;
             }
         }
 

@@ -30,7 +30,14 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if(pivot!=NativeRotationPivot.BodyCentre || !pin.IsEmpty)
                     throw new ArgumentException("Retained packages rotate rigidly about their body centre.");
                 return new ProjectPublicationPlan("Rotate package 45-degree steps",source,
-                    PhysicalRetainedMotion.Rotate(source,owner,degrees*Math.PI/180));
+                    PhysicalRetainedMotion.Rotate(source,owner,
+                        NativePoseGeometry.IsWholeTurn(degrees*Math.PI/180)?0:degrees*Math.PI/180));
+            }
+            if(ReferenceMarkerPlacement.IsMarker(source.Graph.Component(owner)))
+            {
+                if(pivot!=NativeRotationPivot.BodyCentre || !pin.IsEmpty)
+                    throw new ArgumentException("Single-contact reference glyph rotates about its existing datum only.");
+                return ReferenceMarkerMotion.Rotate(source,owner,degrees);
             }
             if(MeasurementOverlayMotion.Supports(source.Graph.Component(owner)))
             {

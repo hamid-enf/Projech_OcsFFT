@@ -230,6 +230,12 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Unfiltered retained native and carrier exterior eight-heading meshes", "Circuit Laboratory",
                 AllRetainedExteriorHeadingTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Actual production native retained datum and overlay geometry at eight headings", "Circuit Laboratory",
+                ActualPackageRenderHeadingTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Actual bench instrument body knob display and socket geometry at eight headings", "Circuit Laboratory",
+                ActualInstrumentHeadingTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;

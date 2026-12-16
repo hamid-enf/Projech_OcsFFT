@@ -79,6 +79,11 @@ namespace Enf.OcsFFT.Core
                         double degrees=direction*step*45;
                         var plan=PackageRotation.Exact(source,Owner,degrees);
                         var result=plan.After();
+                        // Heading changes may invalidate accepted readbacks,
+                        // but must not rewrite values, model settings, pin
+                        // inventories, authored nets or instrument attachments.
+                        ProjectDocumentChangeInventory.Inspect(source,result).RequireOnlySections(
+                            new[]{"placements","state","scope","dcSupply"});
                         Check(result.Placements.TryGet(Owner,out var pose),label+" / heading placement "+degrees);
                         Check(Math.Abs(NativePoseGeometry.Normalize(pose.RotationRadians-degrees*Math.PI/180))<1e-9,
                             label+" / exact heading "+degrees);

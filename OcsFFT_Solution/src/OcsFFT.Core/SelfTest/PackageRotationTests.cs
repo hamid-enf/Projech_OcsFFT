@@ -18,6 +18,52 @@ namespace Enf.OcsFFT.Core
             ExplicitDetachment();
             NoImplicitDetachment();
             IndependentCandidates();
+            MeasurementOverlayHeadings();
+            ConsistentWholeTurn();
+        }
+
+        private static void ConsistentWholeTurn()
+        {
+            foreach(var source in new[]{NativeSource(),Project(Primitive()),Project(Adapted())})
+            {
+                source.State=new StateSnapshot();
+                source.State.Set(new StateVariableId("rotation.saved.receipt"),.125);
+                string saved=source.ToJson();
+                foreach(double degrees in new[]{-360.0,0,360})
+                {
+                    var plan=PackageRotation.Exact(source,Owner,degrees);
+                    Check(!plan.ChangesDocument,"every package uses the same full-turn no-op contract");
+                    Check(plan.After().ToJson()==saved,"full-turn no-op preserves accepted state and all package data");
+                    Check(source.ToJson()==saved,"full-turn planning leaves original package untouched");
+                }
+            }
+        }
+
+        private static void MeasurementOverlayHeadings()
+        {
+            var source=DropFixture.Overlay();
+            var owner=DropFixture.Probe;
+            source.Placements.TryGet(owner,out var original);
+            string before=source.ToJson();
+            foreach(int direction in new[]{-1,1})
+                for(int step=1;step<=8;step++)
+                {
+                    var plan=PackageRotation.Exact(source,owner,direction*step*45);
+                    var next=plan.After();
+                    next.Placements.TryGet(owner,out var actual);
+                    Near(actual.X,original.X,"passive probe rotation keeps glyph centre X");
+                    Near(actual.Y,original.Y,"passive probe rotation keeps glyph centre Y");
+                    Near(actual.Z,original.Z,"passive probe rotation keeps glyph height");
+                    Near(NativePoseGeometry.Normalize(actual.RotationRadians-original.RotationRadians-direction*step*Math.PI/4),0,
+                        "passive probe accepts every 45-degree heading in both directions");
+                    ProjectDocumentChangeInventory.Inspect(source,next).RequireOnlySections(new[]{"placements"});
+                    foreach(var pin in source.Graph.Component(owner).Pins)
+                        Check(next.Graph.NetOf(PinId.Of(owner,pin.Name))==source.Graph.NetOf(PinId.Of(owner,pin.Name)),
+                            "probe rotation keeps named loading/reference terminal "+pin.Name);
+                    Check(!next.BreadboardSeats.ContainsOwner(owner),"probe heading does not invent a package insertion");
+                    Check(LabProject.FromJson(next.ToJson()).Ok,"diagonal passive probe document strictly reopens");
+                    Check(source.ToJson()==before,"probe heading planning preserves original accepted document");
+                }
         }
 
         private static void StepPolicy()

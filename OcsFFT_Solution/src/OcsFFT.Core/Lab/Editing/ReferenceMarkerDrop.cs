@@ -39,8 +39,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 throw new ArgumentException("No actual datum aperture within the bounded drop radius on the chosen board. Original marker and named reference net retained.");
             Hole = hole;
             SnapDistance = distance;
-            Destination = ReferenceMarkerPlacement.AtHole(original.Breadboards, hole);
             _plan = ReferenceMarkerMotion.MoveTo(original, owner, hole);
+            if(!_plan.After().Placements.TryGet(owner,out var accepted))
+                throw new ArgumentException("Accepted datum movement lost the authoritative glyph pose.");
+            Destination = accepted;
         }
         public static ReferenceMarkerDrop Prepare(LabProject source, ComponentInstanceId owner,
             BoardId board, Placement proposed, double maximumPitchFraction = .75)

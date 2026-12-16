@@ -137,9 +137,9 @@ namespace Enf.OcsFFT.App.Lab
         /// visible object the user cannot select.</summary>
         public Model3DGroup Scene => _scene;
 
-        /// <summary>How many objects the user can click. A test asserts this
-        /// equals the number of components plus pins, so a drawn-but-unpickable
-        /// object cannot exist silently.</summary>
+        /// <summary>How many actual meshes the user can click, including body
+        /// finishes and independent terminal shafts/tips. Multiple meshes share
+        /// stable circuit identities; count alone is not selection acceptance.</summary>
         public int PickableCount => _pickables.Count;
 
         // =================================================================
@@ -260,11 +260,7 @@ namespace Enf.OcsFFT.App.Lab
                         "component '" + component.Id + "' has no placement, so it cannot be drawn"
                         + " or picked; place it before rebuilding the scene");
 
-                if(TryAddProjectPhysical(component,placement)) continue;
-                AddComponentBody(component, placement);
-                for (int p = 0; p < component.Pins.Count; p++)
-                    AddPin(component.Id, component.Pins[p].Name, placement, p, component.Pins.Count);
-                AddComponentDetails(component, placement);
+                AddPlacedComponent(component,placement);
             }
 
             // The graph defines connectivity; WireRouteMap defines how explicit
@@ -330,9 +326,9 @@ namespace Enf.OcsFFT.App.Lab
                 for(int bar=0;bar<4;bar++)
                 {
                     double half=bar==0?0:(.0035-(bar-1)*.001);
-                    var a=new Point3D(place.X-half,place.Y-.001-bar*.0013,place.Z);
-                    var b=new Point3D(place.X+half,place.Y-.001-bar*.0013,place.Z);
-                    if(bar==0) { a=new Point3D(place.X,place.Y+.002,place.Z); b=new Point3D(place.X,place.Y-.0023,place.Z); }
+                    var a=StorageLocalPoint(place,-half,-.001-bar*.0013,0);
+                    var b=StorageLocalPoint(place,half,-.001-bar*.0013,0);
+                    if(bar==0) { a=StorageLocalPoint(place,0,.002,0); b=StorageLocalPoint(place,0,-.0023,0); }
                     var referenceModel=new GeometryModel3D(CreateTubePath(new[]{a,b},.00022,8),referenceMaterial) {BackMaterial=referenceMaterial};
                     _scene.Children.Add(referenceModel); _pickables.Add(new MeshHit(referenceModel,c.Id,default(PinId)));
                 }
@@ -347,7 +343,7 @@ namespace Enf.OcsFFT.App.Lab
 
             if (footprint == null)
             {
-                mesh = Box(CentreOf(place), 0.006, 0.006, 0.003);
+                mesh = LocalPackageBox(place,0,0,0,.006,.006,.003);
                 colour = Color.FromRgb(145, 150, 155);
             }
             else
@@ -439,8 +435,7 @@ namespace Enf.OcsFFT.App.Lab
                         break;
                     case FootprintStyle.Module:
                     default:
-                        mesh = Box(CentreOf(place), footprint.BodyLengthM,
-                            footprint.BodyWidthM, footprint.BodyHeightM);
+                        mesh = OrientedPackageBox(place,footprint);
                         colour = Color.FromRgb(66, 75, 85);
                         break;
                 }
