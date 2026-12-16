@@ -75,11 +75,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 var insertion = NativeProjectInsertion.Prepare(original, owner, Requested);
                 if(!insertion.Ready)
-                    throw new ArgumentException("Exact seated rotation refused: " + insertion.Result.Detail + " " + insertion.Result.Remedy);
+                    throw ExplainRefusal(original, owner, Board, Requested, "Exact seated rotation refused.");
                 if(insertion.Plan.Board != Board)
                     throw new ArgumentException("A seated rotation cannot switch boards.");
                 Accepted = insertion.Plan.Placement;
-                NativePoseGeometry.RequireSame(Requested, Accepted, "Native rotation");
+                if(!NativePoseGeometry.Same(Requested, Accepted))
+                    throw ExplainRefusal(original, owner, Board, Requested, "Planner proposed a different rotation pose.");
                 candidate = insertion.Candidate();
                 if(pivotKind == NativeRotationPivot.SelectedTerminal)
                 {
@@ -104,6 +105,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     throw new ArgumentException("Native rotation must preserve named logical wiring.");
             }
             _plan = new ProjectPublicationPlan("Rotate native package", original, candidate);
+        }
+        private static ArgumentException ExplainRefusal(LabProject source, ComponentInstanceId owner,
+            BoardId board, Placement requested, string headline)
+        {
+            var review = NativePoseReview.Inspect(source, owner, board, requested);
+            return new ArgumentException(headline + "\n" + review.Describe(4));
         }
         public static NativeRotationDraft Prepare(LabProject source, ComponentInstanceId owner, double radians,
             NativeRotationPivot pivotKind = NativeRotationPivot.BodyCentre, PinId pivotPin = default(PinId))

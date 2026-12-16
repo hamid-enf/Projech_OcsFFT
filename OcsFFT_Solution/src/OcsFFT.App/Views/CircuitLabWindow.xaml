@@ -944,7 +944,7 @@
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"
                                 IsHitTestVisible="False">
-                            <TextBlock Text="Left: select / move board or part  ·  Right-drag: orbit  ·  Ctrl+left-drag / wheel: zoom  ·  Middle: pan&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  ⌁: click two free holes on any boards, or connect component pins&#10;WASD / arrows: move camera  ·  Shift: faster  ·  Ctrl+arrows: nudge part&#10;Space: rotate selected part / instrument 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;Dropping a supported part inserts both leads automatically. Invalid drops keep the original contacts. Same-strip shorts require confirmation."
+                            <TextBlock Text="Left: select / move board or part  ·  Right-drag: orbit  ·  Ctrl+left-drag / wheel: zoom  ·  Middle: pan&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  ⌁: click two free holes on any boards, or connect component pins&#10;WASD / arrows: move camera  ·  Shift: faster  ·  Ctrl+arrows: nudge part  ·  Selected pot Left/Right or A/D: shaft (Shift: fine)&#10;Space/R: rotate selected part / instrument 90°  ·  Shift: reverse  ·  Ctrl+Space/R: selected native terminal pivot  ·  I: seating review  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;Dropping a supported part inserts both leads automatically. Invalid drops keep the original contacts. Same-strip shorts require confirmation."
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="760" />
                         </Border>

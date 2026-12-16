@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(saved)
             {
                 seats.TryGet(Pin, out var location);
-                if(Aligned(boards, location, bend, footprint, pose, out var board))
+                if(Aligned(boards, location, bend, footprint, component.Pins.Count, pose, out var board))
                 {
                     Contact = NativeLeadContactDisplay.ActualSeat;
                     Seat = location;
@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             else if(allowLegacyIdeal && !assignedNet.IsEmpty
                 && assignedNet.Value.StartsWith("bb.", StringComparison.Ordinal)
                 && boards != null && boards.TryGet(BreadboardWorkspace.MainBoardId, out var legacy)
+                && NativeSeatGeometry.IsAtInsertionHeight(legacy, footprint, component.Pins.Count, pose)
                 && legacy.TryGetContactLocationFromWorld(bend.X, bend.Y, out _))
             {
                 Contact = NativeLeadContactDisplay.LegacyIdeal;
@@ -90,7 +91,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return Math.Sqrt(x * x + y * y + z * z);
         }
         private static bool Aligned(BreadboardWorkspace boards, BreadboardContactLocation location,
-            ExteriorPoint bend, PartFootprint footprint, Placement pose, out BreadboardInstance board)
+            ExteriorPoint bend, PartFootprint footprint, int count, Placement pose, out BreadboardInstance board)
         {
             board = null;
             if(boards == null || !boards.TryGet(location.BoardId, out board)
@@ -98,9 +99,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             board.LocalToWorld(x, y, 0, out var wx, out var wy, out _);
             return Math.Abs(wx - bend.X) <= NativePoseGeometry.PositionTolerance
                 && Math.Abs(wy - bend.Y) <= NativePoseGeometry.PositionTolerance
-                && Math.Abs(pose.Z - board.Placement.Z - (footprint.AxialLeads
-                    ? Math.Max(.002, footprint.BodyHeightM / 2 + .0007)
-                    : footprint.BodyHeightM / 2 + .0012)) <= NativePoseGeometry.PositionTolerance;
+                && NativeSeatGeometry.IsAtInsertionHeight(board, footprint, count, pose);
         }
         public static NativeLeadGeometry Create(ComponentInstance component, PartFootprint footprint,
             Placement pose, int index, BreadboardSeatMap seats = null, BreadboardWorkspace boards = null,

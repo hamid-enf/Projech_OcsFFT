@@ -20,19 +20,27 @@
       "useful_removals": 47
     },
     {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.NativePoseReview.cs",
+      "category": "production",
+      "raw_additions": 48,
+      "raw_removals": 0,
+      "useful_additions": 35,
+      "useful_removals": 0
+    },
+    {
       "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
       "category": "production",
-      "raw_additions": 17,
-      "raw_removals": 6,
-      "useful_additions": 11,
-      "useful_removals": 3
+      "raw_additions": 36,
+      "raw_removals": 8,
+      "useful_additions": 26,
+      "useful_removals": 5
     },
     {
       "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/NativeLeadGeometry.cs",
       "category": "production",
-      "raw_additions": 112,
+      "raw_additions": 111,
       "raw_removals": 0,
-      "useful_additions": 87,
+      "useful_additions": 86,
       "useful_removals": 0
     },
     {
@@ -44,11 +52,43 @@
       "useful_removals": 0
     },
     {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativePoseReview.cs",
+      "category": "production",
+      "raw_additions": 269,
+      "raw_removals": 0,
+      "useful_additions": 205,
+      "useful_removals": 0
+    },
+    {
       "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeRotationDraft.cs",
       "category": "production",
-      "raw_additions": 124,
+      "raw_additions": 131,
       "raw_removals": 0,
-      "useful_additions": 95,
+      "useful_additions": 100,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeRotationSession.cs",
+      "category": "production",
+      "raw_additions": 140,
+      "raw_removals": 0,
+      "useful_additions": 96,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeSeatGeometry.cs",
+      "category": "production",
+      "raw_additions": 62,
+      "raw_removals": 0,
+      "useful_additions": 44,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeLeadContactBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 169,
+      "raw_removals": 0,
+      "useful_additions": 132,
       "useful_removals": 0
     },
     {
@@ -60,11 +100,75 @@
       "useful_removals": 0
     },
     {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeLeadStyleTests.cs",
+      "category": "regression",
+      "raw_additions": 136,
+      "raw_removals": 0,
+      "useful_additions": 103,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseCopperTests.cs",
+      "category": "regression",
+      "raw_additions": 115,
+      "raw_removals": 0,
+      "useful_additions": 90,
+      "useful_removals": 0
+    },
+    {
       "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseGeometryTests.cs",
       "category": "regression",
       "raw_additions": 122,
       "raw_removals": 0,
       "useful_additions": 93,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseOccupancyTests.cs",
+      "category": "regression",
+      "raw_additions": 134,
+      "raw_removals": 0,
+      "useful_additions": 99,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePosePrecisionTests.cs",
+      "category": "regression",
+      "raw_additions": 129,
+      "raw_removals": 0,
+      "useful_additions": 98,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseReportBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 165,
+      "raw_removals": 0,
+      "useful_additions": 126,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseReviewTests.cs",
+      "category": "regression",
+      "raw_additions": 155,
+      "raw_removals": 0,
+      "useful_additions": 120,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeReviewBoardFrameTests.cs",
+      "category": "regression",
+      "raw_additions": 89,
+      "raw_removals": 0,
+      "useful_additions": 68,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeReviewFixture.cs",
+      "category": "regression",
+      "raw_additions": 99,
+      "raw_removals": 0,
+      "useful_additions": 60,
       "useful_removals": 0
     },
     {
@@ -76,19 +180,91 @@
       "useful_removals": 0
     },
     {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationFamilyTests.cs",
+      "category": "regression",
+      "raw_additions": 147,
+      "raw_removals": 0,
+      "useful_additions": 106,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationMultiOwnerTests.cs",
+      "category": "regression",
+      "raw_additions": 138,
+      "raw_removals": 0,
+      "useful_additions": 107,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationPotHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 137,
+      "raw_removals": 0,
+      "useful_additions": 108,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationPublicationTests.cs",
+      "category": "regression",
+      "raw_additions": 161,
+      "raw_removals": 0,
+      "useful_additions": 130,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 150,
+      "raw_removals": 0,
+      "useful_additions": 115,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationSessionBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 166,
+      "raw_removals": 0,
+      "useful_additions": 131,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 179,
+      "raw_removals": 0,
+      "useful_additions": 144,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeSeatGeometryTests.cs",
+      "category": "regression",
+      "raw_additions": 154,
+      "raw_removals": 0,
+      "useful_additions": 121,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeSeatedRotationSessionTests.cs",
+      "category": "regression",
+      "raw_additions": 125,
+      "raw_removals": 0,
+      "useful_additions": 98,
+      "useful_removals": 0
+    },
+    {
       "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
       "category": "regression",
-      "raw_additions": 3,
+      "raw_additions": 20,
       "raw_removals": 0,
-      "useful_additions": 3,
+      "useful_additions": 20,
       "useful_removals": 0
     }
   ],
-  "file_count": 10,
-  "useful_additions": 645,
-  "useful_removals": 50,
-  "raw_additions": 839,
-  "raw_removals": 68,
-  "production_additions": 269,
-  "regression_additions": 376
+  "file_count": 32,
+  "useful_additions": 3017,
+  "useful_removals": 52,
+  "raw_additions": 3948,
+  "raw_removals": 70,
+  "production_additions": 668,
+  "regression_additions": 2349
 }

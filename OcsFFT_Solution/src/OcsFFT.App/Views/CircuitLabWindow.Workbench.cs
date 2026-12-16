@@ -471,12 +471,16 @@ namespace Enf.OcsFFT.App.Views
                     // Space is the primary rotate gesture while the workbench
                     // has focus. R remains as a discoverable compatibility key.
                     double turn=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-90.0:90.0;
-                    if(!RotateBenchInstrument(turn)) RotateSelected(turn);
+                    if(!RotateBenchInstrument(turn)) RotateSelected(turn, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
                     e.Handled = true;
                     break;
                 case Key.Delete:
                     if (!string.IsNullOrEmpty(_selectedJumperId)) DeleteSelectedJumper();
                     else DeleteSelectedComponent();
+                    e.Handled = true;
+                    break;
+                case Key.I:
+                    ShowSelectedNativePoseReview();
                     e.Handled = true;
                     break;
                 case Key.F:
@@ -1781,9 +1785,19 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
-        private void RotateSelected(double degrees)
+        private void RotateSelected(double degrees, bool terminalPivot = false)
         {
             if (_lastPicked.IsEmpty) return;
+            if(!_componentDragOwner.IsEmpty)
+            {
+                SelectionLine.Text="Finish or cancel the active drag before rotating authoritative placement.";
+                return;
+            }
+            if(terminalPivot && _physicalParts.TryGet(_lastPicked, out _))
+            {
+                SelectionLine.Text="Selected-terminal pivot is native-only; retained packages keep their original rigid carrier motion.";
+                return;
+            }
             if(_physicalParts.TryGet(_lastPicked,out _))
             {
                 try
@@ -1797,7 +1811,10 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                var draft = NativeRotationDraft.Prepare(SnapshotBenchDocument(), _lastPicked, degrees * Math.PI / 180);
+                var pivot = terminalPivot ? NativeRotationPivot.SelectedTerminal : NativeRotationPivot.BodyCentre;
+                var pin = terminalPivot ? _lastPin : default(PinId);
+                var draft = NativeRotationDraft.Prepare(SnapshotBenchDocument(), _lastPicked,
+                    degrees * Math.PI / 180, pivot, pin);
                 if(!draft.ChangesDocument)
                 {
                     SelectionLine.Text="Rotation has no pose change; history retained.";
