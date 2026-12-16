@@ -91,6 +91,8 @@ namespace Enf.OcsFFT.App.Lab
         /// <summary>Every pickable mesh, with the circuit identity it
         /// represents. The ONLY path from a pixel back to the circuit.</summary>
         private readonly List<MeshHit> _pickables = new List<MeshHit>();
+        private Dictionary<GeometryModel3D, MeshHit> _pickableIndex;
+        private int _pickableIndexCount = -1;
         private CircuitGraph _activeGraph;
         private BreadboardSeatMap _activeBreadboardSeats;
         private readonly List<string> _sceneWarnings = new List<string>();
@@ -242,6 +244,8 @@ namespace Enf.OcsFFT.App.Lab
             _scene.Children.Clear();
             _ledBodies.Clear();
             _pickables.Clear();
+            _pickableIndex = null;
+            _pickableIndexCount = -1;
             _activeGraph = graph;
             _activeBreadboardSeats = breadboardSeats;
             _activeBreadboards = breadboards ?? BreadboardWorkspace.CreateDefault(
@@ -637,9 +641,23 @@ namespace Enf.OcsFFT.App.Lab
         private MeshHit? Find(GeometryModel3D model)
         {
             if (model == null) return null;
-            for (int i = 0; i < _pickables.Count; i++)
-                if (ReferenceEquals(_pickables[i].Model, model)) return _pickables[i];
-            return null;
+            // Hit testing can return many overlapping mesh hits. Rebuild this
+            // reference map only when the pickable inventory changes; never
+            // scan every registered pin/body mesh for every hit result.
+            if (_pickableIndex == null || _pickableIndexCount != _pickables.Count)
+            {
+                var index = new Dictionary<GeometryModel3D, MeshHit>(_pickables.Count);
+                for (int i = 0; i < _pickables.Count; i++)
+                {
+                    MeshHit hit = _pickables[i];
+                    if (hit.Model != null && !index.ContainsKey(hit.Model))
+                        index.Add(hit.Model, hit);
+                }
+                _pickableIndex = index;
+                _pickableIndexCount = _pickables.Count;
+            }
+            return _pickableIndex.TryGetValue(model, out var found)
+                ? (MeshHit?)found : null;
         }
 
         /// <summary>
