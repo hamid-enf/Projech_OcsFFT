@@ -303,14 +303,21 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(diodes==null) return result;
             foreach(var diode in diodes)
             {
-                if(diode.Model.Extension==null) continue;
                 try
                 {
                     double voltage=diode.VoltageAcross(result.X,system);
-                    diode.Model.Extension.CheckVoltage(voltage);
-                    diode.Model.Extension.Illumination?.CheckConductionPower(voltage,diode.Model.Current(voltage,out _));
+                    double validityVoltage=voltage;
+                    if(diode.Model.Extension==null)
+                    {
+                        // Check the internal junction voltage when Rs is present;
+                        // terminal voltage alone is not the Shockley junction bias.
+                        double current=diode.Model.Current(voltage,out _);
+                        validityVoltage=voltage-current*(diode.Model.SeriesResistance?.Typ??0.0);
+                    }
+                    diode.Model.CheckValidity(validityVoltage);
                     if(diode.Pin!=null) diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(system,result.X));
-                    if(diode.Model.Extension.Diffusion!=null) new DiffusionChargeLaw(diode.Model.Extension.Diffusion,diode.Model).ValidateState(voltage);
+                    if(diode.Model.Extension?.Diffusion!=null)
+                        new DiffusionChargeLaw(diode.Model.Extension.Diffusion,diode.Model).ValidateState(voltage);
                 }
                 catch(InvalidOperationException ex)
                 {
