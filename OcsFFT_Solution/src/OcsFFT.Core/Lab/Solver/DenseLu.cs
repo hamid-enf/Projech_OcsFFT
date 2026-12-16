@@ -158,8 +158,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         throw new ArgumentException(
                             "matrix entry [" + r + "," + c + "] is not a finite number",
                             nameof(a));
-                    _matrix[r * _n + c] = v;
                 }
+            for (int r = 0; r < _n; r++)
+                for (int c = 0; c < _n; c++)
+                    _matrix[r * _n + c] = a[r, c];
+
             _factored = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
@@ -179,27 +182,32 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int count = checked(n * n);
             if (real.Length != count || imaginary.Length != count)
                 throw new ArgumentException("Complex packed matrices must match half the real-system order.");
-            _factored = false;
-            _failure = SolveFailure.InvalidInput;
-            _failureDetail = "the matrix has not been factored yet";
-            _singularRow = -1;
+            // Validate every borrowed span before mutating owned storage.
+            // A rejected update must not leave a partially replaced matrix.
             for (int row = 0; row < n; row++)
             {
                 var re = real.Slice(row * n, n);
                 var im = imaginary.Slice(row * n, n);
-                // Validation follows the original real block's row-major
-                // order, including the first invalid entry's coordinates.
                 for (int col = 0; col < n; col++)
                     if (!double.IsFinite(re[col]))
                         throw new ArgumentException("matrix entry [" + row + "," + col + "] is not a finite number", "a");
                 for (int col = 0; col < n; col++)
                     if (!double.IsFinite(im[col]))
                         throw new ArgumentException("matrix entry [" + row + "," + (col + n) + "] is not a finite number", "a");
+            }
+            for (int row = 0; row < n; row++)
+            {
+                var re = real.Slice(row * n, n);
+                var im = imaginary.Slice(row * n, n);
                 re.CopyTo(_matrix.AsSpan(row * _n, n));
                 DenseRowKernels.CopyNegated(im, _matrix.AsSpan(row * _n + n, n), allowSimd);
                 im.CopyTo(_matrix.AsSpan((row + n) * _n, n));
                 re.CopyTo(_matrix.AsSpan((row + n) * _n + n, n));
             }
+            _factored = false;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "the matrix has not been factored yet";
+            _singularRow = -1;
         }
 
         /// <summary>Read an entry back as the caller assembled it. Needed by
