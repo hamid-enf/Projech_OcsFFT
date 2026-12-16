@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core
             var target = new WorkbenchCameraPoint(0, 0, 0);
             foreach(double value in new[] {-1e100, -1.0, 0, .001})
                 Check(new WorkbenchCameraPose(target, value, 0, 30).Distance == WorkbenchCameraPose.MinimumDistance, "camera minimum distance protects near-plane interaction");
-            foreach(double value in new[] {3.1, 1e100, double.MaxValue})
+            foreach(double value in new[] {WorkbenchCameraPose.MaximumDistance + .1, 1e100, double.MaxValue})
                 Check(new WorkbenchCameraPose(target, value, 0, 30).Distance == WorkbenchCameraPose.MaximumDistance, "camera maximum distance remains bounded");
             Near(new WorkbenchCameraPose(target, .8, 0, 30).Distance, .8, "camera interior distance unchanged");
         }
@@ -117,7 +117,7 @@ namespace Enf.OcsFFT.Core
         private static void ZoomSaturates()
         {
             var before = Pose();
-            Near(before.Zoom(double.MaxValue).Distance, 3, "camera huge zoom-out saturates without overflow");
+            Near(before.Zoom(double.MaxValue).Distance, WorkbenchCameraPose.MaximumDistance, "camera huge zoom-out saturates without overflow");
             Near(before.Zoom(double.Epsilon).Distance, .055, "camera tiny zoom-in saturates without zero distance");
             Near(before.Zoom(1).Distance, before.Distance, "camera unit zoom is identity");
         }
