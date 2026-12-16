@@ -295,6 +295,48 @@ namespace Enf.OcsFFT.App
                 Check(!source.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==owner),entry,"failed native search creates no contact");
                 CheckRoundTrip(source,owner,entry);
             }
+
+            // The raw search is not the complete UI path. The real button
+            // publishes through WorkbenchNativePlacement, which must also pass
+            // native body clearance, create every terminal net and atomically
+            // seat the package. Every native catalog row is selectable, so a
+            // fresh empty board must accept it or the library must not claim it
+            // is ready for ordinary placement.
+            var gateSource=new LabProject();
+            string gateBefore=gateSource.ToJson();
+            var gateOwner=new ComponentInstanceId("library.release.gate");
+            var staged=WorkbenchNativePlacement.Prepare(gateSource,template,entry.CreateValue(),
+                BreadboardWorkspace.MainBoardId,gateOwner,entry.ReferencePrefix+"1");
+            Check(gateSource.ToJson()==gateBefore,entry,"production native placement planning leaves source document unchanged");
+            Check(staged.Ready,entry,"selectable native model passes complete WorkbenchNativePlacement: "
+                +(staged.SearchReport==null?staged.Result.ToString():staged.SearchReport.Describe()));
+            if(staged.Ready)
+            {
+                var published=staged.Candidate();
+                Check(published.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==gateOwner)==entry.PinCount,
+                    entry,"production native placement seats every declared terminal");
+                foreach(string pin in entry.PinNames)
+                {
+                    var terminal=PinId.Of(gateOwner,pin);
+                    Check(published.BreadboardSeats.TryGet(terminal,out var contact),entry,
+                        "production native placement records an actual board contact: "+pin);
+                    Check(!published.Graph.NetOf(terminal).IsEmpty,entry,
+                        "production native placement publishes a terminal net: "+pin);
+                    Check(published.Breadboards.TryGetMount(gateOwner,out var mounted)&&mounted==contact.BoardId,
+                        entry,"production native terminal and mechanical mount refer to the same board: "+pin);
+                }
+                Check(published.Placements.TryGet(gateOwner,out var publishedPose),entry,
+                    "production native placement publishes a package pose");
+                var rendered=LabScene3D.InspectActualPackage(published,gateOwner,publishedPose);
+                Check(FiniteBounds(rendered.Bounds),entry,"fully inserted native model is visible in the production main scene");
+                foreach(string pin in entry.PinNames)
+                {
+                    var terminal=PinId.Of(gateOwner,pin);
+                    Check(rendered.Meshes.Any(mesh=>mesh.Pin==terminal&&mesh.WorldPositions.Count>=3),
+                        entry,"fully inserted native model retains a separately selectable lead: "+pin);
+                }
+                CheckRoundTrip(published,gateOwner,entry);
+            }
         }
         private static void CheckRoundTrip(LabProject source,ComponentInstanceId owner,AnalogCatalogEntry entry)
         {
