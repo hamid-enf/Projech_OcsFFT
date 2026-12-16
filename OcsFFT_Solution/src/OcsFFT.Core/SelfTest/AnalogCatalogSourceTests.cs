@@ -116,7 +116,7 @@ namespace Enf.OcsFFT.Core
             var nullOverlay = new AnalogCatalog(new DiscreteSourceDefinition[] { null });
             SelfTestHost.Check(nullOverlay.ExactCount == 0
                 && nullOverlay.Warnings.Count == 1
-                && nullOverlay.Entries.Count == baseline.Entries.Count,
+                && nullOverlay.Entries.Count == baselineCount,
                 "null imported source is reported without disabling generic or physical catalog entries");
             var wrong = PartLibrary.Find(new ComponentDefinitionId("capacitor.ceramic.x7r"));
             SelfTestHost.CheckThrows<ArgumentException>(
