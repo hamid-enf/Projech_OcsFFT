@@ -77,6 +77,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// in-place factorisation, and it is why refactorisation is cheap.</summary>
         private readonly double[] _lu;
 
+        /// <summary>The un-factorised matrix as supplied by the assembler.
+        /// SetEntry and Refactor operate on this copy; _lu is scratch storage
+        /// and may contain L/U factors after Factor().</summary>
+        private readonly double[] _matrix;
+
         /// <summary>pivot[i] is the row of the original matrix used as row i.</summary>
         private readonly int[] _pivot;
 
@@ -105,6 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     "a linear system needs at least one unknown");
             _n = n;
             _lu = new double[n * n];
+            _matrix = new double[n * n];
             _pivot = new int[n];
             for (int i = 0; i < n; i++) _pivot[i] = i;
             _failure = SolveFailure.InvalidInput;
@@ -152,7 +158,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         throw new ArgumentException(
                             "matrix entry [" + r + "," + c + "] is not a finite number",
                             nameof(a));
-                    _lu[r * _n + c] = v;
+                    _matrix[r * _n + c] = v;
                 }
             _factored = false;
             _failure = SolveFailure.InvalidInput;
@@ -189,26 +195,33 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 for (int col = 0; col < n; col++)
                     if (!double.IsFinite(im[col]))
                         throw new ArgumentException("matrix entry [" + row + "," + (col + n) + "] is not a finite number", "a");
-                re.CopyTo(_lu.AsSpan(row * _n, n));
-                DenseRowKernels.CopyNegated(im, _lu.AsSpan(row * _n + n, n), allowSimd);
-                im.CopyTo(_lu.AsSpan((row + n) * _n, n));
-                re.CopyTo(_lu.AsSpan((row + n) * _n + n, n));
+                re.CopyTo(_matrix.AsSpan(row * _n, n));
+                DenseRowKernels.CopyNegated(im, _matrix.AsSpan(row * _n + n, n), allowSimd);
+                im.CopyTo(_matrix.AsSpan((row + n) * _n, n));
+                re.CopyTo(_matrix.AsSpan((row + n) * _n + n, n));
             }
         }
 
         /// <summary>Read an entry back as the caller assembled it. Needed by
         /// the MNA assembler to accumulate stamps, and by tests to prove the
         /// matrix was not silently changed.</summary>
-        public double GetMatrix(int row, int col) => _lu[row * _n + col];
+        public double GetMatrix(int row, int col)
+        {
+            if ((uint)row >= (uint)_n) throw new ArgumentOutOfRangeException(nameof(row));
+            if ((uint)col >= (uint)_n) throw new ArgumentOutOfRangeException(nameof(col));
+            return _matrix[row * _n + col];
+        }
 
         /// <summary>Change one entry of the assembled matrix and mark the
         /// factors stale. A transient step changes only the companion-model
         /// diagonals, and this keeps that visible.</summary>
         public void SetEntry(int row, int col, double value)
         {
+            if ((uint)row >= (uint)_n) throw new ArgumentOutOfRangeException(nameof(row));
+            if ((uint)col >= (uint)_n) throw new ArgumentOutOfRangeException(nameof(col));
             if (double.IsNaN(value) || double.IsInfinity(value))
                 throw new ArgumentException("entry is not a finite number", nameof(value));
-            _lu[row * _n + col] = value;
+            _matrix[row * _n + col] = value;
             _factored = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "an entry changed after the last factorisation";
@@ -237,6 +250,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _singularRow = -1;
             _failureDetail = "";
             _swaps = 0;
+
+            // A previous factorisation may have permuted rows. Start every
+            // factorisation from the caller's original matrix and identity
+            // permutation; never factor the previous L/U data or reuse its
+            // pivot order.
+            Array.Copy(_matrix, _lu, _matrix.Length);
+            for (int i = 0; i < _n; i++) _pivot[i] = i;
 
             // scale[i] = max |A[i,j]| over the original row i. Used to decide
             // whether a pivot is small IN ITS OWN UNITS.
