@@ -381,10 +381,29 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
                         else if(e.Kind==ElementKind.CurrentSource) supplied-=(v+old)*.5*e.Source.Typ*h;
                     }
-                    foreach(var diode in _diodes) if(diode.Pin!=null)
+                    foreach(var diode in _diodes)
                     {
-                        double voltage=diode.VoltageAcross(x,sys);
-                        dissipated+=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(sys,x)).DissipationWatts*h;
+                        double voltage=diode.VoltageAcross(x,sys),conductance;
+                        double current=diode.Model.Current(voltage,out conductance);
+                        currents[diode.Owner]=current;
+
+                        if(diode.Pin!=null)
+                        {
+                            dissipated+=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(sys,x)).DissipationWatts*h;
+                            continue;
+                        }
+
+                        // Ordinary (non-PIN) diodes have no separate storage
+                        // state in the legacy energy accumulator. Integrate
+                        // their signed terminal absorbed power with the same
+                        // accepted-endpoint trapezoid used by the work ledger.
+                        TransientBranchState previous=null;
+                        for(int b=0;b<_branchStates.Count;b++)
+                            if(_branchStates[b].Owner==diode.Owner)
+                            { previous=_branchStates[b]; break; }
+                        if(previous==null)
+                            throw new InvalidOperationException("The previous accepted diode state is missing: "+diode.Owner);
+                        dissipated+=(previous.AbsorbedPowerWatts+voltage*current)*.5*h;
                     }
                     var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
                     double thermalErrorRatio=0;
