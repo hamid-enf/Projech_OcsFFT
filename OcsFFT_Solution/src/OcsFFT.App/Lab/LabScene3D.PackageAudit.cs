@@ -115,6 +115,14 @@ namespace Enf.OcsFFT.App.Lab
             int firstHit=_pickables.Count;
             if(!TryAddProjectPhysical(component,placement))
             {
+                PartTemplate template = PartLibrary.Resolve(component, PartValues);
+                if (template == null || template.Footprint == null)
+                    AddSceneWarning("Component '" + component.Id
+                        + "' has no verified package footprint. Its 6×6×3 mm box is an approximate visual placeholder; package dimensions and physical clearance are not certified.");
+                if (component.Pins.Count > 64)
+                    AddSceneWarning("Component '" + component.Id + "' has " + component.Pins.Count
+                        + " pins, above the native detailed terminal limit of 64. Generic terminal markers are shown; physical pitch and seating are not certified.");
+
                 AddComponentBody(component,placement);
                 for(int index=0;index<component.Pins.Count;index++)
                     AddPin(component.Id,component.Pins[index].Name,placement,index,component.Pins.Count);
