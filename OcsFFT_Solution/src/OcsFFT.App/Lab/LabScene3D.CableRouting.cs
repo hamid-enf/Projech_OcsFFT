@@ -9,6 +9,7 @@ namespace Enf.OcsFFT.App.Lab
     {
         private BenchCableRouter _cableRouter;
         private CableClearanceAudit _cableClearance;
+        private double _cableSafeHeight = .18;
         private int _clearanceRouteSerial;
         private string _clearanceFailure="";
         public int CableClearanceWarnings => _cableClearance?.Findings.Count??0;
@@ -52,8 +53,14 @@ namespace Enf.OcsFFT.App.Lab
                 double w=(f.BodyLengthM*c+f.BodyWidthM*s)/2,h=(f.BodyLengthM*s+f.BodyWidthM*c)/2;
                 obstacles.Add(new BenchCableObstacle {Left=p.X-w,Right=p.X+w,Bottom=p.Y-h,Top=p.Y+h,Height=p.Z+f.BodyHeightM,Block=false});
             }
-            _cableRouter=new BenchCableRouter(obstacles); _cableClearance=new CableClearanceAudit(obstacles);
+            // The outside-grid fallback is an overhead route, not a route
+            // inside the A* domain. Place its horizontal span above the tallest
+            // known instrument/package envelope plus cable clearance.
+            _cableSafeHeight = .18;
+            foreach (var obstacle in obstacles)
+                _cableSafeHeight = Math.Max(_cableSafeHeight, obstacle.Height + .025);
             _cableGeometryWorkspace=new CableGeometryWorkspace(obstacles);
+            _cableRouter=new BenchCableRouter(obstacles); _cableClearance=new CableClearanceAudit(obstacles);
             // User-authored routes are immutable obstacles for automatic leads.
             foreach(var route in _activeWireRoutes.Routes) if(route.ControlPoints.Count>0||route.Mode!=WireRoutingMode.SmoothCurve)
             {
@@ -101,8 +108,17 @@ namespace Enf.OcsFFT.App.Lab
             if(Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
             {
                 ElevatedCableFallbacks++;
-                var fallback=new List<Point3D> {start,new Point3D(start.X,start.Y,.18),new Point3D(end.X,end.Y,.18),end};
-                RecordCableClearance(fallback,radius,jumperId:jumperId); return fallback;
+                double overhead = Math.Max(_cableSafeHeight + radius,
+                    Math.Max(start.Z, end.Z) + .025 + radius);
+                var fallback=new List<Point3D>
+                {
+                    start,
+                    new Point3D(start.X,start.Y,overhead),
+                    new Point3D(end.X,end.Y,overhead),
+                    end
+                };
+                RecordCableClearance(fallback,radius,jumperId:jumperId);
+                return fallback;
             }
             var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius,mode??AutomaticCableMode);
             if(route.ElevatedFallback) ElevatedCableFallbacks++;
