@@ -44,6 +44,8 @@ namespace Enf.OcsFFT.Core
             TheDeterminantAndItsSign();
             BadInputIsRefusedByName();
             TheResidualIsMeasuredFromTheOriginalMatrix();
+            RefactorResetsPriorPivotPermutation();
+            SetEntryEditsTheOriginalMatrix();
         }
 
         /// <summary>
@@ -338,6 +340,40 @@ namespace Enf.OcsFFT.Core
                 "lu: the residual equals the perturbation times the largest row coefficient, over max|b|",
                 "expected " + expected.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
                 + ", got " + rWrong.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        private static void RefactorResetsPriorPivotPermutation()
+        {
+            var lu = new DenseLu(2);
+            lu.SetMatrix(new double[,] { { 0, 1 }, { 1, 0 } });
+            lu.Factor();
+            double[] first = lu.Solve(new[] { 5.0, 7.0 });
+            SelfTestHost.CheckEqual(7.0, first[0], "lu: first factorisation applies its row pivot");
+            SelfTestHost.CheckEqual(5.0, first[1], "lu: first factorisation applies its row pivot");
+
+            lu.SetMatrix(new double[,] { { 1, 0 }, { 0, 1 } });
+            lu.Factor();
+            double[] second = lu.Solve(new[] { 2.0, 3.0 });
+            SelfTestHost.CheckEqual(2.0, second[0],
+                "lu: refactorisation resets an obsolete row permutation");
+            SelfTestHost.CheckEqual(3.0, second[1],
+                "lu: refactorisation preserves identity-system solution");
+        }
+
+        private static void SetEntryEditsTheOriginalMatrix()
+        {
+            var lu = new DenseLu(2);
+            lu.SetMatrix(new double[,] { { 1, 0 }, { 0, 1 } });
+            lu.Factor();
+            lu.SetEntry(0, 0, 2.0);
+            SelfTestHost.CheckEqual(2.0, lu.GetMatrix(0, 0),
+                "lu: GetMatrix returns the edited original matrix entry");
+            lu.Refactor();
+            double[] x = lu.Solve(new[] { 4.0, 3.0 });
+            SelfTestHost.CheckEqual(2.0, x[0],
+                "lu: Refactor factors the edited original matrix, not packed LU data");
+            SelfTestHost.CheckEqual(3.0, x[1],
+                "lu: Refactor leaves unaffected rows unchanged");
         }
 
         /// <summary>Rounds to 12 decimals so an exact integral answer is
