@@ -169,10 +169,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _singularRow = -1;
         }
 
-        // Assemble [ Re -Im ; Im Re ] directly into owned LU storage. The AC
-        // path previously allocated this entire real matrix, then SetMatrix
-        // copied it entry-by-entry into another equally large buffer.
-        // Inputs are borrowed only for this call; Factor never modifies them.
+        // Assemble [ Re -Im ; Im Re ] directly into the owned original-matrix
+        // buffer. The AC path avoids a separate temporary real block matrix.
+        // Inputs are borrowed only for this call; Factor works on the LU copy.
         internal void SetComplexBlockMatrix(ReadOnlySpan<double> real, ReadOnlySpan<double> imaginary,
             bool allowSimd = true)
         {
