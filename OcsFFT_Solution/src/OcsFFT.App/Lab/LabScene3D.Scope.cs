@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.App.Lab
             dc.Pop();
         }
         private GeometryModel3D _scopeScreenSurface;
-        private object _scopeScreenFrame;
+        private Enf.OcsFFT.Core.Lab.Solver.ScopeFrame _scopeScreenFrame;
         private bool _scopeScreenDirty = true;
 
         public void RefreshScopeDisplay()
@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.App.Lab
 
         private void AddScopeScreen(bool update=false)
         {
-            object currentFrame = Scope.LastFrame;
+            Enf.OcsFFT.Core.Lab.Solver.ScopeFrame currentFrame = Scope.LastFrame;
             if (_scopeScreenSurface != null && !update && !_scopeScreenDirty
                 && ReferenceEquals(currentFrame, _scopeScreenFrame))
             {
