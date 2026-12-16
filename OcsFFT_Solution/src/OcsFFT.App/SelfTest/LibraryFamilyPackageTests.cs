@@ -246,6 +246,24 @@ namespace Enf.OcsFFT.App
                 Check(!string.IsNullOrWhiteSpace(transaction.Notice),entry,"beside-board fallback has an explicit explanation (not seating acceptance)");
                 Check(!after.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==owner),entry,"unseated result invents no pin contacts");
                 Check(actual.Pins.All(p=>after.Graph.NetOf(PinId.Of(owner,p)).IsEmpty),entry,"unseated result invents no electrical wiring");
+
+                // The safe fallback is only acceptable if the main workbench
+                // camera can still show the complete staged package. Include
+                // the transformed retained envelope, not a fixed 12 mm glyph.
+                var camera=LabScene3D.InspectWorkbenchFit(after);
+                var envelope=ProjectPhysicalEnvelope.Create(actual,pose);
+                double maximumVertical=0;
+                foreach(double x in new[]{envelope.MinX,envelope.MaxX})
+                    foreach(double y in new[]{envelope.MinY,envelope.MaxY})
+                        foreach(double z in new[]{envelope.MinZ,envelope.MaxZ})
+                        {
+                            double vertical=(x-camera.Target.X)*camera.Up.X
+                                +(y-camera.Target.Y)*camera.Up.Y
+                                +(z-camera.Target.Z)*camera.Up.Z;
+                            maximumVertical=Math.Max(maximumVertical,Math.Abs(vertical));
+                        }
+                Check(maximumVertical<=camera.Distance*Math.Tan(21.0*Math.PI/180)+1e-9,
+                    entry,"unseated fallback complete package envelope remains inside fitted workbench vertical view");
             }
             foreach(string name in actual.Pins)
             {

@@ -834,6 +834,23 @@ namespace Enf.OcsFFT.App.Lab
                 camera.FieldOfView,viewportSize.Width,viewportSize.Height,out frame);
         }
 
+        internal static WorkbenchCameraPose InspectWorkbenchFit(LabProject project)
+        {
+            if(project==null) throw new ArgumentNullException(nameof(project));
+            var renderer=new LabScene3D(new Viewport3D())
+            {
+                PartValues=project.Values,
+                PhysicalParts=project.PhysicalParts??new ProjectPhysicalPartMap(),
+                InstrumentLayout=project.InstrumentLayout
+            };
+            renderer._activeGraph=project.Graph;
+            var placements=new Dictionary<ComponentInstanceId,Placement>();
+            foreach(var id in project.Placements.Ids)
+                if(project.Placements.TryGet(id,out var pose)) placements.Add(id,pose);
+            renderer.FitWorkbench(project.Breadboards,placements);
+            return renderer.CaptureCameraPose();
+        }
+
         public void FitWorkbench()
         {
             FitWorkbench(_activeBreadboards, null);
