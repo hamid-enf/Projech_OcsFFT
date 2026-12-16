@@ -18,7 +18,8 @@ namespace Enf.OcsFFT.App.Lab
             if (entry == null)
                 throw new ArgumentNullException(nameof(entry));
             if (entry.PhysicalPart != null)
-                return PhysicalAssemblyVisual.Body(entry.PhysicalPart.Construction(), null, null, false);
+                return BreakoutCarrierVisual.Wrap(entry.PhysicalPart,
+                    PhysicalAssemblyVisual.Body(entry.PhysicalPart.Construction(), null, null, false));
             var template = entry.Template;
             var owner = new ComponentInstanceId("library-preview");
             var graph = new CircuitGraph();

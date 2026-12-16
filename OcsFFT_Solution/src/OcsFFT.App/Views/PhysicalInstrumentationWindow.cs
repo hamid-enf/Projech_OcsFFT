@@ -28,7 +28,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _last=Input("1000000");
         private readonly TextBox _count=Input("81");
         private readonly CheckBox _common=new CheckBox {Content="LOCAL common-mode excitation",Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Illustrative independent-stage cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBlock _status=new TextBlock {Margin=new Thickness(5),TextWrapping=TextWrapping.Wrap};
         private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,FontFamily=new FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly ComponentAssemblyViewport _preview=new ComponentAssemblyViewport();
@@ -80,7 +79,6 @@ namespace Enf.OcsFFT.App.Views
             Add(settings,"Export represented domain witnesses…",()=>Save("actual-instrumentation-domains.csv",new InstrumentationSupportAudit(_run,ComponentId).Csv()));
             Heading(settings,"Actual history quantity (no synthetic initial current)");
             settings.Children.Add(_quantity);
-            settings.Children.Add(_cutaway);
             Heading(settings,"Separate LOCAL fixed-rail characterization");
             Field(settings,"Local frequency [Hz]",_frequency);
             Field(settings,"RG1–RG2 resistor [ohm] or open",_gain);
@@ -108,14 +106,12 @@ namespace Enf.OcsFFT.App.Views
                 TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)
             });
             settings.Children.Add(new TextBlock {
-                Text="Cutaway triangles and feedback routes are explanatory topology, not manufacturer die layout. Blue / violet / green bars show actual plus-front / minus-front / final voltages as fractions of actual rail span, not temperature, charge energy or device gain. Physical package pins and body dimensions come from their independent retained package.",
+                Text="Closed exterior body artwork only. Three-stage voltages and feedback evidence remain available numerically in the reports. Physical package pins and body dimensions come from their independent retained package; the artwork is not manufacturer-specific CAD.",
                 TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)
             });
             _component.SelectionChanged+=(s,e)=>Guard(SelectComponent);
             _index.ValueChanged+=(s,e)=>Guard(()=> {InvalidateLocal();Accepted();});
             _quantity.SelectionChanged+=(s,e)=>Guard(Plot);
-            _cutaway.Checked+=(s,e)=>Guard(Preview);
-            _cutaway.Unchecked+=(s,e)=>Guard(Preview);
             _quantity.ItemsSource=InstrumentationHistoryPlot.Quantities;
             _quantity.SelectedIndex=0;
             foreach(var field in new[] {_frequency,_gain,_source,_load,_reference,_first,_last,_count}) field.TextChanged+=(s,e)=>InvalidateLocal();
@@ -167,7 +163,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if(_component.SelectedItem==null) return;
             var part=Component;
-            _preview.SetAssembly(AssemblyAnalogVisual.Create(part,_run,_run.Samples[Index],_cutaway.IsChecked==true),part.Span*1.35,"Declared retained body/pins; explanatory three-stage topology, not CAD or calibrated emission. Accepted actual voltage bars only.");
+            _preview.SetAssembly(AssemblyAnalogVisual.Create(part,_run,_run.Samples[Index],false),part.Span*1.35,"Closed retained body/pins with adapted CAD artwork. Stage states remain numerical; no internal layers or invented physical motion are displayed.");
         }
         private void Plot()
         {

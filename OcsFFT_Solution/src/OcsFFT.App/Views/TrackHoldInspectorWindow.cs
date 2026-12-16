@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.App.Views
             controls.Children.Add(_quantity);
             foreach(var q in Enum.GetValues<TrackHoldQuantity>()) _quantity.Items.Add(q);
             _quantity.SelectedItem=TrackHoldQuantity.HoldVolts;
-            Button(controls,"Actual interval / physical cutaway",Interval);
+            Button(controls,"Actual interval / closed package",Interval);
             Button(controls,"Conditional RC scales (explicit 1 kohm)",()=> {var m=Part().Analog.TrackHold;var r=new TrackHoldTimeScales(m,1000,m.V("referenceKelvin"),m.V("maximumStep"));Show(r.Describe(),r.Csv());});
             Button(controls,"Actual all-pin endpoint",()=> {var r=new TrackHoldSnapshot(_run,Id(),Index());Show(r.Describe(),r.Csv());});
             Button(controls,"Mixed frontend/converter energy",()=> {var r=new TrackHoldCompositeEnergy(_run);Show(r.Describe(),r.Csv());});
@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.App.Views
             Button(controls,"Export visible CSV",()=> {if(string.IsNullOrEmpty(_csv)) throw new ArgumentException("Visible review has no CSV.");Save("actual-track-hold-evidence.csv","CSV|*.csv",_csv);});
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Actual hold/gate/DA trace",Content=_plot});
-            tabs.Items.Add(new TabItem {Header="Actual six-pin explanatory cutaway",Content=_view});
+            tabs.Items.Add(new TabItem {Header="Actual six-pin exterior package",Content=_view});
             var grid=new Grid();
             grid.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
             grid.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var r=new TrackHoldInterval(_run,Id(),Index());
             _view.SetAssembly(TrackHoldVisual.Create(Part(),_run,_run.Samples[Index()],true),Part().Span*1.3,
-                "Actual sampling gate and dielectric field/temperature. Hold plates are explanatory, not an extracted capacitance or manufacturer layout. OUT draws energy through real supply rail resistors.");
+                "Closed six-pin educational package. Sampling gate, dielectric storage and temperature remain numerical evidence below; internal plates are not displayed. OUT draws energy through real supply rail resistors.");
             Show(r.Describe(),new TrackHoldHistory(_run,Id(),Index()-1,Index()).Csv());
         }
         private void Trace()

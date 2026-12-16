@@ -44,6 +44,28 @@ namespace Enf.OcsFFT.App.Lab
                 height*.5+height*.025,markWidth*.8,Math.Min(width*.12,.0012));
             return group;
         }
+        internal static Model3DGroup CreateCad(double length,double width,double height,string label)
+        {
+            var group=new Model3DGroup();
+            // Vendor body mesh only; pin geometry remains document-owned.
+            group.Children.Add(PackageAssetLibrary.Create("dip-body",length,width,height));
+            var face=PotentiometerVisual.Material(Color.FromRgb(46,48,51));
+            var recess=PotentiometerVisual.Material(Color.FromRgb(16,17,19));
+            double marker=Math.Min(length,width)*.065;
+            PotentiometerVisual.Add(group,PotentiometerVisual.Cylinder(-length*.34,-width*.29,
+                height*.5+height*.004,marker,height*.015,28),recess);
+            PotentiometerVisual.Add(group,PotentiometerVisual.Cylinder(-length*.34,-width*.29,
+                height*.5+height*.012,marker*.58,height*.008,24),face);
+            // An end-face index bar, rather than a commercial manufacturer mark.
+            BreakoutCarrierVisual.Box(group,-length*.44,0,height*.5+height*.006,
+                Math.Max(length*.018,.00006),width*.26,height*.012,recess);
+            double markWidth=Math.Min(length*.66,.026);
+            BreakoutCarrierVisual.AddLabel(group,label,0,0,height*.5+height*.025,
+                markWidth,Math.Min(width*.22,.0024));
+            BreakoutCarrierVisual.AddLabel(group,"EDUCATIONAL",length*.06,width*.25,
+                height*.5+height*.025,markWidth*.8,Math.Min(width*.12,.0012));
+            return group;
+        }
         private static Point3D[] Ring(double length,double width,double z)
         {
             return new[] {

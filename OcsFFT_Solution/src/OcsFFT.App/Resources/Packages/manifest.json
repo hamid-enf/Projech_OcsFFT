@@ -1,0 +1,155 @@
+{
+  "notice": "Cosmetic body-only meshes; normalized to the retained envelope. No vendor pin or circuit data imported.",
+  "assets": [
+    {
+      "id": "dip-body",
+      "source": "DIP-8_W7.62mm.wrl",
+      "source_sha256": "eebd3ff6052ef2db634e6a5de6812310666c08b90e0356887759648a3cc93a13",
+      "obj_sha256": "9aa5ff7d58f97c255c3493a156ab266b8f9bad962b9ad5fce5d8b76f38d1a9cf",
+      "vertices": 411,
+      "triangles": 386,
+      "source_bounds": [
+        [
+          -3.325,
+          0.25,
+          0.15
+        ],
+        [
+          0.325,
+          2.75,
+          1.449
+        ]
+      ],
+      "axes": [
+        1,
+        0,
+        2
+      ]
+    },
+    {
+      "id": "radial-can",
+      "source": "CP_Radial_D5.0mm_P2.50mm.wrl",
+      "source_sha256": "00d6acefe7032d866397d79638a040de5618472e9f13a460a5cf3565cc25009a",
+      "obj_sha256": "dc7341441dcb6d49ebf37cd821131550867740319d8aca5fb1cce1b54485411d",
+      "vertices": 1804,
+      "triangles": 2300,
+      "source_bounds": [
+        [
+          -0.492,
+          -0.984,
+          0.0
+        ],
+        [
+          1.476,
+          0.98,
+          1.969
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "coated-disc",
+      "source": "C_Disc_D5.0mm_W2.5mm_P2.50mm.wrl",
+      "source_sha256": "cbde758f0a1b701855e5b546e1bf9e214fd5dd15e541b0f7a31d4e14bbb071a1",
+      "obj_sha256": "238af8662e9e972366a3279163aa2aa700b1442a45e897ac5588732be183c9c4",
+      "vertices": 594,
+      "triangles": 1004,
+      "source_bounds": [
+        [
+          -0.492,
+          -0.492,
+          0.039
+        ],
+        [
+          1.476,
+          0.492,
+          2.007
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "tantalum-bead",
+      "source": "CP_Radial_Tantal_D4.5mm_P2.50mm.wrl",
+      "source_sha256": "3fd74bda50942054602a126e6e240e9b1191cadedadfa19b6d5ab8122475e406",
+      "obj_sha256": "c5fc9b53f56a6329b394720ccab44efd1c30842e5c27148bb95d1b36a847a575",
+      "vertices": 3471,
+      "triangles": 5498,
+      "source_bounds": [
+        [
+          -0.394,
+          -0.885,
+          0.039
+        ],
+        [
+          1.378,
+          0.886,
+          2.894
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "film-box",
+      "source": "C_Rect_L7.0mm_W2.5mm_P5.00mm.wrl",
+      "source_sha256": "242c9d78394b1ba53f7698c1e4d22a9494d13009669376620b632fc126e64d20",
+      "obj_sha256": "abeb883bd662b65f3fb692cc4df51c7e74a6844afaf4c59ec4e8faadcad72ce0",
+      "vertices": 388,
+      "triangles": 428,
+      "source_bounds": [
+        [
+          -0.394,
+          -0.492,
+          0.0
+        ],
+        [
+          2.362,
+          0.492,
+          3.937
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "axial-can",
+      "source": "CP_Axial_L10.0mm_D4.5mm_P15.00mm_Horizontal.wrl",
+      "source_sha256": "77fd54bbf1b6ce65d85369a20ad24320a91ef050c09c2dd1d123e4a0a416a3f9",
+      "obj_sha256": "83f835ef4d336caefe9177409b2079433c2f6f4c78bf6e308280d83c9fa29204",
+      "vertices": 3497,
+      "triangles": 4910,
+      "source_bounds": [
+        [
+          0.984,
+          -0.886,
+          0.0
+        ],
+        [
+          4.921,
+          0.886,
+          1.778
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

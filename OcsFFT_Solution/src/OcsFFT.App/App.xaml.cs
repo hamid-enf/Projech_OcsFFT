@@ -228,6 +228,9 @@ namespace Enf.OcsFFT.App
                 "Lab diagnostics bounded session log", "Circuit Laboratory",
                 LabDiagnosticLogTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Embedded body-only CAD envelopes and terminal identity", "Circuit Laboratory",
+                PackageAssetVisualTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Bench instrument palette and exact-value sliders", "Circuit Laboratory",
                 BenchInstrumentUiTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(

@@ -35,6 +35,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Resources/Packages/NOTICE.md;Resources/Packages/manifest.json;Resources/Packages/Source/*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <EmbeddedResource Include="Resources/Packages/*.obj">
+      <LogicalName>Enf.OcsFFT.App.PackageAssets.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <Resource Include="splash.png" />
     <Resource Include="Resources\app.ico" />
     <Resource Include="Resources\enf-instrument-studio-mark-ui.png" />

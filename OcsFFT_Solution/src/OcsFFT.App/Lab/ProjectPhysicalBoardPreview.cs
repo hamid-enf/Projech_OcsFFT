@@ -64,7 +64,8 @@ namespace Enf.OcsFFT.App.Lab
                     history=run.Run;
                     sample=history.Samples[Math.Clamp(sampleIndex??history.Samples.Count-1,0,history.Samples.Count-1)];
                 }
-                var body=PhysicalAssemblyVisual.Body(construction,history,sample,cutaway);
+                var body=BreakoutCarrierVisual.Wrap(project.PhysicalParts.Require(id),
+                    PhysicalAssemblyVisual.Body(construction,history,sample,cutaway));
                 body.Transform=Pose(pose);
                 result.Children.Add(body);
             }

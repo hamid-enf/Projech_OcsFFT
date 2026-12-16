@@ -11,7 +11,16 @@ namespace Enf.OcsFFT.App.Lab
             if(!PackageExteriorVisual.IsCapacitor(component) || footprint == null) return false;
             var exterior = PackageExterior.For(footprint);
             var material = PackageExteriorVisual.Material(PackageExteriorVisual.Colour(component.Definition.Value));
-            Add(exterior.Shell(), material);
+            if(PackageExteriorVisual.TryCreateCadShell(exterior,component.Definition.Value,out var imported))
+            {
+                var posed=new Model3DGroup(); posed.Children.Add(imported);
+                var transform=new Transform3DGroup();
+                transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),pose.RotationRadians*180/System.Math.PI)));
+                transform.Children.Add(new TranslateTransform3D(pose.X,pose.Y,pose.Z)); posed.Transform=transform;
+                _scene.Children.Add(posed);
+                RegisterProjectPhysicalMeshes(posed,component.Id);
+            }
+            else Add(exterior.Shell(), material);
             if(exterior.HasCarrier)
                 Add(exterior.Carrier(), PackageExteriorVisual.Material(Color.FromRgb(28, 85, 62)));
             var markings = new Model3DGroup();

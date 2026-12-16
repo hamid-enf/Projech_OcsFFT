@@ -2,3 +2,6 @@
 tools/diagnostics/analyze-dump.bat whitespace=cr-at-eol
 # Cube-generated IOC files are CRLF on Windows; ignore CR at EOL for diff checks.
 *.ioc whitespace=cr-at-eol
+# Preserve vendored CAD source bytes and their upstream copyright/license headers.
+OcsFFT_Solution/src/OcsFFT.App/Resources/Packages/Source/*.wrl whitespace=-blank-at-eol
+OcsFFT_Solution/src/OcsFFT.App/Resources/Packages/Source/*.txt whitespace=-blank-at-eof

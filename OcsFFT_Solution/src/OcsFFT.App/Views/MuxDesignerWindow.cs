@@ -26,7 +26,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _report=Editor(true);
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly ComponentAssemblyViewport _view=new ComponentAssemblyViewport();
-        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed package / explanatory internal paths",IsChecked=false,Margin=new Thickness(4)};
         private MuxDesign _design;
         private FunctionalGraphSession _session;
         public PhysicalAssemblyDocument Result { get; private set; }
@@ -56,7 +55,6 @@ namespace Enf.OcsFFT.App.Views
             Add(controls,"Edit actual multiplexer / package independently…",Pump);
             Add(controls,"Undo last accepted actual graph edit",()=> {_session.Undo();Refresh();});
             Add(controls,"Redo last accepted actual graph edit",()=> {_session.Redo();Refresh();});
-            controls.Children.Add(_cutaway);
             Add(controls,"Refresh actual construction preview",Refresh);
             Add(controls,"Write RECIPE assumptions JSON (not arbitrary graph)",()=>_json.Text=MuxDesignJson.Write(_design));
             Add(controls,"Read complete RECIPE assumptions from JSON",()=>Adopt(MuxDesignJson.Read(_json.Text)));
@@ -186,8 +184,8 @@ namespace Enf.OcsFFT.App.Views
         {
             var graph=_session.Current;
             var part=graph.Components.First(p=>p.Analog?.Multiplexer!=null);
-            _view.SetAssembly(MuxVisual.Create(part,null,null,_cutaway.IsChecked==true),part.Span*1.5,
-                "Actual retained independent fixed package geometry; explanatory paths are unenergized in a construction preview, not animated switching. No manufacturer die/CAD identity is implied.");
+            _view.SetAssembly(MuxVisual.Create(part,null,null,false),part.Span*1.5,
+                "Closed educational package with embedded body-only CAD artwork. Pins and dimensions remain document-owned; internal gate and storage states remain numerical. This is not manufacturer-specific package data.");
             _report.Text=AssemblyAnalogEvidence.Describe(part)+"\n\n"+new FunctionalWiringReview(graph).Describe();
             _status.Text="Actual graph revision "+_session.Revision+"; recipe grids remain separate from arbitrary graph edits. No run or manufacturer verification performed.";
         }

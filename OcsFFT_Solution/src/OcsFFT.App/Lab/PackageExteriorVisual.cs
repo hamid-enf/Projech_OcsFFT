@@ -49,11 +49,33 @@ namespace Enf.OcsFFT.App.Lab
         {
             var exterior = PackageExterior.For(footprint);
             var group = new Model3DGroup();
-            Add(group, exterior.Shell(), Material(Colour(definition)), null);
+            if(TryCreateCadShell(exterior,definition,out var shell)) group.Children.Add(shell);
+            else Add(group, exterior.Shell(), Material(Colour(definition)), null);
             if(exterior.HasCarrier)
                 Add(group, exterior.Carrier(), Material(Color.FromRgb(28, 85, 62)), null);
             AddMarkings(group, exterior, definition, null);
             return group;
+        }
+
+        internal static bool TryCreateCadShell(PackageExterior exterior,string definition,out Model3DGroup shell)
+        {
+            shell=null;
+            // Do not silently replace unrelated coils/resistors that use this
+            // same enclosure helper. Unknown definitions keep the old shell.
+            if(definition==null||!definition.StartsWith("capacitor.",StringComparison.Ordinal)) return false;
+            string asset;
+            if(exterior.Footprint.Style==FootprintStyle.RadialBead) asset="tantalum-bead";
+            else switch(exterior.Shape)
+            {
+                case PackageExteriorShape.AxialCan: asset="axial-can"; break;
+                case PackageExteriorShape.CoatedDisc: asset="coated-disc"; break;
+                case PackageExteriorShape.UprightCan:
+                case PackageExteriorShape.CarrierCan: asset="radial-can"; break;
+                default: asset="film-box"; break;
+            }
+            shell=PackageAssetLibrary.Create(asset,exterior.ShellLength,exterior.ShellWidth,
+                exterior.ShellHeight,exterior.ShellCentreZ,Colour(definition),IsPolarized(definition));
+            return true;
         }
 
         public static void AddMarkings(Model3DGroup group, PackageExterior exterior,
@@ -66,9 +88,14 @@ namespace Enf.OcsFFT.App.Lab
             AddLine(-.55, -.12, .05, -.12);
             if(IsPolarized(definition))
             {
-                AddLine(.65, -.65, .65, .65);
-                AddLine(.48, -.65, .48, .65);
-                AddLine(.45, 0, .7, 0);
+                bool positive=DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="tantalum";
+                // Pin 1 is at -X, pin 2 at +X in the retained footprint.
+                // Tantalum marks positive; electrolytic cans mark negative.
+                double side=positive?-1:1;
+                AddLine(side*.65, -.65, side*.65, .65);
+                AddLine(side*.48, -.65, side*.48, .65);
+                AddLine(side*.45, 0, side*.7, 0);
+                if(positive) AddLine(-.575,-.18,-.575,.18);
             }
             void AddLine(double ax, double ay, double bx, double by)
             {
