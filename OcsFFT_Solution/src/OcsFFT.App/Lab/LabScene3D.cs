@@ -93,6 +93,14 @@ namespace Enf.OcsFFT.App.Lab
         private readonly List<MeshHit> _pickables = new List<MeshHit>();
         private CircuitGraph _activeGraph;
         private BreadboardSeatMap _activeBreadboardSeats;
+        private readonly List<string> _sceneWarnings = new List<string>();
+        public event Action<IReadOnlyList<string>> SceneWarningsUpdated;
+        public IReadOnlyList<string> SceneWarnings => _sceneWarnings.AsReadOnly();
+
+        private void AddSceneWarning(string message)
+        {
+            if (!string.IsNullOrWhiteSpace(message)) _sceneWarnings.Add(message);
+        }
         private BreadboardWorkspace _activeBreadboards = new BreadboardWorkspace();
         private WireRouteMap _activeWireRoutes = new WireRouteMap();
 
@@ -229,6 +237,7 @@ namespace Enf.OcsFFT.App.Lab
             if (placements == null) throw new ArgumentNullException(nameof(placements));
 
             ClearInsertionFeedback();
+            _sceneWarnings.Clear();
             BeginElectricalGeometry(placements);
             _scene.Children.Clear();
             _ledBodies.Clear();
@@ -256,17 +265,48 @@ namespace Enf.OcsFFT.App.Lab
                 ComponentInstance component = graph.Components[i];
                 Placement placement;
                 if (!placements.TryGetValue(component.Id, out placement))
-                    throw new InvalidOperationException(
-                        "component '" + component.Id + "' has no placement, so it cannot be drawn"
-                        + " or picked; place it before rebuilding the scene");
+                {
+                    AddSceneWarning("Component '" + component.Id + "' has no saved placement; it remains in the circuit document but is omitted from the 3D scene.");
+                    continue;
+                }
 
-                AddPlacedComponent(component,placement);
+                int sceneStart = _scene.Children.Count;
+                int pickStart = _pickables.Count;
+                try
+                {
+                    // A retained physical definition without its matching
+                    // PhysicalPart must not silently become a generic resistor
+                    // or placeholder body.
+                    if (ProjectPhysicalPart.IsDefinition(component.Definition)
+                        && (PhysicalParts == null || !PhysicalParts.TryGet(component.Id, out _)))
+                        throw new InvalidOperationException(
+                            "Physical construction data is missing for component '" + component.Id + "'.");
+
+                    AddPlacedComponent(component,placement);
+                }
+                catch (Exception ex) when (ex is ArgumentException
+                    || ex is InvalidOperationException
+                    || ex is InvalidCastException
+                    || ex is KeyNotFoundException
+                    || ex is FormatException)
+                {
+                    // Roll back only this component's partial visual. The
+                    // project graph and the other scene objects are untouched.
+                    while (_scene.Children.Count > sceneStart)
+                        _scene.Children.RemoveAt(_scene.Children.Count - 1);
+                    if (_pickables.Count > pickStart)
+                        _pickables.RemoveRange(pickStart, _pickables.Count - pickStart);
+                    _ledBodies.Remove(component.Id);
+                    AddSceneWarning("Component '" + component.Id + "' was omitted from the 3D scene: " + ex.Message);
+                }
             }
 
             // The graph defines connectivity; WireRouteMap defines how explicit
             // jumper wires are drawn. Untouched nets retain their auto route.
             AddCircuitWires(graph, placements, _activeWireRoutes);
             EndElectricalGeometry();
+            if (_sceneWarnings.Count > 0)
+                SceneWarningsUpdated?.Invoke(_sceneWarnings.AsReadOnly());
             CableRoutesUpdated?.Invoke(ElevatedCableFallbacks);
         }
 
