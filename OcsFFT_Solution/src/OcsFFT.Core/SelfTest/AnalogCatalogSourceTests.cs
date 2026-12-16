@@ -59,6 +59,10 @@ namespace Enf.OcsFFT.Core
         private static void Defaults(AnalogCatalogEntry row, DiscreteSourceDefinition source)
         {
             var value = row.CreateValue();
+            PartTemplate firstTemplate = source.ResolveTemplate(value);
+            PartTemplate secondTemplate = source.ResolveTemplate(value);
+            SelfTestHost.Check(ReferenceEquals(firstTemplate, secondTemplate),
+                "source: repeated resolution reuses the immutable source-bound PartTemplate");
             SelfTestHost.Check(source.HasOriginalElectricalValues(value),
                 "direct placement starts with the actual imported electrical values");
             SelfTestHost.Check(value.SourceDefinition != null && value.SourceDefinition.Sha256 == source.Sha256,
