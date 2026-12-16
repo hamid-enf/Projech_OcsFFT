@@ -60,8 +60,16 @@ namespace Enf.OcsFFT.App.Lab
         internal static bool TryCreateCadShell(PackageExterior exterior,string definition,out Model3DGroup shell)
         {
             shell=null;
-            // Do not silently replace unrelated coils/resistors that use this
-            // same enclosure helper. Unknown definitions keep the old shell.
+            // Keep accepted native resistor previews on the same artwork as
+            // the unenergized library/bench; no solver-state appearance swap.
+            if(definition!=null&&definition.StartsWith("resistor.",StringComparison.Ordinal)
+                &&exterior.Footprint.Style==FootprintStyle.Axial)
+            {
+                shell=PackageAssetLibrary.Create("axial-resistor",exterior.ShellLength,exterior.ShellWidth,
+                    exterior.ShellHeight,exterior.ShellCentreZ);
+                return true;
+            }
+            // Other unrelated body styles retain their own renderer.
             if(definition==null||!definition.StartsWith("capacitor.",StringComparison.Ordinal)) return false;
             string asset;
             if(exterior.Footprint.Style==FootprintStyle.RadialBead) asset="tantalum-bead";

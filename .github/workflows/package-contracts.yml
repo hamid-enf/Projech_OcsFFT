@@ -1,0 +1,45 @@
+name: Windows package contracts
+on:
+  push:
+    branches: [arena/53376ff1-projech-ocsfft]
+    paths:
+      - 'OcsFFT_Solution/src/OcsFFT.App/**'
+      - 'OcsFFT_Solution/src/OcsFFT.Core/**'
+      - 'tools/PackageAcceptanceRunner/**'
+      - '.github/workflows/package-contracts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: package-contracts-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  packages:
+    name: Windows WPF and per-entry mounting contracts (not visual certification)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build real App and Windows runner
+        shell: pwsh
+        run: |
+          dotnet build tools/PackageAcceptanceRunner/PackageAcceptanceRunner.csproj -c Release -v minimal 2>&1 | Tee-Object -FilePath package-build.log
+          exit $LASTEXITCODE
+      - name: Run Core Circuit Laboratory and real App package contracts
+        shell: pwsh
+        run: |
+          dotnet run --project tools/PackageAcceptanceRunner/PackageAcceptanceRunner.csproj -c Release --no-build 2>&1 | Tee-Object -FilePath package-contracts.log
+          exit $LASTEXITCODE
+      - name: Preserve evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-contract-evidence
+          path: |
+            package-build.log
+            package-contracts.log
+            package-contract-results.json
+          if-no-files-found: warn

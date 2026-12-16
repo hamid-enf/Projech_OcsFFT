@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.App.Lab
             var sample=PhysicalPublication.Run.Samples[index];
             var temperatures=part.Infrastructure.Branches.Where(b=>b.ThermalLaw!=null).Select(b=>sample.HasIntervalReceipt?sample.Observations[part.Id+"."+b.Id+".temperature"].Value:b.ThermalLaw.InitialKelvin).ToArray();
             double? kelvin=temperatures.Length==0?null:temperatures.Max();
-            var body=part.Infrastructure.MutualFields.Count>0?RetainedMutualFieldVisual.Create(part,sample,PhysicalCutaway):part.Infrastructure.Branches.Any(b=>b.JunctionLaw!=null)?RetainedJunctionConstructionVisual.Create(part,template.Footprint,sample,PhysicalCutaway):RetainedPassiveConstructionVisual.Create(value,template.Footprint,PhysicalCutaway,kelvin,template.Definition.Value);
+            var body=part.Infrastructure.MutualFields.Count>0?RetainedMutualFieldVisual.Create(part,sample,PhysicalCutaway):part.Infrastructure.Branches.Any(b=>b.JunctionLaw!=null)?RetainedJunctionConstructionVisual.Create(part,template.Footprint,sample,PhysicalCutaway,template.Definition.Value):RetainedPassiveConstructionVisual.Create(value,template.Footprint,PhysicalCutaway,kelvin,template.Definition.Value);
             var transform=new Transform3DGroup();
             transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),placement.RotationRadians*180/Math.PI)));
             transform.Children.Add(new TranslateTransform3D(placement.X,placement.Y,placement.Z));

@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.App.Lab;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Analysis;
+using Enf.OcsFFT.Core.Lab.Editing;
+using Enf.OcsFFT.Core.Lab.Parts;
+
+namespace Enf.OcsFFT.App
+{
+    /// <summary>
+    /// Per-entry WPF/placement contracts, not a screenshot or circuit-law
+    /// certificate. A safe beside-board result must never count as seating.
+    /// Each family registers separately so section filtering cannot silently
+    /// replace an unexecuted family with a successful aggregate count.
+    /// </summary>
+    internal static class LibraryFamilyPackageTests
+    {
+        internal static readonly string[] Families={
+            "Connectors","Diodes","Inductors and magnetics","LEDs",
+            "Lamps and transducers","Optical isolation","Regulators and power",
+            "Resistors","Sensors","Switches and relays","Thyristors and protection",
+            "Timers and comparators","Transistors"
+        };
+        internal static void Run(string family)
+        {
+            if(Thread.CurrentThread.GetApartmentState()==ApartmentState.STA) { RunSta(family); return; }
+            Exception failure=null;
+            var thread=new Thread(()=> { try { RunSta(family); } catch(Exception ex) { failure=ex; } });
+            thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+            if(failure!=null) throw new InvalidOperationException("Library family contract failed: "+family,failure);
+        }
+        private static void RunSta(string family)
+        {
+            if(!Families.Contains(family,StringComparer.Ordinal)) throw new ArgumentException("Explicit requested family required.");
+            var entries=new AnalogCatalog().Entries.Where(e=>e.Family==family).ToArray();
+            SelfTestHost.Check(entries.Length>0,"family coverage: at least one actual catalog row: "+family);
+            foreach(var entry in entries)
+            {
+                // Do not stop after the first bad model and leave all later
+                // members of the family silently unexamined.
+                try { CheckEntry(entry); }
+                catch(Exception error)
+                {
+                    SelfTestHost.Check(false,"family package entry failed: "+entry.Key+" / "+entry.Name+" / "+error.GetType().Name+": "+error.Message);
+                }
+            }
+        }
+        private static void Check(bool condition,AnalogCatalogEntry entry,string text)
+            =>SelfTestHost.Check(condition,"family package ["+entry.Family+" / "+entry.Key+"]: "+text);
+        private static bool Finite(double value)=>double.IsFinite(value);
+        private static bool FiniteBounds(Rect3D box)=>!box.IsEmpty&&Finite(box.X)&&Finite(box.Y)&&Finite(box.Z)
+            &&Finite(box.SizeX)&&Finite(box.SizeY)&&Finite(box.SizeZ)&&box.SizeX>0&&box.SizeY>0&&box.SizeZ>0;
+        private static IEnumerable<GeometryModel3D> Geometry(Model3D model)
+        {
+            if(model is GeometryModel3D geometry) yield return geometry;
+            else if(model is Model3DGroup group)
+                foreach(var child in group.Children)
+                    foreach(var item in Geometry(child)) yield return item;
+        }
+        private static void CheckEntry(AnalogCatalogEntry entry)
+        {
+            Check(entry.PinNames.Count==entry.PinCount&&entry.PinNames.Distinct(StringComparer.Ordinal).Count()==entry.PinCount,entry,"ordered terminal inventory has no duplicates");
+            string original=entry.PhysicalPart==null?null:PhysicalAssemblyJson.WriteComponentConstruction(entry.PhysicalPart.Construction());
+            var preview=LabScene3D.LibraryPreview(entry);
+            Check(FiniteBounds(preview.Bounds),entry,"actual library renderer creates a finite nonempty body");
+            var shapes=Geometry(preview).ToArray();
+            Check(shapes.Length>0,entry,"library preview contains real geometry, not only metadata");
+            foreach(var shape in shapes)
+            {
+                if(!(shape.Geometry is MeshGeometry3D mesh)) continue;
+                Check(mesh.Positions.All(p=>Finite(p.X)&&Finite(p.Y)&&Finite(p.Z)),entry,"mesh positions are finite");
+                Check(mesh.TriangleIndices.Count%3==0&&mesh.TriangleIndices.All(i=>i>=0&&i<mesh.Positions.Count),entry,"mesh faces refer to actual vertices");
+                Check(shape.Material!=null,entry,"surface has an assigned material");
+            }
+            // All cardinal poses must remain finite and preserve body height.
+            var bounds=preview.Bounds;
+            for(int quarter=0;quarter<4;quarter++)
+            {
+                var posed=new Model3DGroup(); posed.Children.Add(preview);
+                var transform=new Transform3DGroup();
+                transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),quarter*90)));
+                transform.Children.Add(new TranslateTransform3D(.04,-.03,.02)); posed.Transform=transform;
+                Check(FiniteBounds(posed.Bounds),entry,"preview remains finite at quarter-turn "+quarter);
+                Check(Math.Abs(posed.Bounds.SizeZ-bounds.SizeZ)<1e-9,entry,"rotation preserves physical height "+quarter);
+            }
+            if(entry.PhysicalPart!=null)
+            {
+                Check(PhysicalAssemblyJson.WriteComponentConstruction(entry.PhysicalPart.Construction())==original,entry,"rendering leaves full retained construction unchanged");
+                CheckRetained(entry);
+            }
+            else CheckNative(entry);
+        }
+        private static void CheckRetained(AnalogCatalogEntry entry)
+        {
+            var source=new LabProject();
+            string original=source.ToJson();
+            // Use exactly the retained placement transaction used by the UI,
+            // not a synthetic replacement footprint with a similar body.
+            var transaction=AnalogLibraryPlacement.Prepare(source,entry,BreadboardWorkspace.MainBoardId);
+            var after=transaction.Project;
+            var owner=transaction.Owner;
+            Check(source.ToJson()==original,entry,"placement planning leaves source unchanged");
+            Check(after.Graph.Component(owner)!=null,entry,"placement publishes the actual graph owner");
+            var actual=after.PhysicalParts.Require(owner);
+            Check(actual.Pins.SequenceEqual(entry.PinNames,StringComparer.Ordinal),entry,"placed package preserves ordered terminal names");
+            Check(PhysicalAssemblyJson.WriteComponentConstruction(actual.Construction())==PhysicalAssemblyJson.WriteComponentConstruction(entry.PhysicalPart.Construction()),entry,"native or adapter placement keeps original device construction");
+            Check(after.Placements.TryGet(owner,out var pose),entry,"actual placement has a retained pose");
+            string accepted=after.ToJson();
+            var body=BreakoutCarrierVisual.Wrap(actual,PhysicalAssemblyVisual.Body(actual.Construction(),null,null,false));
+            Check(FiniteBounds(body.Bounds),entry,"placed native/carrier body is renderable");
+            if(transaction.Seated)
+            {
+                Check(after.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==owner)==actual.Pins.Count,entry,"seated result includes every terminal exactly once");
+                foreach(string name in actual.Pins)
+                {
+                    var pin=PinId.Of(owner,name);
+                    var seat=after.BreadboardSeats.Seats.Single(s=>s.Pin==pin);
+                    Check(ProjectPhysicalSeating.Failure(after.Graph,after.Placements,after.Breadboards,after.PhysicalParts,seat)==null,entry,"actual hole/aperture/depth accepted for "+name);
+                    Check(!after.Graph.NetOf(pin).IsEmpty,entry,"seated terminal has saved logical identity: "+name);
+                }
+            }
+            else
+            {
+                // This is a safety contract, NOT proof that the part fits a
+                // breadboard. Moving connector halves need a separate harness.
+                Check(!string.IsNullOrWhiteSpace(transaction.Notice),entry,"beside-board fallback has an explicit explanation (not seating acceptance)");
+                Check(!after.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==owner),entry,"unseated result invents no pin contacts");
+                Check(actual.Pins.All(p=>after.Graph.NetOf(PinId.Of(owner,p)).IsEmpty),entry,"unseated result invents no electrical wiring");
+            }
+            foreach(string name in actual.Pins)
+            {
+                var end=actual.LocalEndpoint(name);
+                Check(Finite(end.X)&&Finite(end.Y)&&Finite(end.Z),entry,"saved endpoint remains finite: "+name);
+            }
+            Check(after.ToJson()==accepted,entry,"drawing cannot mutate accepted placement/contacts");
+            CheckRoundTrip(after,owner,entry);
+            if(transaction.Seated)
+            {
+                var detached=ProjectPhysicalSeating.Detach(after,owner);
+                Check(!detached.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==owner),entry,"detach clears all real contacts atomically");
+                foreach(string name in actual.Pins)
+                    Check(detached.Graph.NetOf(PinId.Of(owner,name))==after.Graph.NetOf(PinId.Of(owner,name)),entry,"detach preserves authored logical terminal identity: "+name);
+                Check(after.ToJson()==accepted,entry,"detach planning does not mutate accepted source");
+            }
+        }
+        private static void CheckNative(AnalogCatalogEntry entry)
+        {
+            var source=new LabProject();
+            var owner=new ComponentInstanceId("family.native");
+            var template=entry.Template;
+            source.Graph.AddComponent(owner,template.Definition,entry.ReferencePrefix+"1");
+            source.Graph.SetPins(owner,template.Pins);
+            source.Values.Set(owner,entry.CreateValue());
+            source.Placements.Set(owner,new Placement(.2,.1,.03,0));
+            var poses=new Dictionary<ComponentInstanceId,Placement> {{owner,new Placement(.2,.1,.03,0)}};
+            string before=source.ToJson();
+            var found=BreadboardPlacementSearch.Find(source.Graph,poses,source.Breadboards,source.BreadboardSeats,
+                owner,BreadboardWorkspace.MainBoardId,source.Values,source.DcSupply,source.Generator,source.Scope);
+            Check(source.ToJson()==before,entry,"native board search does not change circuit");
+            if(found.Found)
+            {
+                var insertion=NativeProjectInsertion.Prepare(source,owner,found.Plan().Placement);
+                Check(insertion.Ready,entry,"native UI search result prepares actual insertion");
+                if(!insertion.Ready) return;
+                var seated=insertion.Candidate();
+                Check(seated.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==owner)==entry.PinCount,entry,"native insertion has all pin contacts");
+                foreach(string pin in entry.PinNames)
+                    Check(!seated.Graph.NetOf(PinId.Of(owner,pin)).IsEmpty,entry,"native inserted pin has electrical identity: "+pin);
+                CheckRoundTrip(seated,owner,entry);
+                Check(source.ToJson()==before,entry,"prepared native insertion leaves source unchanged");
+            }
+            else
+            {
+                Check(found.Attempts>0,entry,"unseated native result follows actual candidate search, not a fitted-package claim");
+                Check(!source.BreadboardSeats.Seats.Any(s=>s.Pin.Owner==owner),entry,"failed native search creates no contact");
+                CheckRoundTrip(source,owner,entry);
+            }
+        }
+        private static void CheckRoundTrip(LabProject source,ComponentInstanceId owner,AnalogCatalogEntry entry)
+        {
+            var opened=LabProject.FromJson(source.ToJson());
+            Check(opened.Ok,entry,"placed document can be reopened");
+            if(!opened.Ok) return;
+            Check(opened.Project.Graph.Component(owner)!=null,entry,"reopened owner identity exists");
+            foreach(string pin in entry.PinNames)
+                Check(opened.Project.Graph.NetOf(PinId.Of(owner,pin))==source.Graph.NetOf(PinId.Of(owner,pin)),entry,"reopened terminal keeps node identity: "+pin);
+            var oldSeats=source.BreadboardSeats.Seats.Where(s=>s.Pin.Owner==owner).ToArray();
+            var newSeats=opened.Project.BreadboardSeats.Seats.Where(s=>s.Pin.Owner==owner).ToArray();
+            Check(oldSeats.Length==newSeats.Length,entry,"reopened contact count matches");
+            foreach(var seat in oldSeats)
+                Check(newSeats.Any(s=>s.Pin==seat.Pin&&s.Location.Equals(seat.Location)),entry,"reopened physical hole identity matches: "+seat.Pin);
+        }
+    }
+}

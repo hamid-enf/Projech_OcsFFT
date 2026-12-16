@@ -8,6 +8,7 @@ using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Editing;
 
 namespace Enf.OcsFFT.App

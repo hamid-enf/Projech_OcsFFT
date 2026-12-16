@@ -64,21 +64,10 @@ namespace Enf.OcsFFT.App.Lab
         {
             var body=p.Material==DeviceBodyMaterial.Ceramic?Material(201,196,173):Material(39,44,52);
             var metal=Material(169,181,194);
-            if(p.Style==DeviceBodyStyle.RoundedThroughHole)
-            {
-                int segments=40;
-                var mesh=new MeshGeometry3D();
-                for(int i=0;i<segments;i++)
-                {
-                    double a=Math.PI*i/segments,b=Math.PI*(i+1)/segments;
-                    Point3D V(double angle,double z) => new Point3D(p.WidthMetres*.5*Math.Cos(angle),p.DepthMetres*(Math.Sin(angle)-.5),z);
-                    Quad(mesh,V(a,-p.HeightMetres*.5),V(b,-p.HeightMetres*.5),V(b,p.HeightMetres*.5),V(a,p.HeightMetres*.5));
-                    Quad(mesh,new Point3D(0,-p.DepthMetres*.5,p.HeightMetres*.5),V(a,p.HeightMetres*.5),V(b,p.HeightMetres*.5),new Point3D(0,-p.DepthMetres*.5,p.HeightMetres*.5));
-                    Quad(mesh,new Point3D(0,-p.DepthMetres*.5,-p.HeightMetres*.5),V(b,-p.HeightMetres*.5),V(a,-p.HeightMetres*.5),new Point3D(0,-p.DepthMetres*.5,-p.HeightMetres*.5));
-                }
-                Quad(mesh,new Point3D(-p.WidthMetres*.5,-p.DepthMetres*.5,-p.HeightMetres*.5),new Point3D(p.WidthMetres*.5,-p.DepthMetres*.5,-p.HeightMetres*.5),new Point3D(p.WidthMetres*.5,-p.DepthMetres*.5,p.HeightMetres*.5),new Point3D(-p.WidthMetres*.5,-p.DepthMetres*.5,p.HeightMetres*.5));
-                PotentiometerVisual.Add(g,mesh,body);
-            }
+            if(p.Style==DeviceBodyStyle.RoundedThroughHole&&p.Material==DeviceBodyMaterial.MoldedPolymer)
+                g.Children.Add(PackageAssetLibrary.Create("to92-body",p.WidthMetres,p.DepthMetres,p.HeightMetres));
+            else if(p.Style==DeviceBodyStyle.PowerTab&&p.Material==DeviceBodyMaterial.MoldedPolymer)
+                g.Children.Add(PackageAssetLibrary.Create("to220-body",p.WidthMetres,p.DepthMetres,p.HeightMetres));
             else Box(g,0,0,0,p.WidthMetres,p.DepthMetres,p.HeightMetres,body);
             if(p.Style==DeviceBodyStyle.PowerTab)
             {

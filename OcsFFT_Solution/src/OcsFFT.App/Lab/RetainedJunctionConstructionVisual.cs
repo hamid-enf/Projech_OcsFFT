@@ -10,7 +10,7 @@ namespace Enf.OcsFFT.App.Lab
     internal static class RetainedJunctionConstructionVisual
     {
         private static Material Paint(byte r,byte g,byte b) => PotentiometerVisual.Material(Color.FromRgb(r,g,b));
-        public static Model3DGroup Create(AssemblyComponent component,PartFootprint footprint,PhysicalAssemblySnapshot accepted,bool cutaway)
+        public static Model3DGroup Create(AssemblyComponent component,PartFootprint footprint,PhysicalAssemblySnapshot accepted,bool cutaway,string definition=null)
         {
             if(component?.Infrastructure==null||footprint==null||!component.Infrastructure.Branches.Any(b=>b.JunctionLaw!=null))
                 throw new ArgumentException("Independent actual retained junction and declared package required.");
@@ -42,11 +42,10 @@ namespace Enf.OcsFFT.App.Lab
             }
             else if(footprint.Style==FootprintStyle.Axial||footprint.Style==FootprintStyle.AxialCan)
             {
-                var axial=new Model3DGroup();
-                Cylinder(axial,0,0,0,height*.5,width*.5,length,dark,cutaway);
-                Cylinder(axial,0,0,length*.32,height*.51,width*.51,length*.12,band,cutaway);
-                axial.Transform=new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,1,0),90));
-                group.Children.Add(axial);
+                // Shared body-only CAD with the ordinary library renderer;
+                // accepted electrical state does not change the package shape.
+                string asset=definition!=null&&DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="glass"?"axial-glass-diode":"axial-diode";
+                group.Children.Add(PackageAssetLibrary.Create(asset,length,width,height));
             }
             else
             {

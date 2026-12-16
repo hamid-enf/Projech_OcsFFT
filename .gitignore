@@ -69,3 +69,8 @@ firmware/*
 
 # Agent-local SDK, builds and diagnostic runs (not source)
 .arena/
+
+# Windows package-contract runner evidence (uploaded by CI, not source).
+/package-contract-results.json
+/package-build.log
+/package-contracts.log

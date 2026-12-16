@@ -6,6 +6,25 @@ namespace Enf.OcsFFT.App.Lab
 {
     public sealed partial class LabScene3D
     {
+        private bool AddImportedDiscreteBody(ComponentInstance component,PartFootprint footprint,Placement pose)
+        {
+            if(footprint==null||footprint.Style!=FootprintStyle.Axial) return false;
+            string definition=component.Definition.Value;
+            string asset=definition.StartsWith("resistor.",System.StringComparison.Ordinal)?"axial-resistor":
+                definition.StartsWith("diode.",System.StringComparison.Ordinal)?"axial-diode":null;
+            if(asset==null) return false;
+            if(asset=="axial-diode"&&DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="glass") asset="axial-glass-diode";
+            // This replaces body artwork only. Existing lead builders, value
+            // bands, cathode markings and terminal picking stay authoritative.
+            var group=new Model3DGroup();
+            group.Children.Add(PackageAssetLibrary.Create(asset,footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM));
+            var transform=new Transform3DGroup();
+            transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),pose.RotationRadians*180/System.Math.PI)));
+            transform.Children.Add(new TranslateTransform3D(pose.X,pose.Y,pose.Z));
+            group.Transform=transform; _scene.Children.Add(group);
+            RegisterProjectPhysicalMeshes(group,component.Id);
+            return true;
+        }
         private bool AddClosedCapacitorBody(ComponentInstance component, PartFootprint footprint, Placement pose)
         {
             if(!PackageExteriorVisual.IsCapacitor(component) || footprint == null) return false;

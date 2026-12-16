@@ -2,6 +2,131 @@
   "notice": "Cosmetic body-only meshes; normalized to the retained envelope. No vendor pin or circuit data imported.",
   "assets": [
     {
+      "id": "axial-resistor",
+      "source": "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.wrl",
+      "source_sha256": "7c74ea6b4377c09412f74bf3e04a63c00ceffe142587436da290014b2fd36a03",
+      "obj_sha256": "b01187eaf5021e038355ef0a3ed34e1ea4ca147ecbb2198812949831d652a8f4",
+      "vertices": 1974,
+      "triangles": 2754,
+      "source_bounds": [
+        [
+          0.76,
+          -0.492,
+          0.0
+        ],
+        [
+          3.24,
+          0.492,
+          0.984
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "axial-glass-diode",
+      "source": "D_DO-35_SOD27_P10.16mm_Horizontal.wrl",
+      "source_sha256": "c3f11cbdcae2b6944d009344ddfed8d7b078475097d9f8318f4bd7261cc4d4ad",
+      "obj_sha256": "1c201cad44765e9a37588fd7670408b5b73e98da227733132ad2d29d8963ee13",
+      "vertices": 988,
+      "triangles": 1468,
+      "source_bounds": [
+        [
+          1.2126,
+          -0.397237,
+          0.194514
+        ],
+        [
+          2.7874,
+          0.397237,
+          0.988187
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "axial-diode",
+      "source": "D_DO-41_SOD81_P10.16mm_Horizontal.wrl",
+      "source_sha256": "190a7b2808d55da9e9bb726cec369b220b014c2bec25979c4cb02b4572da23e4",
+      "obj_sha256": "bc1131f25c5fb84e5bc6027ad36d23da791f88d7bf68d6b4a701af0e0cebdfab",
+      "vertices": 408,
+      "triangles": 408,
+      "source_bounds": [
+        [
+          0.976376,
+          -0.534893,
+          0.195068
+        ],
+        [
+          3.02362,
+          0.534893,
+          1.26378
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "to92-body",
+      "source": "TO-92_Inline.wrl",
+      "source_sha256": "753eecc0b715a57c2e88740f1825b98331b91924cac7dc9adf3f0b53d585139f",
+      "obj_sha256": "d75f777c3e61b513c96959f2e5f64794ada3e9b63e944421fa770f7e3c836e3f",
+      "vertices": 188,
+      "triangles": 186,
+      "source_bounds": [
+        [
+          -0.450293,
+          -0.523621,
+          0.98425
+        ],
+        [
+          1.45029,
+          0.950785,
+          2.87401
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "to220-body",
+      "source": "TO-220-3_Vertical.wrl",
+      "source_sha256": "d709bcacac23ef48788483fa8e39c36602b0e1ea05e54ea8110e3ae5b5b4a6f5",
+      "obj_sha256": "fb4fff56dc5ccf01f4d2f4397e6c5dc2c1a3d4ed58ce0d9a3d971fd1a8226e61",
+      "vertices": 80,
+      "triangles": 58,
+      "source_bounds": [
+        [
+          -1.01771,
+          -0.509842,
+          1.45078
+        ],
+        [
+          3.01771,
+          1.24016,
+          5.06889
+        ]
+      ],
+      "axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
       "id": "dip-body",
       "source": "DIP-8_W7.62mm.wrl",
       "source_sha256": "eebd3ff6052ef2db634e6a5de6812310666c08b90e0356887759648a3cc93a13",

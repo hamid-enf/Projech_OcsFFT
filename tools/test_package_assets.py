@@ -49,11 +49,13 @@ class PackageAssetDataTests(unittest.TestCase):
         self.assertEqual(old_manifest, (builder.TARGET / "manifest.json").read_bytes())
         self.assertEqual(before, {p.name: p.read_bytes() for p in builder.TARGET.glob("*.obj")})
 
-    def test_six_distinct_real_body_meshes(self):
+    def test_all_distinct_real_body_meshes(self):
         self.assertEqual(set(builder.CASES), {a["id"] for a in self.manifest["assets"]})
-        self.assertEqual(6, len({a["obj_sha256"] for a in self.manifest["assets"]}))
+        self.assertEqual(len(builder.CASES), len({a["obj_sha256"] for a in self.manifest["assets"]}))
         for item in self.manifest["assets"]:
-            self.assertGreater(item["triangles"], 100)
+            # The vendor TO-220 body is a deliberately low-poly 58-face
+            # moulding; do not add fake triangles to satisfy a count target.
+            self.assertGreater(item["triangles"], 48 if item["id"]=="to220-body" else 100)
             self.assertLess(item["triangles"], 10000)
             self.assertLess(item["vertices"], 10000)
 
@@ -113,8 +115,8 @@ class PackageAssetDataTests(unittest.TestCase):
             self.assertNotIn("if(!cutaway)", text)
             self.assertNotIn("Bond(", text)
             self.assertNotIn("Triangle(", text)
-        # Existing good graphics keep their own entry point unchanged.
-        self.assertIn("MoldedIcPackageVisual.Create(", (APP / "Lab/GeneralIcVisual.cs").read_text())
+        # Requested timer/comparator family now deliberately uses CAD too.
+        self.assertIn("MoldedIcPackageVisual.CreateCad(", (APP / "Lab/GeneralIcVisual.cs").read_text())
 
     def test_native_and_carrier_previews_share_wrapper(self):
         self.assertIn("BreakoutCarrierVisual.Wrap(entry.PhysicalPart", (APP / "Lab/LabScene3D.LibraryPreview.cs").read_text())
@@ -136,12 +138,18 @@ class PackageAssetDataTests(unittest.TestCase):
         self.assertTrue((builder.TARGET / "Source/COPYING3").stat().st_size > 30000)
         for name, _ in builder.CASES.values():
             text = (builder.TARGET / "Source" / name).read_text()
-            self.assertIn("Copyright", text)
-            self.assertIn("exception", text)
-            if name.startswith("CP_Axial"):
-                self.assertIn("CC-BY-SA 4.0", text)
+            if name.startswith(("TO-", "D_DO-")):
+                # These upstream files have no per-file notice; preserve that
+                # fact and use the repository-wide CC-BY-SA notice explicitly.
+                self.assertIn("repository-wide", notice)
+                self.assertIn("CC-BY-SA", (builder.TARGET / "Source/LICENSE-KiCad.md").read_text())
             else:
-                self.assertIn("GNU General Public License", text)
+                self.assertIn("Copyright", text)
+                self.assertIn("exception", text)
+                if name.startswith(("CP_Axial", "R_Axial")):
+                    self.assertIn("CC-BY-SA 4.0", text)
+                else:
+                    self.assertIn("GNU General Public License", text)
             self.assertIn(name, notice)
 
     def test_polarity_is_not_inferred_from_cad_shape(self):

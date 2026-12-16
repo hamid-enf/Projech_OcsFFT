@@ -21,6 +21,11 @@ including the upstream DIP file's placeholder author text.
 
 | Adapted asset | Original source in upstream |
 |---|---|
+| axial-resistor.obj | Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.wrl |
+| axial-glass-diode.obj | Diode_THT.3dshapes/D_DO-35_SOD27_P10.16mm_Horizontal.wrl |
+| axial-diode.obj | Diode_THT.3dshapes/D_DO-41_SOD81_P10.16mm_Horizontal.wrl |
+| to92-body.obj | Package_TO_SOT_THT.3dshapes/TO-92_Inline.wrl |
+| to220-body.obj | Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.wrl |
 | dip-body.obj | Package_DIP.3dshapes/DIP-8_W7.62mm.wrl |
 | radial-can.obj | Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.wrl |
 | axial-can.obj | Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D4.5mm_P15.00mm_Horizontal.wrl |
@@ -48,3 +53,18 @@ short-consent logic and physics remain document-owned.
 Assets are embedded at build time, cached frozen and reused offline. The app
 does not fetch third-party files, run conversion tools or open network URLs at
 runtime. This artwork provides no electrical, clearance or safety certificate.
+
+## Extended-family assets
+
+The axial resistor file carries CC-BY-SA 4.0 with the KiCad design exception.
+The DO-35, DO-41, TO-92 and TO-220 source files contain no per-file copyright/license
+header; their repository-wide library license (`Source/LICENSE-KiCad.md`,
+CC-BY-SA 4.0 with the KiCad design exception) applies. The original absence of
+per-file notices has not been replaced with an invented author or GPL grant.
+All five are adapted under those source terms, not under the DIP's GPL terms.
+The additional source files were retrieved on 2026-12-06 from the same upstream
+repository; their individual SHA-256 digests are recorded in `manifest.json`.
+The diode artwork is rotated 180 degrees around Z so its cathode band matches
+the retained +X / pin-two convention. Its original source terminals are removed.
+TO-220 artwork here supplies the body only: the declared tab, terminal mapping
+and lead shapes remain owned by the semiconductor package model.

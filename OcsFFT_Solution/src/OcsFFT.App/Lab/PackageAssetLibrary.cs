@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.App.Lab
             System.Windows.DependencyProperty.RegisterAttached("Finish",typeof(string),typeof(PackageAssetLibrary));
         private static readonly object Gate=new object();
         private static readonly Dictionary<string,Model3DGroup> Cache=new Dictionary<string,Model3DGroup>(StringComparer.Ordinal);
-        internal static readonly string[] AssetIds={"dip-body","radial-can","coated-disc","film-box","axial-can","tantalum-bead"};
+        internal static readonly string[] AssetIds={"dip-body","radial-can","coated-disc","film-box","axial-can","tantalum-bead","axial-resistor","axial-diode","axial-glass-diode","to92-body","to220-body"};
         internal static Model3DGroup Create(string id,double length,double width,double height,
             double centreZ=0,Color? bodyTint=null,bool preservePolarityMarkings=true)
         {

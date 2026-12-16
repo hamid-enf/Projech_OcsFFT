@@ -18,7 +18,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _part=new ComboBox {Margin=new Thickness(4)};
         private readonly ComboBox _quantity=new ComboBox {Margin=new Thickness(4),ItemsSource=Enum.GetValues<OpticalCouplerQuantity>(),SelectedIndex=0};
         private readonly Slider _endpoint=new Slider {Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed two-die cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBox _first=new TextBox {Text="0",Margin=new Thickness(4)};
         private readonly TextBox _last=new TextBox {Margin=new Thickness(4)};
         private readonly TextBox _threshold=new TextBox {Text="2.5",Margin=new Thickness(4)};
@@ -48,7 +47,6 @@ namespace Enf.OcsFFT.App.Views
             root.Children.Add(scroll);
             Label(tools,"Actual independent optical device",_part);
             Label(tools,"Actual endpoint, including initial inventory",_endpoint);
-            tools.Children.Add(_cutaway);
             Label(tools,"First endpoint of accepted work window",_first);
             Label(tools,"Last endpoint of accepted work window",_last);
             Add(tools,"Inspect actual pins / optical inventory / two dies",()=>
@@ -184,8 +182,6 @@ namespace Enf.OcsFFT.App.Views
             _last.Text=(run.Samples.Count-1).ToString(CultureInfo.InvariantCulture);
             _part.SelectionChanged+=(_,__)=>Try(Preview);
             _endpoint.ValueChanged+=(_,__)=>Try(Preview);
-            _cutaway.Checked+=(_,__)=>Try(Preview);
-            _cutaway.Unchecked+=(_,__)=>Try(Preview);
             Preview();
             Trace();
         }
@@ -207,8 +203,8 @@ namespace Enf.OcsFFT.App.Views
         {
             var part=_run.Document.Components.Single(p=>p.Id==Part);
             var point=_run.Samples[Index];
-            _view.SetAssembly(OpticalCouplerVisual.Create(part,_run,point,_cutaway.IsChecked==true),part.Span*1.5,
-                "Actual fixed independent package. Separate die colors represent retained temperatures; dotted optical path color represents retained joule inventory. Geometry is explanatory, not manufacturer CAD, real photon trajectory, field calibration or insulation proof.");
+            _view.SetAssembly(OpticalCouplerVisual.Create(part,_run,point,false),part.Span*1.5,
+                "Closed fixed independent package with adapted CAD artwork. Die temperatures and optical energy remain numerical in reports. The exterior is not manufacturer-specific CAD, a photon trajectory or insulation qualification.");
             _status.Text="Actual endpoint #"+Index+" at "+point.Seconds.ToString("G17",CultureInfo.InvariantCulture)+" s; interval receipt "+point.HasIntervalReceipt+"; complete retained run "+_run.IsComplete;
         }
         private void Trace()

@@ -14,6 +14,11 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Resources/Packages"
 CASES = {
+    "axial-resistor": ("R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.wrl", (0, 1, 2)),
+    "axial-glass-diode": ("D_DO-35_SOD27_P10.16mm_Horizontal.wrl", (0, 1, 2)),
+    "axial-diode": ("D_DO-41_SOD81_P10.16mm_Horizontal.wrl", (0, 1, 2)),
+    "to92-body": ("TO-92_Inline.wrl", (0, 1, 2)),
+    "to220-body": ("TO-220-3_Vertical.wrl", (0, 1, 2)),
     "dip-body": ("DIP-8_W7.62mm.wrl", (1, 0, 2)),
     "radial-can": ("CP_Radial_D5.0mm_P2.50mm.wrl", (0, 1, 2)),
     "coated-disc": ("C_Disc_D5.0mm_W2.5mm_P2.50mm.wrl", (0, 1, 2)),
@@ -90,6 +95,9 @@ def build():
                 q = [(p[i] - low[i]) / (high[i] - low[i]) - .5 for i in range(3)]
                 if axes == (1, 0, 2):
                     q[0] = -q[0]
+                if asset in {"axial-diode", "axial-glass-diode"}:
+                    # The native cathode (pin 2) is +X; vendor band is -X.
+                    q[0], q[1] = -q[0], -q[1]
                 lines.append("v " + " ".join(f"{v:.12g}" for v in q))
             for face in faces:
                 lines.append("f " + " ".join(str(i + offset) for i in face))

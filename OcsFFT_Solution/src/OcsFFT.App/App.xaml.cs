@@ -227,6 +227,13 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Lab diagnostics bounded session log", "Circuit Laboratory",
                 LabDiagnosticLogTests.Run);
+            foreach(string family in LibraryFamilyPackageTests.Families)
+            {
+                string captured=family;
+                Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                    "Per-entry package and placement contracts / "+captured,"Circuit Laboratory",
+                    ()=>LibraryFamilyPackageTests.Run(captured));
+            }
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Embedded body-only CAD envelopes and terminal identity", "Circuit Laboratory",
                 PackageAssetVisualTests.Run);
