@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Dictionary<string,TextBox> _dimensions=new Dictionary<string,TextBox>();
         private readonly TextBlock _status=Note("Standalone connected fixtures, not general-project components. No educational construction is manufacturer-qualified.");
         private readonly TextBlock _accepted=Note("No accepted state selected.");
-        private readonly CheckBox _cutaway=new CheckBox {Content="Cutaway / inspect internal fixed and moving geometry",IsChecked=true,Margin=new Thickness(6)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Cutaway / inspect internal fixed and moving geometry",IsChecked=false,Margin=new Thickness(6)};
         private CoupledFamilyExperiment _original;
         private CoupledFamilyExperiment _reviewed;
         private CoupledFamilyResult _run;

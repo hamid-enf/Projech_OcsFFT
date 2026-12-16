@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.App.Views
             ConfigureGrid(_turnGrid);
             ConfigureGrid(_sensitivityGrid);
             tabs.Items.Add(new TabItem {Header="Physical law / explicit limits",Content=_report});
-            tabs.Items.Add(new TabItem {Header="Foil / film cross section",Content=_drawing});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_drawing});
             tabs.Items.Add(new TabItem {Header="Imposed field / energy",Content=_voltageGrid});
             tabs.Items.Add(new TabItem {Header="Conditional main AC loss",Content=_frequencyGrid});
             tabs.Items.Add(new TabItem {Header="Integer roll designs",Content=_turnGrid});

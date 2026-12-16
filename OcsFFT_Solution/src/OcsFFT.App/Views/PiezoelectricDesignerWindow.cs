@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _report=Editor(true);
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly ComponentAssemblyViewport _view=new ComponentAssemblyViewport();
-        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed package / explanatory internal paths",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed package / explanatory internal paths",IsChecked=false,Margin=new Thickness(4)};
         private PiezoelectricDesign _design;
         private FunctionalGraphSession _session;
         public PhysicalAssemblyDocument Result { get; private set; }

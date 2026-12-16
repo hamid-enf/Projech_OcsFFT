@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     {
         private readonly LabProject _candidate;
         public const int MaximumClearanceReviews=4096;
+        public PlacementSearchReport SearchReport { get; }
         public int ClearanceReviews { get; private set; }
         public int BodyRefusals { get; private set; }
         public bool SearchBudgetExhausted { get; private set; }
@@ -24,7 +25,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public string BodyNotice { get; private set; } = "No mixed-body review was performed.";
 
         private WorkbenchNativePlacement(LabProject source, PartTemplate template,
-            PartValue value, BoardId board, ComponentInstanceId owner, string reference)
+            PartValue value, BoardId board, ComponentInstanceId owner, string reference,
+            PlacementSearchOptions options, Func<bool> cancelled)
         {
             if(source == null) throw new ArgumentNullException(nameof(source));
             if(template == null) throw new ArgumentNullException(nameof(template));
@@ -42,39 +44,36 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var placements = new Dictionary<ComponentInstanceId, Placement>();
             foreach(var id in next.Placements.Ids)
                 if(next.Placements.TryGet(id, out var pose)) placements.Add(id, pose);
-            bool AcceptPose(Placement pose)
+            string ReviewPose(Placement pose)
             {
-                if(ClearanceReviews>=MaximumClearanceReviews)
-                {
-                    SearchBudgetExhausted=true;
-                    return false;
-                }
-                ClearanceReviews++;
                 next.Placements.Set(owner,pose);
                 try
                 {
                     var native=NativeBodyBounds.Inspect(next,owner,pose);
                     if(native.Bodies!=null)
                         MixedBodyClearance.Inspect(next,owner,pose).RequireKnownClear();
-                    return true;
+                    return null;
                 }
                 catch(ArgumentException error)
                 {
-                    BodyRefusals++;
-                    LastBodyRefusal=error.Message;
-                    return false;
+                    return error.Message;
                 }
             }
-            if(!BreadboardInsertion.FindFreePlacement(next.Graph, placements,
-                next.Breadboards, next.BreadboardSeats, owner, board, out var free,
-                next.DcSupply, next.Generator, next.Scope, next.Values,AcceptPose))
+            SearchReport = BreadboardPlacementSearch.Find(next.Graph, placements, next.Breadboards,
+                next.BreadboardSeats, owner, board, next.Values, next.DcSupply, next.Generator,
+                next.Scope, ReviewPose, options, cancelled);
+            ClearanceReviews = SearchReport.BodyReviews;
+            BodyRefusals = SearchReport.BodyRefusals;
+            LastBodyRefusal = SearchReport.LastBodyRefusal;
+            SearchBudgetExhausted = SearchReport.Outcome == PlacementSearchOutcome.AttemptBudgetExhausted
+                || SearchReport.Outcome == PlacementSearchOutcome.ReviewBudgetExhausted;
+            if(!SearchReport.Found)
             {
-                Result = EditResult.Refused(SearchBudgetExhausted
-                    ?"Native placement clearance budget exhausted; no-fit is not established."
-                    :"No free compatible native footprint with acceptable known-body clearance was found on the selected board.",
-                    "Choose another board or free actual holes; original document unchanged. "+LastBodyRefusal);
+                Result = EditResult.Refused(SearchReport.Describe(),
+                    "Choose another board or free actual holes; original document unchanged.");
                 return;
             }
+            var free = SearchReport.Plan();
             placements[owner] = free.Placement;
             var inserted = BreadboardInsertion.Insert(next.Graph, placements,
                 next.Breadboards, next.BreadboardSeats, owner, free.Placement, false,
@@ -114,9 +113,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
 
         public static WorkbenchNativePlacement Prepare(LabProject source,
             PartTemplate template, PartValue value, BoardId board,
-            ComponentInstanceId owner, string reference)
+            ComponentInstanceId owner, string reference,
+            PlacementSearchOptions options = null, Func<bool> cancelled = null)
         {
-            return new WorkbenchNativePlacement(source, template, value, board, owner, reference);
+            return new WorkbenchNativePlacement(source, template, value, board, owner, reference, options, cancelled);
         }
 
         public LabProject Candidate()

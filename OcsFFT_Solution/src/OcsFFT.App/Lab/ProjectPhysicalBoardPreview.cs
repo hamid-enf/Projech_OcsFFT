@@ -10,7 +10,7 @@ namespace Enf.OcsFFT.App.Lab
 {
     internal static class ProjectPhysicalBoardPreview
     {
-        public static Model3DGroup Create(LabProject project,ProjectPhysicalRun run=null,int? sampleIndex=null,bool cutaway=true)
+        public static Model3DGroup Create(LabProject project,ProjectPhysicalRun run=null,int? sampleIndex=null,bool cutaway=false)
         {
             if(project==null||run!=null&&!run.Matches(project)) throw new ArgumentException("Matching actual main project required for board/package preview.");
             var result=new Model3DGroup();
@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.App.Lab
                         try { kelvin=PhysicalPassiveOperatingPoint.At(project,run,component.Id,Math.Clamp(sampleIndex??run.Samples.Count-1,0,run.Samples.Count-1)).MaximumKelvin; }
                         catch(ArgumentException) { }
                     }
-                    body=RetainedPassiveConstructionVisual.Create(value,template.Footprint,cutaway,kelvin);
+                    body=RetainedPassiveConstructionVisual.Create(value,template.Footprint,cutaway,kelvin,template.Definition.Value);
                 }
                 else if(compilation.Ok)
                 {

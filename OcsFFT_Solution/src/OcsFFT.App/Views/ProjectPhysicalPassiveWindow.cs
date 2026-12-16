@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly CheckBox _thermalFeedback=new CheckBox {Content="Include retained electrothermal tangent feedback",Margin=new Thickness(4)};
         private readonly TextBox _minimum=Field("0");
         private readonly TextBox _maximum=Field("1");
-        private readonly CheckBox _cutaway=new CheckBox {Content="Retained construction cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Closed exterior package",IsChecked=false,IsEnabled=false,Margin=new Thickness(4)};
         private readonly Slider _sample=new Slider {Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new Thickness(5)};
         private readonly TextBox _report=Report();
         private readonly TextBox _inputs=Report();
@@ -204,9 +204,9 @@ namespace Enf.OcsFFT.App.Views
                     try { kelvin=PhysicalPassiveOperatingPoint.At(_project,MatchingRun,Id,(int)_sample.Value).MaximumKelvin; }
                     catch(ArgumentException) { }
                 }
-                var model=RetainedPassiveConstructionVisual.Create(value,template.Footprint,_cutaway.IsChecked==true,kelvin);
+                var model=RetainedPassiveConstructionVisual.Create(value,template.Footprint,_cutaway.IsChecked==true,kelvin,template.Definition.Value);
                 double span=Math.Max(template.Footprint.PinPitchM,Math.Max(template.Footprint.BodyLengthM,Math.Max(template.Footprint.BodyWidthM,template.Footprint.BodyHeightM)))*1.6;
-                _preview.SetAssembly(model,span,"Actual retained declared construction; independent material geometry, not inferred from nominal C/L. Open surfaces are inspection cutaways. Microscopic enhancement and core mean paths are model assumptions, not manufacturer CAD.");
+                _preview.SetAssembly(model,span,"Closed independent exterior package; no internal cutaway. Numerical construction and material physics are retained unchanged. This is not manufacturer CAD.");
                 if(MatchingRun!=null) OperatingPoint();
             }
             finally { _refreshing=false; }

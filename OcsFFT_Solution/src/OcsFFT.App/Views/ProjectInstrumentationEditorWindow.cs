@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.App.Views
                 _batch.Text=InstrumentationConstructionEdits.Assignments(_project,Id);
                 _json.Text=ThreeStageInstrumentationJson.Write(Model());
                 var part=_project.PhysicalParts.Require(Id).Construction();
-                _preview.SetAssembly(AssemblyAnalogVisual.Create(part,null,null,true),part.Span*1.35,"Retained independent package and explanatory three-stage topology only. No accepted current or output-voltage bars exist before an actual run; this is not manufacturer CAD.");
+                _preview.SetAssembly(AssemblyAnalogVisual.Create(part,null,null,false),part.Span*1.35,"Closed independent exterior package; three-stage topology remains in the physical model. No accepted current or output-voltage bars exist before an actual run; this is not manufacturer CAD.");
                 _status.Text="Staged document revision "+_session.Revision+". No build or transient solve is performed by this editor.";
             }
             finally {_refreshing=false;}

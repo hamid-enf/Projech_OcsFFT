@@ -97,7 +97,7 @@ namespace Enf.OcsFFT.App.Views
                     var part=compile.Assembly.Components.Single(c=>c.Id==key);
                     var component=_project.Graph.Component(Id);
                     var footprint=PartLibrary.Resolve(component,_project.Values).Footprint;
-                    _preview.SetAssembly(RetainedJunctionConstructionVisual.Create(part,footprint,null,true),part.Span*1.8,"Staged declared package and original explicit terminals. Exterior bars are initial-state indicators, not measured light or manufacturer CAD.");
+                    _preview.SetAssembly(RetainedJunctionConstructionVisual.Create(part,footprint,null,false),part.Span*1.8,"Staged declared package and original explicit terminals. Exterior bars are initial-state indicators, not measured light or manufacturer CAD.");
                 }
                 else _status.Text="Staged model retained, but complete main network compilation is refused: "+compile.Describe();
             }

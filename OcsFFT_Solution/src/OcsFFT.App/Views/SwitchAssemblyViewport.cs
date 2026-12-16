@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Slider _azimuth=new Slider {Minimum=-180,Maximum=180,Value=35,Width=110,Margin=new Thickness(4)};
         private readonly Slider _elevation=new Slider {Minimum=5,Maximum=85,Value=30,Width=90,Margin=new Thickness(4)};
         private readonly Slider _zoom=new Slider {Minimum=.7,Maximum=3,Value=1.5,Width=90,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Contact cutaway",IsChecked=true,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Contact cutaway",IsChecked=false,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};
         private SwitchGeometrySnapshot _snapshot;
         public SwitchAssemblyViewport()
         {

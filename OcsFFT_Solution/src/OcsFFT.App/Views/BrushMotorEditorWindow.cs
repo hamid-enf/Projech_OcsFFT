@@ -187,7 +187,7 @@ namespace Enf.OcsFFT.App.Views
                 if(drive.Off<=_session.Current.Duration) _edgeRows.Add(new FunctionalSourceEdgeRow {Seconds=drive.Off.ToString("G17",CultureInfo.InvariantCulture),Volts=drive.Before.ToString("G17",CultureInfo.InvariantCulture)});
             }
             var part=Part();
-            _view.SetAssembly(BrushMotorVisual.Create(part,null,null,true),part.Span*1.5,"Only rotor/shaft/load disk are positioned at the explicit INITIAL angle. Fixed housing, magnets, brushes and M+/M- leads do not rotate. This is not a running simulation or manufacturer CAD.");
+            _view.SetAssembly(BrushMotorVisual.Create(part,null,null,false),part.Span*1.5,"Only rotor/shaft/load disk are positioned at the explicit INITIAL angle. Fixed housing, magnets, brushes and M+/M- leads do not rotate. This is not a running simulation or manufacturer CAD.");
             _report.Text=c.Model.Describe()+"\n"+AssemblyAnalogEvidence.Describe(part);
         }
     }

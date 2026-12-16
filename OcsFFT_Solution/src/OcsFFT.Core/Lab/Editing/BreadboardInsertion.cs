@@ -151,23 +151,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null,ValueMap values=null,
             Func<Placement,bool> acceptPose=null)
         {
-            plan=null; BreadboardInstance board;
-            var component=graph.Component(owner); var template=component==null?null:PartLibrary.Resolve(component,values);
-            if(template==null||!workspace.TryGet(boardId,out board)) return false;
-            foreach(var hole in board.Definition.EnumerateHolePoints(0))
-                for(int quarter=0;quarter<2;quarter++)
-                {
-                    double angle=quarter*Math.PI/2,half=template.Footprint.PinPitchM/2;
-                    double x,y,z; board.LocalToWorld(hole.X+half*Math.Cos(angle),hole.Y+half*Math.Sin(angle),0,out x,out y,out z);
-                    var pose=new Placement(x,y,z,angle+board.Placement.RotationRadians);
-                    if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner,values)
-                        ||(component.Pins.Count==2&&!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope))) continue;
-                    BreadboardInsertionPlan candidate;
-                    var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope,values);
-                    if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent
-                        &&(acceptPose==null||acceptPose(candidate.Placement))) { plan=candidate; return true; }
-                }
-            return false;
+            var report = BreadboardPlacementSearch.Find(graph, placements, workspace, seats,
+                owner, boardId, values, supply, generator, scope,
+                acceptPose == null ? null : pose => acceptPose(pose) ? null : "Caller refused this candidate pose.");
+            plan = report.Found ? report.Plan() : null;
+            return report.Found;
         }
 
         private static bool EnvelopesOverlap(Placement a,PartFootprint fa,Placement b,PartFootprint fb)

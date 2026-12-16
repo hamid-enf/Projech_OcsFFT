@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6)};
         private readonly TextBlock _stateLabel=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6)};
         private readonly ComponentAssemblyViewport _viewport=new ComponentAssemblyViewport();
-        private readonly CheckBox _cutaway=new CheckBox {Content="Representative internal construction",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Representative internal construction",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBox _firstFrequency=new TextBox {Text="1",Width=75,Margin=new Thickness(4)};
         private readonly TextBox _lastFrequency=new TextBox {Text="1000000",Width=90,Margin=new Thickness(4)};
         private readonly TextBox _frequencyCount=new TextBox {Text="121",Width=60,Margin=new Thickness(4)};

@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.App.Views
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Actual electrothermal electrochemical-cell module coefficients",Content=_grid});
             tabs.Items.Add(new TabItem {Header="Independent FIXED pin geometry in metres",Content=_pinGrid});
-            tabs.Items.Add(new TabItem {Header="Actual package / explanatory cutaway",Content=_view});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_view});
             tabs.Items.Add(new TabItem {Header="Complete model OR IC+package JSON",Content=_json});
             tabs.Items.Add(new TabItem {Header="Actual evidence inventory",Content=_report});
             root.Children.Add(tabs);
@@ -171,7 +171,7 @@ namespace Enf.OcsFFT.App.Views
             _leadMaterial.Text=package.LeadMaterial;
             _ambient.Text=N(part.Environment.Before);
             _report.Text=AssemblyAnalogEvidence.Describe(part);
-            _view.SetAssembly(ElectrochemicalCellVisual.Create(part,null,null,true),part.Span*1.5,"Actual fixed educational package, independent from circuit law; cutaway path layout explanatory only. No swelling, particle motion, chemistry calibration or accepted current receipt is invented from declared initial fields.");
+            _view.SetAssembly(ElectrochemicalCellVisual.Create(part,null,null,false),part.Span*1.5,"Actual fixed educational package, independent from circuit law; closed exterior; internal paths remain numerical. No swelling, particle motion, chemistry calibration or accepted current receipt is invented from declared initial fields.");
             _status.Text="Actual link graph revision "+_session.Revision+"; wiring/pose preserved; no run, CAD or manufacturer qualification implied.";
         }
     }

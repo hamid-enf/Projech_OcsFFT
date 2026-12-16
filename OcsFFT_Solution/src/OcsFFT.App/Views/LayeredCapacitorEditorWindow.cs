@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.App.Views
             var tabs=new TabControl();
             Configure(_voltage); Configure(_ac); Configure(_designs);
             tabs.Items.Add(new TabItem {Header="Law / limits / conversion",Content=_report});
-            tabs.Items.Add(new TabItem {Header="Actual layer inventory",Content=_drawing});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_drawing});
             tabs.Items.Add(new TabItem {Header="Imposed Q / dQ / energy",Content=_voltage});
             tabs.Items.Add(new TabItem {Header="Local main tangent",Content=_ac});
             tabs.Items.Add(new TabItem {Header="Independent gap designs",Content=_designs});

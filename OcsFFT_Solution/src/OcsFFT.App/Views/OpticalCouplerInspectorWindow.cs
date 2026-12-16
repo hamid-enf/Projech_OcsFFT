@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _part=new ComboBox {Margin=new Thickness(4)};
         private readonly ComboBox _quantity=new ComboBox {Margin=new Thickness(4),ItemsSource=Enum.GetValues<OpticalCouplerQuantity>(),SelectedIndex=0};
         private readonly Slider _endpoint=new Slider {Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed two-die cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Independent fixed two-die cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBox _first=new TextBox {Text="0",Margin=new Thickness(4)};
         private readonly TextBox _last=new TextBox {Margin=new Thickness(4)};
         private readonly TextBox _threshold=new TextBox {Text="2.5",Margin=new Thickness(4)};

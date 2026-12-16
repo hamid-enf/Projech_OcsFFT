@@ -93,7 +93,7 @@ namespace Enf.OcsFFT.App.Views
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Actual electrothermal photovoltaic module coefficients",Content=_grid});
             tabs.Items.Add(new TabItem {Header="Independent FIXED pin geometry in metres",Content=_pinGrid});
-            tabs.Items.Add(new TabItem {Header="Actual package / explanatory cutaway",Content=_view});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_view});
             tabs.Items.Add(new TabItem {Header="Complete model OR IC+package JSON",Content=_json});
             tabs.Items.Add(new TabItem {Header="Actual evidence inventory",Content=_report});
             root.Children.Add(tabs);
@@ -188,7 +188,7 @@ namespace Enf.OcsFFT.App.Views
             _irradiance.Text=Part().Drive.At(0).ToString("G17",CultureInfo.InvariantCulture);
             _ambient.Text=N(part.Environment.Before);
             _report.Text=AssemblyAnalogEvidence.Describe(part);
-            _view.SetAssembly(PhotovoltaicVisual.Create(part,null,null,true),part.Span*1.5,"Actual fixed educational package, independent from circuit law; cutaway path layout explanatory only. No internal physical motion or solved thermal/current state is invented before an accepted run.");
+            _view.SetAssembly(PhotovoltaicVisual.Create(part,null,null,false),part.Span*1.5,"Actual fixed educational package, independent from circuit law; closed exterior; internal paths remain numerical. No internal physical motion or solved thermal/current state is invented before an accepted run.");
             _status.Text="Actual link graph revision "+_session.Revision+"; wiring/pose preserved; no run, CAD or manufacturer qualification implied.";
         }
     }

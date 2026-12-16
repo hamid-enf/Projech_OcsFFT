@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.App.Views
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Actual electrothermal electrostatic module coefficients",Content=_grid});
             tabs.Items.Add(new TabItem {Header="Independent FIXED pin geometry in metres",Content=_pinGrid});
-            tabs.Items.Add(new TabItem {Header="Actual package / explanatory cutaway",Content=_view});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_view});
             tabs.Items.Add(new TabItem {Header="Complete model OR IC+package JSON",Content=_json});
             tabs.Items.Add(new TabItem {Header="Actual evidence inventory",Content=_report});
             root.Children.Add(tabs);
@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.App.Views
             _ambient.Text=N(part.Environment.Before);
             _force.Text=N(part.Drive.Before);
             _report.Text=AssemblyAnalogEvidence.Describe(part);
-            _view.SetAssembly(ElectrostaticVisual.Create(part,null,null,true),part.Span*1.5,"Actual fixed clamp and leads, independent from circuit law; cutaway parallel electrodes and suspension is explanatory. Initial displacement is shown in metres without normalization. No microscopic domains, acoustic field or accepted current receipt is invented.");
+            _view.SetAssembly(ElectrostaticVisual.Create(part,null,null,false),part.Span*1.5,"Actual fixed clamp and leads, independent from circuit law; closed exterior; electrodes and suspension remain in the physical model. Initial displacement is shown in metres without normalization. No microscopic domains, acoustic field or accepted current receipt is invented.");
             _status.Text="Actual link graph revision "+_session.Revision+"; wiring/pose preserved; no run, CAD or manufacturer qualification implied.";
         }
     }

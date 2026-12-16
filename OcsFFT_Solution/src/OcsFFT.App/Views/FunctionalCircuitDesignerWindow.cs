@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _report=Editor(true);
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly ComponentAssemblyViewport _preview=new ComponentAssemblyViewport();
-        private readonly CheckBox _cutaway=new CheckBox {Content="Show explanatory cutaway",Margin=new Thickness(4),IsChecked=true};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Show explanatory cutaway",Margin=new Thickness(4),IsChecked=false};
         private readonly ObservableCollection<FunctionalCoefficientRow> _rows=new ObservableCollection<FunctionalCoefficientRow>();
         private readonly DataGrid _grid=new DataGrid {AutoGenerateColumns=false,CanUserAddRows=false,CanUserDeleteRows=false};
         private FunctionalCircuitDesign _design;

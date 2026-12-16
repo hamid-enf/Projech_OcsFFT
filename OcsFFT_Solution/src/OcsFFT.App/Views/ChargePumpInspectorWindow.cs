@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _probeVolts=Input("0.0001");
         private readonly TextBox _probeKelvin=Input("0.001");
         private readonly Slider _endpoint=new Slider {Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Actual fixed package / phase path cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Actual fixed package / phase path cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly CheckBox _thermal=new CheckBox {Content="SEPARATE local thermal feedback",IsChecked=true,Margin=new Thickness(4)};
         private readonly TextBox _report=Editor();
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};

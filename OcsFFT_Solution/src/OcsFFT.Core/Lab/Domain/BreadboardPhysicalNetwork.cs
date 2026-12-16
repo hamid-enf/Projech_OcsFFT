@@ -284,6 +284,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
 
+                if(Enf.OcsFFT.Core.Lab.Editing.ReferenceMarkerPlacement.IsMarker(component))
+                {
+                    string failure = Enf.OcsFFT.Core.Lab.Editing.ReferenceMarkerPlacement.Failure(component, placements, workspace, seat);
+                    if(failure != null)
+                        problems.Add(new GraphProblem {Severity="error", Object=seat.Pin.ToString(), Detail=failure,
+                            Remedy="Restore the single datum terminal and its actual aperture placement; do not substitute a two-lead footprint."});
+                    continue;
+                }
                 if(physicalParts!=null&&physicalParts.TryGet(component.Id,out _))
                 {
                     string failure=Enf.OcsFFT.Core.Lab.Editing.ProjectPhysicalSeating.Failure(graph,placements,workspace,physicalParts,seat);

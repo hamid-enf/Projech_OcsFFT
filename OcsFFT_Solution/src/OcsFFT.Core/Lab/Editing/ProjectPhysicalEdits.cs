@@ -12,7 +12,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
             var read=LabProject.FromJson(project.ToJson());
-            if(!read.Ok) throw new ArgumentException("Main-project transactional copy refused: "+read.Detail);
+            if(!read.Ok)
+            {
+                var details = read.Problems.Where(p => p.Severity != "warning").Take(8)
+                    .Select(p => p.Object + ": " + p.Detail);
+                throw new ArgumentException("Main-project transactional copy refused: " + read.Detail
+                    + " " + string.Join("; ", details));
+            }
             return read.Project;
         }
         public static LabProject Add(LabProject before,ComponentInstanceId id,ProjectPhysicalPart part,Placement placement,string reference)

@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly DataGrid _history=new DataGrid {AutoGenerateColumns=true,IsReadOnly=true,CanUserAddRows=false,CanUserSortColumns=false,EnableRowVirtualization=true};
         private readonly DataGrid _selected=new DataGrid {AutoGenerateColumns=true,IsReadOnly=true,CanUserAddRows=false};
         private readonly ComponentAssemblyViewport _viewport=new ComponentAssemblyViewport();
-        private readonly CheckBox _cutaway=new CheckBox {Content="Representative internals",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Representative internals",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly TextBlock _selection=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly ComboBox _probeKind=new ComboBox {Width=155,Margin=new Thickness(4)};

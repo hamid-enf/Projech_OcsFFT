@@ -705,8 +705,26 @@ namespace Enf.OcsFFT.App.Views
             if (!_placements.TryGetValue(_lastPicked, out var place)) return;
             try
             {
-                place=WorkbenchLatticeStep.NativeProposal(SnapshotBenchDocument(),_lastPicked,dx,dy);
-                CommitComponentDrop(_lastPicked,place);
+                var original=SnapshotBenchDocument();
+                if(ReferenceMarkerPlacement.IsMarker(original.Graph.Component(_lastPicked)))
+                {
+                    var move=ReferenceMarkerMotion.Nudge(original,_lastPicked,dx,dy);
+                    if(!move.ChangesDocument) return;
+                    AdoptPhysicalProjectAtomically(move.After(),move.Before());
+                    SelectionLine.Text="Moved voltage reference to an exact free aperture; named datum net retained.";
+                }
+                else if(original.BreadboardSeats.ContainsOwner(_lastPicked))
+                {
+                    var move=NativeKeyboardMotion.Prepare(original,_lastPicked,dx,dy);
+                    if(!move.ChangesDocument) return;
+                    AdoptPhysicalProjectAtomically(move.Candidate(),move.Original());
+                    SelectionLine.Text=move.Describe();
+                }
+                else
+                {
+                    place=WorkbenchLatticeStep.NativeProposal(original,_lastPicked,dx,dy);
+                    CommitComponentDrop(_lastPicked,place);
+                }
             }
             catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {

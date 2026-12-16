@@ -41,8 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             // the logical ground root. Additional domains are not bonded here.
             next.Graph.AddNet(net, next.Graph.Ground == null);
             next.Graph.Connect(PinId.Of(owner, "ref"), net);
-            board.LocalToWorld(x, y, .004, out double wx, out double wy, out double wz);
-            next.Placements.Set(owner, new Placement(wx, wy, wz, board.Placement.RotationRadians));
+            next.Placements.Set(owner, ReferenceMarkerPlacement.AtHole(next.Breadboards, hole));
             next.BreadboardSeats.Seat(PinId.Of(owner, "ref"), hole);
             return new ProjectPublicationPlan("Place voltage reference marker", source, Finish(next));
         }

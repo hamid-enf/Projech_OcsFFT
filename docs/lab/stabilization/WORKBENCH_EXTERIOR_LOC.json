@@ -1,0 +1,694 @@
+{
+  "baseline": "eeb5313",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DiscretePackages.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 0,
+      "useful_additions": 1,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.PackageExterior.cs",
+      "category": "production",
+      "raw_additions": 36,
+      "raw_removals": 0,
+      "useful_additions": 24,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.ProjectPhysical.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 0,
+      "useful_additions": 1,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/PackageExteriorVisual.cs",
+      "category": "production",
+      "raw_additions": 114,
+      "raw_removals": 0,
+      "useful_additions": 72,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/ProjectPhysicalBoardPreview.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/RetainedPassiveConstructionVisual.cs",
+      "category": "production",
+      "raw_additions": 22,
+      "raw_removals": 335,
+      "useful_additions": 16,
+      "useful_removals": 255
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/BrushMotorEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/BrushMotorInspectorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ChargePumpDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ChargePumpEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ChargePumpInspectorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs",
+      "category": "production",
+      "raw_additions": 20,
+      "raw_removals": 2,
+      "useful_additions": 14,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CoupledFamilyWorkbenchWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/DifferentialBusInspectorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/DifferentialLinkEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/DoubleLayerCapacitorDrawing.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 48,
+      "useful_additions": 3,
+      "useful_removals": 38
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/DoubleLayerCapacitorEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrochemicalCellEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ElectrostaticEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/FilmRollDrawing.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 65,
+      "useful_additions": 3,
+      "useful_removals": 53
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/FilmRollEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/FunctionalCircuitDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/FunctionalCircuitInspectorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/InstrumentedWorkbenchWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/LayeredCapacitorDrawing.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 43,
+      "useful_additions": 3,
+      "useful_removals": 37
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/LayeredCapacitorEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/MotorDriveDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/MovingCoilDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/MovingCoilEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/MuxDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/MuxEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/OpticalCouplerDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/OpticalCouplerEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/OpticalCouplerInspectorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/OxideCapacitorDrawing.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 55,
+      "useful_additions": 3,
+      "useful_removals": 43
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/OxideCapacitorEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PackageExteriorDrawing.cs",
+      "category": "production",
+      "raw_additions": 96,
+      "raw_removals": 0,
+      "useful_additions": 71,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PhotovoltaicEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalAssemblyWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalFamilyOperatingWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PhysicalInstrumentationWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/PiezoelectricEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ProjectInstrumentationEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ProjectPhysicalJunctionEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ProjectPhysicalPassiveWindow.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 3,
+      "useful_additions": 3,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ShuntReferenceEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/SwitchAssemblyViewport.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ThermoelectricDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/ThermoelectricEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/TrackHoldDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/TrackHoldEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/WeightedDacDesignerWindow.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/WeightedDacEditorWindow.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BreadboardPhysicalNetwork.cs",
+      "category": "production",
+      "raw_additions": 8,
+      "raw_removals": 0,
+      "useful_additions": 6,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/PackageExterior.cs",
+      "category": "production",
+      "raw_additions": 286,
+      "raw_removals": 0,
+      "useful_additions": 204,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardInsertion.cs",
+      "category": "production",
+      "raw_additions": 5,
+      "raw_removals": 17,
+      "useful_additions": 5,
+      "useful_removals": 15
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardPlacementSearch.cs",
+      "category": "production",
+      "raw_additions": 201,
+      "raw_removals": 0,
+      "useful_additions": 146,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeKeyboardMotion.cs",
+      "category": "production",
+      "raw_additions": 100,
+      "raw_removals": 0,
+      "useful_additions": 79,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ProjectPhysicalEdits.cs",
+      "category": "production",
+      "raw_additions": 7,
+      "raw_removals": 1,
+      "useful_additions": 5,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ReferenceMarkerMotion.cs",
+      "category": "production",
+      "raw_additions": 59,
+      "raw_removals": 0,
+      "useful_additions": 47,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/ReferenceMarkerPlacement.cs",
+      "category": "production",
+      "raw_additions": 54,
+      "raw_removals": 0,
+      "useful_additions": 39,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchNativePlacement.cs",
+      "category": "production",
+      "raw_additions": 21,
+      "raw_removals": 21,
+      "useful_additions": 21,
+      "useful_removals": 19
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchTopologyCommands.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 2,
+      "useful_additions": 1,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BreadboardPlacementSearchTests.cs",
+      "category": "regression",
+      "raw_additions": 329,
+      "raw_removals": 0,
+      "useful_additions": 231,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ExteriorAuthoringHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 266,
+      "raw_removals": 0,
+      "useful_additions": 207,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ExteriorMeshFixture.cs",
+      "category": "regression",
+      "raw_additions": 91,
+      "raw_removals": 0,
+      "useful_additions": 66,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ExteriorSurfaceIntegrityTests.cs",
+      "category": "regression",
+      "raw_additions": 176,
+      "raw_removals": 0,
+      "useful_additions": 115,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeKeyboardBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 148,
+      "raw_removals": 0,
+      "useful_additions": 114,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeKeyboardMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 305,
+      "raw_removals": 0,
+      "useful_additions": 213,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePlacementContinuationTests.cs",
+      "category": "regression",
+      "raw_additions": 214,
+      "raw_removals": 0,
+      "useful_additions": 156,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PackageExteriorCatalogTests.cs",
+      "category": "regression",
+      "raw_additions": 276,
+      "raw_removals": 0,
+      "useful_additions": 184,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PackageExteriorMeshTests.cs",
+      "category": "regression",
+      "raw_additions": 249,
+      "raw_removals": 0,
+      "useful_additions": 158,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PackageExteriorTransformTests.cs",
+      "category": "regression",
+      "raw_additions": 201,
+      "raw_removals": 0,
+      "useful_additions": 129,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlacementSearchBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 180,
+      "raw_removals": 0,
+      "useful_additions": 128,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PlacementSearchFixture.cs",
+      "category": "regression",
+      "raw_additions": 49,
+      "raw_removals": 0,
+      "useful_additions": 36,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceMarkerMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 266,
+      "raw_removals": 0,
+      "useful_additions": 201,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceMarkerPlacementTests.cs",
+      "category": "regression",
+      "raw_additions": 247,
+      "raw_removals": 0,
+      "useful_additions": 170,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ReferenceMarkerValidationBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 120,
+      "raw_removals": 0,
+      "useful_additions": 91,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 13,
+      "raw_removals": 0,
+      "useful_additions": 13,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 85,
+  "useful_additions": 3040,
+  "useful_removals": 529,
+  "raw_additions": 4240,
+  "raw_removals": 653,
+  "production_additions": 828,
+  "regression_additions": 2212
+}

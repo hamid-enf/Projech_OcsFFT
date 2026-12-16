@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,FontFamily=new FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly ComponentAssemblyViewport _view=new ComponentAssemblyViewport();
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Separate fixed housing / moving rotor cutaway",IsChecked=true,Margin=new Thickness(5)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Separate fixed housing / moving rotor cutaway",IsChecked=false,Margin=new Thickness(5)};
         private MotorDriveDesign _design;
         private FunctionalGraphSession _session;
         public PhysicalAssemblyDocument Result { get; private set; }

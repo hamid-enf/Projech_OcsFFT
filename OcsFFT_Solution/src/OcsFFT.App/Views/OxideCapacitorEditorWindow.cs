@@ -117,7 +117,7 @@ namespace Enf.OcsFFT.App.Views
             ConfigureGrid(_turnGrid);
             ConfigureGrid(_relaxationGrid);
             tabs.Items.Add(new TabItem {Header="Physical law / explicit limits",Content=_report});
-            tabs.Items.Add(new TabItem {Header="Effective oxide construction",Content=_drawing});
+            tabs.Items.Add(new TabItem {Header="Exterior package",Content=_drawing});
             tabs.Items.Add(new TabItem {Header="Imposed field / energy",Content=_voltageGrid});
             tabs.Items.Add(new TabItem {Header="Conditional main AC loss",Content=_frequencyGrid});
             tabs.Items.Add(new TabItem {Header="Independent oxide designs",Content=_turnGrid});

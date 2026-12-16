@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _family=new ComboBox {Margin=new Thickness(4)};
         private readonly ComboBox _component=new ComboBox {Margin=new Thickness(4)};
         private readonly Slider _sample=new Slider {Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Show retained construction cutaway",Margin=new Thickness(4),IsChecked=true};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Show retained construction cutaway",Margin=new Thickness(4),IsChecked=false};
         private readonly CheckBox _terminalMarkers=new CheckBox {Content="Show actual current / pin endpoint markers",Margin=new Thickness(4),IsChecked=true};
         private readonly TextBox _report=Report();
         private readonly TextBox _stateTable=Report();

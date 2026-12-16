@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _high=Input("3.5");
         private readonly CheckBox _initialHigh=new CheckBox {Content="Explicit initial pulse state HIGH",Margin=new Thickness(4)};
         private readonly Slider _index=new Slider {Minimum=0,IsSnapToTickEnabled=true,TickFrequency=1,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Explanatory physical cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Explanatory physical cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,FontFamily=new FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};
         private readonly ComponentAssemblyViewport _preview=new ComponentAssemblyViewport();

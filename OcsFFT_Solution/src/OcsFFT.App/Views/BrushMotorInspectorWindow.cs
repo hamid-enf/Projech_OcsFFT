@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _lastFrequency=Input("100000");
         private readonly TextBox _frequencyCount=Input("21");
         private readonly CheckBox _thermal=new CheckBox {Content="Include incremental R(T) thermal feedback",IsChecked=true,Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Separate fixed housing / moving rotor cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Separate fixed housing / moving rotor cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBox[] _probes={Input("0.0001"),Input("0.001"),Input("0.00001"),Input("0.001")};
         private readonly TextBox _relativeProbe=Input("0.0001");
         private readonly TextBox _speedBand=Input("0.1");

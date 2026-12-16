@@ -340,6 +340,7 @@ namespace Enf.OcsFFT.App.Lab
             }
             PartTemplate template = PartLibrary.Resolve(c,PartValues);
             PartFootprint footprint = template == null ? null : template.Footprint;
+            if(AddClosedCapacitorBody(c, footprint, place)) return;
             MeshGeometry3D mesh;
             Color colour;
 

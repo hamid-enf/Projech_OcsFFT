@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _last=Input("1000000");
         private readonly TextBox _count=Input("81");
         private readonly CheckBox _common=new CheckBox {Content="LOCAL common-mode excitation",Margin=new Thickness(4)};
-        private readonly CheckBox _cutaway=new CheckBox {Content="Illustrative independent-stage cutaway",IsChecked=true,Margin=new Thickness(4)};
+        private readonly CheckBox _cutaway=new CheckBox {Content="Illustrative independent-stage cutaway",IsChecked=false,Margin=new Thickness(4)};
         private readonly TextBlock _status=new TextBlock {Margin=new Thickness(5),TextWrapping=TextWrapping.Wrap};
         private readonly TextBox _report=new TextBox {IsReadOnly=true,AcceptsReturn=true,FontFamily=new FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         private readonly ComponentAssemblyViewport _preview=new ComponentAssemblyViewport();
