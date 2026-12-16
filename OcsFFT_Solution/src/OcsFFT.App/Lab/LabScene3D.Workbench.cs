@@ -868,10 +868,35 @@ namespace Enf.OcsFFT.App.Lab
             {
                 foreach (KeyValuePair<ComponentInstanceId, Placement> item in placements)
                 {
-                    Placement p = item.Value;
-                    IncludeBounds(p.X - 0.012, p.X + 0.012,
-                        p.Y - 0.012, p.Y + 0.012,
-                        ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+                    Placement pose = item.Value;
+                    // Camera framing must follow the actual complete package.
+                    // A fixed 12 mm radius clipped large cans, radial packages,
+                    // SMD carriers and retained constructions staged beside the
+                    // board; a component could be correctly published yet remain
+                    // entirely outside the viewport.
+                    if (PhysicalParts != null && PhysicalParts.TryGet(item.Key, out var retained))
+                    {
+                        ProjectPhysicalEnvelope envelope = ProjectPhysicalEnvelope.Create(retained, pose);
+                        IncludeBounds(envelope.MinX, envelope.MaxX,
+                            envelope.MinY, envelope.MaxY,
+                            ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+                    }
+                    else
+                    {
+                        double radius = 0.012;
+                        ComponentInstance component = _activeGraph?.Component(item.Key);
+                        PartTemplate template = component == null ? null : PartLibrary.Resolve(component, PartValues);
+                        PartFootprint footprint = template?.Footprint;
+                        if (footprint != null)
+                        {
+                            double axial = Math.Max(footprint.BodyLengthM, footprint.PinPitchM);
+                            double transverse = Math.Max(footprint.BodyWidthM, footprint.BodyHeightM);
+                            radius = Math.Max(radius, 0.5 * Math.Sqrt(axial * axial + transverse * transverse));
+                        }
+                        IncludeBounds(pose.X - radius, pose.X + radius,
+                            pose.Y - radius, pose.Y + radius,
+                            ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+                    }
                 }
             }
 

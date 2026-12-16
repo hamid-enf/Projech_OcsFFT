@@ -89,6 +89,14 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 AdoptPhysicalProjectAtomically(transaction.Project);
+                // A retained construction that cannot be seated is safely
+                // staged beside the board with its original named pins. The
+                // document publisher restores the user's previous camera pose,
+                // so explicitly refit this one fallback to keep it visible.
+                // Seated parts remain in the current framing to avoid needless
+                // camera jumps during ordinary library insertion.
+                if (!transaction.Seated)
+                    _scene.FitWorkbench(_breadboards, _placements);
                 _lastPicked = transaction.Owner;
                 _lastPin = default(PinId);
                 ShowValue(transaction.Owner);
