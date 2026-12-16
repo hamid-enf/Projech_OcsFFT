@@ -1,0 +1,310 @@
+{
+  "baseline": "82c925586f8ffdb75c89b309e3fdb1aa8da932b8",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.BoardDrag.cs",
+      "category": "production",
+      "raw_additions": 98,
+      "raw_removals": 0,
+      "useful_additions": 69,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 0,
+      "useful_additions": 1,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.InstrumentLayout.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 0,
+      "useful_additions": 1,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Navigation.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 2,
+      "useful_additions": 3,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.PublicationHistory.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 32,
+      "raw_removals": 47,
+      "useful_additions": 28,
+      "useful_removals": 40
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs",
+      "category": "production",
+      "raw_additions": 1,
+      "raw_removals": 1,
+      "useful_additions": 1,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BoardAssemblyInventory.cs",
+      "category": "production",
+      "raw_additions": 105,
+      "raw_removals": 0,
+      "useful_additions": 76,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BoardDragSession.cs",
+      "category": "production",
+      "raw_additions": 127,
+      "raw_removals": 0,
+      "useful_additions": 88,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BoardMotionDraft.cs",
+      "category": "production",
+      "raw_additions": 155,
+      "raw_removals": 0,
+      "useful_additions": 113,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardAttachedContactTests.cs",
+      "category": "regression",
+      "raw_additions": 119,
+      "raw_removals": 0,
+      "useful_additions": 90,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardAuthorizationTests.cs",
+      "category": "regression",
+      "raw_additions": 79,
+      "raw_removals": 0,
+      "useful_additions": 60,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardBodyClearanceTests.cs",
+      "category": "regression",
+      "raw_additions": 139,
+      "raw_removals": 0,
+      "useful_additions": 112,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDocumentPreservationTests.cs",
+      "category": "regression",
+      "raw_additions": 133,
+      "raw_removals": 0,
+      "useful_additions": 106,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDraftIsolationTests.cs",
+      "category": "regression",
+      "raw_additions": 149,
+      "raw_removals": 0,
+      "useful_additions": 120,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDragBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 136,
+      "raw_removals": 0,
+      "useful_additions": 107,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDragLifecycleTests.cs",
+      "category": "regression",
+      "raw_additions": 141,
+      "raw_removals": 0,
+      "useful_additions": 116,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDragPreviewTests.cs",
+      "category": "regression",
+      "raw_additions": 150,
+      "raw_removals": 0,
+      "useful_additions": 121,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardDragWorkflowTests.cs",
+      "category": "regression",
+      "raw_additions": 102,
+      "raw_removals": 0,
+      "useful_additions": 87,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardGeometryInvariantTests.cs",
+      "category": "regression",
+      "raw_additions": 110,
+      "raw_removals": 0,
+      "useful_additions": 79,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardHistoryArchiveTests.cs",
+      "category": "regression",
+      "raw_additions": 127,
+      "raw_removals": 0,
+      "useful_additions": 104,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardIndependentFrameTests.cs",
+      "category": "regression",
+      "raw_additions": 115,
+      "raw_removals": 0,
+      "useful_additions": 90,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardInventoryTests.cs",
+      "category": "regression",
+      "raw_additions": 127,
+      "raw_removals": 0,
+      "useful_additions": 102,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardJumperTransformTests.cs",
+      "category": "regression",
+      "raw_additions": 127,
+      "raw_removals": 0,
+      "useful_additions": 98,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardMalformedWorkspaceTests.cs",
+      "category": "regression",
+      "raw_additions": 111,
+      "raw_removals": 0,
+      "useful_additions": 88,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardMixedHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 139,
+      "raw_removals": 0,
+      "useful_additions": 116,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardMotionBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 122,
+      "raw_removals": 0,
+      "useful_additions": 89,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardMotionFixture.cs",
+      "category": "regression",
+      "raw_additions": 102,
+      "raw_removals": 0,
+      "useful_additions": 73,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardMotionPrecisionTests.cs",
+      "category": "regression",
+      "raw_additions": 100,
+      "raw_removals": 0,
+      "useful_additions": 73,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardNativeFamilyTests.cs",
+      "category": "regression",
+      "raw_additions": 110,
+      "raw_removals": 0,
+      "useful_additions": 77,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardOwnershipTests.cs",
+      "category": "regression",
+      "raw_additions": 126,
+      "raw_removals": 0,
+      "useful_additions": 99,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardPublicationRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 175,
+      "raw_removals": 0,
+      "useful_additions": 134,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardPublicationTests.cs",
+      "category": "regression",
+      "raw_additions": 158,
+      "raw_removals": 0,
+      "useful_additions": 133,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardRotationTests.cs",
+      "category": "regression",
+      "raw_additions": 136,
+      "raw_removals": 0,
+      "useful_additions": 101,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardRouteTransformTests.cs",
+      "category": "regression",
+      "raw_additions": 152,
+      "raw_removals": 0,
+      "useful_additions": 113,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/BoardTranslationTests.cs",
+      "category": "regression",
+      "raw_additions": 148,
+      "raw_removals": 0,
+      "useful_additions": 115,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 25,
+      "raw_removals": 0,
+      "useful_additions": 25,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 37,
+  "useful_additions": 3009,
+  "useful_removals": 44,
+  "raw_additions": 3882,
+  "raw_removals": 51,
+  "production_additions": 381,
+  "regression_additions": 2628
+}

@@ -23,6 +23,7 @@ namespace Enf.OcsFFT.App.Views
         private void BeginComponentDrag(ComponentInstanceId owner)
         {
             if(!_componentDragOwner.IsEmpty) CancelComponentDrag();
+            CancelBoardDrag();
             StopWorkbenchNavigation();
             Placement original;
             if (!_placements.TryGetValue(owner,out original)) return;

@@ -35,8 +35,6 @@ namespace Enf.OcsFFT.App.Views
         private WorkbenchGesture _workbenchGesture;
         private Point _workbenchLastPointer;
         private Point _workbenchDownPointer;
-        private Point3D _boardDragAnchor;
-        private bool _boardDragAnchorValid;
         private bool _workbenchGestureStarted;
 
         private bool _wireToolMode;
@@ -167,11 +165,7 @@ namespace Enf.OcsFFT.App.Views
             else if (hit.Hit && hit.BoardHit)
             {
                 SelectWorkbenchBoard(hit.Board);
-                BreadboardInstance board;
-                _boardDragAnchorValid = TryGetActiveBreadboard(out board)
-                    && _scene.TryProjectToWorkbenchPlane(point,
-                        new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
-                        board.Placement.Z, out _boardDragAnchor);
+                BeginBoardDrag(hit.Board,point);
                 _workbenchGesture = WorkbenchGesture.MoveBoard;
             }
             else if (hit.Hit)
@@ -304,20 +298,7 @@ namespace Enf.OcsFFT.App.Views
                     break;
 
                 case WorkbenchGesture.MoveBoard:
-                    BreadboardInstance movingBoard;
-                    Point3D projected;
-                    if (_boardDragAnchorValid && TryGetActiveBreadboard(out movingBoard)
-                        && _scene.TryProjectToWorkbenchPlane(point,
-                            new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
-                            movingBoard.Placement.Z, out projected))
-                    {
-                        double moveX = projected.X - _boardDragAnchor.X;
-                        double moveY = projected.Y - _boardDragAnchor.Y;
-                        MoveActiveBreadboard(moveX, moveY, 0.0);
-                        // Use pointer deltas so a refused collision does not
-                        // accumulate a jump on the next pointer event.
-                        _boardDragAnchor = projected;
-                    }
+                    PreviewBoardDrag(point);
                     break;
 
                 case WorkbenchGesture.MoveComponent:
@@ -355,6 +336,11 @@ namespace Enf.OcsFFT.App.Views
                 && _workbenchGesture == WorkbenchGesture.MoveComponent
                 && _workbenchGestureStarted)
                 FinishComponentDrag();
+            if(e.ChangedButton==MouseButton.Left&&_workbenchGesture==WorkbenchGesture.MoveBoard)
+            {
+                if(_workbenchGestureStarted) FinishBoardDrag(e.GetPosition(LabViewport));
+                else CancelBoardDrag();
+            }
 
             // A pin click only selects it. A pin drag that ends on a second pin
             // performs an actual CircuitGraph edit; scenery never implies a net.
@@ -391,6 +377,7 @@ namespace Enf.OcsFFT.App.Views
             if(_movingInstrument!=null) FinishInstrumentMove(true);
             _supplyTipDown=null; _supplyTipDragging=false;
             CancelComponentDrag();
+            CancelBoardDrag();
             WirePreviewLine.Visibility = Visibility.Collapsed;
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
@@ -401,6 +388,12 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_jumperDragOriginal != null) CancelJumperBendDrag(true);
             if(_movingInstrument!=null) FinishInstrumentMove(true);
+            if(_boardDrag!=null)
+            {
+                CancelBoardDrag();
+                _workbenchGesture=WorkbenchGesture.None;
+                if(LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
+            }
             // A changed camera changes the pointer ray. Cancel the old anchor
             // before zooming rather than moving a package on the next event.
             if(!_componentDragOwner.IsEmpty)
@@ -418,7 +411,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWorkbenchKeyDown(object sender, KeyEventArgs e)
         {
             if(e.Key==Key.Escape&&_referencePlacementArmed) { _referencePlacementArmed=false; StatusLine.Text="Reference placement cancelled."; e.Handled=true; return; }
-            if((!_componentDragOwner.IsEmpty||_movingInstrument!=null) && e.Key!=Key.Escape)
+            if((!_componentDragOwner.IsEmpty||_movingInstrument!=null||_boardDrag!=null) && e.Key!=Key.Escape)
             {
                 SelectionLine.Text="Finish or cancel dragging before keyboard edits or camera navigation.";
                 e.Handled=true;
@@ -458,7 +451,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     CancelComponentDrag();
                     _workbenchGesture = WorkbenchGesture.None;
-                    _boardDragAnchorValid = false;
+                    CancelBoardDrag();
                     if (LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
                     e.Handled = true;
                     break;
@@ -1114,34 +1107,26 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void MoveActiveBreadboard(double dx, double dy, double rotationDelta)
         {
-            BreadboardInstance board;
-            if (!TryGetActiveBreadboard(out board))
-            {
-                StatusLine.Text = "Select a board before changing its position.";
-                return;
-            }
-
-            var previousPlacements = new Dictionary<ComponentInstanceId,Placement>(_placements);
-            Placement previousBoard = board.Placement;
-            WireRouteMap previousRoutes = _wireRoutes.Clone();
-            var proposed = new Placement(previousBoard.X+dx,previousBoard.Y+dy,
-                previousBoard.Z,previousBoard.RotationRadians+rotationDelta);
-            EditResult moved = BreadboardAssembly.Move(_graph,_placements,_breadboards,
-                _breadboardSeats,_wireRoutes,board.Id,proposed,_values);
-            if (!moved.Ok) { StatusLine.Text=moved.ToString(); return; }
             try
             {
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                StatusLine.Text=moved.Detail;
+                RequirePhysicalPublicationIdle();
+                if(!TryGetActiveBreadboard(out var board))
+                    throw new ArgumentException("Select an existing board before changing its placement.");
+                if(!double.IsFinite(dx)||!double.IsFinite(dy)||!double.IsFinite(rotationDelta))
+                    throw new ArgumentException("Finite board transform required.");
+                var source=SnapshotBenchDocument();
+                var pose=board.Placement;
+                var requested=new Placement(pose.X+dx,pose.Y+dy,pose.Z,pose.RotationRadians+rotationDelta);
+                var draft=BoardMotionDraft.Prepare(source,board.Id,requested);
+                var plan=draft.Authorize(SnapshotBenchDocument());
+                if(plan.ChangesDocument)
+                    AdoptPhysicalProjectAtomically(plan.After(),source,plan.Label);
+                StatusLine.Text="Board assembly transform published; Undo restores the complete prior assembly."
+                    +(draft.BodyCoverageComplete?"":" Unsupported body coverage remains explicitly incomplete.");
             }
-            catch (InvalidOperationException ex)
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
-                LabLogException(ex);
-                board.SetPlacement(previousBoard);
-                _placements=previousPlacements;
-                _wireRoutes=previousRoutes;
-                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                StatusLine.Text="Board transform rolled back: "+ex.Message;
+                StatusLine.Text="Board transform refused; authoritative contacts and placement retained. "+error.Message;
             }
         }
 

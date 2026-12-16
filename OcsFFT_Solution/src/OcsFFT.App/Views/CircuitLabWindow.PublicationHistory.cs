@@ -9,7 +9,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private void RequirePhysicalPublicationIdle()
         {
-            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null)
+            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null||_boardDrag!=null)
                 throw new InvalidOperationException("Finish or cancel the active placement preview before another document publication.");
             if(_runtimeBusy||_runtimeTimer?.IsEnabled==true)
                 throw new InvalidOperationException("Pause the runtime at an accepted publication before replacing the document or replaying document history.");

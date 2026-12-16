@@ -921,7 +921,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _starterOrigin=null;
             _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
-            _workbenchConnectingPin=default(PinId); _boardDragAnchorValid=false; _wireBendEditMode=false;
+            _workbenchConnectingPin=default(PinId); CancelBoardDrag(); _wireBendEditMode=false;
             InlineWireEditor.Visibility=Visibility.Collapsed; CompactWireSelection.Visibility=Visibility.Collapsed;
             SelectionLine.Text="No selection · workspace replaced; select a part, jumper or instrument on this bench.";
             ClearChart();

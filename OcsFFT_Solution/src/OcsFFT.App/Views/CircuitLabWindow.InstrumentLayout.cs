@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if(id!="$supply"&&id!="$generator"&&id!="$scope") return false;
             if(_movingInstrument!=null) FinishInstrumentMove(true);
+            CancelBoardDrag();
             if(!_componentDragOwner.IsEmpty) CancelComponentDrag();
             StopWorkbenchNavigation();
             try

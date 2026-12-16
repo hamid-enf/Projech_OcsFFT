@@ -20,12 +20,13 @@ namespace Enf.OcsFFT.App.Views
                 StopWorkbenchNavigation();
                 if(_movingInstrument!=null) FinishInstrumentMove(true);
                 if(!_componentDragOwner.IsEmpty) CancelComponentDrag();
+                CancelBoardDrag();
             };
             Closed+=(s,e)=>StopWorkbenchNavigation();
         }
         private void StartWorkbenchNavigation()
         {
-            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null) return;
+            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null||_boardDrag!=null) return;
             if(_navigationTimer==null||_navigationTimer.IsEnabled) return;
             _navigationLastSeconds=0; _navigationX=0; _navigationY=0;
             _navigationClock.Restart();
@@ -41,7 +42,7 @@ namespace Enf.OcsFFT.App.Views
         { StopWorkbenchNavigation(); }
         private void OnWorkbenchNavigationTick(object sender,EventArgs e)
         {
-            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null
+            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null||_boardDrag!=null
                 ||!IsActive||!LabViewport.IsKeyboardFocusWithin||(Keyboard.Modifiers&ModifierKeys.Control)!=0)
             { StopWorkbenchNavigation(); return; }
             double seconds=_navigationClock.Elapsed.TotalSeconds;
