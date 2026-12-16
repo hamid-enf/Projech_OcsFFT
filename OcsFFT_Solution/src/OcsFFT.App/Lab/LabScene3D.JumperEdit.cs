@@ -60,7 +60,8 @@ namespace Enf.OcsFFT.App.Lab
                 vertices += profile.DisplayPath.Count;
             }
             if (vertices > 32768)
-                throw new ArgumentException("Batch preview exceeds 32768 centerline vertices; reduce batch/path complexity.");
+                throw new ArgumentException("Batch preview contains " + vertices
+                    + " centerline vertices; the safe preview limit is 32768. Reduce the number of selected jumpers, simplify authored bend points, or split the draft into smaller batches before preparing.");
             var group = new Model3DGroup();
             var material = MakeMaterial(Color.FromRgb(245, 165, 35), Color.FromRgb(220, 230, 220), 42);
             foreach (var profile in profiles)
