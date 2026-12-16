@@ -84,7 +84,9 @@ namespace Enf.OcsFFT.Core
             var draft = ReferenceMarkerDrop.Prepare(source, DatumOwner, Board(source).Id, DatumTarget(source));
             source.Generator.Channel(1).Attach(true, draft.Hole);
             Reject(() => draft.Authorize(source), "new destination occupancy invalidates frozen datum review before publication");
-            Check(source.Generator.Channel(1).Tip.Value.Equals(draft.Hole), "stale refusal preserves newer generator tip");
+            Check(source.Generator.Channel(1).Positive.HasValue
+                && source.Generator.Channel(1).Positive.Value.Equals(draft.Hole),
+                "stale refusal preserves newer generator positive terminal");
         }
         private static void OccupiedNearestDoesNotSkip()
         {
