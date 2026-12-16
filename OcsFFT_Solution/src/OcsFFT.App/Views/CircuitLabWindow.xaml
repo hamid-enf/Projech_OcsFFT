@@ -262,6 +262,8 @@
                                         <Button Content="Review document history" Click="OnReviewPhysicalDocumentHistory" Margin="2"/>
                                         <Button Content="Export history…" Click="OnExportPhysicalDocumentHistory" Margin="2"/>
                                         <Button Content="Import history…" Click="OnImportPhysicalDocumentHistory" Margin="2"/>
+                                        <Button Content="Compare archive…" Click="OnInspectHistoryWorkspaceConflict" Margin="2"/>
+                                        <Button Content="Recover archived document…" Click="OnRecoverArchivedDocument" Margin="2"/>
                                         <Button Content="Start document history here…" Click="OnResetPhysicalDocumentHistory" Margin="2"/>
                                     </WrapPanel>
                                     <TextBlock Text="Document history covers published native insertion and retained physical edits. Other bench edits invalidate replay; starting a new history is explicit. Solver records are not rewound." Style="{StaticResource LabHint}" TextWrapping="Wrap"/>

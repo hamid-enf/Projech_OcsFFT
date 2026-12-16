@@ -67,9 +67,14 @@ namespace Enf.OcsFFT.App.Views
                 RequireHistoryFileIdle();
                 var archive=ProjectHistoryFile.Read(dialog.FileName);
                 var current=SnapshotBenchDocument();
-                if(!archive.MatchesCurrent(current))
-                    throw new InvalidOperationException("Archive does not match the complete current document. " +
-                        "History import never replaces the workspace. Load the matching project separately before retrying.");
+                var alignment=ProjectHistoryWorkspaceReview.Inspect(archive,current);
+                if(!alignment.CanImportUnchangedArchive)
+                {
+                    ResultBox.Text=alignment.Describe();
+                    SelectionLine.Text="History import refused: current document differs. Compare or explicitly recover the archived document; no cursor was inferred.";
+                    return;
+                }
+                alignment.RequireUnchangedArchiveImport(current);
                 if(MessageBox.Show(this,archive.Describe()+
                     "\n\nReplace the session's document history with this archive? " +
                     "The current project and solver state will not be loaded from the archive.",
