@@ -400,6 +400,17 @@ namespace Enf.OcsFFT.App.Views
         private void OnWorkbenchMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (_jumperDragOriginal != null) CancelJumperBendDrag(true);
+            if(_movingInstrument!=null) FinishInstrumentMove(true);
+            // A changed camera changes the pointer ray. Cancel the old anchor
+            // before zooming rather than moving a package on the next event.
+            if(!_componentDragOwner.IsEmpty)
+            {
+                CancelComponentDrag();
+                _workbenchGesture=WorkbenchGesture.None;
+                _workbenchMovingComponent=default(ComponentInstanceId);
+                if(LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
+                SelectionLine.Text="Component drag cancelled before zoom; original contacts retained.";
+            }
             _scene.ZoomByWheel(e.Delta);
             e.Handled = true;
         }
@@ -407,6 +418,12 @@ namespace Enf.OcsFFT.App.Views
         private void OnWorkbenchKeyDown(object sender, KeyEventArgs e)
         {
             if(e.Key==Key.Escape&&_referencePlacementArmed) { _referencePlacementArmed=false; StatusLine.Text="Reference placement cancelled."; e.Handled=true; return; }
+            if((!_componentDragOwner.IsEmpty||_movingInstrument!=null) && e.Key!=Key.Escape)
+            {
+                SelectionLine.Text="Finish or cancel dragging before keyboard edits or camera navigation.";
+                e.Handled=true;
+                return;
+            }
             if(TryAdjustSelectedPotentiometer(e)) return;
             const double pitch = 2.54e-3;
             switch (e.Key)

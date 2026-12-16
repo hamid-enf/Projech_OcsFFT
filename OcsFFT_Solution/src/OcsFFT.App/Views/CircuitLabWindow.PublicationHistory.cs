@@ -9,6 +9,8 @@ namespace Enf.OcsFFT.App.Views
     {
         private void RequirePhysicalPublicationIdle()
         {
+            if(!_componentDragOwner.IsEmpty||_movingInstrument!=null)
+                throw new InvalidOperationException("Finish or cancel the active placement preview before another document publication.");
             if(_runtimeBusy||_runtimeTimer?.IsEnabled==true)
                 throw new InvalidOperationException("Pause the runtime at an accepted publication before replacing the document or replaying document history.");
         }
@@ -23,7 +25,16 @@ namespace Enf.OcsFFT.App.Views
             string previousSelectionText=SelectionLine.Text;
             return project=>
             {
-                try { AdoptProject(project,true,true); }
+                try
+                {
+                    var current=SnapshotBenchDocument();
+                    if(BenchInstrumentPresentationUpdate.TryPrepare(current,project,out var presentation))
+                    {
+                        _scene.InstrumentLayout=presentation.Layout(current);
+                        _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                    }
+                    else AdoptProject(project,true,true);
+                }
                 finally
                 {
                     _starterOrigin=starter;

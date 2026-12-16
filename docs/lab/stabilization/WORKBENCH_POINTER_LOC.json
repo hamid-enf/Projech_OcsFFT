@@ -1,0 +1,302 @@
+{
+  "baseline": "566f5a56957d5333b5085f0867e799e9c7704aa6",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs",
+      "category": "production",
+      "raw_additions": 23,
+      "raw_removals": 37,
+      "useful_additions": 18,
+      "useful_removals": 29
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Insertion.cs",
+      "category": "production",
+      "raw_additions": 66,
+      "raw_removals": 13,
+      "useful_additions": 54,
+      "useful_removals": 13
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.InstrumentLayout.cs",
+      "category": "production",
+      "raw_additions": 113,
+      "raw_removals": 32,
+      "useful_additions": 81,
+      "useful_removals": 32
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Navigation.cs",
+      "category": "production",
+      "raw_additions": 9,
+      "raw_removals": 2,
+      "useful_additions": 7,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.ProjectPhysical.cs",
+      "category": "production",
+      "raw_additions": 2,
+      "raw_removals": 2,
+      "useful_additions": 2,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.PublicationHistory.cs",
+      "category": "production",
+      "raw_additions": 12,
+      "raw_removals": 1,
+      "useful_additions": 8,
+      "useful_removals": 1
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 17,
+      "raw_removals": 0,
+      "useful_additions": 11,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BenchInstrumentDragSession.cs",
+      "category": "production",
+      "raw_additions": 135,
+      "raw_removals": 0,
+      "useful_additions": 90,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BenchInstrumentMotion.cs",
+      "category": "production",
+      "raw_additions": 57,
+      "raw_removals": 0,
+      "useful_additions": 35,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BenchInstrumentPresentationUpdate.cs",
+      "category": "production",
+      "raw_additions": 43,
+      "raw_removals": 0,
+      "useful_additions": 24,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchDragInput.cs",
+      "category": "production",
+      "raw_additions": 149,
+      "raw_removals": 0,
+      "useful_additions": 100,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchProjectionFrame.cs",
+      "category": "production",
+      "raw_additions": 134,
+      "raw_removals": 0,
+      "useful_additions": 94,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DragInputBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 115,
+      "raw_removals": 0,
+      "useful_additions": 88,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DragInputFixture.cs",
+      "category": "regression",
+      "raw_additions": 61,
+      "raw_removals": 0,
+      "useful_additions": 36,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DragInputLifecycleTests.cs",
+      "category": "regression",
+      "raw_additions": 105,
+      "raw_removals": 0,
+      "useful_additions": 82,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DragInputMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 165,
+      "raw_removals": 0,
+      "useful_additions": 132,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentContactPreservationTests.cs",
+      "category": "regression",
+      "raw_additions": 141,
+      "raw_removals": 0,
+      "useful_additions": 106,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentDragBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 156,
+      "raw_removals": 0,
+      "useful_additions": 123,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentDragIsolationTests.cs",
+      "category": "regression",
+      "raw_additions": 153,
+      "raw_removals": 0,
+      "useful_additions": 124,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentDragTests.cs",
+      "category": "regression",
+      "raw_additions": 150,
+      "raw_removals": 0,
+      "useful_additions": 119,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentDragWorkflowTests.cs",
+      "category": "regression",
+      "raw_additions": 73,
+      "raw_removals": 0,
+      "useful_additions": 64,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentLiveReadbackTests.cs",
+      "category": "regression",
+      "raw_additions": 163,
+      "raw_removals": 0,
+      "useful_additions": 132,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentMixedHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 152,
+      "raw_removals": 0,
+      "useful_additions": 127,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentMotionBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 135,
+      "raw_removals": 0,
+      "useful_additions": 98,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentMotionFixture.cs",
+      "category": "regression",
+      "raw_additions": 74,
+      "raw_removals": 0,
+      "useful_additions": 48,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentMotionTests.cs",
+      "category": "regression",
+      "raw_additions": 138,
+      "raw_removals": 0,
+      "useful_additions": 105,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentPointerFrameTests.cs",
+      "category": "regression",
+      "raw_additions": 136,
+      "raw_removals": 0,
+      "useful_additions": 110,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentPresentationTests.cs",
+      "category": "regression",
+      "raw_additions": 172,
+      "raw_removals": 0,
+      "useful_additions": 137,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentPublicationRecoveryTests.cs",
+      "category": "regression",
+      "raw_additions": 180,
+      "raw_removals": 0,
+      "useful_additions": 139,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/InstrumentPublicationTests.cs",
+      "category": "regression",
+      "raw_additions": 162,
+      "raw_removals": 0,
+      "useful_additions": 137,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeInsertionRuntimeHistoryTests.cs",
+      "category": "regression",
+      "raw_additions": 145,
+      "raw_removals": 0,
+      "useful_additions": 116,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PointerPackageCompositionTests.cs",
+      "category": "regression",
+      "raw_additions": 178,
+      "raw_removals": 0,
+      "useful_additions": 149,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/PointerProjectionInvariantTests.cs",
+      "category": "regression",
+      "raw_additions": 140,
+      "raw_removals": 0,
+      "useful_additions": 97,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 21,
+      "raw_removals": 0,
+      "useful_additions": 21,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchProjectionBoundaryTests.cs",
+      "category": "regression",
+      "raw_additions": 129,
+      "raw_removals": 0,
+      "useful_additions": 94,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchProjectionTests.cs",
+      "category": "regression",
+      "raw_additions": 144,
+      "raw_removals": 0,
+      "useful_additions": 113,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 36,
+  "useful_additions": 3021,
+  "useful_removals": 79,
+  "raw_additions": 3948,
+  "raw_removals": 87,
+  "production_additions": 524,
+  "regression_additions": 2497
+}

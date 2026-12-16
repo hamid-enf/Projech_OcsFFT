@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.App.Views
                     Enf.OcsFFT.App.Lab.PhysicalAssemblyVisual.Body(part.Construction(),null,null,false));
             }
         }
-        private void AdoptPhysicalProjectAtomically(LabProject candidate,LabProject expectedOriginal=null)
+        private void AdoptPhysicalProjectAtomically(LabProject candidate,LabProject expectedOriginal=null,string label="Physical project edit")
         {
             if(_physicalDocumentRecoveryRequired)
                 throw new InvalidOperationException("Previous physical document recovery was not verified. Reload a known project before another physical publication.");
@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.App.Views
                 ReviewAndCaptureLegacyWorkspace(previous);
             var publish=PhysicalPublicationCallback();
             _lastPhysicalDocumentReceipt=null;
-            var receipt=_physicalPublicationJournal.Apply("Physical project edit",previous,
+            var receipt=_physicalPublicationJournal.Apply(label,previous,
                 ignored=>candidate,SnapshotBenchDocument,publish,PreflightPhysicalProject);
             ObservePhysicalPublicationReceipt(receipt);
             receipt.RequireAccepted();

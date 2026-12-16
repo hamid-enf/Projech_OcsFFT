@@ -1,3 +1,4 @@
+using Enf.OcsFFT.Core.Lab.Editing;
 // =====================================================================
 // ENF OcsFFT — App / Lab / LabScene3D.Workbench.cs
 // ---------------------------------------------------------------------
@@ -807,45 +808,30 @@ namespace Enf.OcsFFT.App.Lab
             Size viewportSize, double planeZ, out Point3D worldPoint)
         {
             worldPoint = new Point3D();
-            if (viewportSize.Width <= 1.0 || viewportSize.Height <= 1.0
-                || double.IsNaN(planeZ) || double.IsInfinity(planeZ))
+            if(!TryCaptureWorkbenchProjection(viewportSize,out var frame)
+                || !frame.TryProject(viewportPoint.X,viewportPoint.Y,planeZ,out var world))
                 return false;
-
-            PerspectiveCamera camera = _viewport.Camera as PerspectiveCamera;
-            if (camera == null) return false;
-
-            Vector3D forward = camera.LookDirection;
-            if (forward.LengthSquared < 1e-18) return false;
-            forward.Normalize();
-
-            Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 0, 1));
-            if (right.LengthSquared < 1e-18)
-                right = Vector3D.CrossProduct(forward, camera.UpDirection);
-            if (right.LengthSquared < 1e-18) return false;
-            right.Normalize();
-
-            Vector3D screenUp = Vector3D.CrossProduct(right, forward);
-            if (screenUp.LengthSquared < 1e-18) return false;
-            screenUp.Normalize();
-
-            double normalizedX = (viewportPoint.X / viewportSize.Width) * 2.0 - 1.0;
-            double normalizedY = 1.0 - (viewportPoint.Y / viewportSize.Height) * 2.0;
-            double tangent = Math.Tan(camera.FieldOfView * Math.PI / 360.0);
-            double aspect = viewportSize.Width / viewportSize.Height;
-
-            Vector3D direction = forward
-                + right * (normalizedX * tangent)
-                + screenUp * (normalizedY * tangent / aspect);
-            if (direction.LengthSquared < 1e-18) return false;
-            direction.Normalize();
-
-            if (Math.Abs(direction.Z) < 1e-10) return false;
-            double distance = (planeZ - camera.Position.Z) / direction.Z;
-            if (distance <= 0.0 || double.IsNaN(distance) || double.IsInfinity(distance))
-                return false;
-
-            worldPoint = camera.Position + direction * distance;
+            worldPoint=new Point3D(world.X,world.Y,world.Z);
             return true;
+        }
+
+        public bool TryCaptureWorkbenchProjection(Size viewportSize, out WorkbenchProjectionFrame frame)
+        {
+            frame=null;
+            var camera=_viewport.Camera as PerspectiveCamera;
+            if(camera==null) return false;
+            // WPF dependency properties can be animated; read each input once
+            // and reject a non-finite intermediate rather than publishing NaN.
+            var position=camera.Position;
+            var look=camera.LookDirection;
+            var up=camera.UpDirection;
+            if(!double.IsFinite(position.X)||!double.IsFinite(position.Y)||!double.IsFinite(position.Z)
+                ||!double.IsFinite(look.X)||!double.IsFinite(look.Y)||!double.IsFinite(look.Z)
+                ||!double.IsFinite(up.X)||!double.IsFinite(up.Y)||!double.IsFinite(up.Z)) return false;
+            return WorkbenchProjectionFrame.TryCreate(
+                new ExteriorPoint(position.X,position.Y,position.Z),
+                new ExteriorPoint(look.X,look.Y,look.Z),new ExteriorPoint(up.X,up.Y,up.Z),
+                camera.FieldOfView,viewportSize.Width,viewportSize.Height,out frame);
         }
 
         public void FitWorkbench()

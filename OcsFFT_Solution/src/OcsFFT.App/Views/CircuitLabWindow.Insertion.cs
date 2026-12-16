@@ -17,10 +17,13 @@ namespace Enf.OcsFFT.App.Views
         private Placement _componentDragOriginal, _componentDragProposed;
         private Point3D _componentDragAnchor;
         private bool _componentDragAnchorValid;
+        private WorkbenchDragInput _componentDragInput;
+        private WorkbenchProjectionFrame _componentDragProjection;
 
         private void BeginComponentDrag(ComponentInstanceId owner)
         {
             if(!_componentDragOwner.IsEmpty) CancelComponentDrag();
+            StopWorkbenchNavigation();
             Placement original;
             if (!_placements.TryGetValue(owner,out original)) return;
             _componentPhysicalDrag=null;
@@ -65,8 +68,29 @@ namespace Enf.OcsFFT.App.Views
             _componentDragOwner=owner;
             _componentDragOriginal=original;
             _componentDragProposed=original;
-            _componentDragAnchorValid=_scene.TryProjectToWorkbenchPlane(Mouse.GetPosition(LabViewport),
-                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),0,out _componentDragAnchor);
+            var down=Mouse.GetPosition(LabViewport);
+            _componentDragAnchorValid=_scene.TryCaptureWorkbenchProjection(
+                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),out _componentDragProjection);
+            if(_componentDragAnchorValid && _componentDragProjection.TryProject(down.X,down.Y,0,out var anchor))
+                _componentDragAnchor=new Point3D(anchor.X,anchor.Y,anchor.Z);
+            else _componentDragAnchorValid=false;
+            if(!_componentDragAnchorValid)
+            {
+                CancelComponentDrag();
+                SelectionLine.Text="Cannot begin drag: pointer has no finite workbench-plane projection.";
+                return;
+            }
+            try
+            {
+                _componentDragInput=new WorkbenchDragInput(original,down.X,down.Y,
+                    LabViewport.ActualWidth,LabViewport.ActualHeight,
+                    new ExteriorPoint(_componentDragAnchor.X,_componentDragAnchor.Y,_componentDragAnchor.Z));
+            }
+            catch(ArgumentException error)
+            {
+                CancelComponentDrag();
+                SelectionLine.Text="Cannot begin drag: "+error.Message;
+            }
         }
 
         private void PreviewComponentDragAt(Point pointer)
@@ -82,17 +106,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void PreviewComponentDragCore(Point pointer)
         {
-            Point3D current;
-            if (!_scene.TryProjectToWorkbenchPlane(pointer,
-                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),0,out current)) return;
-            _componentDragProposed=new Placement(_componentDragOriginal.X+current.X-_componentDragAnchor.X,
-                _componentDragOriginal.Y+current.Y-_componentDragAnchor.Y,
-                _componentDragOriginal.Z+0.003,_componentDragOriginal.RotationRadians);
+            if(_componentDragInput==null) return;
+            if(!_scene.TryCaptureWorkbenchProjection(
+                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),out var frame)
+                || !_componentDragProjection.Matches(frame))
+                throw new ArgumentException("Camera or viewport changed during drag; restart from the current view.");
+            bool projected=_componentDragProjection.TryProject(pointer.X,pointer.Y,0,out var current);
+            var outcome=_componentDragInput.Sample(pointer.X,pointer.Y,
+                LabViewport.ActualWidth,LabViewport.ActualHeight,projected,
+                new ExteriorPoint(current.X,current.Y,current.Z));
+            if(outcome!=WorkbenchDragSampleOutcome.Accepted)
+            {
+                if(outcome!=WorkbenchDragSampleOutcome.BelowThreshold)
+                    SelectionLine.Text="Release here will cancel: pointer must project inside the unchanged viewport.";
+                return;
+            }
+            _componentDragProposed=_componentDragInput.Proposed;
+            double offsetX=_componentDragInput.OffsetX;
+            double offsetY=_componentDragInput.OffsetY;
             var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
             if(_componentGlyphDrag!=null)
             {
-                _componentDragProposed=_componentGlyphDrag.ProposeOffset(current.X-_componentDragAnchor.X,
-                    current.Y-_componentDragAnchor.Y);
+                _componentDragProposed=_componentGlyphDrag.ProposeOffset(offsetX,offsetY);
                 _scene.RebuildPlacementPreview(_graph,_componentGlyphDrag.PreviewPlacements(),
                     _componentGlyphDrag.PreviewSeats(),_breadboards,_wireRoutes);
                 SelectionLine.Text=_componentGlyphDrag.Kind==GlyphDragKind.VoltageDatum
@@ -104,8 +139,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if(_componentPhysicalDrag!=null)
                 {
-                    _componentPhysicalDrag.ProposeOffset(current.X-_componentDragAnchor.X,
-                        current.Y-_componentDragAnchor.Y);
+                    _componentPhysicalDrag.ProposeOffset(offsetX,offsetY);
                     _componentDragProposed=_componentPhysicalDrag.Proposed;
                     previewPlacements[_componentDragOwner]=_componentPhysicalDrag.RenderPose();
                 }
@@ -123,7 +157,7 @@ namespace Enf.OcsFFT.App.Views
             if(_componentNativeDrag!=null)
             {
                 _componentDragProposed=_componentNativeDrag.ProposeOffset(
-                    current.X-_componentDragAnchor.X,current.Y-_componentDragAnchor.Y);
+                    offsetX,offsetY);
                 preview=_componentNativeDrag.Review(out target);
             }
             else preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
@@ -149,6 +183,19 @@ namespace Enf.OcsFFT.App.Views
         private void FinishComponentDrag()
         {
             if (_componentDragOwner.IsEmpty) return;
+            // Mouse-up can arrive without a final MouseMove. Never publish the
+            // previous preview when release has a different or invalid ray.
+            PreviewComponentDragAt(Mouse.GetPosition(LabViewport));
+            if(_componentDragOwner.IsEmpty) return;
+            if(_componentDragInput==null || !_componentDragInput.CanComplete)
+            {
+                CancelComponentDrag();
+                SelectionLine.Text="Drag cancelled: no valid release projection; original contacts retained.";
+                return;
+            }
+            _componentDragInput.Complete();
+            _componentDragInput=null;
+            _componentDragProjection=null;
             ComponentInstanceId owner=_componentDragOwner;
             Placement proposed=_componentDragProposed;
             proposed.Z=_componentDragOriginal.Z;
@@ -168,6 +215,12 @@ namespace Enf.OcsFFT.App.Views
             if (_componentDragOwner.IsEmpty) return;
             _componentDragOwner=default(ComponentInstanceId);
             _componentDragAnchorValid=false;
+            if(_componentDragInput!=null
+                && (_componentDragInput.State==WorkbenchDragInputState.Armed
+                    || _componentDragInput.State==WorkbenchDragInputState.Moving))
+                _componentDragInput.Cancel();
+            _componentDragInput=null;
+            _componentDragProjection=null;
             if(_componentPhysicalDrag?.State==PhysicalDragState.Active) _componentPhysicalDrag.Cancel();
             _componentPhysicalDrag=null;
             if(_componentNativeDrag?.State==NativeDragState.Active) _componentNativeDrag.Cancel();
