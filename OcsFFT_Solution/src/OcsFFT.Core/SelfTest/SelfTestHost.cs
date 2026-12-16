@@ -618,6 +618,9 @@ namespace Enf.OcsFFT.Core
             RunCase("workbench dedicated native actuator and layer reserves", NativeConstructionReserveTests.Run);
             RunCase("workbench educational amplifier artwork geometry", EducationalIcArtworkTests.Run);
             RunCase("workbench native bench detachment and rigid motion", NativeBenchMotionTests.Run);
+            RunCase("all-package 45-degree rotation and explicit detachment", PackageRotationTests.Run);
+            RunCase("configured native geometry eight-heading motion and reserve witnesses", NativeCompoundRotationTests.Run);
+            RunCase("unfiltered native source retained and carrier 45-degree inventory", AllPackageHeadingTests.Run);
             RunCase("workbench single-contact reference placement regression", ReferenceMarkerPlacementTests.Run);
             RunCase("workbench single-contact reference validation boundaries", ReferenceMarkerValidationBoundaryTests.Run);
             RunCase("workbench exact reference marker relocation and replay", ReferenceMarkerMotionTests.Run);

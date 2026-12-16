@@ -39,6 +39,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 reason = "Dedicated potentiometer fixed-body and full actuator-travel reserve, including finish allowance. The shaft fraction does not change the interaction reserve.";
                 return true;
             }
+            if(NativeCompoundReserve.TryCreate(component,value,footprint,pose,out bodies,out reason))
+                return true;
             var layered = value.Passive?.Layered;
             if(layered == null) return false;
             var geometry = LayeredCapacitorGeometry.Create(layered, footprint);

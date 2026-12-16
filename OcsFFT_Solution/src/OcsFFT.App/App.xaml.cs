@@ -227,6 +227,9 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Lab diagnostics bounded session log", "Circuit Laboratory",
                 LabDiagnosticLogTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Unfiltered retained native and carrier exterior eight-heading meshes", "Circuit Laboratory",
+                AllRetainedExteriorHeadingTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;

@@ -179,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
                 if (hit.Pin.IsEmpty)
                 {
                     SelectionLine.Text = "Selected " + name + " (" + hit.Component
-                        + "). Drag to move; double-click to focus; Space rotates 90° (Shift reverses).";
+                        + "). Drag to move; double-click to focus; Space rotates 45° (Shift reverses).";
                     if (e.ClickCount >= 2)
                     {
                         Placement focus;
@@ -480,7 +480,7 @@ namespace Enf.OcsFFT.App.Views
                 case Key.R:
                     // Space is the primary rotate gesture while the workbench
                     // has focus. R remains as a discoverable compatibility key.
-                    double turn=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-90.0:90.0;
+                    double turn=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-45.0:45.0;
                     if(!RotateBenchInstrument(turn)) RotateSelected(turn, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
                     e.Handled = true;
                     break;
@@ -1036,7 +1036,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRotateBoard(object sender, RoutedEventArgs e)
         { LabLogOperation();
-            MoveActiveBreadboard(0.0, 0.0, Math.PI / 2.0);
+            MoveActiveBreadboard(0.0, 0.0, Math.PI / 4.0);
         }
 
         /// <summary>
@@ -1736,50 +1736,56 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Finish or cancel the active drag before rotating authoritative placement.";
                 return;
             }
-            if(terminalPivot && _physicalParts.TryGet(_lastPicked, out _))
-            {
-                SelectionLine.Text="Selected-terminal pivot is native-only; retained packages keep their original rigid carrier motion.";
-                return;
-            }
-            if(_physicalParts.TryGet(_lastPicked,out _))
-            {
-                try
-                {
-                    var rotated=PhysicalRetainedMotion.Rotate(SnapshotBenchDocument(),_lastPicked,degrees*Math.PI/180);
-                    AdoptPhysicalProjectAtomically(rotated);
-                    SelectionLine.Text="Rotated original package and carrier together; exact seated fit and pin identity preserved.";
-                }
-                catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Rotation refused: "+error.Message; }
-                return;
-            }
             try
             {
-                if(MeasurementOverlayMotion.Supports(_graph.Component(_lastPicked)))
-                {
-                    if(terminalPivot) throw new ArgumentException("Measurement overlay has no native mechanical terminal pivot.");
-                    var original=SnapshotBenchDocument();
-                    var overlay=MeasurementOverlayMotion.Rotate(original,_lastPicked,degrees*Math.PI/180);
-                    if(overlay.ChangesDocument) AdoptPhysicalProjectAtomically(overlay.After(),overlay.Before());
-                    SelectionLine.Text="Rotated measurement overlay only; logical wiring, probe loading and history retained.";
-                    return;
-                }
-                var pivot = terminalPivot ? NativeRotationPivot.SelectedTerminal : NativeRotationPivot.BodyCentre;
-                var pin = terminalPivot ? _lastPin : default(PinId);
-                var draft = NativeRotationDraft.Prepare(SnapshotBenchDocument(), _lastPicked,
-                    degrees * Math.PI / 180, pivot, pin);
-                if(!draft.ChangesDocument)
-                {
-                    SelectionLine.Text="Rotation has no pose change; history retained.";
-                    return;
-                }
-                if(!draft.Matches(SnapshotBenchDocument()))
-                    throw new InvalidOperationException("Document changed during rotation preparation; retry from the current pose.");
-                AdoptPhysicalProjectAtomically(draft.Candidate(), draft.Original());
-                SelectionLine.Text=draft.Describe();
+                var source=SnapshotBenchDocument();
+                var pivot=terminalPivot?NativeRotationPivot.SelectedTerminal:NativeRotationPivot.BodyCentre;
+                var pin=terminalPivot?_lastPin:default(PinId);
+                var plan=PackageRotation.Exact(source,_lastPicked,degrees,pivot,pin);
+                if(plan.ChangesDocument) AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
+                SelectionLine.Text="Exact 45-degree rotation accepted; package identity and real contacts preserved.";
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
-                SelectionLine.Text="Exact rotation refused; original pose and contacts retained. " + error.Message;
+                SelectionLine.Text="Exact rotation refused; original pose and contacts retained. "+error.Message;
+                if(!terminalPivot) OfferDetachedPackageRotation(degrees);
+            }
+        }
+
+        private void OfferDetachedPackageRotation(double degrees)
+        {
+            // A diagonal rigid package generally cannot remain inserted in the
+            // same rectangular hole lattice. Offer a separate, explicit physical
+            // edit rather than silently doing nothing or fabricating contacts.
+            try
+            {
+                RequirePhysicalPublicationIdle();
+                var source=SnapshotBenchDocument();
+                if(!source.BreadboardSeats.ContainsOwner(_lastPicked)) return;
+                var plan=PackageRotation.ToBench(source,_lastPicked,degrees);
+                plan.After().Placements.TryGet(_lastPicked,out var destination);
+                string message="This heading cannot preserve the current breadboard insertion.\n\n"
+                    +"Detach this package and its carrier, move it to the clear bench position ("
+                    +(destination.X*1000).ToString("F0")+", "+(destination.Y*1000).ToString("F0")
+                    +") mm, and rotate it by "+degrees.ToString("G")+" degrees?\n\n"
+                    +"All actual breadboard contacts of this package will be removed. Named wiring nets remain saved, "
+                    +"but breadboard copper contact is no longer present. Simulation readbacks will be invalidated. "
+                    +"Undo restores the complete previous pose and contacts. Cancel leaves everything unchanged.";
+                if(MessageBox.Show(this,message,"Detach and rotate — confirmation required",
+                    MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)
+                {
+                    SelectionLine.Text="Rotation cancelled; original package pose and contacts retained.";
+                    return;
+                }
+                RequirePhysicalPublicationIdle();
+                if(!string.Equals(source.ToJson(),SnapshotBenchDocument().ToJson(),StringComparison.Ordinal))
+                    throw new InvalidOperationException("Document changed during confirmation; retry rotation.");
+                AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
+                SelectionLine.Text="Package detached and rotated on the bench with explicit confirmation; no breadboard contacts claimed. Undo restores insertion.";
+            }
+            catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
+            {
+                SelectionLine.Text="No rotation published; original pose and contacts retained. "+error.Message;
             }
         }
 

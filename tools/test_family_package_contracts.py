@@ -11,7 +11,7 @@ APP = assets.ROOT / "OcsFFT_Solution/src/OcsFFT.App"
 class FamilyContractsSourceTests(unittest.TestCase):
     def test_all_requested_family_keys_are_explicit(self):
         text = (APP / "SelfTest/LibraryFamilyPackageTests.cs").read_text()
-        block = text.split("Families={", 1)[1].split("};", 1)[0]
+        block = text.split("RequiredFamilies={", 1)[1].split("};", 1)[0]
         names = re.findall(r'"([^"]+)"', block)
         self.assertEqual(13, len(names))
         self.assertEqual(len(names), len(set(names)))

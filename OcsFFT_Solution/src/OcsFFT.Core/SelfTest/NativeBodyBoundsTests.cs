@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
             MissingOwner();
             MutatedPose();
             LibraryCoverageIsExplicit();
-            CompoundConstructionNotSubstituted();
+            CompoundConstructionDedicated();
             DescriptionScope();
             ReadOnlyGeometry();
             DocumentUnchanged();
@@ -142,14 +142,15 @@ namespace Enf.OcsFFT.Core
                     Check(row.Bodies.Boxes.All(b=>b.HalfLength>0&&b.HalfWidth>0&&b.HalfHeight>0),"native reserve dimensions positive: "+template.Definition);
             }
         }
-        private static void CompoundConstructionNotSubstituted()
+        private static void CompoundConstructionDedicated()
         {
             var template=PartLibrary.All.First(t=>t.NewValue().Passive?.Winding!=null||
                 t.NewValue().Passive?.Tuning!=null);
             var project=AddNative(new LabProject(),Other,new Placement(),template);
             var row=NativeBodyBounds.Inspect(project,Other);
-            Check(row.Coverage==NativeBodyCoverage.Unresolved,"compound native geometry not falsely enclosed by generic footprint");
-            Check(row.Bodies==null,"compound geometry cannot silently become a simple reserve");
+            Check(row.Coverage==NativeBodyCoverage.DeclaredFootprint,"compound native geometry owns dedicated reserve");
+            Check(row.Bodies!=null&&row.Bodies.Boxes.All(b=>b.Role!="declared-native-package-reserve"),
+                "compound geometry cannot silently become a simple reserve");
         }
         private static void DescriptionScope()
         {

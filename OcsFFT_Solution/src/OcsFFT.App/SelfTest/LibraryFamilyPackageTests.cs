@@ -20,12 +20,17 @@ namespace Enf.OcsFFT.App
     /// </summary>
     internal static class LibraryFamilyPackageTests
     {
-        internal static readonly string[] Families={
+        internal static readonly string[] RequiredFamilies={
             "Connectors","Diodes","Inductors and magnetics","LEDs",
             "Lamps and transducers","Optical isolation","Regulators and power",
             "Resistors","Sensors","Switches and relays","Thyristors and protection",
             "Timers and comparators","Transistors"
         };
+        // Enumerate the actual catalog, not just the historical thirteen-family
+        // scope. Newly added families automatically join the acceptance runner.
+        internal static readonly string[] Families=new AnalogCatalog().Entries
+            .Select(e=>e.Family).Concat(RequiredFamilies).Distinct(StringComparer.Ordinal)
+            .OrderBy(f=>f,StringComparer.Ordinal).ToArray();
         internal static void Run(string family)
         {
             if(Thread.CurrentThread.GetApartmentState()==ApartmentState.STA) { RunSta(family); return; }
@@ -77,23 +82,81 @@ namespace Enf.OcsFFT.App
                 Check(mesh.TriangleIndices.Count%3==0&&mesh.TriangleIndices.All(i=>i>=0&&i<mesh.Positions.Count),entry,"mesh faces refer to actual vertices");
                 Check(shape.Material!=null,entry,"surface has an assigned material");
             }
-            // All cardinal poses must remain finite and preserve body height.
+            // All eight 45-degree poses must remain finite and preserve body height.
             var bounds=preview.Bounds;
-            for(int quarter=0;quarter<4;quarter++)
+            for(int quarter=0;quarter<8;quarter++)
             {
                 var posed=new Model3DGroup(); posed.Children.Add(preview);
                 var transform=new Transform3DGroup();
-                transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),quarter*90)));
+                transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),quarter*45)));
                 transform.Children.Add(new TranslateTransform3D(.04,-.03,.02)); posed.Transform=transform;
-                Check(FiniteBounds(posed.Bounds),entry,"preview remains finite at quarter-turn "+quarter);
+                Check(FiniteBounds(posed.Bounds),entry,"preview remains finite at 45-degree step "+quarter);
                 Check(Math.Abs(posed.Bounds.SizeZ-bounds.SizeZ)<1e-9,entry,"rotation preserves physical height "+quarter);
             }
+            CheckFreeRotation(entry);
             if(entry.PhysicalPart!=null)
             {
                 Check(PhysicalAssemblyJson.WriteComponentConstruction(entry.PhysicalPart.Construction())==original,entry,"rendering leaves full retained construction unchanged");
                 CheckRetained(entry);
             }
             else CheckNative(entry);
+        }
+        private static void CheckFreeRotation(AnalogCatalogEntry entry)
+        {
+            var source=new LabProject();
+            var owner=new ComponentInstanceId("rotation.entry");
+            var start=new Placement(.25,-.25,.03,0);
+            if(entry.PhysicalPart!=null)
+                source=ProjectPhysicalEdits.Add(source,owner,entry.PhysicalPart,start,entry.ReferencePrefix+"1");
+            else
+            {
+                source.Graph.AddComponent(owner,entry.Template.Definition,entry.ReferencePrefix+"1");
+                source.Graph.SetPins(owner,entry.Template.Pins);
+                source.Values.Set(owner,entry.CreateValue());
+                source.Placements.Set(owner,start);
+            }
+            string baseline=source.ToJson();
+            foreach(int direction in new[]{1,-1})
+            {
+                // Every absolute heading starts from the same frozen source;
+                // a failure at one heading must not skip the other seven.
+                for(int step=1;step<=8;step++)
+                {
+                    double degrees=direction*step*45;
+                    try
+                    {
+                        var plan=PackageRotation.Exact(source,owner,degrees);
+                        var after=plan.After();
+                        Check(after.Placements.TryGet(owner,out var actual),entry,"45-degree rotation retains authoritative placement");
+                        Check(Math.Abs(NativePoseGeometry.Normalize(actual.RotationRadians-degrees*Math.PI/180))<1e-9,
+                            entry,"actual motion accepts exact heading "+degrees);
+                        Check(Math.Abs(actual.X-start.X)<1e-12&&Math.Abs(actual.Y-start.Y)<1e-12&&Math.Abs(actual.Z-start.Z)<1e-12,
+                            entry,"free rotation preserves body centre "+degrees);
+                        Check(!after.BreadboardSeats.ContainsOwner(owner),entry,"rotation invents no contacts "+degrees);
+                        Check(!after.Breadboards.TryGetMount(owner,out _),entry,"rotation invents no mount "+degrees);
+                        foreach(string name in entry.PinNames)
+                            Check(after.Graph.NetOf(PinId.Of(owner,name))==source.Graph.NetOf(PinId.Of(owner,name)),
+                                entry,"rotation preserves terminal identity "+name+" / "+degrees);
+                        if(entry.PhysicalPart!=null)
+                        {
+                            var retained=after.PhysicalParts.Require(owner);
+                            Check(PhysicalAssemblyJson.WriteComponentConstruction(retained.Construction())
+                                ==PhysicalAssemblyJson.WriteComponentConstruction(entry.PhysicalPart.Construction()),
+                                entry,"rotation preserves original exterior construction "+degrees);
+                            var rendered=BreakoutCarrierVisual.Wrap(retained,
+                                PhysicalAssemblyVisual.Body(retained.Construction(),null,null,false));
+                            rendered.Transform=new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),degrees));
+                            Check(FiniteBounds(rendered.Bounds),entry,"actual retained body renders at heading "+degrees);
+                        }
+                        CheckRoundTrip(after,owner,entry);
+                    }
+                    catch(Exception error)
+                    {
+                        Check(false,entry,"actual 45-degree motion failed at "+degrees+": "+error.GetType().Name+": "+error.Message);
+                    }
+                    Check(source.ToJson()==baseline,entry,"rotation planning leaves source unchanged "+degrees);
+                }
+            }
         }
         private static void CheckRetained(AnalogCatalogEntry entry)
         {

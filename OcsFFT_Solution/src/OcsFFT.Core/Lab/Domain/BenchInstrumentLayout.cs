@@ -14,12 +14,26 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Angle(string id) { return _angles[Index(id)]; }
         public bool TryRotate(string id,double delta)
         {
-            if(double.IsNaN(delta)||double.IsInfinity(delta)||delta%90!=0) return false;
+            if(double.IsNaN(delta)||double.IsInfinity(delta)||delta%45!=0) return false;
             int n=Index(id); double old=_angles[n]; _angles[n]=((_angles[n]+delta)%360+360)%360;
             if(TryPlace(id,_x[n],_y[n])) return true; _angles[n]=old; return false;
         }
-        public double HalfX(string id) { int n=Index(id); return _angles[n]%180==0?(n==1?.118:.109):.051; }
-        public double HalfY(string id) { int n=Index(id); return _angles[n]%180==0?.051:(n==1?.118:.109); }
+        // Axis-aligned broad-phase bounds of the actual rotated rectangular body.
+        // Swapping width/depth is valid only at cardinal headings, not diagonals.
+        public double HalfX(string id)
+        {
+            int n=Index(id);
+            double radians=_angles[n]*Math.PI/180;
+            return Math.Abs(Math.Cos(radians))*(n==1?.118:.109)
+                +Math.Abs(Math.Sin(radians))*.051;
+        }
+        public double HalfY(string id)
+        {
+            int n=Index(id);
+            double radians=_angles[n]*Math.PI/180;
+            return Math.Abs(Math.Sin(radians))*(n==1?.118:.109)
+                +Math.Abs(Math.Cos(radians))*.051;
+        }
         public static int Index(string id)
         { return id=="$supply"?0:id=="$generator"?1:id=="$scope"?2:throw new ArgumentException("Unknown bench instrument."); }
         public double X(string id) { return _x[Index(id)]; }
@@ -48,7 +62,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 if(row.ValueKind!=JsonValueKind.Array||(row.GetArrayLength()!=2&&row.GetArrayLength()!=3)) throw new ArgumentException("Instrument position requires x/y.");
                 result._x[i]=row[0].GetDouble(); result._y[i]=row[1].GetDouble();
-                if(row.GetArrayLength()==3) { double a=row[2].GetDouble(); if(double.IsNaN(a)||double.IsInfinity(a)||a%90!=0) throw new ArgumentException("Instrument rotation requires finite quarter turns."); result._angles[i]=((a%360)+360)%360; } i++;
+                if(row.GetArrayLength()==3) { double a=row[2].GetDouble(); if(double.IsNaN(a)||double.IsInfinity(a)||a%45!=0) throw new ArgumentException("Instrument rotation requires finite 45-degree steps."); result._angles[i]=((a%360)+360)%360; } i++;
             }
             foreach(string id in new[]{"$supply","$generator","$scope"})
                 if(!result.TryPlace(id,result.X(id),result.Y(id))) throw new ArgumentException("Instrument layout is nonfinite, overlapping or outside the desk.");

@@ -1,0 +1,99 @@
+# 45-degree rotation — work in progress, NOT an acceptance certificate
+
+This is an internal engineering checkpoint, not a completed increment or a
+request for the user to start the next debugging round. The user's release
+condition remains open. Do not present source inspection as actual execution.
+
+## Change boundary
+
+Baseline for this new increment: `3a57e0e7` on
+`arena/53376ff1-projech-ocsfft`. Historical CAD and older rotation work must not
+be counted again. Simulation engines and numerical component laws are unchanged.
+
+## Authored changes
+
+- Workbench Space/R and reverse-Shift steps are 45 degrees. The board rotation
+  command uses the same angular increment; its mounted parts continue to move
+  with the actual board transform.
+- Instrument domain editing and JSON reading accept 45-degree multiples.
+  Diagonal body bounds use the sine/cosine rectangular projection, not the old
+  cardinal-only width/depth swap. Existing collision/boundary refusal remains.
+  Orthogonal cable routing retains its correct 90-degree label.
+- `PackageRotation.Exact` dispatches to the existing retained, native, or
+  measurement-overlay authoritative movement contracts. It never silently
+  detaches a package to make a diagonal heading appear successful.
+- A failed seated body-centre rotation can prepare a separate `ToBench` plan.
+  The UI discloses relocation coordinates, removal of real copper contacts,
+  retained named wiring nets, invalidated readbacks, cancellation and Undo.
+  Confirmation defaults to Cancel. The document is checked again before
+  publication. The finite search refuses to fabricate a free position when
+  every reviewed position is blocked.
+- Configured film, oxide, double-layer, wound/constructed inductor, mechanical
+  tuning and shared magnetic assemblies now have dedicated construction
+  reserves. Each uses the actual validated construction geometry and original
+  enclosure, not a generic package substitute. Paths, carrier offsets, full
+  tuning travel/sweep and transformer winding/core inventory are included.
+  Unknown definitions and missing construction values remain unsupported.
+  These are conservative interaction guards, not manufacturer CAD clearance.
+- Old tests which explicitly required those known constructions to remain
+  unresolved were updated to require dedicated non-generic reserves instead.
+  The rigid-centre test now transforms the actual local reserve centre: a
+  correct carrier/actuator envelope need not be symmetric about its datum.
+
+## Authored acceptance coverage (not executed here)
+
+- Existing per-family WPF contracts now enumerate every actual AnalogCatalog
+  family, preserving the thirteen explicitly requested family keys as mandatory
+  inventory witnesses. They check eight preview headings and actual positive
+  and negative 45-degree free rotation for each catalog row.
+- `AllPackageHeadingTests` independently enumerates **all** PartLibrary templates
+  including sources and **all** ProjectPhysicalCatalog rows without the
+  analog-only discovery filter. Compatible carrier variants are exercised too;
+  refusal to create an incompatible carrier is not counted as carrier success.
+- `NativeCompoundRotationTests` independently samples actual construction
+  geometry, checks containment in the rotated dedicated reserves, and exercises
+  actual motion at all eight headings. Per-owner failures do not skip later
+  library entries.
+- `AllRetainedExteriorHeadingTests` renders all retained definitions, including
+  discovery-hidden rows, with native and compatible carrier exteriors. It checks
+  mesh indices, materials, finite eight-heading bounds and retained construction
+  identity. It is registered in both the production self-test UI and standalone
+  Windows acceptance runner.
+- `PackageRotationTests` covers direction, full eight-step cycles, invalid
+  inputs, immutable source/candidates, explicit seated detachment, no implicit
+  unseating, contact/net identity and persisted diagonal documents.
+- Instrument tests cover each instrument at every heading, reverse turns,
+  persisted diagonal layouts and projected dimensions.
+
+## Evidence actually obtained in this Linux workspace
+
+- `python tools/test_package_rotation_wiring.py`: 12 source-integration checks.
+- `python tools/test_family_package_contracts.py`: 8 checks.
+- `python tools/test_package_assets.py`: 13 checks.
+- `python tools/test_lab_user_access.py`: 8 checks.
+- C# tree-sitter parsing of edited/new C# files: no syntax-error nodes.
+- `git diff --check`: clean.
+
+None of those commands compile or execute the C# changes. There is no local
+.NET SDK/WPF runtime. The previously authored Windows runner has not returned
+logs/results from the user's selected local Windows execution path. The previous
+Actions attempt was blocked before jobs started by account billing/spending
+limits; that is not evidence of a compiler error or a successful build.
+
+## Open release gates
+
+1. Compile every changed C# file with the actual .NET 10/WPF project references.
+2. Execute all new and existing runtime tests; resolve actual failures rather
+   than turning safety refusals into successful insertion claims.
+3. Inspect the actual scene, selection/hit testing, leads/labels, source controls,
+   drag/rotation confirmation, Cancel and Undo/Redo on Windows for the complete
+   inventory and all eight headings. Mesh finiteness is not visual acceptance.
+4. Verify actual functionality under the existing models without modifying the
+   simulation engine. Preserving serialized construction alone is not proof of
+   electrically correct runtime behaviour.
+5. Independently meet the requested useful-new-code threshold. Current change
+   accounting against `3a57e0e7` was **858 useful added C#/Python lines**, excluding
+   blank/comment-only/brace-only lines; it is **not 3000**. Do not pad, count asset
+   data, or reuse historical increments to claim that requirement.
+6. Do not announce completion, stable output, universal acceptance or a new
+   deliverable until the user's conditions have actually been established.

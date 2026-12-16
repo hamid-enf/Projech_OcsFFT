@@ -45,8 +45,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         }
         public static ProjectPublicationPlan Rotate(LabProject source, string id, double degrees)
         {
-            if(!double.IsFinite(degrees)||Math.Abs(degrees)>360||degrees%90!=0)
-                throw new ArgumentException("One instrument rotation must be a bounded exact quarter-turn multiple.");
+            if(!double.IsFinite(degrees)||Math.Abs(degrees)>360||degrees%45!=0)
+                throw new ArgumentException("One instrument rotation must be a bounded exact 45-degree step multiple.");
             var original=Original(source,id);
             var next=ProjectPhysicalEdits.Copy(original);
             if(!next.InstrumentLayout.TryRotate(id,degrees))

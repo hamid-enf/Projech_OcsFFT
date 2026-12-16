@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.Core
             ConstructionReviewIsReadOnly();
             KnownCollisionStillRefused();
             SeparatedConstructionClear();
-            UnsupportedConstructionStaysUnresolved();
+            CompoundConstructionHasDedicatedReserve();
             ProposedPoseDoesNotMutate();
         }
 
@@ -214,15 +214,16 @@ namespace Enf.OcsFFT.Core
             }
         }
 
-        private static void UnsupportedConstructionStaysUnresolved()
+        private static void CompoundConstructionHasDedicatedReserve()
         {
             var templates = PartLibrary.All.Where(t => t.NewValue().Magnetic != null || t.NewValue().Passive?.Tuning != null).ToArray();
-            Check(templates.Length > 0, "unsupported construction witness is not empty");
+            Check(templates.Length > 0, "compound construction witness is not empty");
             foreach(var template in templates)
             {
                 var row = Inspect(template, new Placement());
-                Check(row.Coverage == NativeBodyCoverage.Unresolved, "unimplemented compound family remains explicit unresolved");
-                Check(row.Bodies == null, "unimplemented compound family gains no fabricated solid");
+                Check(row.Coverage == NativeBodyCoverage.DeclaredFootprint, "compound family has dedicated reviewed construction path");
+                Check(row.Bodies != null && row.Bodies.Boxes.All(b=>b.Role!="declared-native-package-reserve"),
+                    "compound family does not use generic footprint substitution");
             }
         }
 

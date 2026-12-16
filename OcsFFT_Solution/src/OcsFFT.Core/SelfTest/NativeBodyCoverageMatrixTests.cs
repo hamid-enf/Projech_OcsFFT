@@ -13,14 +13,14 @@ namespace Enf.OcsFFT.Core
         {
             UniqueLibraryDefinitions();
             EveryStyleExplicit();
-            EveryKnownReserveCentred();
+            EveryKnownReserveRigidCentre();
             EveryKnownReserveOrientation();
             EveryKnownReserveFinite();
             EveryKnownReserveEnclosesDeclaredDimensions();
             ReserveDoesNotUsePinPitchAsOriginalBody();
             EveryUnknownExplainsReason();
-            EveryCompoundUnresolved();
-            MovingStylesUnresolved();
+            EveryCompoundDedicated();
+            MovingStylesDedicated();
             NativeReportIsStable();
             KnownSceneClassificationAgrees();
             UnknownSceneClassificationAgrees();
@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core
                 }
             }
         }
-        private static void EveryKnownReserveCentred()
+        private static void EveryKnownReserveRigidCentre()
         {
             var pose=new Placement(.12,-.09,.041,.71);
             foreach(var template in PartLibrary.All)
@@ -61,9 +61,14 @@ namespace Enf.OcsFFT.Core
                 var row=NativeBodyBounds.Inspect(AddNative(new LabProject(),Other,pose,template),Other);
                 if(row.Bodies==null) continue;
                 var box=row.Bodies.Boxes[0];
-                Near(box.X,pose.X,"supported reserve actual world centre x: "+template.Definition);
-                Near(box.Y,pose.Y,"supported reserve actual world centre y: "+template.Definition);
-                Near(box.Z,pose.Z,"supported reserve actual world centre z: "+template.Definition);
+                var local=NativeBodyBounds.Inspect(AddNative(new LabProject(),Other,new Placement(),template),Other).Bodies.Boxes[0];
+                double c=Math.Cos(pose.RotationRadians),sn=Math.Sin(pose.RotationRadians);
+                // Carrier tops and actuator travel may make a correct local
+                // reserve asymmetric. Transform its actual centre rather than
+                // forcing every construction to be centred at the package datum.
+                Near(box.X,pose.X+local.X*c-local.Y*sn,"configured reserve rigid world centre x: "+template.Definition);
+                Near(box.Y,pose.Y+local.X*sn+local.Y*c,"configured reserve rigid world centre y: "+template.Definition);
+                Near(box.Z,pose.Z+local.Z,"configured reserve rigid world centre z: "+template.Definition);
             }
         }
         private static void EveryKnownReserveOrientation()
@@ -121,25 +126,29 @@ namespace Enf.OcsFFT.Core
                 Check(row.Bodies==null,"unsupported native row cannot carry misleading substitute solid: "+template.Definition);
             }
         }
-        private static void EveryCompoundUnresolved()
+        private static void EveryCompoundDedicated()
         {
             int inspected=0;
             foreach(var template in PartLibrary.All.Where(t=>Compound(t.NewValue())))
             {
                 var row=NativeBodyBounds.Inspect(AddNative(new LabProject(),Other,new Placement(),template),Other);
-                Check(row.Coverage==NativeBodyCoverage.Unresolved,"dedicated configured geometry not replaced by footprint: "+template.Definition);
+                Check(row.Coverage==NativeBodyCoverage.DeclaredFootprint&&row.Bodies!=null
+                    &&row.Bodies.Boxes.All(b=>b.Role!="declared-native-package-reserve"),
+                    "configured compound geometry owns dedicated construction reserve: "+template.Definition);
                 inspected++;
             }
-            Check(inspected>0,"compound refusal matrix has actual authored library coverage");
+            Check(inspected>0,"dedicated compound matrix has actual authored library coverage");
         }
-        private static void MovingStylesUnresolved()
+        private static void MovingStylesDedicated()
         {
             foreach(var template in PartLibrary.All.Where(t=>t.Footprint!=null&&
                 (t.Footprint.Style==FootprintStyle.MagneticAssembly||
                  t.Footprint.Style==FootprintStyle.AirVariable||t.Footprint.Style==FootprintStyle.CeramicTrimmer)))
             {
                 var row=NativeBodyBounds.Inspect(AddNative(new LabProject(),Other,new Placement(),template),Other);
-                Check(row.Coverage==NativeBodyCoverage.Unresolved&&row.Bodies==null,"moving native geometry requires dedicated actuator bounds: "+template.Definition);
+                Check(row.Coverage==NativeBodyCoverage.DeclaredFootprint&&row.Bodies!=null
+                    &&row.Bodies.Boxes.All(b=>b.Role!="declared-native-package-reserve"),
+                    "moving native geometry has dedicated actuator or winding bounds: "+template.Definition);
             }
         }
         private static void NativeReportIsStable()
