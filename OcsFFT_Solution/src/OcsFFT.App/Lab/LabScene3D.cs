@@ -288,11 +288,8 @@ namespace Enf.OcsFFT.App.Lab
 
                     AddPlacedComponent(component,placement);
                 }
-                catch (Exception ex) when (ex is ArgumentException
-                    || ex is InvalidOperationException
-                    || ex is InvalidCastException
-                    || ex is KeyNotFoundException
-                    || ex is FormatException)
+                catch (Exception ex) when (!(ex is OutOfMemoryException)
+                    && !(ex is AccessViolationException))
                 {
                     // Roll back only this component's partial visual. The
                     // project graph and the other scene objects are untouched.
