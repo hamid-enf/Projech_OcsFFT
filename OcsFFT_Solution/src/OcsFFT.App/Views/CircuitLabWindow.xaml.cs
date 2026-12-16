@@ -863,7 +863,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                System.IO.File.WriteAllText(dialog.FileName, project.ToJson());
+                SaveProjectAtomically(dialog.FileName, project.ToJson());
                 StatusLine.Text = "Saved " + project.Graph.ComponentCount + " parts and "
                     + project.Placements.Count + " placements to " + dialog.FileName;
             }
@@ -876,6 +876,56 @@ namespace Enf.OcsFFT.App.Views
             {
                 LabLogException(ex);
                 ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Writes a complete project beside its destination and only then
+        /// replaces the destination. A failed/interrupted write therefore
+        /// leaves an existing project file intact.
+        /// </summary>
+        private static void SaveProjectAtomically(string destinationPath, string content)
+        {
+            if (string.IsNullOrWhiteSpace(destinationPath))
+                throw new ArgumentException("A destination path is required.", nameof(destinationPath));
+            if (content == null)
+                throw new ArgumentNullException(nameof(content));
+
+            string fullPath = System.IO.Path.GetFullPath(destinationPath);
+            string directory = System.IO.Path.GetDirectoryName(fullPath);
+            if (string.IsNullOrEmpty(directory))
+                directory = Environment.CurrentDirectory;
+
+            string temporaryPath = System.IO.Path.Combine(directory,
+                "." + System.IO.Path.GetFileName(fullPath) + "."
+                + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var stream = new System.IO.FileStream(temporaryPath,
+                    System.IO.FileMode.CreateNew, System.IO.FileAccess.Write,
+                    System.IO.FileShare.None, 81920, System.IO.FileOptions.WriteThrough))
+                using (var writer = new System.IO.StreamWriter(stream,
+                    new System.Text.UTF8Encoding(false)))
+                {
+                    writer.Write(content);
+                    writer.Flush();
+                    stream.Flush(true);
+                }
+
+                // Both paths are in the same directory/volume. The overwrite
+                // operation happens only after the temporary file is complete.
+                System.IO.File.Move(temporaryPath, fullPath, true);
+            }
+            finally
+            {
+                // Cleanup must never mask the original write/replace exception.
+                try
+                {
+                    if (System.IO.File.Exists(temporaryPath))
+                        System.IO.File.Delete(temporaryPath);
+                }
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 
