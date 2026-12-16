@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core
             TheResidualFallsEveryIterationFromEveryStart();
             TheAnswerMatchesAnIndependentSolution();
             ZeroResidualDoesNotAcceptASingularOperatingPoint();
+            DcAssemblyEnforcesParameterValidity();
         }
 
         /// <summary>
@@ -247,6 +248,45 @@ namespace Enf.OcsFFT.Core
                 "newton: at the answer the resistor and diode currents agree to 1e-10 relative",
                 "resistor " + iResistor.ToString("R", CultureInfo.InvariantCulture)
                 + " vs diode " + iDiode.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static void DcAssemblyEnforcesParameterValidity()
+        {
+            var provenance = new Provenance(SourceKind.UserDefined, "validity test");
+            ParameterSpec bounded = ParameterSpec.Exact("V", "V", 5.0, provenance)
+                .ValidWithin(-1.0, 1.0);
+            ParameterSpec swept = bounded.WithExactValue(0.5, bounded.Provenance);
+            SelfTestHost.Check(swept.Validity != null
+                && swept.Validity.Min == -1.0 && swept.Validity.Max == 1.0,
+                "dc: replacing a source value preserves its declared validity range");
+
+            var graph = new CircuitGraph();
+            NetId ground = new NetId("gnd");
+            NetId input = new NetId("in");
+            graph.AddNet(ground, true);
+            graph.AddNet(input, false);
+            var elements = new List<LabElement>
+            {
+                new LabElement(new ComponentInstanceId("v1"), ElementKind.VoltageSource,
+                    input, ground, null, bounded)
+            };
+
+            bool refused = false;
+            string detail = "";
+            try
+            {
+                AssemblyFailure failure;
+                MnaAssembler.AssembleDc(elements, graph, out failure, out detail);
+            }
+            catch (InvalidOperationException ex)
+            {
+                refused = true;
+                detail = ex.Message;
+            }
+            SelfTestHost.Check(refused
+                && detail.IndexOf("validity range", StringComparison.OrdinalIgnoreCase) >= 0,
+                "dc: operating-point assembly refuses a source value outside its declared model range",
+                detail);
         }
 
         private static void ZeroResidualDoesNotAcceptASingularOperatingPoint()
