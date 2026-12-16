@@ -383,20 +383,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     foreach(var diode in _diodes)
                     {
-                        double voltage=diode.VoltageAcross(x,sys),conductance;
-                        double current=diode.Model.Current(voltage,out conductance);
-                        currents[diode.Owner]=current;
-
+                        double voltage=diode.VoltageAcross(x,sys);
                         if(diode.Pin!=null)
                         {
                             dissipated+=diode.Pin.Law.Accepted(voltage,diode.Pin.Charge(sys,x)).DissipationWatts*h;
                             continue;
                         }
 
-                        // Ordinary (non-PIN) diodes have no separate storage
+                        double current=diode.Model.Current(voltage,out _);
+                        currents[diode.Owner]=current;
+
+                        // Ordinary non-PIN diodes have no separate storage
                         // state in the legacy energy accumulator. Integrate
-                        // their signed terminal absorbed power with the same
-                        // accepted-endpoint trapezoid used by the work ledger.
+                        // terminal absorbed power from the accepted endpoints.
                         TransientBranchState previous=null;
                         for(int b=0;b<_branchStates.Count;b++)
                             if(_branchStates[b].Owner==diode.Owner)
