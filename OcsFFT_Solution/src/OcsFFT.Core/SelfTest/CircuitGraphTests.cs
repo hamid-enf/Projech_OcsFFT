@@ -76,6 +76,7 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             TheSingleNetInvariant();
+            SetPinsCannotOrphanConnectedPinIdentities();
             ASecondNetIsRefusedNotSilentlyAccepted();
             ANetNamingAMissingPinIsReportedWithItsName();
             RemovingAComponentLeavesNoDanglingPin();
@@ -113,6 +114,82 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(g.IsValid(), "graph: a correct divider has no errors");
             SelfTestHost.CheckEqual(0, g.Validate().Count,
                 "graph: a fully connected divider raises no problems at all");
+        }
+
+        private static void SetPinsCannotOrphanConnectedPinIdentities()
+        {
+            CircuitGraph graph = BuildDivider();
+            var resistor = new ComponentInstanceId("r1");
+            PinId connected = PinId.Of(resistor, "2");
+            NetId originalNet = graph.NetOf(connected);
+
+            bool removalRefused = false;
+            try
+            {
+                graph.SetPins(resistor, new[]
+                {
+                    new PinDefinition("1", PinElectricalType.Passive, 1),
+                    new PinDefinition("replacement", PinElectricalType.Passive, 2)
+                });
+            }
+            catch (InvalidOperationException) { removalRefused = true; }
+
+            SelfTestHost.Check(removalRefused,
+                "graph: SetPins refuses to remove a connected pin");
+            SelfTestHost.Check(graph.Component(resistor).HasPin("2")
+                && graph.NetOf(connected) == originalNet
+                && graph.Net(originalNet).Contains(connected),
+                "graph: a refused SetPins leaves the old pin and both connectivity indexes unchanged");
+            SelfTestHost.Check(graph.Validate().Count == 0,
+                "graph: refusing a connected-pin replacement preserves graph validity");
+
+            bool typeChangeRefused = false;
+            try
+            {
+                graph.SetPins(resistor, new[]
+                {
+                    new PinDefinition("1", PinElectricalType.Passive, 1),
+                    new PinDefinition("2", PinElectricalType.Output, 2)
+                });
+            }
+            catch (InvalidOperationException) { typeChangeRefused = true; }
+            SelfTestHost.Check(typeChangeRefused,
+                "graph: SetPins refuses to change the electrical type of a connected pin");
+
+            // Reordering and changing display numbers does not change PinId
+            // identity or its electrical type and is therefore safe.
+            graph.SetPins(resistor, new[]
+            {
+                new PinDefinition("2", PinElectricalType.Passive, 20),
+                new PinDefinition("1", PinElectricalType.Passive, 10)
+            });
+            SelfTestHost.Check(graph.NetOf(connected) == originalNet
+                && graph.Net(originalNet).Contains(connected)
+                && graph.Validate().Count == 0,
+                "graph: reordering connected pins preserves their net memberships");
+
+            // Definitions are copied so a caller cannot mutate the graph later
+            // by editing an object it passed to SetPins.
+            ComponentInstance spare = graph.AddComponent(new ComponentInstanceId("spare"),
+                new ComponentDefinitionId("test.part"), "SPARE");
+            var external = new PinDefinition("a", PinElectricalType.Passive, 1);
+            graph.SetPins(spare.Id, new[] { external });
+            external.Name = "changed";
+            SelfTestHost.Check(spare.HasPin("a") && !spare.HasPin("changed"),
+                "graph: SetPins owns defensive copies of supplied pin definitions");
+
+            bool duplicateRefused = false;
+            try
+            {
+                graph.SetPins(spare.Id, new[]
+                {
+                    new PinDefinition("a", PinElectricalType.Passive, 1),
+                    new PinDefinition("a", PinElectricalType.Passive, 2)
+                });
+            }
+            catch (ArgumentException) { duplicateRefused = true; }
+            SelfTestHost.Check(duplicateRefused && spare.Pins.Count == 1 && spare.HasPin("a"),
+                "graph: duplicate pin names are refused without partially replacing the pin list");
         }
 
         /// <summary>
