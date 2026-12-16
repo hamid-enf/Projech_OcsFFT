@@ -168,6 +168,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if (elements == null) throw new ArgumentNullException(nameof(elements));
             if (graph == null) throw new ArgumentNullException(nameof(graph));
 
+            // Model value ranges are independent of frequency. DC assembly
+            // has no sweep frequency, so ask CheckRange(0): frequency-band
+            // checks deliberately treat zero as DC, while each parameter's
+            // declared VALUE validity is still enforced.
+            for (int i = 0; i < elements.Count; i++)
+                elements[i]?.CheckRange(0.0);
+
             // ---- 1. ground, and the node numbering -------------------------
             // Exactly one ground. Zero grounds means no reference; more than
             // one means the user has marked two nets as ground and not joined
