@@ -171,9 +171,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // Model value ranges are independent of frequency. DC assembly
             // has no sweep frequency, so ask CheckRange(0): frequency-band
             // checks deliberately treat zero as DC, while each parameter's
-            // declared VALUE validity is still enforced.
-            for (int i = 0; i < elements.Count; i++)
-                elements[i]?.CheckRange(0.0);
+            // declared VALUE validity is still enforced. Keep the assembler's
+            // typed-failure contract: an invalid model is not an escaping UI exception.
+            if (!transient)
+            {
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (elements[i] == null) continue;
+                    try { elements[i].CheckRange(0.0); }
+                    catch (InvalidOperationException ex)
+                    {
+                        failure = AssemblyFailure.OutOfValidityRange;
+                        detail = ex.Message;
+                        return null;
+                    }
+                }
+            }
 
             // ---- 1. ground, and the node numbering -------------------------
             // Exactly one ground. Zero grounds means no reference; more than
