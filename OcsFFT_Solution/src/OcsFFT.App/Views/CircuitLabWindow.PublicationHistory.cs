@@ -121,13 +121,20 @@ namespace Enf.OcsFFT.App.Views
                         nextChange="\n\nNEXT UNDO RECORDS\n"+_physicalPublicationJournal.ReviewUndo().InspectChanges().Describe();
                     else if(_physicalPublicationJournal.CanRedo)
                         nextChange="\n\nNEXT REDO RECORDS\n"+_physicalPublicationJournal.ReviewRedo().InspectChanges().Describe();
+                    var archive=_physicalPublicationJournal.ExportArchive(SnapshotBenchDocument());
+                    if(archive.UndoCount>1)
+                        nextChange+="\n\nRETAINED UNDO PATH (REVIEW ONLY)\n"+
+                            ProjectHistoryReview.Inspect(archive,ProjectHistoryDirection.Undo,archive.UndoCount).Describe();
+                    if(archive.RedoCount>1)
+                        nextChange+="\n\nRETAINED REDO PATH (REVIEW ONLY)\n"+
+                            ProjectHistoryReview.Inspect(archive,ProjectHistoryDirection.Redo,archive.RedoCount).Describe();
                 }
                 ResultBox.Text=_physicalPublicationJournal.Describe()+
                     "\nAuthoritative document still matches: "+matches+
                     "\nUndo: "+_physicalPublicationJournal.UndoLabel+
                     "\nRedo: "+_physicalPublicationJournal.RedoLabel+
                     "\n\n"+(_lastPhysicalDocumentReceipt?.Describe()??"No publication receipt in this history baseline.")+
-                    "\n\nHistory is session-only and is not serialized into project files. " +
+                    "\n\nHistory is not serialized into project files; explicit portable history archives are separate. " +
                     "It does not certify physics, recover charts or remember deleted selection identities."+nextChange;
             }
             catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)

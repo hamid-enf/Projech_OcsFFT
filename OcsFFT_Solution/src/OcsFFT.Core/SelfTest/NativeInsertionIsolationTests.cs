@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core
             EvidencePlacementCopy();
             EvidenceWithoutPlan();
             RefusedEvidenceCannotApprove();
-            UnperformedReviewNotComplete();
+            NativeOnlyReviewComplete();
             KnownClearReview();
             UnresolvedReview();
             ShuntEvidence();
@@ -188,11 +188,12 @@ namespace Enf.OcsFFT.Core
             Invalid(()=>prepared.Evidence.RequireReady(),"refused evidence cannot grant publication permission");
             Invalid(()=>prepared.Evidence.RequireCompleteBodyReview(),"refused evidence cannot grant complete body permission");
         }
-        private static void UnperformedReviewNotComplete()
+        private static void NativeOnlyReviewComplete()
         {
             var prepared=Prepared();
-            Check(!prepared.Evidence.BodyReviewPerformed,"native-only current preparation path reports absence of mixed review explicitly");
-            Invalid(()=>prepared.Evidence.RequireCompleteBodyReview(),"unperformed body review cannot become complete by zero unresolved count");
+            Check(prepared.Evidence.BodyReviewPerformed,"native-only preparation now also reviews complete scene body inventory");
+            prepared.Evidence.RequireCompleteBodyReview();
+            Check(prepared.Evidence.BodyCoverageComplete,"single supported native owner has complete declared body inventory");
         }
         private static void KnownClearReview()
         {

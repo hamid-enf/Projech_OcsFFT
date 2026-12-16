@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public string Detail { get; }
         public string Remedy { get; }
         public bool BodyReviewPerformed { get; }
+        public NativeInsertionBodyPolicy BodyPolicy { get; }
         public bool KnownBodiesClear { get; }
         public bool BodyCoverageComplete { get; }
         public int CheckedRetainedOwners { get; }
@@ -36,13 +37,14 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public string AfterFingerprint { get; }
         internal NativeInsertionEvidence(ComponentInstanceId owner,bool ready,bool shuntApproved,
             EditResult result,BreadboardInsertionPlan plan,MixedBodyClearance bodies,
-            ProjectPublicationPlan publication)
+            ProjectPublicationPlan publication,NativeInsertionBodyPolicy bodyPolicy)
         {
             if(result==null) throw new ArgumentNullException(nameof(result));
             if(ready&&publication==null)
                 throw new ArgumentException("Ready insertion evidence requires frozen document endpoints.");
             if(ready&&(!result.Ok||plan==null))
                 throw new ArgumentException("Ready insertion evidence requires successful preparation and a plan.");
+            BodyPolicy=bodyPolicy;
             Owner=owner;
             Ready=ready;
             ShuntApproved=shuntApproved;
@@ -92,6 +94,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 text.Append("Shunts component: ").AppendLine(ShuntsComponent.ToString());
                 text.Append("Explicit shunt permission: ").AppendLine(ShuntApproved.ToString());
             }
+            text.Append("Body policy: ").AppendLine(BodyPolicy.ToString());
             text.Append("Body review performed: ").AppendLine(BodyReviewPerformed.ToString());
             if(BodyReviewPerformed)
             {

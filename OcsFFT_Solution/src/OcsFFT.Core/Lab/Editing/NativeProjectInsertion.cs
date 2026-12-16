@@ -5,12 +5,18 @@ using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.Core.Lab.Editing
 {
+    public enum NativeInsertionBodyPolicy
+    {
+        KnownBodies,
+        CompleteInventory
+    }
     /// <summary>Native insertion preparation owns a private project, never the live window maps.</summary>
     public sealed class NativeProjectInsertion
     {
         private readonly LabProject _candidate;
         private readonly LabProject _original;
         public ComponentInstanceId Owner { get; }
+        public NativeInsertionBodyPolicy BodyPolicy { get; }
         private EditResult _result;
         private BreadboardInsertionPlan _plan;
         public NativeInsertionEvidence Evidence { get; private set; }
@@ -47,9 +53,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public MixedBodyClearance BodyReview { get; }
         public ProjectDocumentChangeInventory Changes { get; }
         public bool Ready => _result!=null&&_result.Ok&&_candidate!=null;
-        private NativeProjectInsertion(LabProject source,ComponentInstanceId owner,Placement proposed,bool allowShunt)
+        private NativeProjectInsertion(LabProject source,ComponentInstanceId owner,Placement proposed,bool allowShunt,NativeInsertionBodyPolicy bodyPolicy)
         {
             if(source==null) throw new ArgumentNullException(nameof(source));
+            if(!Enum.IsDefined(typeof(NativeInsertionBodyPolicy),bodyPolicy))
+                throw new ArgumentException("Explicit supported native insertion body policy required.");
+            BodyPolicy=bodyPolicy;
             PhysicalMountGeometry.RequirePose(proposed);
             Owner=owner;
             if(source.PhysicalParts.TryGet(owner,out _))
@@ -75,18 +84,17 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     "Confirm that intentional short-circuit experiment before preparing insertion.");
                 return;
             }
-            if(next.PhysicalParts.Ids.Any())
+            try
             {
-                try
-                {
-                    BodyReview=MixedBodyClearance.Inspect(next,owner,plan.Placement);
-                    BodyReview.RequireKnownClear();
-                }
-                catch(ArgumentException error)
-                {
-                    Result=EditResult.Refused("Mixed-package body review refused native insertion.",error.Message);
-                    return;
-                }
+                BodyReview=MixedBodyClearance.Inspect(next,owner,plan.Placement);
+                if(bodyPolicy==NativeInsertionBodyPolicy.CompleteInventory)
+                    BodyReview.RequireCompleteClear();
+                else BodyReview.RequireKnownClear();
+            }
+            catch(ArgumentException error)
+            {
+                Result=EditResult.Refused("Mixed-package body review refused native insertion.",error.Message);
+                return;
             }
             Result=BreadboardInsertion.Insert(next.Graph,placements,next.Breadboards,
                 next.BreadboardSeats,owner,proposed,allowShunt,out plan,next.DcSupply,next.Generator,next.Scope,next.Values);
@@ -100,12 +108,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats"});
         }
         public static NativeProjectInsertion Prepare(LabProject source,ComponentInstanceId owner,
-            Placement proposed,bool allowShunt=false)
+            Placement proposed,bool allowShunt=false,NativeInsertionBodyPolicy bodyPolicy=NativeInsertionBodyPolicy.KnownBodies)
         {
-            var prepared=new NativeProjectInsertion(source,owner,proposed,allowShunt);
+            var prepared=new NativeProjectInsertion(source,owner,proposed,allowShunt,bodyPolicy);
             var publication=prepared.Ready?prepared.Publication():null;
             prepared.Evidence=new NativeInsertionEvidence(owner,prepared.Ready,allowShunt,
-                prepared._result,prepared._plan,prepared.BodyReview,publication);
+                prepared._result,prepared._plan,prepared.BodyReview,publication,bodyPolicy);
             return prepared;
         }
         public LabProject Candidate()

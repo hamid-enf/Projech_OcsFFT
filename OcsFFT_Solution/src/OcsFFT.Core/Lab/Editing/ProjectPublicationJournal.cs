@@ -181,6 +181,24 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             return Replay(true,readback,publish,preflight);
         }
+        public ProjectHistoryArchive ExportArchive(LabProject authoritative)
+        {
+            RequireIdle();
+            if(!Matches(authoritative))
+                throw new ArgumentException("Cannot export history for a different authoritative document.");
+            return new ProjectHistoryArchive(_entries,_cursor,Revision,Snapshot());
+        }
+        public static ProjectPublicationJournal FromArchive(ProjectHistoryArchive archive,LabProject authoritative)
+        {
+            if(archive==null) throw new ArgumentNullException(nameof(archive));
+            if(!archive.MatchesCurrent(authoritative))
+                throw new ArgumentException("Archive current document differs from the authoritative workspace; history was not restored.");
+            var journal=new ProjectPublicationJournal(archive.Current());
+            journal._entries.AddRange(archive.Entries);
+            journal._cursor=archive.Cursor;
+            journal.Revision=archive.Revision;
+            return journal;
+        }
         public string Describe()
         {
             return "Verified document publication journal\nRevision: "+Revision+

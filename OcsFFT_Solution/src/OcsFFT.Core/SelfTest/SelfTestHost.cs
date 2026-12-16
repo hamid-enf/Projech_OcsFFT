@@ -774,6 +774,17 @@ namespace Enf.OcsFFT.Core
             RunCase("S17 PublicationHistoryBudgetTests", PublicationHistoryBudgetTests.Run);
             RunCase("S18 NativeInsertionIsolationTests", NativeInsertionIsolationTests.Run);
             RunCase("S18 NativeEvidencePublicationTests", NativeEvidencePublicationTests.Run);
+            RunCase("S18 HistoryArchiveEnvelopeTests", HistoryArchiveEnvelopeTests.Run);
+            RunCase("S18 HistoryArchiveIntegrityTests", HistoryArchiveIntegrityTests.Run);
+            RunCase("S18 HistoryArchiveReplayTests", HistoryArchiveReplayTests.Run);
+            RunCase("S18 HistoryArchiveFileTests", HistoryArchiveFileTests.Run);
+            RunCase("S18 HistoryPathReviewTests", HistoryPathReviewTests.Run);
+            RunCase("S18 NativeInsertionBodyPolicyTests", NativeInsertionBodyPolicyTests.Run);
+            RunCase("S18 NativeInlineEvidenceTests", NativeInlineEvidenceTests.Run);
+            RunCase("S18 HistoryPathContractTests", HistoryPathContractTests.Run);
+            RunCase("S18 HistoryAuthorityMatchTests", HistoryAuthorityMatchTests.Run);
+            RunCase("S18 HistoryArchiveBoundaryTests", HistoryArchiveBoundaryTests.Run);
+            RunCase("S18 HistoryRetainedRecoveryTests", HistoryRetainedRecoveryTests.Run);
             RunCase("Carrier editing boundaries", CarrierEditBoundaryTests.Run);
             RunCase("Carrier seating boundaries", CarrierSeatingBoundaryTests.Run);
             RunCase("Carrier mapping boundaries", CarrierMappingBoundaryTests.Run);
