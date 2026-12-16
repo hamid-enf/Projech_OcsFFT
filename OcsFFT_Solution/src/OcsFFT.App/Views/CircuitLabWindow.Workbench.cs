@@ -280,7 +280,7 @@ namespace Enf.OcsFFT.App.Views
                     break;
 
                 case WorkbenchGesture.Pan:
-                    _scene.PanPixels(dx, dy, LabViewport.ActualHeight);
+                    _scene.PanPixels(dx, dy, LabViewport.ActualWidth);
                     break;
 
                 case WorkbenchGesture.Zoom:
