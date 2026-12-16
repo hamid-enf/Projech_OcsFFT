@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core
             TheClipperConvergesFromAColdStart();
             TheResidualFallsEveryIterationFromEveryStart();
             TheAnswerMatchesAnIndependentSolution();
+            ZeroResidualDoesNotAcceptASingularOperatingPoint();
         }
 
         /// <summary>
@@ -246,6 +247,45 @@ namespace Enf.OcsFFT.Core
                 "newton: at the answer the resistor and diode currents agree to 1e-10 relative",
                 "resistor " + iResistor.ToString("R", CultureInfo.InvariantCulture)
                 + " vs diode " + iDiode.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static void ZeroResidualDoesNotAcceptASingularOperatingPoint()
+        {
+            // At a DC operating point, an ideal capacitor is open. An isolated
+            // node can therefore have A=[0], b=[0] and x=0: the residual is
+            // exactly zero even though its voltage is indeterminate.
+            var singular = new MnaSystem
+            {
+                A = new double[,] { { 0.0 } },
+                B = new[] { 0.0 },
+                RowLabels = new[] { "node:floating" },
+                RowNet = new[] { new NetId("floating") },
+                NodeRows = 1,
+                BranchRows = 0
+            };
+            NewtonResult refused = NewtonSolver.Solve(singular, null);
+            SelfTestHost.Check(refused.Status == NewtonStatus.Failed,
+                "newton: a zero residual with a singular Jacobian is not a valid operating point",
+                refused.FailureDetail);
+            SelfTestHost.Check(refused.FailureDetail.IndexOf("singular", StringComparison.OrdinalIgnoreCase) >= 0,
+                "newton: the singular zero-residual refusal explains the missing unique solution",
+                refused.FailureDetail);
+
+            // A well-posed zero-source system at its exact solution must still
+            // be accepted; the rank check is not a blanket zero-voltage refusal.
+            var valid = new MnaSystem
+            {
+                A = new double[,] { { 2.0 } },
+                B = new[] { 0.0 },
+                RowLabels = new[] { "node:referenced" },
+                RowNet = new[] { new NetId("referenced") },
+                NodeRows = 1,
+                BranchRows = 0
+            };
+            NewtonResult accepted = NewtonSolver.Solve(valid, null);
+            SelfTestHost.Check(accepted.Status == NewtonStatus.Converged,
+                "newton: a nonsingular zero-residual operating point remains accepted",
+                accepted.FailureDetail);
         }
 
         // =================================================================
