@@ -1448,6 +1448,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            var original=SnapshotBenchDocument();
+            var removed=component.Id;
             MessageBoxResult answer = MessageBox.Show(this,
                 "Delete " + component.Reference + " (" + component.Id + ")?\n\n"
                 + "Its terminals will be disconnected, and its saved value and placement will be removed.",
@@ -1457,39 +1459,23 @@ namespace Enf.OcsFFT.App.Views
             if (answer != MessageBoxResult.Yes)
                 return;
 
-            NetId removedDatum=component.Definition.Value=="reference.voltage"?_graph.NetOf(PinId.Of(component.Id,"ref")):default(NetId);
-            ComponentInstanceId removed = _lastPicked;
-            EditResult result = _editor.Remove(removed);
-            if (!result.Ok)
+            try
             {
-                ResultBox.Text = "The component was not deleted.\n\n" + result;
-                return;
+                RequirePhysicalPublicationIdle();
+                var plan=WorkbenchTopologyCommands.RemoveComponent(original,removed,ProbeOwner);
+                if(!plan.MatchesBefore(SnapshotBenchDocument()))
+                    throw new InvalidOperationException("Workspace changed during deletion confirmation. Select the current component and retry.");
+                AdoptPhysicalProjectAtomically(plan.After(),original);
+                _lastPicked=default(ComponentInstanceId);
+                _lastPin=default(PinId);
+                ShowValue(_lastPicked);
+                SelectionLine.Text="Deleted "+component.Reference+". Complete component/contact removal is in document history.";
+                StatusLine.Text="Removed "+component.Reference+" from the circuit and workbench.";
             }
-
-            if(!removedDatum.IsEmpty)
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
             {
-                var datum=_graph.Net(removedDatum);
-                if(datum!=null&&datum.Pins.Count==0) datum.IsGround=false;
+                ResultBox.Text="Deletion refused; previous document retained. "+error.Message;
             }
-            _placements.Remove(removed);
-            _breadboards.Unmount(removed);
-            _values.Remove(removed);
-            _physicalParts.Remove(removed);
-            _physicalSettings=_physicalSettings.Prune(_graph);
-            _breadboardSeats.RemoveComponent(removed);
-            ClearUnusedBreadboardGroundRoots();
-            _lastPicked = default(ComponentInstanceId);
-            _lastPin = default(PinId);
-
-            RefreshAfterConnectivityEdit();
-            ShowValue(default(ComponentInstanceId));
-            SelectionLine.Text = "Deleted " + component.Reference
-                + ". Its pins were disconnected and the circuit model was rebuilt.";
-            StatusLine.Text = "Removed " + component.Reference + " from the circuit and workbench.";
-            ResultBox.Text = "COMPONENT REMOVED\n" + result + "\n\n"
-                + NetlistText() + "\n"
-                + (_editor.IsClean() ? "Graph validation: clean."
-                    : "GRAPH ERRORS:\n" + ProblemsText());
         }
 
         /// <summary>

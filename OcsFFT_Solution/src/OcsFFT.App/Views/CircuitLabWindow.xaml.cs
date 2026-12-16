@@ -703,9 +703,15 @@ namespace Enf.OcsFFT.App.Views
             // a mouse drop. Directly mutating the placement map bypassed undo
             // and left the next physical edit facing a stale journal baseline.
             if (!_placements.TryGetValue(_lastPicked, out var place)) return;
-            place.X += dx;
-            place.Y += dy;
-            CommitComponentDrop(_lastPicked,place);
+            try
+            {
+                place=WorkbenchLatticeStep.NativeProposal(SnapshotBenchDocument(),_lastPicked,dx,dy);
+                CommitComponentDrop(_lastPicked,place);
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                SelectionLine.Text="Native nudge refused; original retained. "+error.Message;
+            }
         }
 
         /// <summary>
@@ -1527,16 +1533,16 @@ namespace Enf.OcsFFT.App.Views
             var provenance = new Provenance(SourceKind.UserDefined,
                 "typed in the laboratory at " + DateTime.UtcNow.ToString("u",
                     CultureInfo.InvariantCulture));
-            var updated = ParameterSpec.Exact(current.Name, current.Unit, entered, provenance);
-            if (isDiode)
-                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance,sourceDefinition:value.SourceDefinition,junction:value.Junction));
-            else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
-                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition,value.Junction,value.Magnetic));
-            else
-                _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
-
-            RebuildElements();
-            ShowValue(_lastPicked);
+            try
+            {
+                PublishNativeValueDraft(WorkbenchValueCommands.Nominal(
+                    SnapshotBenchDocument(),_lastPicked,entered,provenance));
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                ValueTierLine.Text="Value edit refused; previous document retained. "+error.Message;
+                return;
+            }
             StatusLine.Text = "Set " + _lastPicked + "." + current.Name + " = "
                 + FormatValue(entered) + " " + current.Unit
                 + ". Re-run an analysis to see its effect.";
@@ -1586,14 +1592,16 @@ namespace Enf.OcsFFT.App.Views
             var provenance = new Provenance(SourceKind.UserDefined,
                 "diode model parameters typed in the laboratory at "
                 + DateTime.UtcNow.ToString("u", CultureInfo.InvariantCulture));
-            var updatedEmission = ParameterSpec.Exact("n", "", emission, provenance);
-            var updatedSeriesResistance = ParameterSpec.Exact("Rs", "ohm",
-                seriesResistance, provenance);
-            _values.Set(_lastPicked,
-                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance,sourceDefinition:value.SourceDefinition,junction:value.Junction));
-
-            RebuildElements();
-            ShowValue(_lastPicked);
+            try
+            {
+                PublishNativeValueDraft(WorkbenchValueCommands.DiodeCoefficients(
+                    SnapshotBenchDocument(),_lastPicked,emission,seriesResistance,provenance));
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                DiodeModelNote.Text="Diode edit refused; previous document retained. "+error.Message;
+                return;
+            }
             DiodeModelNote.Text = (value.Junction?.Rgb!=null?"Red channel only; green/blue are in RGB channel parameters. ":"")+"Applied n=" + FormatValue(emission)
                 + ", Rs=" + FormatValue(seriesResistance) + " Ω. Re-run the analysis.";
             StatusLine.Text = "Updated the Shockley junction model for " + part.Reference + ".";

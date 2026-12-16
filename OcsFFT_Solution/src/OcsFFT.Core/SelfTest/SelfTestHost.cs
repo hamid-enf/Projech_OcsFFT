@@ -618,6 +618,12 @@ namespace Enf.OcsFFT.Core
             RunCase("workbench dedicated native actuator and layer reserves", NativeConstructionReserveTests.Run);
             RunCase("workbench educational amplifier artwork geometry", EducationalIcArtworkTests.Run);
             RunCase("workbench native bench detachment and rigid motion", NativeBenchMotionTests.Run);
+            RunCase("workbench private native value drafts", WorkbenchValueDraftTests.Run);
+            RunCase("workbench typed native nominal commands", WorkbenchNominalCommandTests.Run);
+            RunCase("workbench typed diode and junction commands", WorkbenchDiodeCommandTests.Run);
+            RunCase("workbench transactional reference markers", WorkbenchReferenceCommandTests.Run);
+            RunCase("workbench transactional component removal", WorkbenchRemovalCommandTests.Run);
+            RunCase("workbench rotated keyboard lattice quantization", WorkbenchLatticeStepTests.Run);
             RunCase("workbench immutable camera bookmark geometry", WorkbenchCameraPoseTests.Run);
             RunCase("workbench private native library additions", WorkbenchNativePlacementTests.Run);
             RunCase("workbench native and retained potentiometer document replay", WorkbenchPotentiometerDocumentTests.Run);

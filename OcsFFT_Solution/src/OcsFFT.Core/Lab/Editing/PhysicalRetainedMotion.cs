@@ -126,26 +126,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(dx==0&&dy==0) return ProjectPhysicalEdits.Copy(source);
             if(!source.Breadboards.TryGet(boardId,out var board))
                 throw new ArgumentException("Cannot nudge a package on a missing board.");
-            double cosine=Math.Cos(board.Placement.RotationRadians);
-            double sine=Math.Sin(board.Placement.RotationRadians);
-            double localX=dx*cosine+dy*sine;
-            double localY=-dx*sine+dy*cosine;
-            double pitch=board.Definition.PitchM;
-            int Step(double value)
-            {
-                if(Math.Abs(value)<1e-12) return 0;
-                double steps=Math.Round(value/pitch,MidpointRounding.AwayFromZero);
-                if(Math.Abs(steps)>100) throw new ArgumentException("Keyboard displacement exceeds bounded board movement.");
-                return steps==0?Math.Sign(value):(int)steps;
-            }
-            // Pick one board axis for tiny screen/world arrows at a rotated board.
-            // A single right-arrow must not silently become a diagonal two-hole move.
-            if(Math.Max(Math.Abs(localX),Math.Abs(localY))<pitch*.5)
-            {
-                if(Math.Abs(localX)>=Math.Abs(localY)) localY=0;
-                else localX=0;
-            }
-            return StepOnBoard(source,owner,Step(localX),Step(localY));
+            var step=WorkbenchLatticeStep.FromWorld(dx,dy,board.Definition.PitchM,
+                board.Placement.RotationRadians);
+            return StepOnBoard(source,owner,step.Columns,step.Rows);
         }
     }
 }

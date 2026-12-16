@@ -29,18 +29,22 @@ namespace Enf.OcsFFT.App.Views
             { StatusLine.Text="Use a free hole on the same return strip."; return; }
             string reference=_editor.NextReference("REF");
             var owner=new ComponentInstanceId(reference.ToLowerInvariant());
-            var net=new NetId("reference."+owner.Value);
-            if(_graph.Component(owner)!=null||_graph.Net(net)!=null) { StatusLine.Text="Reference identity is already in use."; return; }
-            _graph.AddComponent(owner,new ComponentDefinitionId("reference.voltage"),reference);
-            _graph.SetPins(owner,new[]{new PinDefinition("ref",PinElectricalType.Passive,1)});
-            _graph.AddNet(net,_graph.Ground==null); _graph.Connect(PinId.Of(owner,"ref"),net);
-            board.LocalToWorld(hx,hy,.004,out x,out y,out z);
-            _placements[owner]=new Placement(x,y,z,board.Placement.RotationRadians);
-            _breadboardSeats.Seat(PinId.Of(owner,"ref"),hole);
-            _referencePlacementArmed=false;
-            RebuildElements();
-            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-            RefreshNetChoices();
+            try
+            {
+                RequirePhysicalPublicationIdle();
+                var original=SnapshotBenchDocument();
+                var plan=Enf.OcsFFT.Core.Lab.Editing.WorkbenchTopologyCommands.PlaceReference(
+                    original,owner,reference,hole);
+                AdoptPhysicalProjectAtomically(plan.After(),original);
+                _referencePlacementArmed=false;
+                _lastPicked=owner;
+                ShowValue(owner);
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                StatusLine.Text="Reference placement refused; document retained. "+error.Message;
+                return;
+            }
             StatusLine.Text="Local voltage datum placed, without bonding isolated domains. Two distinct explicit datums in one connected domain are refused at solve time. RET remains a wire, not protective earth.";
         }
     }

@@ -148,7 +148,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         /// guess that may select a candidate which insertion immediately rejects.</summary>
         public static bool FindFreePlacement(CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,
             BreadboardWorkspace workspace,BreadboardSeatMap seats,ComponentInstanceId owner,BoardId boardId,
-            out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null,ValueMap values=null)
+            out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null,ValueMap values=null,
+            Func<Placement,bool> acceptPose=null)
         {
             plan=null; BreadboardInstance board;
             var component=graph.Component(owner); var template=component==null?null:PartLibrary.Resolve(component,values);
@@ -163,7 +164,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                         ||(component.Pins.Count==2&&!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope))) continue;
                     BreadboardInsertionPlan candidate;
                     var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope,values);
-                    if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent) { plan=candidate; return true; }
+                    if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent
+                        &&(acceptPose==null||acceptPose(candidate.Placement))) { plan=candidate; return true; }
                 }
             return false;
         }

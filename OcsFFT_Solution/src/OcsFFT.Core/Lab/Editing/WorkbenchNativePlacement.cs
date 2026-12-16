@@ -11,6 +11,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     public sealed class WorkbenchNativePlacement
     {
         private readonly LabProject _candidate;
+        public const int MaximumClearanceReviews=4096;
+        public int ClearanceReviews { get; private set; }
+        public int BodyRefusals { get; private set; }
+        public bool SearchBudgetExhausted { get; private set; }
+        public string LastBodyRefusal { get; private set; }
         public ComponentInstanceId Owner { get; }
         public EditResult Result { get; }
         public bool Ready => _candidate != null && Result.Ok;
@@ -37,12 +42,37 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var placements = new Dictionary<ComponentInstanceId, Placement>();
             foreach(var id in next.Placements.Ids)
                 if(next.Placements.TryGet(id, out var pose)) placements.Add(id, pose);
+            bool AcceptPose(Placement pose)
+            {
+                if(ClearanceReviews>=MaximumClearanceReviews)
+                {
+                    SearchBudgetExhausted=true;
+                    return false;
+                }
+                ClearanceReviews++;
+                next.Placements.Set(owner,pose);
+                try
+                {
+                    var native=NativeBodyBounds.Inspect(next,owner,pose);
+                    if(native.Bodies!=null)
+                        MixedBodyClearance.Inspect(next,owner,pose).RequireKnownClear();
+                    return true;
+                }
+                catch(ArgumentException error)
+                {
+                    BodyRefusals++;
+                    LastBodyRefusal=error.Message;
+                    return false;
+                }
+            }
             if(!BreadboardInsertion.FindFreePlacement(next.Graph, placements,
                 next.Breadboards, next.BreadboardSeats, owner, board, out var free,
-                next.DcSupply, next.Generator, next.Scope, next.Values))
+                next.DcSupply, next.Generator, next.Scope, next.Values,AcceptPose))
             {
-                Result = EditResult.Refused("No free compatible native footprint was found on the selected board.",
-                    "Choose another board or free actual holes; the original document was not changed.");
+                Result = EditResult.Refused(SearchBudgetExhausted
+                    ?"Native placement clearance budget exhausted; no-fit is not established."
+                    :"No free compatible native footprint with acceptable known-body clearance was found on the selected board.",
+                    "Choose another board or free actual holes; original document unchanged. "+LastBodyRefusal);
                 return;
             }
             placements[owner] = free.Placement;
@@ -68,6 +98,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 // families whose complete solids are not implemented. Their
                 // original footprint/actual-hole checks above still apply;
                 // this is explicitly NOT a complete mixed-body clearance claim.
+                next.State=null;
+                next.Scope.Invalidate();
+                next.DcSupply.InvalidateReadbacks();
                 _candidate = ProjectPhysicalEdits.Copy(next);
                 Placement = insertion.Placement;
                 Result = native.Bodies!=null?inserted:EditResult.Done(inserted.Detail

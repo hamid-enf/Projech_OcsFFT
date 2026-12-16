@@ -39,14 +39,13 @@ namespace Enf.OcsFFT.App.Views
                 StatusLine.Text="Pause the electrical run before changing junction physics.";
                 return;
             }
+            var original=SnapshotBenchDocument();
             if(template.Definition.Value==PhotodiodeIlluminationModel.Definition)
             {
                 var photoEditor=new PhotodiodeEditorWindow(template,value) {Owner=this};
                 photoEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 if(photoEditor.ShowDialog()!=true||photoEditor.ConfiguredValue==null) return;
-                _values.Set(component.Id,photoEditor.ConfiguredValue);
-                RebuildElements();
-                ShowValue(component.Id);
+                if(!TryPublishConfiguredNativeValue(original,component.Id,photoEditor.ConfiguredValue)) return;
                 StatusLine.Text="Spectral collection and physical aperture updated; prior electrical trajectory invalidated.";
                 return;
             }
@@ -55,7 +54,7 @@ namespace Enf.OcsFFT.App.Views
                 var pinEditor=new PinCarrierEditorWindow(value) {Owner=this};
                 pinEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 if(pinEditor.ShowDialog()!=true||pinEditor.ConfiguredValue==null) return;
-                _values.Set(component.Id,pinEditor.ConfiguredValue); RebuildElements(); ShowValue(component.Id);
+                if(!TryPublishConfiguredNativeValue(original,component.Id,pinEditor.ConfiguredValue)) return;
                 StatusLine.Text="Independent PIN carrier/contact/transport coefficients updated; previous trajectory invalidated.";
                 return;
             }
@@ -64,16 +63,23 @@ namespace Enf.OcsFFT.App.Views
                 var rgbWindow=new RgbLedEditorWindow(template,value) {Owner=this};
                 rgbWindow.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 if(rgbWindow.ShowDialog()!=true||rgbWindow.ConfiguredValue==null) return;
-                _values.Set(component.Id,rgbWindow.ConfiguredValue); RebuildElements(); ShowValue(component.Id);
+                if(!TryPublishConfiguredNativeValue(original,component.Id,rgbWindow.ConfiguredValue)) return;
                 StatusLine.Text="All three RGB junction parameter sets updated; previous trajectory invalidated.";
                 return;
             }
             var window=new JunctionExtensionWindow(value) {Owner=this};
             window.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
             if(window.ShowDialog()!=true||window.ConfiguredExtension==null) return;
-            _values.Set(component.Id,new PartValue(value.Primary,value.Source,value.SeriesResistance,
-                sourceDefinition:value.SourceDefinition,junction:window.ConfiguredExtension));
-            RebuildElements(); ShowValue(component.Id);
+            try
+            {
+                PublishNativeValueDraft(Enf.OcsFFT.Core.Lab.Editing.WorkbenchValueCommands.Junction(
+                    original,component.Id,window.ConfiguredExtension));
+            }
+            catch(Exception error) when(error is ArgumentException||error is InvalidOperationException)
+            {
+                StatusLine.Text="Junction edit refused; previous document retained. "+error.Message;
+                return;
+            }
             StatusLine.Text="Explicit junction law updated; previous trajectory invalidated. Only explicitly attached reverse depletion storage is compiled; no recovery or optical calibration was inferred.";
         }
     }

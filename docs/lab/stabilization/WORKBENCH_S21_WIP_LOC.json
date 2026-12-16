@@ -1,0 +1,182 @@
+{
+  "baseline": "7407370",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Junctions.cs",
+      "category": "production",
+      "raw_additions": 14,
+      "raw_removals": 8,
+      "useful_additions": 10,
+      "useful_removals": 8
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.NativeValuePublication.cs",
+      "category": "production",
+      "raw_additions": 35,
+      "raw_removals": 0,
+      "useful_additions": 21,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Passives.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 11,
+      "useful_additions": 3,
+      "useful_removals": 7
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.ReferenceTool.cs",
+      "category": "production",
+      "raw_additions": 16,
+      "raw_removals": 12,
+      "useful_additions": 12,
+      "useful_removals": 12
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 15,
+      "raw_removals": 29,
+      "useful_additions": 15,
+      "useful_removals": 27
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs",
+      "category": "production",
+      "raw_additions": 29,
+      "raw_removals": 21,
+      "useful_additions": 17,
+      "useful_removals": 19
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardInsertion.cs",
+      "category": "production",
+      "raw_additions": 4,
+      "raw_removals": 2,
+      "useful_additions": 4,
+      "useful_removals": 2
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/PhysicalRetainedMotion.cs",
+      "category": "production",
+      "raw_additions": 3,
+      "raw_removals": 20,
+      "useful_additions": 3,
+      "useful_removals": 14
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchLatticeStep.cs",
+      "category": "production",
+      "raw_additions": 86,
+      "raw_removals": 0,
+      "useful_additions": 65,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchNativePlacement.cs",
+      "category": "production",
+      "raw_additions": 36,
+      "raw_removals": 3,
+      "useful_additions": 28,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchTopologyCommands.cs",
+      "category": "production",
+      "raw_additions": 88,
+      "raw_removals": 0,
+      "useful_additions": 64,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchValueCommands.cs",
+      "category": "production",
+      "raw_additions": 108,
+      "raw_removals": 0,
+      "useful_additions": 79,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/WorkbenchValueDraft.cs",
+      "category": "production",
+      "raw_additions": 99,
+      "raw_removals": 0,
+      "useful_additions": 61,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 6,
+      "raw_removals": 0,
+      "useful_additions": 6,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchCommandFixture.cs",
+      "category": "regression",
+      "raw_additions": 68,
+      "raw_removals": 0,
+      "useful_additions": 38,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchDiodeCommandTests.cs",
+      "category": "regression",
+      "raw_additions": 199,
+      "raw_removals": 0,
+      "useful_additions": 133,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchLatticeStepTests.cs",
+      "category": "regression",
+      "raw_additions": 198,
+      "raw_removals": 0,
+      "useful_additions": 127,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchNominalCommandTests.cs",
+      "category": "regression",
+      "raw_additions": 224,
+      "raw_removals": 0,
+      "useful_additions": 151,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchReferenceCommandTests.cs",
+      "category": "regression",
+      "raw_additions": 221,
+      "raw_removals": 0,
+      "useful_additions": 157,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchRemovalCommandTests.cs",
+      "category": "regression",
+      "raw_additions": 223,
+      "raw_removals": 0,
+      "useful_additions": 160,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/WorkbenchValueDraftTests.cs",
+      "category": "regression",
+      "raw_additions": 220,
+      "raw_removals": 0,
+      "useful_additions": 156,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 21,
+  "useful_additions": 1310,
+  "useful_removals": 92,
+  "raw_additions": 1895,
+  "raw_removals": 106,
+  "production_additions": 382,
+  "regression_additions": 928
+}
