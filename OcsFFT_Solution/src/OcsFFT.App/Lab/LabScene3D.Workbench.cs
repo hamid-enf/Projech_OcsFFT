@@ -968,9 +968,9 @@ namespace Enf.OcsFFT.App.Lab
             ApplyCameraPose(target,_cameraDistance,_cameraYaw,_cameraPitch);
         }
 
-        public void PanPixels(double deltaX, double deltaY, double viewportHeight)
+        public void PanPixels(double deltaX, double deltaY, double viewportWidth)
         {
-            if (viewportHeight < 1.0) return;
+            if (viewportWidth < 1.0) return;
             ProjectionCamera camera = _viewport.Camera as ProjectionCamera;
             if (camera == null) return;
             Vector3D forward = camera.LookDirection;
@@ -983,8 +983,10 @@ namespace Enf.OcsFFT.App.Lab
             Vector3D up = Vector3D.CrossProduct(right, forward);
             up.Normalize();
 
+            // PerspectiveCamera.FieldOfView is horizontal in this viewport.
+            // One horizontal pixel therefore spans horizontal world width / viewportWidth.
             double scale = 2.0 * _cameraDistance * Math.Tan(21.0 * Math.PI / 180.0)
-                / viewportHeight;
+                / viewportWidth;
             Vector3D shift = right * (-deltaX * scale) + up * (deltaY * scale);
             ApplyCameraPose(_cameraTarget + shift, _cameraDistance, _cameraYaw, _cameraPitch);
         }
