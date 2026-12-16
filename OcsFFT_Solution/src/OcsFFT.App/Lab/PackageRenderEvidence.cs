@@ -36,6 +36,10 @@ namespace Enf.OcsFFT.App.Lab
             public int SelectableMeshes { get; set; }
             public string[] Terminals { get; set; }
             public string[] SelectionTokens { get; set; }
+            public string AutomatedPoseStatus { get; set; }
+            public int? CheckedAssertions { get; set; }
+            public int? FailedAssertions { get; set; }
+            public string[] AssertionFailures { get; set; }
         }
         private static readonly List<Row> Rows=new List<Row>();
         private static string _directory;
@@ -73,7 +77,12 @@ namespace Enf.OcsFFT.App.Lab
             };
             try
             {
+                var checks=PackagePoseChecks.Current(label,step);
+                if(checks==null||checks.Checked==0)
+                    throw new InvalidOperationException("An image without its own authored pose assertions cannot be recorded as checked evidence.");
                 Render(audit,Path.Combine(_directory,image));
+                AttachChecks(row);
+                if(row.FailedAssertions>0) row.Status="CAPTURED_WITH_CONTRACT_FAILURES_NOT_REVIEWED";
                 Rows.Add(row);
             }
             catch(Exception error)
@@ -81,6 +90,7 @@ namespace Enf.OcsFFT.App.Lab
                 row.Status="CAPTURE_FAILED";
                 row.Error=error.GetType().Name+": "+error.Message;
                 row.Image=null;
+                AttachChecks(row);
                 Rows.Add(row);
                 throw;
             }
@@ -95,8 +105,20 @@ namespace Enf.OcsFFT.App.Lab
                 if(last.Label==label&&last.Step==step&&last.Status=="CAPTURE_FAILED") return;
             }
             RequireCapacity();
-            Rows.Add(new Row {Label=label,Step=step,Degrees=step>=0?(int?)(step*45):null,Status="CONTRACT_OR_RENDER_FAILED",
-                Error=error.GetType().Name+": "+error.Message,Terminals=Array.Empty<string>()});
+            var row=new Row {Label=label,Step=step,Degrees=step>=0?(int?)(step*45):null,Status="CONTRACT_OR_RENDER_FAILED",
+                Error=error.GetType().Name+": "+error.Message,Terminals=Array.Empty<string>()};
+            if(step>=0) AttachChecks(row);
+            Rows.Add(row);
+        }
+
+        private static void AttachChecks(Row row)
+        {
+            var checks=PackagePoseChecks.Current(row.Label,row.Step);
+            row.CheckedAssertions=checks?.Checked;
+            row.FailedAssertions=checks?.Failed;
+            row.AssertionFailures=checks?.Failures.ToArray()??Array.Empty<string>();
+            row.AutomatedPoseStatus=checks==null||checks.Checked==0?"NOT_EVALUATED":
+                checks.Failed>0?"ASSERTIONS_FAILED":"AUTHORED_ASSERTIONS_PASSED_NOT_VISUAL_ACCEPTANCE";
         }
 
         internal static void Complete()
@@ -201,7 +223,7 @@ namespace Enf.OcsFFT.App.Lab
             foreach(var row in Rows)
             {
                 string title=row.Label+" · "+(row.Degrees.HasValue?row.Degrees.Value.ToString(CultureInfo.InvariantCulture)+"°":"not rendered");
-                html.Append("<article class=\"").Append(row.Error==null?"pose":"pose failure").Append("\" data-search=\"")
+                html.Append("<article class=\"").Append(row.Error==null&&!(row.FailedAssertions>0)?"pose":"pose failure").Append("\" data-search=\"")
                     .Append(Encode(title.ToLowerInvariant())).Append("\"><h2>").Append(Encode(title)).Append("</h2>");
                 if(row.Image!=null)
                     html.Append("<a href=\"").Append(Encode(row.Image)).Append("\"><img loading=\"lazy\" src=\"")
@@ -210,6 +232,12 @@ namespace Enf.OcsFFT.App.Lab
                     .Append(row.Meshes).Append(" meshes · ").Append(row.Triangles).Append(" triangles · ")
                     .Append(row.SelectableMeshes).Append(" selectable meshes</p><small>Terminals: ")
                     .Append(Encode(string.Join(", ",row.Terminals??Array.Empty<string>()))).Append("</small>");
+                html.Append("<p>").Append(Encode(row.AutomatedPoseStatus)).Append(" · ")
+                    .Append(row.CheckedAssertions?.ToString(CultureInfo.InvariantCulture)??"unknown")
+                    .Append(" assertions · ").Append(row.FailedAssertions?.ToString(CultureInfo.InvariantCulture)??"unknown")
+                    .Append(" failed</p>");
+                foreach(string failure in row.AssertionFailures??Array.Empty<string>())
+                    html.Append("<pre>").Append(Encode(failure)).Append("</pre>");
                 if(row.Error!=null) html.Append("<pre>").Append(Encode(row.Error)).Append("</pre>");
                 html.Append("</article>");
             }

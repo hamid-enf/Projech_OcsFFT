@@ -209,6 +209,36 @@ class ActualPackageAuditWiringTests(unittest.TestCase):
         self.assertIn("ProjectPublicationOutcome.NoChange", history)
         self.assertIn("PackageHeadingHistoryTests.Run", core("SelfTest/SelfTestHost.cs"))
 
+    def test_nonthrowing_failed_assertions_are_attached_to_the_exact_png(self):
+        evidence = app("Lab/PackageRenderEvidence.cs")
+        self.assertIn("AttachChecks(row)", evidence)
+        self.assertIn("CAPTURED_WITH_CONTRACT_FAILURES_NOT_REVIEWED", evidence)
+        self.assertIn("row.FailedAssertions=checks?.Failed", evidence)
+        self.assertIn("row.AssertionFailures", evidence)
+        for name in ["ActualPackageRenderHeadingTests", "ActualInstrumentHeadingTests"]:
+            tests = app("SelfTest/" + name + ".cs")
+            self.assertIn("using var checks=PackagePoseChecks.Begin(", tests)
+            self.assertIn("PackagePoseChecks.Record(", tests)
+            self.assertIn("SelfTestHost.Check(", tests)
+        scopes = app("Lab/PackagePoseChecks.cs")
+        self.assertIn("scope.Label!=label||scope.Step!=step", scopes)
+        self.assertIn("scope.Failed++", scopes)
+        self.assertIn("scope._failures.Count<64", scopes)
+        self.assertIn("PackagePoseChecksTests", app("App.xaml.cs"))
+
+    def test_seated_and_manual_actuator_heading_contracts_are_not_omitted(self):
+        host = core("SelfTest/SelfTestHost.cs")
+        self.assertIn("SeatedPackageHeadingTests.Run", host)
+        self.assertIn("PotentiometerHeadingControlTests.Run", host)
+        seated = core("SelfTest/SeatedPackageHeadingTests.cs")
+        self.assertIn("PackageRotation.ToBench(source,Owner,degrees)", seated)
+        self.assertIn("PackageRotation.Exact(source,Owner,degrees)", seated)
+        self.assertIn("journal.Undo(workspace.Read,workspace.Publish).RequireAccepted()", seated)
+        controls = core("SelfTest/PotentiometerHeadingControlTests.cs")
+        self.assertIn("WorkbenchPotentiometerEdit.Prepare(turned,Owner,direction,fine)", controls)
+        self.assertIn("NativePoseGeometry.Same(after,pose)", controls)
+        self.assertIn("step<8", controls)
+
     def test_run_identity_does_not_claim_binary_source_or_visual_certification(self):
         text = (ROOT / "tools/PackageAcceptanceRunner/EvidenceRunIdentity.cs").read_text()
         self.assertIn("appBinarySha256=BinaryDigest(app)", text)

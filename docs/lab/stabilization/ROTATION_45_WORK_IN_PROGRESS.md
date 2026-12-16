@@ -153,3 +153,35 @@ currently changed App/Core files. Neither check establishes compilation.
 Independent useful-added-source count against 3a57e0e7: 2600, still below 3000.
 No Windows/WPF execution or visual/function acceptance is asserted. All earlier
 release gates, including actual build and every-part manual inspection, remain.
+
+## Pose assertions, actual insertion history and shaft controls (continuation)
+
+Per-pose assertion scopes now attach failed nonthrowing SelfTestHost checks to
+the exact component/heading PNG row. A successful PNG save cannot erase a failed
+terminal, finish, covariance or picking assertion. Captures require their own
+nonempty matching assertion scope; diagnostic text is bounded while the full
+failed-assertion count is retained. Nested and independent worker isolation have
+authored tests. Captured-with-contract-failures rows are explicitly identified
+in both JSON and the gallery; no captured image is marked visually approved.
+
+Added authored seated-package heading tests for compatible native resistors,
+ceramic capacitors, LEDs, all three educational potentiometer packages, and
+retained primitive/IC carrier fixtures. They distinguish accepted exact turns
+from independently confirmed clear-bench alternatives and verify actual contact
+restoration through whole-document Undo/Redo. They do not treat detachment as a
+breadboard insertion pass. Added unfiltered native/retained potentiometer tests
+for normal/fine bidirectional shaft commands at all eight package headings;
+body rotation must preserve shaft position and shaft commands must preserve
+body placement. These are document/control contracts, not solver execution.
+
+Portable suite before the final missing-assertion capture guard: 61 source-wiring
+tests passed (20 audit, 12 rotation, 8 family, 13 assets, 8 access). Namespace
+scan: zero findings in nine changed/new App/Core files. Syntax parse: 40 C# files
+against 3a57e0e7, not compilation. Useful-added-source recount before the final
+three-line capture guard: 2940; the requested 3000 threshold remains unmet.
+
+Windows run 49857853391 for pushed 300d7451 was inspected without retrying it.
+Job/check 153634302528 has no executed steps; its annotation explicitly says
+recent account payments failed or spending limit must be increased. Thus there
+is still no Windows compilation, WPF test execution, image evidence, manual
+per-part eight-heading approval or stable-release acceptance from this work.

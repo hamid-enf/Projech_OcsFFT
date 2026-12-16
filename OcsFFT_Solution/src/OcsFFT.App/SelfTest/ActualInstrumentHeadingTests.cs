@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.App
             Check(source.ToJson()==saved,id+" / baseline instrument rendering is read-only");
             for(int step=0;step<8;step++)
             {
+                using var checks=PackagePoseChecks.Begin("instrument / "+id,step);
                 try
                 {
                     var plan=BenchInstrumentMotion.Rotate(source,id,step*45);
@@ -106,6 +107,9 @@ namespace Enf.OcsFFT.App
             }
         }
         private static void Check(bool value,string text)
-            =>SelfTestHost.Check(value,"actual instrument renderer heading: "+text);
+        {
+            PackagePoseChecks.Record(value,text);
+            SelfTestHost.Check(value,"actual instrument renderer heading: "+text);
+        }
     }
 }

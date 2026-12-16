@@ -245,6 +245,9 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Actual triangle surface bounded heading evidence queries", "Circuit Laboratory",
                 PackageTriangleSurfaceTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Per-pose image and authored assertion evidence isolation", "Circuit Laboratory",
+                PackagePoseChecksTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;

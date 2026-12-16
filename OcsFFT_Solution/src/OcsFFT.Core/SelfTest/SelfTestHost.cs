@@ -622,6 +622,8 @@ namespace Enf.OcsFFT.Core
             RunCase("configured native geometry eight-heading motion and reserve witnesses", NativeCompoundRotationTests.Run);
             RunCase("unfiltered native source retained and carrier 45-degree inventory", AllPackageHeadingTests.Run);
             RunCase("all-package diagonal rotation publication undo and redo", PackageHeadingHistoryTests.Run);
+            RunCase("seated package exact headings confirmed alternatives and insertion history", SeatedPackageHeadingTests.Run);
+            RunCase("potentiometer shaft controls at every package heading", PotentiometerHeadingControlTests.Run);
             RunCase("datum glyph 45-degree heading preserves actual contact and board-relative movement", ReferenceMarkerHeadingTests.Run);
             RunCase("workbench single-contact reference placement regression", ReferenceMarkerPlacementTests.Run);
             RunCase("workbench single-contact reference validation boundaries", ReferenceMarkerValidationBoundaryTests.Run);

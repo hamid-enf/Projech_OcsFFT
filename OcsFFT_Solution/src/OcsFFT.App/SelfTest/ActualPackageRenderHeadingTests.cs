@@ -101,6 +101,7 @@ namespace Enf.OcsFFT.App
             var reference=LocalBounds(original);
             for(int step=0;step<8;step++)
             {
+                using var checks=PackagePoseChecks.Begin(label,step);
                 try
                 {
                     var pose=new Placement(zero.X,zero.Y,zero.Z,step*Math.PI/4);
@@ -234,6 +235,9 @@ namespace Enf.OcsFFT.App
             Check(false,label+" / "+error.GetType().Name+": "+error.Message);
         }
         private static void Check(bool condition,string label)
-            =>SelfTestHost.Check(condition,"actual package renderer heading: "+label);
+        {
+            PackagePoseChecks.Record(condition,label);
+            SelfTestHost.Check(condition,"actual package renderer heading: "+label);
+        }
     }
 }
