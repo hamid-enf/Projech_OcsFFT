@@ -130,7 +130,8 @@ namespace Enf.OcsFFT.App.Lab
         {
             if(model is GeometryModel3D geometry)
             {
-                _pickables.Add(new MeshHit(geometry,id,default(PinId)));
+                string pin=PhysicalTerminalVisualIdentity.Pin(geometry);
+                _pickables.Add(new MeshHit(geometry,id,pin==null?default(PinId):PinId.Of(id,pin)));
                 return;
             }
             if(model is Model3DGroup group)

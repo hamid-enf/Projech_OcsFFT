@@ -16,6 +16,8 @@
                     <ComboBox x:Name="SectionCombo" MinWidth="200" VerticalAlignment="Center" />
                     <Button Content="Activity details…" Click="OnShowActivity" Margin="10,0,0,0" />
                     <Button Content="Export log snapshot…" Click="OnExportLogSnapshot" Margin="8,0,0,0" />
+                    <CheckBox x:Name="VerbosePassCheck" Content="Log each passed assertion (slower)" IsChecked="False" Margin="10,4,0,0"
+                              ToolTip="All assertions still execute and count. Compact mode keeps failures, case progress and final totals without hundreds of thousands of PASS lines." />
                     <CheckBox x:Name="FollowLogCheck" Content="Follow log" IsChecked="True" Margin="10,4,0,0"
                               ToolTip="Auto-scroll the log only. Turning this off does not pause tests or stop collecting messages." />
                 </WrapPanel>

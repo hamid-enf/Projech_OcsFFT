@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App
             LabelDrawing();
             GradientStops();
             FrozenCache();
+            SimpleFinishScalars();
         }
         private static Material Diffuse(Color colour,double opacity=1)
             =>new DiffuseMaterial(new SolidColorBrush(colour) {Opacity=opacity});
@@ -87,6 +88,21 @@ namespace Enf.OcsFFT.App
             var b=new LinearGradientBrush(Colors.Black,Colors.White,90);
             b.GradientStops[1].Offset=.8;
             Check(Signature(new DiffuseMaterial(a))!=Signature(new DiffuseMaterial(b)),"gradient changes survive evidence signature");
+        }
+        private static void SimpleFinishScalars()
+        {
+            var brush=new SolidColorBrush(Colors.Silver);
+            var finish=new DiffuseMaterial(brush);
+            string first=Signature(finish);
+            finish.AmbientColor=Colors.Red;
+            Check(Signature(finish)!=first,"simple fast path retains actual ambient finish colour");
+            finish.AmbientColor=Colors.White;
+            string before=Signature(finish);
+            brush.Transform=new TranslateTransform(.2,.3);
+            Check(Signature(finish)!=before,"simple fast path retains brush coordinate transform");
+            before=Signature(finish);
+            brush.RelativeTransform=new ScaleTransform(.5,.5);
+            Check(Signature(finish)!=before,"simple fast path retains relative brush transform");
         }
         private static void FrozenCache()
         {

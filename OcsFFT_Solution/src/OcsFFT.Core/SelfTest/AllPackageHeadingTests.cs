@@ -71,9 +71,12 @@ namespace Enf.OcsFFT.Core
         {
             string original=source.ToJson();
             var component=source.Graph.Component(Owner);
-            foreach(int direction in new[]{-1,1})
-                for(int step=1;step<=8;step++)
+            // Alternate direction while visiting each physical heading once:
+            // 45,270,135,180,225,90,315,0. The former +/- loops visited
+            // every pose twice and repeated all strict JSON publication work.
+            for(int step=1;step<=8;step++)
                 {
+                    int direction=step%2==0?-1:1;
                     try
                     {
                         double degrees=direction*step*45;

@@ -455,6 +455,10 @@ namespace Enf.OcsFFT.App.Lab
             if(physicalWinding!=null) mesh=PhysicalWindingBody(place,physicalWinding);
             var tuningGeometry=footprint==null?null:ConfiguredTuningGeometry(c,footprint);
             if(tuningGeometry!=null) mesh=TunedPackageBody(place,tuningGeometry);
+            // Open air coils and frame windings intentionally have no central
+            // solid. Their finish builders own the actual visible geometry;
+            // do not publish an empty, pickable placeholder body.
+            if(mesh.Positions.Count==0||mesh.TriangleIndices.Count==0) return;
             colour=footprint?.IsSmdCarrier==true?Color.FromRgb(34,89,65):DiscreteBodyColour(c.Definition.Value,colour);
             var material = new DiffuseMaterial(new SolidColorBrush(colour));
             var model = new GeometryModel3D

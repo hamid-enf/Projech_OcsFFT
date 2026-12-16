@@ -54,9 +54,12 @@ namespace Enf.OcsFFT.App.Lab
             var silver=Material(173,184,193);
             foreach(var pin in a.Package.Pins)
             {
+                int firstTerminalMesh=group.Children.Count;
                 if(a.Semiconductor==null&&a.Motor==null) Rod(group,Point(pin.Anchor),Point(pin.End),pin.Radius,silver);
                 var color=pin.Id=="V+"||pin.Id=="P"?Material(197,70,57):pin.Id=="V-"||pin.Id=="N"?Material(51,66,83):Material(201,174,86);
                 Box(group,pin.End.X,pin.End.Y,pin.End.Z,pin.Radius*2.6,pin.Radius*2.6,pin.Radius*2.6,color);
+                for(int index=firstTerminalMesh;index<group.Children.Count;index++)
+                    PhysicalTerminalVisualIdentity.Bind(group.Children[index],pin.Id);
             }
             return group;
         }

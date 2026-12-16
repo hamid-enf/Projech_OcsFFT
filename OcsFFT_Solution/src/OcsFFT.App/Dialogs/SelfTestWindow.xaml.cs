@@ -163,6 +163,8 @@ namespace Enf.OcsFFT.App.Dialogs
             string filter = section == AllSectionsItem ? null : section;
             if (filter != null) _lastSection = filter;
 
+            bool verbosePasses=VerbosePassCheck.IsChecked==true;
+            VerbosePassCheck.IsEnabled=false;
             RunButton.IsEnabled = false;
             SummaryText.Text = filter == null
                 ? "Running the master suite…"
@@ -183,8 +185,15 @@ namespace Enf.OcsFFT.App.Dialogs
                 SelfTestResult result = null;
                 try
                 {
+                    long compactPasses=0;
                     result = SelfTestHost.RunAll(delegate(string line)
                     {
+                        if(!verbosePasses&&line.StartsWith("  [PASS] ",StringComparison.Ordinal))
+                        {
+                            compactPasses++;
+                            if(compactPasses%1000!=0) return;
+                            line="[PROGRESS] "+compactPasses+" passed assertions (individual PASS lines suppressed; all checks executed)";
+                        }
                         _activity.Observe(line);
                         lock (_pendingGate) { _pending.Enqueue(line); }
                     }, filter);
@@ -204,6 +213,7 @@ namespace Enf.OcsFFT.App.Dialogs
                         : "Runner finished; passed=" + final.Passed + "; failed=" + final.Failed + "; skipped=" + final.SkippedCases);
                     FlushPending();
                     RunButton.IsEnabled = true;
+                    VerbosePassCheck.IsEnabled=true;
                     SectionCombo.IsEnabled = true;
                     if (final == null)
                     {

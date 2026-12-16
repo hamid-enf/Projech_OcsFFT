@@ -248,6 +248,9 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Per-pose image and authored assertion evidence isolation", "Circuit Laboratory",
                 PackagePoseChecksTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Reported Windows winding placeholders and exposed terminal regressions", "Circuit Laboratory",
+                ReportedPackageRegressionTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;

@@ -105,7 +105,7 @@ namespace Enf.OcsFFT.App
                 try
                 {
                     var pose=new Placement(zero.X,zero.Y,zero.Z,step*Math.PI/4);
-                    var rendered=LabScene3D.InspectActualPackage(source,Owner,pose);
+                    var rendered=step==0?original:LabScene3D.InspectActualPackage(source,Owner,pose);
                     Check(rendered.Meshes.Count==original.Meshes.Count,label+" / mesh inventory preserved at heading "+step);
                     Check(rendered.Meshes.Any(m=>m.WorldPositions.Count>0),label+" / nonempty actual exterior "+step);
                     Check(rendered.Meshes.All(m=>m.Pickable&&m.Owner==Owner),

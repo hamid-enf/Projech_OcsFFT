@@ -164,8 +164,8 @@ namespace Enf.OcsFFT.App
         {
             var pose=Pose(0);var mesh=Mesh(Triangle(),pose);
             var valid=Scene(pose,mesh);
-            foreach(var broken in new[]{new Placement(double.NaN,0,0,0),
-                new Placement(0,double.PositiveInfinity,0,0),new Placement(0,0,0,double.NaN),
+            foreach(var broken in new[]{new Placement {X=double.NaN},
+                new Placement {Y=double.PositiveInfinity},new Placement {RotationRadians=double.NaN},
                 new Placement(100,0,0,0)})
                 Check(!Compare(valid,Scene(broken,mesh)).Passed,
                     "valid world vertices cannot conceal a nonfinite or unbounded authoritative pose");

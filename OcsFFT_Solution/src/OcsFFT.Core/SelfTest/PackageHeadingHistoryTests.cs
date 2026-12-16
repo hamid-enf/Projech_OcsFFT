@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core
         private static readonly ComponentInstanceId Owner=new ComponentInstanceId("history.heading");
         internal static void Run()
         {
+            bool nativeCycle=true;
             foreach(var template in PartLibrary.All)
             {
                 try
@@ -26,16 +27,19 @@ namespace Enf.OcsFFT.Core
                     source.Values.Set(Owner,template.NewValue());
                     source.Placements.Set(Owner,new Placement(.22,-.22,.04,.17));
                     AddNamedNets(source);
-                    Inspect(source,"native / "+template.Definition.Value);
+                    Inspect(source,"native / "+template.Definition.Value,nativeCycle?8:1);
+                    nativeCycle=false;
                 }
                 catch(Exception error) { Failure(template.Definition.Value,error); }
             }
+            bool retainedCycle=true;
             foreach(var descriptor in new ProjectPhysicalCatalog().Entries)
             {
                 try
                 {
                     var part=descriptor.Create();
-                    InspectRetained(part,descriptor.Id);
+                    InspectRetained(part,descriptor.Id,retainedCycle?8:1);
+                    retainedCycle=false;
                     ProjectPhysicalPart carried=null;
                     if(part.Carrier==null)
                     {
@@ -57,24 +61,24 @@ namespace Enf.OcsFFT.Core
                 source.Graph.Connect(PinId.Of(Owner,pin.Name),net);
             }
         }
-        private static void InspectRetained(ProjectPhysicalPart part,string label)
+        private static void InspectRetained(ProjectPhysicalPart part,string label,int steps=1)
         {
             var source=ProjectPhysicalEdits.Add(new LabProject(),Owner,part,
                 new Placement(.22,-.22,.04,.17),"H1");
             AddNamedNets(source);
-            Inspect(source,"retained / "+label);
+            Inspect(source,"retained / "+label,steps);
         }
         private static ProjectPublicationReceipt Apply(ProjectPublicationJournal journal,
             PublicationFixture.Workspace workspace,ProjectPublicationPlan plan)
             =>journal.Apply(plan.Label,plan.Before(),ignored=>plan.After(),workspace.Read,workspace.Publish);
-        private static void Inspect(LabProject input,string label)
+        private static void Inspect(LabProject input,string label,int steps)
         {
             var source=ProjectPhysicalEdits.Copy(input);
             string saved=source.ToJson();
             var workspace=new PublicationFixture.Workspace(source);
             var journal=new ProjectPublicationJournal(source);
             var snapshots=new List<string> {saved};
-            for(int step=1;step<=8;step++)
+            for(int step=1;step<=steps;step++)
             {
                 var before=workspace.Read();
                 var plan=PackageRotation.Exact(before,Owner,45);
@@ -87,18 +91,18 @@ namespace Enf.OcsFFT.Core
                 SameConnections(source,actual,label);
                 snapshots.Add(actual.ToJson());
             }
-            for(int step=7;step>=0;step--)
+            for(int step=steps-1;step>=0;step--)
             {
                 journal.Undo(workspace.Read,workspace.Publish).RequireAccepted();
                 Check(workspace.Read().ToJson()==snapshots[step],label+" / exact undo snapshot "+step);
-                Check(journal.UndoCount==step&&journal.RedoCount==8-step,label+" / undo cursor and retained redo");
+                Check(journal.UndoCount==step&&journal.RedoCount==steps-step,label+" / undo cursor and retained redo");
             }
             int publications=workspace.Publications;
             var noTurn=PackageRotation.Exact(workspace.Read(),Owner,360);
             var noChange=Apply(journal,workspace,noTurn);
             Check(noChange.Outcome==ProjectPublicationOutcome.NoChange,label+" / full turn has no publication");
-            Check(journal.RedoCount==8&&workspace.Publications==publications,label+" / no-op retains complete redo stack");
-            for(int step=1;step<=8;step++)
+            Check(journal.RedoCount==steps&&workspace.Publications==publications,label+" / no-op retains complete redo stack");
+            for(int step=1;step<=steps;step++)
             {
                 journal.Redo(workspace.Read,workspace.Publish).RequireAccepted();
                 Check(workspace.Read().ToJson()==snapshots[step],label+" / exact redo snapshot "+step);

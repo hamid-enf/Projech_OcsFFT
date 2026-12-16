@@ -42,7 +42,7 @@ internal static class PackageAcceptanceRunner
                 SelfTestHost.RegisterExternal(name,"Circuit Laboratory",()=>Invoke(families,"Run",captured));
                 registered.Add(name);
             }
-            foreach(string typeName in new[] {"PackageAssetVisualTests","DiscretePackageGeometryTests","BenchInstrumentUiTests","AllRetainedExteriorHeadingTests","ActualPackageRenderHeadingTests","ActualInstrumentHeadingTests","PackageHeadingComparisonTests","PackageMaterialSignatureTests","PackageTriangleSurfaceTests","PackagePoseChecksTests"})
+            foreach(string typeName in new[] {"PackageAssetVisualTests","DiscretePackageGeometryTests","BenchInstrumentUiTests","AllRetainedExteriorHeadingTests","ActualPackageRenderHeadingTests","ActualInstrumentHeadingTests","PackageHeadingComparisonTests","PackageMaterialSignatureTests","PackageTriangleSurfaceTests","PackagePoseChecksTests","ReportedPackageRegressionTests"})
             {
                 Type type=assembly.GetType("Enf.OcsFFT.App."+typeName,true);
                 string captured=typeName;

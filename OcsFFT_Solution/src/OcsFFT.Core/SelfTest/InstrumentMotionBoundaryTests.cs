@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core
         }
         private static void InvalidAngles()
         {
-            foreach(double bad in new[] {double.NaN,double.PositiveInfinity,double.NegativeInfinity,-450,-360.001,-91,-89.999,-1,.001,45,89.999,90.001,361,720})
+            foreach(double bad in new[] {double.NaN,double.PositiveInfinity,double.NegativeInfinity,-450,-360.001,-91,-89.999,-1,.001,22.5,89.999,90.001,361,720})
             foreach(string id in Instruments)
             {
                 var source=Source();

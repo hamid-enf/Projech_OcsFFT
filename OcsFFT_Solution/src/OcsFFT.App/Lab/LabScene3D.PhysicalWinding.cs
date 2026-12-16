@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.App.Lab
             if(model.IsVertical)
             {
                 double wire=model["insulatedDiameter"].Typ,length=model["windingLength"].Typ;
-                var drum=CylinderZ(model["coreOuterRadius"].Typ,length+4*wire,48,TuningWorld(pose,0,0,0));
+                var drum=CylinderZ(model["coreOuterRadius"].Typ,length+4*wire,48,TuningWorld(pose,0,0,0)).Clone();
                 double flange=Math.Min(geometry.Footprint.BodyWidthM*.45,model["windingRadius"].Typ+2*wire);
                 foreach(int sign in new[] {-1,1})
                     AppendMesh(drum,CylinderZ(flange,wire*.5,48,TuningWorld(pose,0,0,sign*(length*.5+wire))));

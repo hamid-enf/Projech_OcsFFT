@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Markup;
+using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Xml;
 
@@ -33,8 +34,54 @@ namespace Enf.OcsFFT.App.Lab
             if(material.IsFrozen) return Frozen.GetValue(material,Create).Value;
             return Create(material).Value;
         }
+        private static string Simple(Material material)
+        {
+            if(material.HasAnimatedProperties) return null;
+            if(material is MaterialGroup group)
+            {
+                var text=new StringBuilder("group[");
+                foreach(var child in group.Children)
+                {
+                    string signature=Of(child);
+                    text.Append(signature.Length).Append(':').Append(signature);
+                }
+                return text.Append(']').ToString();
+            }
+            System.Windows.Media.Brush brush;
+            string prefix;
+            if(material is DiffuseMaterial diffuse)
+            {
+                brush=diffuse.Brush;
+                prefix="diffuse/"+diffuse.Color.ToString(CultureInfo.InvariantCulture)+"/"+
+                    diffuse.AmbientColor.ToString(CultureInfo.InvariantCulture);
+            }
+            else if(material is EmissiveMaterial emissive)
+            {
+                brush=emissive.Brush;
+                prefix="emissive/"+emissive.Color.ToString(CultureInfo.InvariantCulture);
+            }
+            else if(material is SpecularMaterial specular)
+            {
+                brush=specular.Brush;
+                prefix="specular/"+specular.Color.ToString(CultureInfo.InvariantCulture)+"/"+
+                    specular.SpecularPower.ToString("R",CultureInfo.InvariantCulture);
+            }
+            else return null;
+            if(brush==null) return prefix+"/no-brush";
+            if(!(brush is SolidColorBrush solid)||brush.HasAnimatedProperties) return null;
+            return prefix+"/"+solid.Color.ToString(CultureInfo.InvariantCulture)+"/"+
+                solid.Opacity.ToString("R",CultureInfo.InvariantCulture)+"/"+
+                solid.Transform.Value.ToString(CultureInfo.InvariantCulture)+"/"+
+                solid.RelativeTransform.Value.ToString(CultureInfo.InvariantCulture);
+        }
+
         private static Signature Create(Material material)
         {
+            // Most package meshes use simple painted/metallic finishes. Do
+            // not construct an XML writer and a WPF serializer for each such
+            // mesh at every heading. Preserve every visible scalar explicitly.
+            string fast=Simple(material);
+            if(fast!=null) return new Signature(fast);
             string markup;
             var text=new StringBuilder();
             var settings=new XmlWriterSettings {

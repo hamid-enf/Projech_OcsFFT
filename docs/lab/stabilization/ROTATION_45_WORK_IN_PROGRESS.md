@@ -185,3 +185,60 @@ Job/check 153634302528 has no executed steps; its annotation explicitly says
 recent account payments failed or spending limit must be increased. Thus there
 is still no Windows compilation, WPF test execution, image evidence, manual
 per-part eight-heading approval or stable-release acceptance from this work.
+
+## Response to the supplied Windows run: 79 failures and excessive duration
+
+The user supplied an actual Circuit Laboratory result of 635870 passed / 79
+failed, with the real render case taking 336714 ms, catalog history 271675 ms,
+and the heading inventory 107741 ms. This supersedes the earlier lack of any
+runtime feedback. The corrected code below has not been rerun on Windows here.
+
+Mapped the reported failures to six underlying defects:
+
+* Three invalid-angle assertions still treated newly supported 45 degrees as
+  invalid. They now use 22.5 degrees; production support is unchanged.
+* The drum inductor appended flange vertices to a frozen CylinderZ mesh. Its
+  per-instance append target is now a deep mutable clone.
+* Air/frame winding builders intentionally supply no central solid. Do not
+  publish their empty placeholder as an actual pickable mesh; their existing
+  winding/core finish geometry remains mandatory and still audited.
+* Exposed analog terminal pads and leads were registered as the body. On the
+  three reported packages, a pad obscured the smaller named endpoint sphere.
+  Bind the existing pad/lead meshes to their original named terminal instead.
+  No endpoint, case appearance, simulation model or nearest-hit policy changed.
+* The adversarial NaN fixture threw in Placement's validating constructor before
+  reaching the comparator. Use explicit public-field initializers to exercise
+  the intended corrupt-pose guard.
+* Carrier fixture net names included '+' from real terminal labels. Generate
+  separate legal indexed net IDs while retaining the original PinId mapping.
+
+Added focused authored Windows regression contracts for winding rebuilds and
+visible terminal selection, plus portable source-wiring guards. Existing
+all-entry/eight-heading render and picking tests remain registered and strict.
+
+Performance changes (not yet benchmarked on Windows):
+
+* In-app compact logging is the default: all assertions execute and count, all
+  failures/case boundaries remain, but successful assertions generate a progress
+  line per 1000 rather than hundreds of thousands of TextBox log entries. The
+  checkbox "Log each passed assertion (slower)" restores detailed logging.
+* All-part document heading inventory now visits each of the eight distinct
+  physical poses once, alternating positive/negative requests, instead of
+  strict-serializing both equivalent directions for every pose (16 -> 8).
+* Every catalog entry still tests diagonal publication/Undo/Redo/no-op/branching;
+  full eight-entry journal cycles are representative native and retained cases
+  rather than repeated for every catalog row. Every part's full eight-heading
+  geometry remains covered separately. This is an explicit reduction of
+  redundant history permutations, not an assertion of identical check counts.
+* Solid exterior finishes use an explicit content signature for material kind,
+  colours, specular power, brush opacity and transforms. Complex drawing/gradient
+  or animated brushes retain the WPF serialization fallback. No finish property
+  is replaced by a mere non-null check.
+* Reuse the genuinely built zero-heading render for its zero-heading assertions
+  rather than building the same baseline twice.
+
+Portable suite: 70 tests passed before the final additional material-scalar
+fixtures; changed C# syntax and self-test XAML parsed, targeted namespace audit
+had zero findings. These are not proof that the reported 79 runtime failures
+have disappeared, nor a measured promise of any particular run time. A new
+Windows result is required. No engine changes or universal acceptance claimed.

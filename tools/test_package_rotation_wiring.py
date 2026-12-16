@@ -139,7 +139,10 @@ class RotationWiringTests(unittest.TestCase):
         self.assertNotIn("!template.IsSource", text)
         self.assertIn("part.WithCarrier()", text)
         self.assertIn("step<=8", text)
-        self.assertIn("new[]{-1,1}", text)
+        self.assertIn("int direction=step%2==0?-1:1", text)
+        headings = [(1 if step % 2 else -1) * step * 45 % 360 for step in range(1, 9)]
+        self.assertEqual(set(headings), set(range(0, 360, 45)))
+        self.assertEqual(len(headings), len(set(headings)))
         host = read(CORE, "SelfTest/SelfTestHost.cs")
         self.assertIn("AllPackageHeadingTests.Run", host)
         self.assertIn("NativeCompoundRotationTests.Run", host)

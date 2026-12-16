@@ -164,9 +164,10 @@ namespace Enf.OcsFFT.App
                 var source=ProjectPhysicalEdits.Add(new LabProject(),owner,part,new Placement(.2,.1,.03,0),"U1");
                 // Pre-existing independent electrical identity must survive the
                 // cosmetic preview and actual all-terminal contact publication.
+                int pinIndex=0;
                 foreach(string name in part.Pins)
                 {
-                    var net=new NetId("cad.pin."+name);
+                    var net=new NetId("cad.pin."+(pinIndex++));
                     source.Graph.AddNet(net,false); source.Graph.Connect(PinId.Of(owner,name),net);
                 }
                 string before=source.ToJson();
