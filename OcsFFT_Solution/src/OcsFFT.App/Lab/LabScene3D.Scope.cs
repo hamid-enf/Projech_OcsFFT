@@ -80,9 +80,37 @@ namespace Enf.OcsFFT.App.Lab
             dc.Pop();
         }
         private GeometryModel3D _scopeScreenSurface;
-        public void RefreshScopeDisplay() { if(_scopeScreenSurface!=null) AddScopeScreen(true); }
+        private object _scopeScreenFrame;
+        private bool _scopeScreenDirty = true;
+
+        public void RefreshScopeDisplay()
+        {
+            if (_scopeScreenSurface == null) return;
+            _scopeScreenDirty = true;
+            AddScopeScreen(true);
+        }
+
         private void AddScopeScreen(bool update=false)
         {
+            object currentFrame = Scope.LastFrame;
+            if (_scopeScreenSurface != null && !update && !_scopeScreenDirty
+                && ReferenceEquals(currentFrame, _scopeScreenFrame))
+            {
+                // A pointer drag or a placement preview rebuilds the scene but
+                // does not change the acquired scope frame. Reuse its frozen
+                // artwork/material and the same screen mesh instead of
+                // allocating a new 640x360 DrawingGroup on every mouse move.
+                _scopeScreenSurface.Transform = InstrumentTransform("$scope");
+                if (!_scene.Children.Contains(_scopeScreenSurface))
+                {
+                    _scene.Children.Add(_scopeScreenSurface);
+                    _pickables.Add(new MeshHit(_scopeScreenSurface, "$scope"));
+                    if (_instrumentBodyMeshes != null)
+                        _instrumentBodyMeshes.Add(_scopeScreenSurface);
+                }
+                return;
+            }
+
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
             {
@@ -91,7 +119,7 @@ namespace Enf.OcsFFT.App.Lab
                 var grid=new Pen(new SolidColorBrush(Color.FromRgb(42,62,77)),1);
                 for(int i=0;i<=10;i++) dc.DrawLine(grid,new Point(28+i*58,36),new Point(28+i*58,308));
                 for(int i=0;i<=8;i++) dc.DrawLine(grid,new Point(28,36+i*34),new Point(608,36+i*34));
-                var frame=Scope.LastFrame;
+                var frame=currentFrame as ScopeFrame;
                 ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsHistorySummary?"SIMULATED · ROLL PEAK HISTORY":frame.IsStatic?"SIMULATED · DC SNAPSHOT":Scope.Settings.Mode==ScopeTriggerMode.Roll?"SIMULATED · ROLL":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
                     16,Brushes.LightSteelBlue,new Point(28,7));
                 double displaySpan=frame!=null&&frame.Ok
