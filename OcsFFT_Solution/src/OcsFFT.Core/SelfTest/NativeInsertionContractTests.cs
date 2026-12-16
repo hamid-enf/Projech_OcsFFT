@@ -16,7 +16,9 @@ namespace Enf.OcsFFT.Core
             AmbientPreserved();
             ProbePreserved();
             LayoutPreserved();
-            SavedStatePreserved();
+            SavedStateInvalidated();
+            RefusedInsertionKeepsSavedState();
+            CandidateCannotRestoreSavedState();
             OtherOwnerPreserved();
             RetainedConstructionPreserved();
             UnknownCoverageNotLost();
@@ -71,16 +73,54 @@ namespace Enf.OcsFFT.Core
             SameField(source,candidate,"dcSupply");
             SameField(source,candidate,"generator");
         }
-        private static void SavedStatePreserved()
+        private static void SavedStateInvalidated()
         {
             var source=NativeSource();
             source.State=new StateSnapshot();
             source.State.Set(new StateVariableId("c1.v"),.75);
             source.State.ModelVersions["resistor.metal-film"]=1;
             var candidate=NativePrepared(source).Candidate();
-            SameField(source,candidate,"state");
+            Check(candidate.State==null,"native insertion invalidates the old topology snapshot");
+            Check(source.State!=null&&source.State.TryGet(new StateVariableId("c1.v"),out var saved)&&saved==.75,
+                "preparation leaves the authoritative saved snapshot untouched");
+            var publication=NativePrepared(source).Publication();
+            Check(publication.MatchesBefore(source),"saved-state invalidation retains the exact Undo precondition");
+            Check(publication.MatchesAfter(candidate),"saved-state invalidation is included in publication evidence");
             SameField(source,candidate,"modelVersions");
-            Check(candidate.State!=null,"native preparation does not silently discard a saved state record");
+            var second=NativePrepared(source).Candidate();
+            Check(second.State==null,"each independent candidate invalidates stale saved state");
+            Check(source.State.ModelVersions["resistor.metal-film"]==1,
+                "candidate invalidation never mutates the source snapshot model versions");
+        }
+        private static void RefusedInsertionKeepsSavedState()
+        {
+            var source=NativeSource();
+            source.State=new StateSnapshot();
+            source.State.Set(new StateVariableId("c1.v"),.75);
+            string before=ProjectPublicationPlan.Encode(source);
+            var refused=NativeProjectInsertion.Prepare(source,Owner,new Placement(.3,.3,.03,0));
+            Check(!refused.Ready,"off-board insertion with saved state is refused");
+            Check(ProjectPublicationPlan.Encode(source)==before,
+                "refused insertion preserves the complete authoritative saved document");
+            Check(refused.Changes==null,"refusal does not advertise a state invalidation as a published edit");
+            Invalid(()=>refused.Candidate(),"refusal cannot expose an invalidated partial candidate");
+        }
+        private static void CandidateCannotRestoreSavedState()
+        {
+            var source=NativeSource();
+            source.State=new StateSnapshot();
+            source.State.Set(new StateVariableId("c1.v"),.75);
+            var prepared=NativePrepared(source);
+            string before=ProjectPublicationPlan.Encode(source);
+            var exported=prepared.Candidate();
+            exported.State=new StateSnapshot();
+            exported.State.Set(new StateVariableId("c1.v"),12);
+            Check(prepared.Candidate().State==null,
+                "caller cannot restore stale runtime state into the private accepted candidate");
+            Check(!prepared.Publication().MatchesAfter(exported),
+                "publication rejects a candidate whose runtime state was reintroduced");
+            Check(ProjectPublicationPlan.Encode(source)==before,
+                "exported candidate mutation cannot change the Undo source");
         }
         private static void OtherOwnerPreserved()
         {

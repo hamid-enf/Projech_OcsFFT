@@ -101,11 +101,18 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Plan=plan;
             if(!Result.Ok) return;
             foreach(var pair in placements) next.Placements.Set(pair.Key,pair.Value);
+            // Seating changes copper connectivity. A saved solver snapshot from
+            // the unseated topology must not travel with the accepted document.
+            // Keep this on the private candidate: refusal and stale publication
+            // must leave the authoritative snapshot available for recovery/Undo.
+            next.State=null;
+            next.Scope.Invalidate();
+            next.DcSupply.InvalidateReadbacks();
             // Strict reopening occurs before this candidate can reach a renderer.
             // Failure here leaves the input source and all actual seats untouched.
             _candidate=ProjectPhysicalEdits.Copy(next);
             Changes=ProjectDocumentChangeInventory.Inspect(_original,_candidate);
-            Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats"});
+            Changes.RequireOnlySections(new[] {"nets","placements","boardMounts","breadboardSeats","state","scope","dcSupply"});
         }
         public static NativeProjectInsertion Prepare(LabProject source,ComponentInstanceId owner,
             Placement proposed,bool allowShunt=false,NativeInsertionBodyPolicy bodyPolicy=NativeInsertionBodyPolicy.KnownBodies)
