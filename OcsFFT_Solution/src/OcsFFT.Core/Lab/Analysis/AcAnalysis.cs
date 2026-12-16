@@ -290,7 +290,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if (!(frequencyHz > 0.0) || double.IsInfinity(frequencyHz))
             {
-                failure = AssemblyFailure.None;
+                failure = AssemblyFailure.OutOfValidityRange;
                 detail = "an AC response needs a frequency above 0 Hz; got "
                     + frequencyHz.ToString("G6", CultureInfo.InvariantCulture) + " Hz";
                 return null;
@@ -392,6 +392,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             Array.Copy(sys.BReal, 0, b, 0, n);
             Array.Copy(sys.BImaginary, 0, b, n, n);
             var lu = new DenseLu(m);
+            var rowLabels = new string[m];
+            for (int i = 0; i < n; i++)
+            {
+                string label = sys.RowLabels != null && i < sys.RowLabels.Length
+                    && !string.IsNullOrEmpty(sys.RowLabels[i])
+                    ? sys.RowLabels[i] : "row " + i;
+                rowLabels[i] = "real " + label;
+                rowLabels[i + n] = "imaginary " + label;
+            }
+            lu.RowLabels = rowLabels;
             lu.SetComplexBlockMatrix(sys.Real, sys.Imaginary);
             lu.Factor();
             double[] x = lu.Solve(b);
