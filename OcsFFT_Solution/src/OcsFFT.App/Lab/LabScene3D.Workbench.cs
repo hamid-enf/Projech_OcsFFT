@@ -248,7 +248,8 @@ namespace Enf.OcsFFT.App.Lab
                     placement.RotationRadians,
                     MakeMaterial(Color.FromRgb(213, 211, 199), Color.FromRgb(245, 245, 240), 60));
             }
-            else if (definition.StartsWith("inductor", StringComparison.Ordinal))            {
+            else if (definition.StartsWith("inductor", StringComparison.Ordinal))
+            {
                 var winding=new List<Point3D>();
                 double radius=footprint.BodyWidthM*.5-footprint.LeadDiameterM*.30,c=Math.Cos(placement.RotationRadians),sn=Math.Sin(placement.RotationRadians);
                 for(int k=0;k<=480;k++)
@@ -497,7 +498,8 @@ namespace Enf.OcsFFT.App.Lab
         {
             int a = FindVisualRoot(parent, first);
             int b = FindVisualRoot(parent, second);
-            if (a != b) parent[b] = a;        }
+            if (a != b) parent[b] = a;
+        }
 
         private static string RoutePairKey(PinId first, PinId second)
         {
@@ -746,7 +748,8 @@ namespace Enf.OcsFFT.App.Lab
                 for (int s = 0; s < radialSegments; s++)
                 {
                     int a = i * radialSegments + s;
-                    int b = i * radialSegments + (s + 1) % radialSegments;                    int c = (i + 1) * radialSegments + s;
+                    int b = i * radialSegments + (s + 1) % radialSegments;
+                    int c = (i + 1) * radialSegments + s;
                     int d = (i + 1) * radialSegments + (s + 1) % radialSegments;
                     mesh.TriangleIndices.Add(a);
                     mesh.TriangleIndices.Add(c);
@@ -995,7 +998,8 @@ namespace Enf.OcsFFT.App.Lab
 
         /// <summary>
         /// Right-button vertical drag zoom. Moving upward reduces the camera
-        /// radius; moving downward increases it. Exponential scaling keeps the        /// gesture proportional at every current zoom level.
+        /// radius; moving downward increases it. Exponential scaling keeps the
+        /// gesture proportional at every current zoom level.
         /// </summary>
         public void ZoomByDrag(double deltaY)
         {
