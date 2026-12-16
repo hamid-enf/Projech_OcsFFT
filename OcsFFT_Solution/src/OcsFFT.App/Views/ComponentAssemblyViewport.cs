@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly PerspectiveCamera _camera=new PerspectiveCamera {FieldOfView=38,NearPlaneDistance=.00001,FarPlaneDistance=10};
         private readonly Slider _orbit=new Slider {Minimum=-180,Maximum=180,Value=-60,Width=130,Margin=new Thickness(5)};
         private readonly Slider _elevation=new Slider {Minimum=0,Maximum=85,Value=30,Width=100,Margin=new Thickness(5)};
-        private readonly Slider _zoom=new Slider {Minimum=1.2,Maximum=7,Value=2.8,Width=100,Margin=new Thickness(5)};
+        private readonly Slider _zoom=new Slider {Minimum=2.8,Maximum=7,Value=3.0,Width=100,Margin=new Thickness(5)};
         private readonly TextBlock _notice=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8)};
         private double _span=.03;
         private Point3D _target=new Point3D(0,0,0);
