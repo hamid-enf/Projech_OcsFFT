@@ -1,0 +1,94 @@
+{
+  "baseline": "d16219a783b4a61675f23b34c09f41fdf64123fc",
+  "scope": "Changed/new C# source only; comments, blanks and brace-only additions excluded",
+  "validation": "Source accounting only; not compilation or test execution",
+  "files": [
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.NativeLeads.cs",
+      "category": "production",
+      "raw_additions": 38,
+      "raw_removals": 0,
+      "useful_additions": 26,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs",
+      "category": "production",
+      "raw_additions": 10,
+      "raw_removals": 62,
+      "useful_additions": 7,
+      "useful_removals": 47
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Workbench.cs",
+      "category": "production",
+      "raw_additions": 17,
+      "raw_removals": 6,
+      "useful_additions": 11,
+      "useful_removals": 3
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/NativeLeadGeometry.cs",
+      "category": "production",
+      "raw_additions": 112,
+      "raw_removals": 0,
+      "useful_additions": 87,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativePoseGeometry.cs",
+      "category": "production",
+      "raw_additions": 63,
+      "raw_removals": 0,
+      "useful_additions": 43,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/NativeRotationDraft.cs",
+      "category": "production",
+      "raw_additions": 124,
+      "raw_removals": 0,
+      "useful_additions": 95,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeLeadGeometryTests.cs",
+      "category": "regression",
+      "raw_additions": 183,
+      "raw_removals": 0,
+      "useful_additions": 146,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativePoseGeometryTests.cs",
+      "category": "regression",
+      "raw_additions": 122,
+      "raw_removals": 0,
+      "useful_additions": 93,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NativeRotationDraftTests.cs",
+      "category": "regression",
+      "raw_additions": 167,
+      "raw_removals": 0,
+      "useful_additions": 134,
+      "useful_removals": 0
+    },
+    {
+      "file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
+      "category": "regression",
+      "raw_additions": 3,
+      "raw_removals": 0,
+      "useful_additions": 3,
+      "useful_removals": 0
+    }
+  ],
+  "file_count": 10,
+  "useful_additions": 645,
+  "useful_removals": 50,
+  "raw_additions": 839,
+  "raw_removals": 68,
+  "production_additions": 269,
+  "regression_additions": 376
+}

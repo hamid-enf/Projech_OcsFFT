@@ -1795,12 +1795,23 @@ namespace Enf.OcsFFT.App.Views
                 catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { SelectionLine.Text="Rotation refused: "+error.Message; }
                 return;
             }
-            if (!_placements.TryGetValue(_lastPicked, out var placement)) return;
-            placement.RotationRadians += degrees * Math.PI / 180.0;
-            // A seated native part can rotate only if its destination passes
-            // the same exact-hole, occupancy and short-circuit review as drop.
-            // Failure retains the original contacts instead of first unseating.
-            CommitComponentDrop(_lastPicked,placement);
+            try
+            {
+                var draft = NativeRotationDraft.Prepare(SnapshotBenchDocument(), _lastPicked, degrees * Math.PI / 180);
+                if(!draft.ChangesDocument)
+                {
+                    SelectionLine.Text="Rotation has no pose change; history retained.";
+                    return;
+                }
+                if(!draft.Matches(SnapshotBenchDocument()))
+                    throw new InvalidOperationException("Document changed during rotation preparation; retry from the current pose.");
+                AdoptPhysicalProjectAtomically(draft.Candidate(), draft.Original());
+                SelectionLine.Text=draft.Describe();
+            }
+            catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
+            {
+                SelectionLine.Text="Exact rotation refused; original pose and contacts retained. " + error.Message;
+            }
         }
 
         private void RestoreAutomaticCableMode(WireRoutingMode mode)

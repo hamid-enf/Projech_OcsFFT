@@ -498,71 +498,19 @@ namespace Enf.OcsFFT.App.Lab
                     if (template != null) pitch = template.Footprint.PinPitchM;
                 }
             }
-            double t = total <= 1 ? 0.0 : (index / (double)(total - 1)) - 0.5;
-            double along = t * pitch;
-
-            double cos = Math.Cos(place.RotationRadians);
-            double sin = Math.Sin(place.RotationRadians);
-            // A terminal extends from the lead end down into the breadboard
-            // contact plane. The horizontal lead and vertical drop overlap at
-            // place.Z, so no visible or electrical-looking gap is left.
-            double leadExitZ = CentreOf(place).Z;
-            if (template != null && !template.Footprint.AxialLeads)
-                leadExitZ -= template.Footprint.BodyHeightM * 0.5;
-            if(template!=null) leadExitZ=RoundedDiscreteLeadExit(place,template.Footprint,along,leadExitZ);
-
-            var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
-                                      CentreOf(place).Y + along * sin,
-                                      leadExitZ);
-            // An unseated lead hovers above the plastic. New projects use the
-            // explicit mechanical seat map; the bb.* graph check remains only
-            // for legacy files whose old ideal topology did not store hole ids.
-            double pinTipZ = 0.00082;
-            if (_activeGraph != null && template != null)
+            if(template != null && total >= 2 && total <= 64)
             {
-                PinId pinId = PinId.Of(owner, pinName);
-                BreadboardContactLocation savedLocation = default(BreadboardContactLocation);
-                bool hasSavedSeat = _activeBreadboardSeats != null
-                    && _activeBreadboardSeats.TryGet(pinId, out savedLocation);
-
-                BreadboardInstance seatedBoard = null;
-                BreadboardContactLocation actualLocation;
-                bool explicitlySeated = hasSavedSeat
-                    && _activeBreadboards.TryGet(savedLocation.BoardId, out seatedBoard)
-                    && seatedBoard.TryGetContactLocationFromWorld(
-                        bodyEnd.X, bodyEnd.Y, out actualLocation)
-                    && savedLocation.Equals(actualLocation);
-
-                NetId assignedNet = _activeGraph.NetOf(pinId);
-                BreadboardInstance legacyBoard = null;
-                BreadboardContactLocation legacyLocation = default(BreadboardContactLocation);
-                bool legacyIdealSeat = !explicitlySeated
-                    && !hasSavedSeat
-                    && !assignedNet.IsEmpty
-                    && assignedNet.Value.StartsWith("bb.", StringComparison.Ordinal)
-                    && _activeBreadboards.TryGet(BreadboardWorkspace.MainBoardId, out legacyBoard)
-                    && legacyBoard.TryGetContactLocationFromWorld(
-                        bodyEnd.X, bodyEnd.Y, out legacyLocation);
-
-                if (explicitlySeated)
-                    pinTipZ = seatedBoard.Placement.Z + 0.00017;
-                else if (legacyIdealSeat)
-                    pinTipZ = legacyBoard.Placement.Z + 0.00017;
+                AddExteriorNativeLead(part, template.Footprint, place, index);
+                return;
             }
-
-            var pos = new Point3D(bodyEnd.X, bodyEnd.Y, pinTipZ);
-            var pinMetal = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(173, 180, 184)));
-            var shaftPath = new List<Point3D> { bodyEnd, pos };
-            AddDynamicMesh(CreateTubePath(shaftPath, template==null?2e-4:template.Footprint.LeadDiameterM*.5, 10), pinMetal);
-
-            var mesh = Sphere(3.6e-4, 10, pos);
+            // Measurement overlays have no declared native package. Keep their
+            // selectable terminal glyph local to the owner, never stretched to
+            // a global board plane and never implying a fabricated contact.
+            double along = total <= 1 ? 0 : (index / (double)(total - 1) - .5) * pitch;
+            var pos = new Point3D(place.X + along * Math.Cos(place.RotationRadians),
+                place.Y + along * Math.Sin(place.RotationRadians), place.Z);
             var material = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(205, 180, 90)));
-            var model = new GeometryModel3D
-            {
-                Geometry = mesh,
-                Material = material,
-                BackMaterial = material
-            };
+            var model = new GeometryModel3D(Sphere(3.6e-4, 10, pos), material) {BackMaterial = material};
             FreezeGeometryAndMaterial(model);
             _scene.Children.Add(model);
             _pickables.Add(new MeshHit(model, owner, PinId.Of(owner, pinName)));

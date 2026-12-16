@@ -629,6 +629,9 @@ namespace Enf.OcsFFT.Core
             RunCase("workbench bounded placement search stopping conditions", PlacementSearchBoundaryTests.Run);
             RunCase("workbench native addition continuation and recovery", NativePlacementContinuationTests.Run);
             RunCase("workbench exact native keyboard destination publication", NativeKeyboardMotionTests.Run);
+            RunCase("workbench native rigid pose geometry", NativePoseGeometryTests.Run);
+            RunCase("workbench package relative exterior leads", NativeLeadGeometryTests.Run);
+            RunCase("workbench exact native rotation drafts", NativeRotationDraftTests.Run);
             RunCase("workbench native keyboard refusal and publication boundaries", NativeKeyboardBoundaryTests.Run);
             RunCase("workbench closed exterior composed authoring history", ExteriorAuthoringHistoryTests.Run);
             RunCase("workbench private native value drafts", WorkbenchValueDraftTests.Run);
