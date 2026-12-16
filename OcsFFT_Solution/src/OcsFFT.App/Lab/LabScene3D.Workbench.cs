@@ -796,7 +796,7 @@ namespace Enf.OcsFFT.App.Lab
             _viewport.Camera = new PerspectiveCamera(eye, look, up, 42.0)
             {
                 NearPlaneDistance = 0.0005,
-                FarPlaneDistance = 20.0
+                FarPlaneDistance = Math.Max(20.0, pose.Distance * 4.0)
             };
         }
 
