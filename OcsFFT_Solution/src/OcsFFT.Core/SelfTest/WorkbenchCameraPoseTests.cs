@@ -93,13 +93,41 @@ namespace Enf.OcsFFT.Core
         private static void TopUpVector()
         {
             var ordinary = Pose();
-            Check(ordinary.Up.Z == 1 && ordinary.Up.Y == 0, "ordinary camera uses world-up");
-            var top = new WorkbenchCameraPose(ordinary.Target, ordinary.Distance, ordinary.YawDegrees, 88.5);
-            Check(top.Up.Y == 1 && top.Up.Z == 0, "near-top camera avoids singular world-up");
-            double crossX = top.Look.Y * top.Up.Z - top.Look.Z * top.Up.Y;
-            double crossY = top.Look.Z * top.Up.X - top.Look.X * top.Up.Z;
-            double crossZ = top.Look.X * top.Up.Y - top.Look.Y * top.Up.X;
-            Check(crossX * crossX + crossY * crossY + crossZ * crossZ > 0, "near-top camera has nondegenerate orientation basis");
+            var before = new WorkbenchCameraPose(ordinary.Target, ordinary.Distance,
+                ordinary.YawDegrees, 83.9);
+            var at = new WorkbenchCameraPose(ordinary.Target, ordinary.Distance,
+                ordinary.YawDegrees, 84.0);
+            var after = new WorkbenchCameraPose(ordinary.Target, ordinary.Distance,
+                ordinary.YawDegrees, 84.1);
+            var top = new WorkbenchCameraPose(ordinary.Target, ordinary.Distance,
+                ordinary.YawDegrees, 88.5);
+
+            foreach (var pose in new[] { ordinary, before, at, after, top })
+            {
+                double lookLength = Math.Sqrt(pose.Look.X * pose.Look.X
+                    + pose.Look.Y * pose.Look.Y + pose.Look.Z * pose.Look.Z);
+                double upLength = Math.Sqrt(pose.Up.X * pose.Up.X
+                    + pose.Up.Y * pose.Up.Y + pose.Up.Z * pose.Up.Z);
+                double dot = pose.Look.X * pose.Up.X
+                    + pose.Look.Y * pose.Up.Y + pose.Look.Z * pose.Up.Z;
+                double crossX = pose.Look.Y * pose.Up.Z - pose.Look.Z * pose.Up.Y;
+                double crossY = pose.Look.Z * pose.Up.X - pose.Look.X * pose.Up.Z;
+                double crossZ = pose.Look.X * pose.Up.Y - pose.Look.Y * pose.Up.X;
+
+                Near(upLength, 1.0, "camera up direction remains unit length");
+                Near(dot, 0.0, "camera up direction remains perpendicular to look");
+                Near(Math.Sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ),
+                    lookLength, "camera orientation basis remains non-degenerate");
+            }
+
+            double thresholdDelta = Math.Sqrt(
+                (before.Up.X - after.Up.X) * (before.Up.X - after.Up.X)
+                + (before.Up.Y - after.Up.Y) * (before.Up.Y - after.Up.Y)
+                + (before.Up.Z - after.Up.Z) * (before.Up.Z - after.Up.Z));
+            Check(thresholdDelta < 0.01,
+                "camera up direction changes continuously through the former 84-degree switch");
+            Check(top.Up.Z > 0 && top.Up.Z < 0.1,
+                "near-top camera approaches horizontal up without a discrete roll switch");
         }
 
         private static void ZoomPreservesTarget()
