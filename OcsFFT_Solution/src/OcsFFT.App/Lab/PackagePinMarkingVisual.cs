@@ -69,6 +69,18 @@ namespace Enf.OcsFFT.App.Lab
                 case "TRIGGER": return "TRIG";
                 case "OUTPUT": return "OUT";
                 case "INPUT": return "IN";
+                case "anode": return "A";
+                case "cathode": return "K";
+                case "positive": return "+";
+                case "negative": return "-";
+                case "pos": return "+";
+                case "neg": return "-";
+                case "base": return "B";
+                case "collector": return "C";
+                case "emitter": return "E";
+                case "gate": return "G";
+                case "source": return "S";
+                case "drain": return "D";
                 default: return name.Length<=4?name:name.Substring(0,3);
             }
         }
