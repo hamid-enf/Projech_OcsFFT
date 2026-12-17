@@ -200,8 +200,12 @@ namespace Enf.OcsFFT.Core
         private static void WrongPin()
         {
             var source = Reference(new LabProject()).After();
+            var originalPin=PinId.Of(Datum,"ref");
+            var referenceNet=source.Graph.NetOf(originalPin);
             source.BreadboardSeats.RemoveComponent(Datum);
+            source.Graph.Disconnect(originalPin);
             source.Graph.SetPins(Datum, new[] {new PinDefinition("fake", PinElectricalType.Passive, 1)});
+            source.Graph.Connect(PinId.Of(Datum,"fake"),referenceNet);
             source.BreadboardSeats.Seat(PinId.Of(Datum, "fake"), Hole(source));
             Refused(source, "datum with non-ref terminal");
         }
