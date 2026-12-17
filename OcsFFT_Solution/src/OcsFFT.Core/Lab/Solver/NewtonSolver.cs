@@ -288,7 +288,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 "Newton did not converge in " + maxIterations + " iterations at source scale "
                 + sourceScale.ToString("F2", CultureInfo.InvariantCulture)
                 + "; largest residual equation " + residualLocation
-                + " (residual norm " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture) + ")";
+                + " (residual norm " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture) + ")"
                 + ". Common causes: a diode with no series resistance driven from an ideal"
                 + " voltage source, a floating node, or a circuit with two stable states"
                 + " that needs an initial condition."
