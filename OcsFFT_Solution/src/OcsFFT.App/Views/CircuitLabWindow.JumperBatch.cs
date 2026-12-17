@@ -288,7 +288,25 @@ namespace Enf.OcsFFT.App.Views
                     FileName = "jumper-batch-draft.txt"
                 };
                 if (dialog.ShowDialog(this) == true)
-                    File.WriteAllText(dialog.FileName, text, Encoding.UTF8);
+                {
+                    // Atomic temp+replace, the same standard as project save:
+                    // an interrupted write must not truncate an existing draft.
+                    string full = Path.GetFullPath(dialog.FileName);
+                    string dir = Path.GetDirectoryName(full);
+                    if (string.IsNullOrEmpty(dir)) dir = Environment.CurrentDirectory;
+                    string temporary = Path.Combine(dir, "." + Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+                    try
+                    {
+                        File.WriteAllText(temporary, text, Encoding.UTF8);
+                        File.Move(temporary, full, true);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(temporary)) File.Delete(temporary); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
@@ -308,7 +326,25 @@ namespace Enf.OcsFFT.App.Views
                     AddExtension = true, FileName = "jumper-batch-clearance.csv"
                 };
                 if (dialog.ShowDialog(this) == true)
-                    File.WriteAllText(dialog.FileName, _checkedJumperBatch.Clearance.ToCsv(), Encoding.UTF8);
+                {
+                    // Atomic temp+replace, matching every other export in this
+                    // window: a failed write leaves any previous CSV intact.
+                    string full = Path.GetFullPath(dialog.FileName);
+                    string dir = Path.GetDirectoryName(full);
+                    if (string.IsNullOrEmpty(dir)) dir = Environment.CurrentDirectory;
+                    string temporary = Path.Combine(dir, "." + Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+                    try
+                    {
+                        File.WriteAllText(temporary, _checkedJumperBatch.Clearance.ToCsv(), Encoding.UTF8);
+                        File.Move(temporary, full, true);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(temporary)) File.Delete(temporary); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
             {
