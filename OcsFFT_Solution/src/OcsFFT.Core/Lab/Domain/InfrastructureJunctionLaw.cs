@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(extension?.Rgb!=null||(extension?.HasOpticalDrive==true&&extension?.Illumination==null))
                 throw new ArgumentException("RGB must compile three original color/common branches; imposed photocurrent without original spectral authority is not retained by this optical adapter.");
             return new InfrastructureJunctionLaw(RetainedPhysicalScalar.Exact(value.Primary),RetainedPhysicalScalar.Exact(value.Source),RetainedPhysicalScalar.Exact(value.SeriesResistance),
-                extension?.ConductionParameters.Select(RetainedPhysicalScalar.Exact).ToArray(),extension?.SymmetricBreakdown??false,extension?.Basis??"Retained actual Shockley Is/n/Rs; reverse-breakdown validity remains independently refused",ambientCelsius+273.15,300,InfrastructureJunctionDynamics.From(extension),InfrastructureJunctionOptics.From(extension?.Illumination));
+                extension?.ConductionParameters.Select(RetainedPhysicalScalar.Exact).ToArray(),extension?.SymmetricBreakdown??false,extension?.Basis??"Retained actual Shockley Is/n/Rs; no avalanche-breakdown behavior is claimed without an explicit junction extension",ambientCelsius+273.15,300,InfrastructureJunctionDynamics.From(extension),InfrastructureJunctionOptics.From(extension?.Illumination));
         }
         public double Current(double terminalVoltage,out double conductance,bool strict)
         {
