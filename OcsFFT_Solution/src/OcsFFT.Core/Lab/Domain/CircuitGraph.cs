@@ -504,6 +504,32 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return true;
         }
 
+        /// <summary>
+        /// Creates an independent graph copy preserving authored net/component
+        /// order, pin identities, net labels and solver datum policy. Derived
+        /// compilers (for example breadboard copper expansion) may safely add
+        /// temporary nodes to the copy without contaminating the document graph.
+        /// </summary>
+        public CircuitGraph Clone()
+        {
+            var copy=new CircuitGraph();
+            foreach(Net net in _nets)
+            {
+                Net cloned=copy.AddNet(net.Id,net.IsGround);
+                cloned.Name=net.Name;
+            }
+            foreach(ComponentInstance component in _components)
+            {
+                copy.AddComponent(component.Id,component.Definition,component.Reference);
+                copy.SetPins(component.Id,component.Pins);
+            }
+            foreach(Net net in _nets)
+                foreach(PinId pin in net.Pins)
+                    copy.Connect(pin,net.Id);
+            copy.CopySolverReferencePolicy(this);
+            return copy;
+        }
+
         // -----------------------------------------------------------------
         // Netlist view
         // -----------------------------------------------------------------
