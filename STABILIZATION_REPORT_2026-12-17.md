@@ -370,3 +370,37 @@ tree-sitter **OK** · `git diff --check` · BOM بازگردانی · grep: هی
 - راستی‌آزمایی: `git diff --stat` = یک فایل، **+23/−14**؛ tree-sitter **OK**؛ `git diff --check` OK؛ فایل از اول بدون BOM بوده (همچنان بدون BOM).
 
 **نکتهٔ اجرا برای کاربر:** build مجدد + اجرای master run؛ انتظار `Failed:0`.
+
+
+---
+
+## ادامهٔ ۱۰ — صف بهینه‌سازی: H-07 و H-08 (دو فیکس کم‌ریسکِ مسیر داغ)
+
+### H-07 — `AcAnalysis.SweepVoltage`: اسمبلِ هر-نقطه‌ای + تخصیص LU در هر نقطه (ردیف report.txt:34، «قطعی»)
+
+**مسئله:** هر نقطهٔ sweep (سقف ۲۰۰۰۱) کل `Assemble` را از صفر اجرا می‌کرد — اسکن ground، شماره‌گذاری نود (`Dictionary`+`List`+`branchIndices`)، تخصیص `AcSystem` با آرایه‌های n²، رشته‌های `RowLabels`/`RowNet` — و داخل `SolveComplex` یک `DenseLu` نو با ماتریس m²=4n² و برچسب‌های سطر، **در حالی که توپولوژی مدار بین نقاط ثابت است** (فقط ω عوض می‌شود).
+
+**فیکس (bit-identical، یک فایل):**
+
+1. **تقسیم `Assemble`** به سه تکهٔ خصوصی: `BuildStructure` (اعتبارسنجی drive، اسکن ground/datum، شماره‌گذاری نود، جمع‌آوری شاخه‌ها، برچسب‌ها — همه بدون وابستگی به فرکانس) + `AllocateSystem` + `StampSystem` (همان حلقهٔ stamp قدیمی با `Array.Clear` به‌جای آرایهٔ تازه). `Assemble` عمومی = ترکیبِ همان سه تکه؛ **ترتیب مشاهده‌پذیر، پرتاب‌ها و آر bitwise یکسان**.
+2. **انتقالِ اثبات‌شده:** بلوک‌های اعتبارسنجی drive، اسکن ground و حلقهٔ stamp با اسکریپت از HEAD استخراج و byte-identical منتقل شدند (`True/True/True`)؛ تنها تغییرها `sys→structure` در مقداردهی اولیه/برچسب‌ها و حذف `return sys;` از جایِ درستش است.
+3. **`SweepVoltage`:** ساختار و بافرهای سیستم **یک‌بار** (نقطهٔ اول) + **یک `DenseLu` بازاستفاده‌شده** (`SweepSolver` با همان منطق `SolveComplex`: همان چک‌ها، همان پیام‌ها، همان ترتیب). هر نقطه فقط: چکِ f≤۰ (همان رَدِ `Assemble`) → `Array.Clear` + stamp → `ValidateMeasurementRows` → `SetComplexBlockMatrix` + `Factor` + `Solve`.
+4. **چرا bit-identical ممکن است:** `Factor()` برای بازاستفاده طراحی شده (کپی `_matrix`→`_lu` و pivot identity در هر بار — `DenseLu.cs:261-266`، مستندسازیِ «refactorisation is a real operation»)؛ `SetComplexBlockMatrix` کل بافرِ owned را overwrite می‌کند؛ همان arithmetic در همان ترتیب → همان عدد.
+5. **حذفی به‌ازای هر نقطه:** اسکن ground، سه Dictionary/List، آرایه‌های `AcSystem` (2n²+2n)، رشته‌های RowLabels، آبجکت+ماتریس `DenseLu` (m²×2)، آرایهٔ `b`، برچسب‌های سطر. **باقی‌ماندهٔ ضروری (ریاضی):** `Factor` O(m³) چون ماتریس واقعاً به ω وابسته است + stamp O(المان‌ها) + کپی m².
+6. **پوشش:** `AcAssemblyOptimizationTests` (مقایسهٔ `==` دقیق ماتریس/برچسب/B)، `AcAnalysisTests` (golden تا 1e-15)، `AcExcitationTests`، `BiasedAcDiodeTests`، `DiscreteLibraryTests`، `LabChartDataTests`، `LoadedTwoPortTests` — همه از API عمومیِ دست‌نخورده.
+
+### H-08 — `ScopeHistoryStore`: کپی دیکشنری در هر گام + بازسازی Snapshot در هر تیک (ردیف report.txt:35، «قطعی»)
+
+**مسئله:** `Append` در هر گامِ پذیرفتهٔ transient دیکشنری ورودی را کامل کپی می‌کرد (علاوه بر دیکشنری‌ای که خودِ caller همان لحظه ساخته)؛ `Snapshot` در هر تیک flatten + Sort + کپی/اعتبارسنجی همهٔ باکت‌ها را از نو انجام می‌داد.
+
+**فیکس (کم‌ریسک، ۲ فایل):**
+
+1. **`AppendOwned` (internal):** تنها فراخوانِ تولیدی، `TransientSession.Record` است که در هر گام یک دیکشنریِ **تازه** می‌سازد و دیگر هرگز لمسش نمی‌کند → مالکیت به store منتقل می‌شود **بدون کپی** (نیمی از تخصیص دیکشنریِ هر گام حذف). مسیر عمومی `Append` همان کپی دفاعی قبلی را نگه داشته — قرارداد API و تست‌ها (`BenchScopeHistoryTests`، `ScopeHistoryBandTests`) دست‌نخورده.
+2. **کشِ Snapshot با `_version`:** هر appendِ موفق نسخه را bump می‌کند — **با bump قبل از `Promote`** تا خطای احتمالی میانه‌ای promotion هرگز کشِ کهنه را بر وضعیتِ نیمه‌تغییره برنگرداند؛ `Snapshot()` وقتی هیچ داده‌ای عوض نشده همان instanceِ immutable قبلی را برمی‌گرداند (flatten/Sort/کپی/اعتبارسنجی فقط وقتی کثیف). `RejectedAppendIsAtomic` و `SnapshotIsolation` با این طراحی سازگارند: پرتاب‌ها قبل از هر mutation رخ می‌دهند و snapshotهای منتشرشده immutable‌اند.
+3. **باقی‌ماندهٔ ذاتی (خارج از این راند):** «شیء باکت در هر گام» = خودِ ساختار interval-bucket است (هر باکت = یک بازهٔ زمانی)؛ حذفش بازطراحی P-VH78 می‌خواهد. Sortِ هر تیک هم فقط در مسیرِ dirty می‌ماند (≤1280 عضو ≈ چند µs). **طرح کامل P-VH78** (قفل RW دور Record/Snapshot، snapshot سبای تیک، کرسر افزایشی اسکوپ، skip رندر وقتی پنل مخفی است) همچنان باز است و ریسکِ متوسطِ خودش را دارد.
+
+### راستی‌آزمایی
+
+tree-sitter **OK** ×3 · `git diff --check` OK · انتقال byte-identical بلوک‌های `exc`/`ground`/`stamp` با اسکریپت اثبات (`True/True/True`) · BOM: `AcAnalysis.cs` = `efbbbf` حفظ/بازگردانی شد؛ `ScopeHistoryStore.cs` و `TransientSession.cs` از اول بدون BOM (`757369`) ✓ · `static_checks` موازی در حال اجرا (`/tmp/static_checks_h07.log`) · بنچمارک ممکن نیست (بدون `dotnet`) — اما تغییرات ذاتاً کارِ هر نقطه را کاهش می‌دهند و هرگز اضافه نمی‌کنند (Clear به‌جای تخصیص، بازاستفاده به‌جای نوسازی).
+
+**نکتهٔ اجرا برای کاربر:** build + master run؛ انتظار: تست‌های AC golden (Q تا 1e-15)، `AcAssemblyOptimizationTests` (مقایسهٔ exact)، `BenchScopeHistoryTests`/`ScopeHistoryBandTests` بدون تغییر سبز شوند و `Failed:0`.

@@ -644,7 +644,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if(_scopeHistory==null) _scopeHistory=new ScopeHistoryStore();
                     var values=new Dictionary<int,double>(_receiverStates.Count);
                     foreach(var receiver in _receiverStates) values.Add(receiver.Key,receiver.Value.OutputVolts);
-                    _scopeHistory.Append(Time,values);
+                    // Ownership of this fresh dictionary transfers to the
+                    // store (H-08): it is never touched again on this side.
+                    _scopeHistory.AppendOwned(Time,values);
                 }
                 _retainedStepIndices.Enqueue(AcceptedSteps);
                 if(_retainedStepIndices.Count>_capacity) _retainedStepIndices.Dequeue();
