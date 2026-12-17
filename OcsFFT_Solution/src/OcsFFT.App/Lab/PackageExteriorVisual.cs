@@ -104,12 +104,14 @@ namespace Enf.OcsFFT.App.Lab
                 else if(exterior.Shape==PackageExteriorShape.UprightCan
                     ||exterior.Shape==PackageExteriorShape.CarrierCan)
                 {
-                    double y=-exterior.ShellWidth*.5-Math.Min(exterior.Height*.002,.00003);
-                    double z=exterior.ShellCentreZ;
                     labelHeight=Math.Min(exterior.ShellHeight*.40,.0036);
-                    BreakoutCarrierVisual.AddLabelXZ(labelGroup,savedValue,0,y,z,
+                    BreakoutCarrierVisual.AddLabelOnUprightCylinder(labelGroup,savedValue,
+                        exterior.ShellLength*.5,exterior.ShellWidth*.5,exterior.ShellCentreZ,
                         labelWidth,labelHeight,labelInk);
                 }
+                else if(exterior.Shape==PackageExteriorShape.AxialCan)
+                    BreakoutCarrierVisual.AddLabelOnAxialCylinder(labelGroup,savedValue,
+                        exterior.ShellWidth*.5,exterior.ShellHeight*.5,0,labelWidth,labelHeight,labelInk);
                 else
                     BreakoutCarrierVisual.AddLabel(labelGroup,savedValue,point.X,point.Y,point.Z,
                         labelWidth,labelHeight,labelInk);
