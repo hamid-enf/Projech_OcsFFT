@@ -179,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
                 if (hit.Pin.IsEmpty)
                 {
                     SelectionLine.Text = "Selected " + name + " (" + hit.Component
-                        + "). Drag to move; Space: 90° board orientation; Ctrl+Space: 180° polarity flip; Shift reverses.";
+                        + "). Drag to move; Space: 90° board orientation; Ctrl+Space: 180° half-turn (swaps terminal positions on polarized parts); Shift reverses.";
                     if (e.ClickCount >= 2)
                     {
                         Placement focus;
@@ -196,7 +196,7 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     SelectionLine.Text = "Selected terminal " + hit.Pin + " of " + name
-                        + ". Space rotates 90° about this exact aperture; Ctrl+Space flips 180° about the package centre. Drag to another terminal to create or join a net.";
+                        + ". Space rotates 90° about this exact aperture; Ctrl+Space turns 180° about the package centre (physical polarity is reversed where applicable). Drag to another terminal to create or join a net.";
                     _workbenchConnectingPin = hit.Pin;
                     _workbenchGesture = WorkbenchGesture.ConnectPins;
                 }
@@ -1746,7 +1746,7 @@ namespace Enf.OcsFFT.App.Views
                 if(plan.ChangesDocument)
                     AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
                 SelectionLine.Text=Math.Abs(Math.Abs(degrees)-180.0)<1e-8
-                    ?"180-degree polarity flip accepted; exact physical holes, package identity and named nets were revalidated."
+                    ?"180-degree body half-turn accepted; exact physical holes, package identity and named nets were revalidated."
                     :"90-degree board orientation accepted; selected/first actual terminal remained the rotation anchor and all other contacts were revalidated.";
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
