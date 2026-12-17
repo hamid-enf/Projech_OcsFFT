@@ -257,6 +257,11 @@ namespace Enf.OcsFFT.App
         }
         private static void CheckPinLegends()
         {
+            Check(PackagePinMarkingVisual.ShortName("VDD")=="VDD"
+                &&PackagePinMarkingVisual.ShortName("RESETN")=="RST"
+                &&PackagePinMarkingVisual.ShortName("coil+")=="C+"
+                &&PackagePinMarkingVisual.ShortName("SCLK")=="SCK",
+                "package terminal legends preserve useful names using compact unambiguous aliases");
             var dip=ThreeStageInstrumentationModel.EducationalPackage();
             var dipBody=MoldedIcPackageVisual.CreateCad(dip.Length,dip.Width,dip.Height,"3-STAGE INA");
             int before=dipBody.Children.Count;
