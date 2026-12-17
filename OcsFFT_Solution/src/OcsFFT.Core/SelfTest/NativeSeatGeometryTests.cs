@@ -132,6 +132,22 @@ namespace Enf.OcsFFT.Core
             Check(!NativeSeatGeometry.IsAtInsertionHeight(Board(source), Footprint(source), 2, pose), "raised package cannot certify inserted altitude");
             pose.Z -= .0002;
             Check(!NativeSeatGeometry.IsAtInsertionHeight(Board(source), Footprint(source), 2, pose), "sunken package cannot certify inserted altitude");
+
+            var tall=Native("capacitor.electrolytic.generic");
+            var tallBoard=Board(tall);
+            var tallFootprint=Footprint(tall);
+            tall.Placements.TryGet(Owner,out var tallPose);
+            int count=tall.Graph.Component(Owner).Pins.Count;
+            var oldSavedPose=new Placement(tallPose.X,tallPose.Y,
+                tallBoard.Placement.Z+NativeSeatGeometry.LegacyBodyHeight(tallFootprint,count),
+                tallPose.RotationRadians);
+            var newPose=new Placement(tallPose.X,tallPose.Y,
+                tallBoard.Placement.Z+NativeSeatGeometry.BodyHeight(tallFootprint,count),
+                tallPose.RotationRadians);
+            Check(NativeSeatGeometry.IsAtInsertionHeight(tallBoard,tallFootprint,count,oldSavedPose),
+                "previously saved electrolytic insertion height remains valid after stand-off improvement");
+            Check(NativeSeatGeometry.IsAtInsertionHeight(tallBoard,tallFootprint,count,newPose),
+                "new electrolytic insertion uses the longer package-proportional stand-off");
         }
         private static void InvalidGeometry()
         {
