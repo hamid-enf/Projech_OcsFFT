@@ -1226,11 +1226,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 _elements=CircuitBuilder.Build(_graph,_values,out report,273.15+_ambientCelsius);
                 _diodes=report.Diodes;
+                // BreadboardPhysicalNetworkBuilder deliberately adds private
+                // $pbb.copper.* nodes to the graph it compiles. Those are solver
+                // topology, not user-authored document nets; never let a compile
+                // mutate the authoritative _graph that publication serializes.
+                CircuitGraph compiledGraph=_graph.Clone();
                 var physicalElements = BreadboardPhysicalNetworkBuilder.Build(
-                    _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope,_ambientCelsius);
+                    compiledGraph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope,_ambientCelsius);
                 _elements.AddRange(physicalElements);
                 string referenceDescription;
-                var referencedGraph=BenchReference.Prepare(_graph,_dcSupply,_generator,out referenceDescription);
+                var referencedGraph=BenchReference.Prepare(compiledGraph,_dcSupply,_generator,out referenceDescription);
                 LabLog(LabLogLevel.Info,"compile.reference",referenceDescription);
                 GeneratorNetwork.AddElements(referencedGraph,_elements,_generator);
                 BenchScopeNetwork.AddElements(referencedGraph,_elements,_scope);
