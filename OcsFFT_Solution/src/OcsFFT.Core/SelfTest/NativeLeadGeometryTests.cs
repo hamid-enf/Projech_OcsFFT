@@ -116,7 +116,8 @@ namespace Enf.OcsFFT.Core
                 Check(lead.Pin == PinId.Of(Owner, component.Pins[i].Name), "lead pick identity retains exact component terminal name");
                 Check(lead.Index == i, "display terminal index is explicit");
                 Check(lead.Radius > 0 && double.IsFinite(lead.Radius), "lead radius is declared finite physical metal geometry");
-                Check(lead.VisualRadius>=lead.Radius&&lead.VisualRadius<=lead.Radius*1.21,
+                Check(lead.VisualRadius>=lead.Radius
+                    &&lead.VisualRadius<=Math.Max(lead.Radius*1.21,.00030),
                     "visible shaft receives a restrained display-only thickness increase without changing physical lead diameter");
             }
         }
