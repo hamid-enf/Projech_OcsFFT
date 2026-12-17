@@ -931,8 +931,20 @@ namespace Enf.OcsFFT.App.Views
         /// half that used to be missing: the netlist round-tripped and the
         /// layout did not, so a saved board came back stacked at the origin.
         /// </summary>
-        private void OnSave(object sender, RoutedEventArgs e)
+        // H-10: serialization and the durable write run on a worker, not
+        // the UI thread. The deep snapshot is taken on the dispatcher BEFORE
+        // the await — project.Graph is a live reference — so the file
+        // describes exactly the document on screen when Save was confirmed;
+        // edits made while the write is in flight are simply not in it.
+        private bool _saveInFlight;
+
+        private async void OnSave(object sender, RoutedEventArgs e)
         { LabLogOperation();
+            if (_saveInFlight)
+            {
+                StatusLine.Text = "A save is already in progress.";
+                return;
+            }
             var project = new LabProject
             {
                 Title = _documentTitle,
@@ -970,6 +982,7 @@ namespace Enf.OcsFFT.App.Views
                 FileName = "circuit"
             };
             if (dialog.ShowDialog(this) != true) return;
+            _saveInFlight = true;
 
             try
             {
@@ -988,9 +1001,16 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
 
-                SaveProjectAtomically(dialog.FileName, project.ToJson());
-                StatusLine.Text = "Saved " + project.Graph.ComponentCount + " parts and "
-                    + project.Placements.Count + " placements to " + dialog.FileName;
+                // The snapshot replaces the live references (Graph is
+                // shared with the window) before anything leaves the UI
+                // thread; StatusLine then reports what was actually written.
+                var snapshot = project.Clone();
+                string path = dialog.FileName;
+                int components = snapshot.Graph.ComponentCount;
+                int placements = snapshot.Placements.Count;
+                await Task.Run(() => SaveProjectAtomically(path, snapshot.ToJson()));
+                StatusLine.Text = "Saved " + components + " parts and "
+                    + placements + " placements to " + path;
             }
             catch (System.IO.IOException ex)
             {
@@ -1002,6 +1022,7 @@ namespace Enf.OcsFFT.App.Views
                 LabLogException(ex);
                 ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
             }
+            finally { _saveInFlight = false; }
         }
 
         /// <summary>
@@ -1054,38 +1075,52 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void OnOpen(object sender, RoutedEventArgs e)
+        // H-10: reading and parsing the file run on a worker; AdoptProject
+        // stays on the dispatcher because it rebuilds the window's scene.
+        private bool _loadInFlight;
+
+        private async void OnOpen(object sender, RoutedEventArgs e)
         { LabLogOperation();
+            if (_loadInFlight)
+            {
+                StatusLine.Text = "A project load is already in progress.";
+                return;
+            }
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json"
             };
             if (dialog.ShowDialog(this) != true) return;
+            _loadInFlight = true;
 
-            string text;
             try
             {
-                text = System.IO.File.ReadAllText(dialog.FileName);
-            }
-            catch (System.IO.IOException ex)
-            {
-                LabLogException(ex);
-                ResultBox.Text = "The project could not be read.\n\n" + ex.Message;
-                return;
-            }
+                string text;
+                try
+                {
+                    text = await Task.Run(() => System.IO.File.ReadAllText(dialog.FileName));
+                }
+                catch (System.IO.IOException ex)
+                {
+                    LabLogException(ex);
+                    ResultBox.Text = "The project could not be read.\n\n" + ex.Message;
+                    return;
+                }
 
-            ProjectLoadResult loaded = LabProject.FromJson(text);
-            if (!loaded.Ok)
-            {
-                // The outcome is REPORTED, not thrown: a corrupt file is an
-                // expected situation, and the reader's own words are better
-                // than "load failed".
-                ResultBox.Text = "The project could not be opened (" + loaded.Outcome + ").\n\n"
-                    + loaded.Detail;
-                return;
-            }
+                ProjectLoadResult loaded = await Task.Run(() => LabProject.FromJson(text));
+                if (!loaded.Ok)
+                {
+                    // The outcome is REPORTED, not thrown: a corrupt file is an
+                    // expected situation, and the reader's own words are better
+                    // than "load failed".
+                    ResultBox.Text = "The project could not be opened (" + loaded.Outcome + ").\n\n"
+                        + loaded.Detail;
+                    return;
+                }
 
-            AdoptProject(loaded.Project);
+                AdoptProject(loaded.Project);
+            }
+            finally { _loadInFlight = false; }
         }
 
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
