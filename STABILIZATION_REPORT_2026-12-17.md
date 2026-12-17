@@ -404,3 +404,22 @@ tree-sitter **OK** · `git diff --check` · BOM بازگردانی · grep: هی
 tree-sitter **OK** ×3 · `git diff --check` OK · انتقال byte-identical بلوک‌های `exc`/`ground`/`stamp` با اسکریپت اثبات (`True/True/True`) · BOM: `AcAnalysis.cs` = `efbbbf` حفظ/بازگردانی شد؛ `ScopeHistoryStore.cs` و `TransientSession.cs` از اول بدون BOM (`757369`) ✓ · `static_checks` موازی در حال اجرا (`/tmp/static_checks_h07.log`) · بنچمارک ممکن نیست (بدون `dotnet`) — اما تغییرات ذاتاً کارِ هر نقطه را کاهش می‌دهند و هرگز اضافه نمی‌کنند (Clear به‌جای تخصیص، بازاستفاده به‌جای نوسازی).
 
 **نکتهٔ اجرا برای کاربر:** build + master run؛ انتظار: تست‌های AC golden (Q تا 1e-15)، `AcAssemblyOptimizationTests` (مقایسهٔ exact)، `BenchScopeHistoryTests`/`ScopeHistoryBandTests` بدون تغییر سبز شوند و `Failed:0`.
+
+
+---
+
+## ادامهٔ ۱۱ — F-01: قراردادِ شمارشِ شکست در `SelfTestHost` (تثبیت با تستِ هدفمند)
+
+**مسئله (report.txt:679):** تست‌های AC پس از `Check`ِ یک prerequisiteِ ناموفق با `return` زودهنگام تمام می‌شوند و assertionهای وابسته اجرا نمی‌شوند — اثبات مستقلِ نتیجه به قرارداد `Check` وابسته است؛ اگر `Check` فقط گزارش کند بدون شمارش، مجموعه‌ای که بخشی از معیارهایش اجرا نشده می‌تواند سبز دیده شود.
+
+**بررسی (خودِ کد + شاهد تجربی):** `SelfTestHost.Check(false, ...)` دقیقاً `_failed++` + `_failures.Add(name)` + `RememberFailure(line)` می‌کند (`SelfTestHost.cs`، متد `Check`) — قرارداد **درست است**. شاهد تجربی: رانِ خودِ کاربر `Passed:590364 Failed:1` دقیقاً همان شکستِ early-returnِ `BoardAwareQuarterTurn` را شمرد، گزارش کرد و در verdict آورد. یعنی الگوی return-امنِ فعلی، مشروط به درستیِ همین قرارداد، safe است.
+
+**فیکس (تثبیتِ قرارداد تا شکستنی‌نشدنِ بی‌صدا):**
+
+1. **`SelfTestHost.RunCheckContractProbe(out restoredLiveState)`** — پروبِ ایزوله: state زندهٔ ران (`_log`، شمارنده‌ها، لیست شکست‌ها، `_section`، بلوک FAILURES انتهای ران) را ذخیره و عوض می‌کند؛ یک `Check` موفق + یک `Check` ناموفق (با `detail` تزریقی) می‌زند — دقیقاً الگویِ «Checkِ prerequisite سپس return»؛ نتیجه را به‌صورت `SelfTestResult` برمی‌گرداند و در `finally` همه‌چیز را بازمی‌گرداند؛ پرچم `restoredLiveState` با مقایسهٔ reference/state اثبات می‌کند بازگشت واقعاً رخ داده. داخل رانِ زنده: نه خط `[FAIL]` چاپ می‌شود، نه شمارنده‌ای نشت می‌کند.
+2. **تست جدید `SelfTestContractTests`** (ثبت در section `Platform & system`، **قبلِ** متا-تست نقشهٔ section — همان section، پس ترتیب/نقشه دست‌نخورده): چهار assertion که قفل می‌کنند `probe.Passed==1`، `probe.Failed==1 && Failures.Count==1`، `!probe.AllPassed`، و `restored`.
+3. **باقی‌ماندهٔ F-01 (ثبت‌شده، عمداً انجام‌نشده):** گزارشِ «تعداد assertionهای skipped» نیازمند نشان‌گذاری صریحِ شروط الزامی داخل خودِ تست‌هاست — یک طراحیِ جداگانه، خارج از محدودهٔ «بدون feature جدید»ِ این راند.
+
+**راستی‌آزمایی:** tree-sitter OK ×2 · `git diff --check` OK · **BOM بازگردانی شد** (`efbbbf` مطابق HEAD — تلهٔ همیشگیِ `edit_file`) · فایل جدید بدون BOM مطابق بقیهٔ فایل‌های تست (`757369`) · +4 Check در ران (انتظار: 590364 → 590368 با Failed:0).
+
+**نکتهٔ اجرا برای کاربر:** build + master run؛ چهار assertion جدید در section `Platform & system` باید سبز شوند.

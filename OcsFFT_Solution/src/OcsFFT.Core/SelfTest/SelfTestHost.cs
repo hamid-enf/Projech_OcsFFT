@@ -1089,6 +1089,7 @@ namespace Enf.OcsFFT.Core
             }
 
             Area("Platform & system");
+            RunCase("Check-failure counting contract (F-01)", SelfTestContractTests.Run);
             RunCase("The test-section map (R213)", TestSectionMapTests.Run);
 
             var result = new SelfTestResult
@@ -1350,6 +1351,58 @@ namespace Enf.OcsFFT.Core
             string line = "  [FAIL] " + name + " — " + detail;
             _log(line);
             RememberFailure(line);
+        }
+
+        /// <summary>F-01 contract probe: one passing and one FAILED check,
+        /// in the exact pattern an early-returning test uses (Check the
+        /// prerequisite, return, never run the dependent assertions). The
+        /// probe runs against its OWN counter state — log, counters, failure
+        /// list, section and the run-end failure block are swapped out and
+        /// restored in finally — so it can never pollute the real run it is
+        /// part of, and cannot print fake [FAIL] lines into the report. The
+        /// out flag proves the restoration actually happened.</summary>
+        internal static SelfTestResult RunCheckContractProbe(out bool restoredLiveState)
+        {
+            Action<string> savedLog = _log;
+            int savedPassed = _passed, savedFailed = _failed;
+            List<string> savedFailures = _failures;
+            string savedSection = _section;
+            string savedBlockSection = _failureBlockSection;
+            List<string> savedFailureLines = _failureLines;
+            _log = delegate (string s) { };
+            _passed = 0; _failed = 0; _failures = new List<string>();
+            _section = "F-01 contract probe";
+            _failureBlockSection = null; _failureLines = new List<string>();
+            SelfTestResult probe;
+            try
+            {
+                Check(true, "probe: a passing prerequisite counts");
+                // The AcAnalysisTests pattern: the prerequisite fails, the
+                // test method returns, the dependent assertions never run.
+                Check(false, "probe: a failed prerequisite counts", "injected for F-01");
+                probe = new SelfTestResult
+                {
+                    Passed = _passed,
+                    Failed = _failed,
+                    Failures = new List<string>(_failures)
+                };
+            }
+            finally
+            {
+                _log = savedLog;
+                _passed = savedPassed; _failed = savedFailed;
+                _failures = savedFailures;
+                _section = savedSection;
+                _failureBlockSection = savedBlockSection;
+                _failureLines = savedFailureLines;
+            }
+            restoredLiveState = _passed == savedPassed && _failed == savedFailed
+                && ReferenceEquals(_failures, savedFailures)
+                && ReferenceEquals(_failureLines, savedFailureLines)
+                && _failureBlockSection == savedBlockSection
+                && _section == savedSection
+                && ReferenceEquals(_log, savedLog);
+            return probe;
         }
 
         public static void Section(string title)
