@@ -232,6 +232,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
 
             var branches = new List<LabElement>();
+            var branchPosition = new Dictionary<LabElement, int>();
             for (int i = 0; i < elements.Count; i++)
             {
                 LabElement e = elements[i];
@@ -250,7 +251,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // stamp a dummy row.
                 if (e.Kind == ElementKind.VoltageSource
                     || (e.Kind == ElementKind.Inductor && (transient||exactInductorBranches)))
+                {
+                    // Position lookup is O(1) and returns the first occurrence,
+                    // exactly as List.IndexOf did, so the row layout is unchanged.
+                    if (!branchPosition.ContainsKey(e)) branchPosition.Add(e, branches.Count);
                     branches.Add(e);
+                }
                 Touch(e.NetA, nodeIndex, nodeNets, graph);
                 Touch(e.NetB, nodeIndex, nodeNets, graph);
             }
@@ -372,7 +378,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         {
                             if(exactInductorBranches)
                             {
-                                int dcBranch=nodeNets.Count+branches.IndexOf(e);
+                                int dcBranch=nodeNets.Count+BranchPosition(branchPosition,e);
                                 StampBranch(sys,nodeIndex,e.NetA,e.NetB,dcBranch,0);
                                 sys.ContainsIdealShort=true; break;
                             }
@@ -381,7 +387,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             sys.ContainsIdealShort = true;
                             break;
                         }
-                        int br = nodeNets.Count + branches.IndexOf(e);
+                        int br = nodeNets.Count + BranchPosition(branchPosition, e);
                         double l = e.Primary.Typ;
                         // BE: req = L/h, Veq = req·i(t)
                         // TR: req = 2L/h, Veq = req·i(t) + v(t)
@@ -401,7 +407,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
                     case ElementKind.VoltageSource:
                     {
-                        int br = nodeNets.Count + branches.IndexOf(e);
+                        int br = nodeNets.Count + BranchPosition(branchPosition, e);
                         double value = e.Source.Typ;
                         double rs = e.SeriesResistance == null ? 0.0 : e.SeriesResistance.Typ;
 
@@ -528,5 +534,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             return result;
         }
-    }
+
+        private static int BranchPosition(Dictionary<LabElement, int> positions, LabElement element)
+        {
+            int position;
+            return positions.TryGetValue(element, out position) ? position : -1;
+        }
+}
 }
