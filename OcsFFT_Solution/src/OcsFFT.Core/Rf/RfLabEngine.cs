@@ -28,6 +28,7 @@ using System.Globalization;
 using System.Numerics;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Rf
 {
@@ -1976,37 +1977,22 @@ namespace Enf.OcsFFT.Core.Rf
 
         private static double[] SolveLinearSystem(double[,] a, double[] b, int n)
         {
-            var m = (double[,])a.Clone();
-            var rhs = (double[])b.Clone();
-            for (int col = 0; col < n; col++)
-            {
-                int piv = col;
-                double maxV = Math.Abs(m[col, col]);
-                for (int r = col + 1; r < n; r++)
-                {
-                    if (Math.Abs(m[r, col]) > maxV) { maxV = Math.Abs(m[r, col]); piv = r; }
-                }
-                if (piv != col)
-                {
-                    for (int c = col; c < n; c++) { double tmp = m[col, c]; m[col, c] = m[piv, c]; m[piv, c] = tmp; }
-                    double rt = rhs[col]; rhs[col] = rhs[piv]; rhs[piv] = rt;
-                }
-                double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
-                for (int r = col + 1; r < n; r++)
-                {
-                    double f = m[r, col] / diag;
-                    for (int c = col; c < n; c++) m[r, c] -= f * m[col, c];
-                    rhs[r] -= f * rhs[col];
-                }
-            }
-            var x = new double[n];
-            for (int r = n - 1; r >= 0; r--)
-            {
-                double sum = rhs[r];
-                for (int c = r + 1; c < n; c++) sum -= m[r, c] * x[c];
-                x[r] = sum / (Math.Abs(m[r, r]) < 1e-12 ? 1e-12 : m[r, r]);
-            }
-            return x;
+            // BUG-02 (R297): the private clamped Gaussian is retired in
+            // favour of the laboratory's own DenseLu — its singularity
+            // threshold scales to the matrix's own units and the failure
+            // names the row, so a system with no unique answer refuses
+            // loudly instead of returning a plausible wrong one.
+            if(n<=0) return Array.Empty<double>();
+            var block=new double[n,n];
+            for(int r=0;r<n;r++)
+                for(int c=0;c<n;c++)
+                    block[r,c]=a[r,c];
+            var rhs=new double[n];
+            for(int r=0;r<n;r++) rhs[r]=b[r];
+            var lu=new DenseLu(n);
+            lu.SetMatrix(block);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
 
         private static void ComputeComplexPsd(Complex[] x, double fs,

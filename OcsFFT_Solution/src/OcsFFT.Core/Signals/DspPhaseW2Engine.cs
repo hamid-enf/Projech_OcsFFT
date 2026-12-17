@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -875,35 +876,19 @@ namespace Enf.OcsFFT.Core.Signals
         private static double[] SolveLinearSystem(double[,] a, double[] b)
         {
             int n = b.Length;
-            var mat = (double[,])a.Clone();
-            var rhs = (double[])b.Clone();
-            for (int col = 0; col < n; col++)
-            {
-                int piv = col;
-                double best = Math.Abs(mat[col, col]);
-                for (int r = col + 1; r < n; r++)
-                    if (Math.Abs(mat[r, col]) > best) { best = Math.Abs(mat[r, col]); piv = r; }
-                if (piv != col)
-                {
-                    for (int k = col; k < n; k++) { double tmp = mat[col, k]; mat[col, k] = mat[piv, k]; mat[piv, k] = tmp; }
-                    double rt = rhs[col]; rhs[col] = rhs[piv]; rhs[piv] = rt;
-                }
-                double diag = Math.Abs(mat[col, col]) < 1e-12 ? 1e-12 : mat[col, col];
-                for (int r = col + 1; r < n; r++)
-                {
-                    double f = mat[r, col] / diag;
-                    for (int k = col; k < n; k++) mat[r, k] -= f * mat[col, k];
-                    rhs[r] -= f * rhs[col];
-                }
-            }
-            var x = new double[n];
-            for (int r = n - 1; r >= 0; r--)
-            {
-                double sum = rhs[r];
-                for (int k = r + 1; k < n; k++) sum -= mat[r, k] * x[k];
-                x[r] = sum / (Math.Abs(mat[r, r]) < 1e-12 ? 1e-12 : mat[r, r]);
-            }
-            return x;
+            // BUG-02 (R297): DenseLu replaces the private clamped Gaussian —
+            // scaled singularity threshold, named failing row, loud refusal.
+            if(n<=0) return Array.Empty<double>();
+            var block = new double[n, n];
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++)
+                    block[r, c] = a[r, c];
+            var rhs = new double[n];
+            for (int r = 0; r < n; r++) rhs[r] = b[r];
+            var lu = new DenseLu(n);
+            lu.SetMatrix(block);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
     }
 }

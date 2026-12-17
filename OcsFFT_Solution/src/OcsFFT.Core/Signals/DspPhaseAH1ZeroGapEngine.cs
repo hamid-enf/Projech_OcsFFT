@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -233,34 +234,22 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static double[] GaussianSolve(double[,] a, double[] b, int n)
         {
-            var m = (double[,])a.Clone();
-            var rhs = (double[])b.Clone();
-            for (int k = 0; k < n; k++)
-            {
-                int piv = k;
-                for (int r = k + 1; r < n; r++)
-                    if (Math.Abs(m[r, k]) > Math.Abs(m[piv, k])) piv = r;
-                if (piv != k)
-                {
-                    for (int c = k; c < n; c++) { double tmp = m[k, c]; m[k, c] = m[piv, c]; m[piv, c] = tmp; }
-                    double tr = rhs[k]; rhs[k] = rhs[piv]; rhs[piv] = tr;
-                }
-                double diag = Math.Abs(m[k, k]) < 1e-12 ? 1e-12 : m[k, k];
-                for (int r = k + 1; r < n; r++)
-                {
-                    double f = m[r, k] / diag;
-                    for (int c = k; c < n; c++) m[r, c] -= f * m[k, c];
-                    rhs[r] -= f * rhs[k];
-                }
-            }
-            var x = new double[n];
-            for (int r = n - 1; r >= 0; r--)
-            {
-                double sum = rhs[r];
-                for (int c = r + 1; c < n; c++) sum -= m[r, c] * x[c];
-                x[r] = sum / (Math.Abs(m[r, r]) < 1e-12 ? 1e-12 : m[r, r]);
-            }
-            return x;
+            // BUG-02 (R297): the private clamped Gaussian is retired in
+            // favour of the laboratory's own DenseLu — its singularity
+            // threshold scales to the matrix's own units and the failure
+            // names the row, so a system with no unique answer refuses
+            // loudly instead of returning a plausible wrong one.
+            if(n<=0) return Array.Empty<double>();
+            var block=new double[n,n];
+            for(int r=0;r<n;r++)
+                for(int c=0;c<n;c++)
+                    block[r,c]=a[r,c];
+            var rhs=new double[n];
+            for(int r=0;r<n;r++) rhs[r]=b[r];
+            var lu=new DenseLu(n);
+            lu.SetMatrix(block);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
 
         public static PartialFractionRocAh1Result ComputePartialFractionAndRocAh1(double[] numB, double[] denA, bool isCausal)

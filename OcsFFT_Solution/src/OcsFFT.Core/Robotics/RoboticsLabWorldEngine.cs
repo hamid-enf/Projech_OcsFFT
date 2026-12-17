@@ -16,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Robotics
 {
@@ -1070,34 +1071,18 @@ namespace Enf.OcsFFT.Core.Robotics
 
         private static double[] Solve3x3(double[,] a, double[] b)
         {
-            var m = new double[3, 4];
+            // BUG-02 (R297): DenseLu replaces the private clamped Gaussian —
+            // scaled singularity threshold, named failing row, loud refusal.
+            var block = new double[3, 3];
             for (int r = 0; r < 3; r++)
-            {
-                for (int c = 0; c < 3; c++) m[r, c] = a[r, c];
-                m[r, 3] = b[r];
-            }
-            for (int col = 0; col < 3; col++)
-            {
-                int piv = col;
-                for (int r = col + 1; r < 3; r++)
-                    if (Math.Abs(m[r, col]) > Math.Abs(m[piv, col])) piv = r;
-                if (piv != col)
-                    for (int c = col; c <= 3; c++) { double t = m[col, c]; m[col, c] = m[piv, c]; m[piv, c] = t; }
-                double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
-                for (int r = col + 1; r < 3; r++)
-                {
-                    double f = m[r, col] / diag;
-                    for (int c = col; c <= 3; c++) m[r, c] -= f * m[col, c];
-                }
-            }
-            var x = new double[3];
-            for (int r = 2; r >= 0; r--)
-            {
-                double s = m[r, 3];
-                for (int c = r + 1; c < 3; c++) s -= m[r, c] * x[c];
-                x[r] = s / (Math.Abs(m[r, r]) < 1e-12 ? 1e-12 : m[r, r]);
-            }
-            return x;
+                for (int c = 0; c < 3; c++)
+                    block[r, c] = a[r, c];
+            var rhs = new double[3];
+            for (int r = 0; r < 3; r++) rhs[r] = b[r];
+            var lu = new DenseLu(3);
+            lu.SetMatrix(block);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
 
         private static double PointToSegDist(double px, double py, double x1, double y1, double x2, double y2)

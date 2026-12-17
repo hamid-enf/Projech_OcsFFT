@@ -33,7 +33,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if(!_projectPhysicalSession.Matches(snapshot)) throw new ArgumentException("Physical trajectory differs from the current main document. Reset before starting a new physical history.");
                     if(_projectPhysicalSession.State==PhysicalAssemblySessionState.Completed) throw new ArgumentException("Physical record is complete. Reset explicitly before replaying; no hidden periodic reset is performed.");
-                    _runtimeCancellation?.Dispose();
+                    // BUG-07: never Dispose a CTS a worker may still hold —
+                    // the token would throw ObjectDisposedException inside
+                    // AdvanceUntil and be swallowed as FAULT MAIN PHYSICAL.
+                    // An unreferenced CTS is reclaimed by the GC safely.
                     _runtimeCancellation=new CancellationTokenSource();
                     _projectPhysicalSession.Play();
                     _runtimePaused=false;
@@ -44,9 +47,11 @@ namespace Enf.OcsFFT.App.Views
                     RuntimeClockText.Text="RUNNING · retained physical history resumed at "+_projectPhysicalSession.Time.ToString("G9",CultureInfo.InvariantCulture)+" s";
                     return;
                 }
-                _runtimeCancellation?.Cancel();
-                _runtimeCancellation?.Dispose();
-                _runtimeCancellation=new CancellationTokenSource();
+            _runtimeCancellation?.Cancel();
+            // BUG-07: no Dispose here either — a still-running worker keeps
+            // the old token; disposing it under the worker's feet turns a
+            // normal cancel into a swallowed ObjectDisposedException.
+            _runtimeCancellation=new CancellationTokenSource();
                 var token=_runtimeCancellation.Token;
                 int epoch=_runtimeEpoch;
                 _runtimeBusy=true;

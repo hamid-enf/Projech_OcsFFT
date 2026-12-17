@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -579,28 +580,22 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static double[] SolveRealLinear(double[,] a, double[] b, int n)
         {
-            var m = new double[n, n + 1];
-            for (int r = 0; r < n; r++) { for (int c = 0; c < n; c++) m[r, c] = a[r, c]; m[r, n] = b[r]; }
-            for (int col = 0; col < n; col++)
-            {
-                int piv = col;
-                for (int r = col + 1; r < n; r++) if (Math.Abs(m[r, col]) > Math.Abs(m[piv, col])) piv = r;
-                for (int c = col; c <= n; c++) { double t = m[col, c]; m[col, c] = m[piv, c]; m[piv, c] = t; }
-                double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
-                for (int r = col + 1; r < n; r++)
-                {
-                    double f = m[r, col] / diag;
-                    for (int c = col; c <= n; c++) m[r, c] -= f * m[col, c];
-                }
-            }
-            var x = new double[n];
-            for (int r = n - 1; r >= 0; r--)
-            {
-                double s = m[r, n];
-                for (int c = r + 1; c < n; c++) s -= m[r, c] * x[c];
-                x[r] = s / (Math.Abs(m[r, r]) < 1e-12 ? 1e-12 : m[r, r]);
-            }
-            return x;
+            // BUG-02 (R297): the private clamped Gaussian is retired in
+            // favour of the laboratory's own DenseLu — its singularity
+            // threshold scales to the matrix's own units and the failure
+            // names the row, so a system with no unique answer refuses
+            // loudly instead of returning a plausible wrong one.
+            if(n<=0) return Array.Empty<double>();
+            var block=new double[n,n];
+            for(int r=0;r<n;r++)
+                for(int c=0;c<n;c++)
+                    block[r,c]=a[r,c];
+            var rhs=new double[n];
+            for(int r=0;r<n;r++) rhs[r]=b[r];
+            var lu=new DenseLu(n);
+            lu.SetMatrix(block);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
 
         private static void NormalizeRowsZeroMeanUnitVar(double[,] mat, int rows, int cols)

@@ -250,3 +250,35 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _h
 - parse tree-sitter: ۴/۴ فایل OK؛ diff دقیقاً ۴ تغییر مورد انتظار (+۵/−۷).
 - `tools/static_checks.py` در حال اجرا (نتیجه در ادامه ثبت می‌شود؛ baseline = 41/384).
 - **در انتظار**: push (قطعی TLS به github.com در sandbox — retry می‌شود) و **اجرای selftest توسط کاربر** — انتظار: ۱۴ → حداکثر ۰ (۱۲ فیکس ارتفاع +۲ فیکس باند).
+
+---
+
+## ادامهٔ ۶ — تریاژ کامل باگ‌های report.txt و فیکس دو مورد باز (۲۰۶-۱۲-۱۷)
+
+### وضعیت واقعی جدول BUG-01..11 (با کد، نه با گزارش — گزارش در این موارد قدیمی بود)
+
+| باگ | وضعیت واقعی | شاهد |
+|---|---|---|
+| BUG-01 Rewire نیمه‌کاره (P1) | ✅ قبلاً فیکس | validate مقصد قبل از Disconnect + rollback با `_graph.Connect(pin,from)` |
+| BUG-02 پیووت کلمپ‌شده (P2) | ✅ **فعلاً فیکس شد (این دور)** |۹ موتور → `DenseLu`؛ canvas از قبل فیکس بود |
+| BUG-03 SendHistory Limit=0 (P3) | ✅ قبلاً فیکس | `if(Limit==0){ResetCursor();return;}` |
+| BUG-04 بازنویسی Title در Save (P4) | ✅ قبلاً فیکس | `Title = _documentTitle` |
+| BUG-05 Place غیراتمی (P2) | ✅ قبلاً فیکس | `Enum.IsDefined(PinElectricalType)` قبل از `AddComponent` |
+| BUG-06 Ground در MergeNets (P2) | ✅ قبلاً فیکس | انتقال پرچم داخل خود `MergeNets` |
+| **BUG-07 Dispose زیر CTS در حال استفاده (P3)** | ✅ **فعلاً فیکس شد (این دور)** | حذف هر دو `_runtimeCancellation?.Dispose()` در Resume/fresh-start |
+| BUG-08 پارک ابدی teardown اسکوپ (P3) | ❌ باز — نیازمند تصمیم طراحی (سناریوی شکست planar detach) | `Task.Wait()` روی TCS در `OscilloscopeWindow:14169` هنوز هست |
+| BUG-09 سرریز cast پین (P3) | ✅ قبلاً فیکس | اعتبارسنجی `IsFinite`/بازه/تمامیت قبل از `(int)number` |
+| BUG-10 پیش‌فرض‌های readout (P4) | ❌ باز — فقط نمایشی | گره مفقود→0 و R<0→0.1Ω در canvas |
+| BUG-11 سشن per-window (P4) | ❌ «ریسک طراحی» نه باگ فعلی | طراحی معامله‌ای modal تا زمان modeless |
+
+### فیکس BUG-02 — مهاجرت ۹ موتور به `DenseLu` (R297)
+مالک مستندات پروژه دقیقاً همین را می‌خواست: `DenseLu.cs` می‌گفت «نه نسخهٔ خصوصی Gaussian هنوز زنده‌اند؛ هر کدام پیووت را به `1e-12` کلمپ می‌کند و جواب موجه-اما-غلط می‌دهد».
+- `RfLabEngine.SolveLinearSystem` · `RoboticsAdvancedLabEngine.SolveNxN` · `RoboticsGapClosureEngine.SolveLinearN` · `RoboticsLabWorldEngine.Solve3x3` · `DspGapClosureEngine.SolveRealLinear` · `DspPhaseAH1ZeroGapEngine.GaussianSolve` · `DspPhaseT2StandardEngine.SolveLinearSystem` (ورودی ۱-پایه → فشرده‌سازی ۰-پایه) · `DspPhaseW2Engine.SolveLinearSystem` · `ModernControlAndCircuitsEngine.SolveSmallLeastSquares` (نرمال‌شده با ridge `1e-9` حفظ شد)
+- رفتار: سیستم تکین حالا `SingularMatrixException` با نام ردیف/گره می‌دهد (آستانهٔ scale-aware)؛ سیستم‌های خوب‌شرط همان جواب قبلی را می‌دهند (همان الگوریتم LU با pivot جزئی). بلوک ورودی با کپی دقیق `[0..n)` حفظ می‌شود؛ `n<=0` → آرایهٔ خالی مثل قبل.
+- `using Enf.OcsFFT.Core.Lab.Solver;` به هر ۹ فایل اضافه شد. جمع: **۱۰ فایل، +۱۵۳/−۲۳۴ خط**؛ tree-sitter: **۱۰/۱۰ OK**.
+
+### فیکس BUG-07
+حذف هر دو `_runtimeCancellation?.Dispose()` در `CircuitLabWindow.ProjectPhysicalRuntime.cs` (شاخهٔ Resume و شاخهٔ شروع تازه) + توضیح کامنت. CTS بدون WaitHandle توسط GC امن بازیابی می‌شود؛ dispose زیر پای worker باعث `ObjectDisposedException` بلعیده‌شده به‌عنوان «FAULT MAIN PHYSICAL» می‌شد.
+
+### راستی‌آزمایی selftest کاربر
+اجراهای اخیر کاربر: **۳۸۴,۳۸۸ پاس / ۰ خطا** (ولی با فیلتر بخش، فقط۸۵ کیس Circuit Lab). برای تأیید نهایی فیکس۱۴تایی قبلی + این دور، **یک bar master run بدون فیلتر** لازم است (فلترِ بخش۷۳۴ کیس را رد می‌کند).

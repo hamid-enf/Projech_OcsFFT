@@ -15,6 +15,7 @@
 using System;
 using System.Globalization;
 using System.Text;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -367,26 +368,24 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static double[] SolveLinearSystem(double[,] aIn, double[] bIn, int n)
         {
-            var a = (double[,])aIn.Clone();
-            var b = (double[])bIn.Clone();
+            // BUG-02 (R297): 1-based input block is compacted for DenseLu,
+            // which scales its singularity threshold to the matrix's own
+            // units and names the failing row instead of clamping it into
+            // a plausible wrong answer. x[0] stays unused, as before.
+            if(n<=0) return Array.Empty<double>();
+            var block = new double[n, n];
+            var rhs = new double[n];
+            for (int r = 1; r <= n; r++)
+            {
+                for (int c = 1; c <= n; c++) block[r - 1, c - 1] = aIn[r, c];
+                rhs[r - 1] = bIn[r];
+            }
+            var lu = new DenseLu(n);
+            lu.SetMatrix(block);
+            lu.Factor();
+            var sol = lu.Solve(rhs);
             var x = new double[n + 1];
-            for (int k = 1; k <= n; k++)
-            {
-                double piv = Math.Abs(a[k, k]) < 1e-12 ? 1e-12 : a[k, k];
-                for (int i = k + 1; i <= n; i++)
-                {
-                    double f = a[i, k] / piv;
-                    for (int j = k; j <= n; j++) a[i, j] -= f * a[k, j];
-                    b[i] -= f * b[k];
-                }
-            }
-            for (int i = n; i >= 1; i--)
-            {
-                double sum = b[i];
-                for (int j = i + 1; j <= n; j++) sum -= a[i, j] * x[j];
-                double d = Math.Abs(a[i, i]) < 1e-12 ? 1e-12 : a[i, i];
-                x[i] = sum / d;
-            }
+            for (int i = 1; i <= n; i++) x[i] = sol[i - 1];
             return x;
         }
     }

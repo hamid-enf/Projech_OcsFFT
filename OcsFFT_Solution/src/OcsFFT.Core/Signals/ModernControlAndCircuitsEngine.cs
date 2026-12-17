@@ -20,6 +20,7 @@ using System.Globalization;
 using System.Numerics;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -1292,42 +1293,31 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static double[] SolveSmallLeastSquares(double[,] dict, double[] y, List<int> cols)
         {
+            // BUG-02 (R297): the normal-equations solve now runs through the
+            // laboratory's DenseLu — the 1e-9 ridge still regularises the
+            // gram matrix, but a genuinely singular fit refuses loudly
+            // instead of clamping the pivot into a fabricated coefficient.
             int m = y.Length;
             int k = cols.Count;
-            var g = new double[k, k + 1];
+            if (k == 0) return Array.Empty<double>();
+            var gram = new double[k, k];
+            var rhs = new double[k];
             for (int r = 0; r < k; r++)
             {
                 for (int c = 0; c < k; c++)
                 {
                     double acc = 0.0;
                     for (int i = 0; i < m; i++) acc += dict[i, cols[r]] * dict[i, cols[c]];
-                    g[r, c] = acc + (r == c ? 1e-9 : 0.0);
+                    gram[r, c] = acc + (r == c ? 1e-9 : 0.0);
                 }
-                double rhs = 0.0;
-                for (int i = 0; i < m; i++) rhs += dict[i, cols[r]] * y[i];
-                g[r, k] = rhs;
+                double b = 0.0;
+                for (int i = 0; i < m; i++) b += dict[i, cols[r]] * y[i];
+                rhs[r] = b;
             }
-            for (int col = 0; col < k; col++)
-            {
-                int piv = col;
-                for (int r = col + 1; r < k; r++)
-                    if (Math.Abs(g[r, col]) > Math.Abs(g[piv, col])) piv = r;
-                for (int c = col; c <= k; c++) { double t = g[col, c]; g[col, c] = g[piv, c]; g[piv, c] = t; }
-                double diag = Math.Abs(g[col, col]) < 1e-12 ? 1e-12 : g[col, col];
-                for (int r = col + 1; r < k; r++)
-                {
-                    double f = g[r, col] / diag;
-                    for (int c = col; c <= k; c++) g[r, c] -= f * g[col, c];
-                }
-            }
-            var x = new double[k];
-            for (int r = k - 1; r >= 0; r--)
-            {
-                double s = g[r, k];
-                for (int c = r + 1; c < k; c++) s -= g[r, c] * x[c];
-                x[r] = s / (Math.Abs(g[r, r]) < 1e-12 ? 1e-12 : g[r, r]);
-            }
-            return x;
+            var lu = new DenseLu(k);
+            lu.SetMatrix(gram);
+            lu.Factor();
+            return lu.Solve(rhs);
         }
 
         private static Complex[] BuildSteering(int m, double kd, double deg)
