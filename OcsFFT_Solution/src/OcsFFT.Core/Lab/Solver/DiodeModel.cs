@@ -278,22 +278,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                  * Math.Exp(-bandgapEv / (n * kTq) + bandgapEv / (n * kTqRef));
         }
 
-        /// <summary>Refuses to answer below absolute zero, and reports the
-        /// junction voltage against its validity window if one is set.</summary>
+        /// <summary>
+        /// Applies only an explicitly declared terminal-voltage window. A bare
+        /// Shockley model has no avalanche-breakdown voltage parameter: using
+        /// an arbitrary multiple of thermal voltage as a reverse limit both
+        /// invents a device rating and rejects ordinary reverse leakage during
+        /// rectifier cycles. Avalanche behavior is represented only by an
+        /// explicit JunctionExtension; a bare model remains Shockley-only and
+        /// makes no claim that real-device breakdown is covered.
+        /// </summary>
         public void CheckValidity(double forwardVoltage)
         {
-            if(Extension!=null)
-            {
-                Extension.CheckVoltage(forwardVoltage);
-                Extension.Illumination?.CheckConductionPower(forwardVoltage,Current(forwardVoltage,out _));
-                return;
-            }
-            if (forwardVoltage <= -5.0 * Nvt)
-                throw new InvalidOperationException(
-                    "the Shockley model is not valid in reverse breakdown (v = "
-                    + forwardVoltage.ToString("G6", CultureInfo.InvariantCulture)
-                    + " V); a reverse-breakdown model is a separate element, and"
-                    + " this diode does not claim one");
+            if(Extension==null) return;
+            Extension.CheckVoltage(forwardVoltage);
+            Extension.Illumination?.CheckConductionPower(forwardVoltage,Current(forwardVoltage,out _));
         }
 
         public override string ToString()
