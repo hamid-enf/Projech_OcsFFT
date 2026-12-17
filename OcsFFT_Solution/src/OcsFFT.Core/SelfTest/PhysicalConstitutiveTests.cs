@@ -73,7 +73,10 @@ namespace Enf.OcsFFT.Core
         }
         private static void JunctionConstruction()
         {
-            var value=new PartValue(P("Is","A",1e-12),P("n","",1.5),P("Rs","ohm",5));
+            var voltageWindow=new JunctionExtension(P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",0),
+                P("BVtemp","V/K",0),P("Iphoto","A",0),P("Vmin","V",-.1),P("Vmax","V",.6),
+                "Explicit retained reverse/forward voltage window for strict physical input");
+            var value=new PartValue(P("Is","A",1e-12),P("n","",1.5),P("Rs","ohm",5),junction:voltageWindow);
             var law=InfrastructureJunctionLaw.From(value,25);
             double current=law.Current(.4,out double conductance,true);
             SelfTestHost.Check(current>0&&conductance>0,"dimensionless original emission survives independent junction freezing");
