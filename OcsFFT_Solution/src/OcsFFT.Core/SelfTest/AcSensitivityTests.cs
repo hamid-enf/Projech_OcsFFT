@@ -90,7 +90,11 @@ namespace Enf.OcsFFT.Core
             var source=new ParameterSpec("V","V",-2,.2,.3,new Provenance(SourceKind.UserDefined,"Bias validity sensitivity fixture"));
             var elements=new[]{new LabElement(new ComponentInstanceId("v"),ElementKind.VoltageSource,n,g,null,source),
                 new LabElement(new ComponentInstanceId("r"),ElementKind.Resistor,n,g,P("R","ohm",1000))};
-            var diodes=new[]{new DiodeElement(new ComponentInstanceId("d"),n,g,new DiodeModel(P("Is","A",1e-12),P("n","",1),null,300))};
+            var window=new JunctionExtension(P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",0),P("BVtemp","V/K",0),
+                P("Iphoto","A",0),P("Vmin","V",-.1),P("Vmax","V",1),
+                "Explicit local sensitivity diode voltage-validity fixture");
+            var diodes=new[]{new DiodeElement(new ComponentInstanceId("d"),n,g,
+                new DiodeModel(P("Is","A",1e-12),P("n","",1),null,300,extension:window))};
             var catalog=new AcUncertaintyCatalog(elements,new ValueMap(),diodes);
             var report=AcLocalSensitivity.Run(graph,catalog,1000,25,n,g,.25);
             var row=report.Rows[0];
