@@ -1062,7 +1062,12 @@ namespace Enf.OcsFFT.App.Views
             _scene.PhysicalPublication=null;
             ShowValue(default(ComponentInstanceId));
             RestoreLegacyProbeMode(project.ProbeLoading??"Realistic");
-            SeedMissingValues();
+            // Transactional publication, undo and redo must reproduce the
+            // exact proposed document. Seeding defaults here would silently
+            // add ValueMap entries after the publication plan was frozen,
+            // making authoritative readback differ and forcing a rollback.
+            // Ordinary project opening may still hydrate legacy missing values.
+            if(!preserveGraphExactly) SeedMissingValues();
             RebuildElements();
 
             // Measurement follows the LOADED circuit, not the fixture's names.
