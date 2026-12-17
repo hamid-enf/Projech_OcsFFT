@@ -93,10 +93,15 @@ namespace Enf.OcsFFT.App.Lab
             double ry=footprint.BodyWidthM*.502;
             double rz=footprint.BodyHeightM*.502;
             double bandWidth=Math.Clamp(Math.Min(footprint.BodyWidthM,footprint.BodyHeightM)*.19,.00018,.00038);
-            double span=length*.55;
+            double[] positions=colors.Length==4
+                ?new[]{-.30,-.10,.10,.35}
+                :colors.Length==5
+                    ?new[]{-.34,-.17,0,.22,.40}
+                    :colors.Length==1?new[]{0.0}:null;
+            if(positions==null) return 0;
             for(int i=0;i<colors.Length;i++)
             {
-                double x=colors.Length==1?0:-span*.5+span*i/(colors.Length-1);
+                double x=positions[i]*length;
                 var mesh=Ring(x,bandWidth,ry,rz,32);
                 var material=PotentiometerVisual.Material(colors[i]);
                 var model=new GeometryModel3D(mesh,material) {BackMaterial=material};
