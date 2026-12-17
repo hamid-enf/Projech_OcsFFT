@@ -165,22 +165,22 @@ namespace Enf.OcsFFT.Core
                         new NetId(strip.Id),position,strip.Kind);
                     foreach(double heading in new[]{0.0,Math.PI/2,Math.PI,-Math.PI/2})
                     {
-                        var pose=NativeSeatGeometry.AtTerminal(Board(source),footprint,
-                            component.Pins.Count,0,hole,heading);
-                        var insertion=NativeProjectInsertion.Prepare(source,Owner,pose);
-                        if(!insertion.Ready
-                            ||!NativePoseGeometry.Same(pose,insertion.Plan.Placement))
-                            continue;
-                        var seated=insertion.Candidate();
                         try
                         {
+                            var pose=NativeSeatGeometry.AtTerminal(Board(source),footprint,
+                                component.Pins.Count,0,hole,heading);
+                            var insertion=NativeProjectInsertion.Prepare(source,Owner,pose);
+                            if(!insertion.Ready
+                                ||!NativePoseGeometry.Same(pose,insertion.Plan.Placement))
+                                continue;
+                            var seated=insertion.Candidate();
                             var flip=BreadboardPackageRotation.Prepare(seated,Owner,180);
                             var candidate=flip.After();
                             if(candidate.BreadboardSeats.ContainsOwner(Owner)
                                 &&candidate.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==Owner)==component.Pins.Count)
                                 return seated;
                         }
-                        catch(ArgumentException) { }
+                        catch(Exception error) when(error is ArgumentException||error is InvalidOperationException) { }
                     }
                 }
             }
