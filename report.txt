@@ -759,3 +759,42 @@ SelfTestHost.CheckEqual(0, h.Count, "limit 0 means no history, not unlimited");
 - برای محاسبات: خطای مستقل در حدود tolerance منتشرشده (حداقل 1e-9 برای double بسته‌فرم مناسب، tolerance متناسب با float32 برای FFTA) و صفر خروجی NaN/Infinity در دامنه‌ی معتبر.
 
 **نتیجه:** شواهد مثبت واقعی برای آزمون‌های میزبان firmware و بخشی از تحلیل AC وجود دارد؛ ولی در این اجرا محصول .NET/UI/persistence اصلاً قابل آزمون نبود. یافته‌ی قطعی اصلی این دور، خطر تقلیل coverage در شاخه‌های `return` آزمون‌های AC است (و نیاز به تثبیت رفتارش در runner). سایر سناریوهای بحرانی به‌عنوان برنامه‌ی آزمون و ریسک ثبت شده‌اند، نه باگ اثبات‌شده.
+
+== continuation-13: H-10 save/load off the UI thread (1415bee); H-11 verified pre-fixed; H-09 stays deferred (2026-12-17) ==
+
+H-10 (row37's second half) implemented in CircuitLabWindow.xaml.cs (+60/-25):
+- OnSave -> async void: wrapper build, dialog and Validate() stay on the
+  dispatcher; then a deep LabProject.Clone() snapshot is taken BEFORE the
+  await (project.Graph is a live reference, so serialising the live object
+  on a worker would race the next edit) and SaveProjectAtomically+ToJson
+  run in one Task.Run. StatusLine reports the SNAPSHOT's counts, i.e. what
+  was actually written. IOException/UnauthorizedAccessException catches are
+  byte-identical; validate refusal returns inside the try so finally clears
+  the flag.
+- OnOpen -> async void: ReadAllText and LabProject.FromJson each in
+  Task.Run, original IOException catch kept around the read only; parse
+  !Ok keeps the REPORT-not-throw path; AdoptProject stays on the
+  dispatcher (rebuilds the scene).
+- Single-flight both ways: flag checked BEFORE the dialog opens, set only
+  after the dialog confirms (Cancel never sticks), every exit runs finally;
+  a second click while in flight gets a status-line refusal.
+- Validated: tree-sitter0 errors, git diff --check clean, BOM efbbbf
+  restored after edits. Deferred in the same row: HistoryFiles/history
+  export-import (rare, user-invoked, RequireHistoryFileIdle-guarded).
+
+H-11 (row38): the palette search debounce ALREADY exists — landed in
+8e48d69 (DispatcherTimer250ms; RefreshPalette runs on tick, type-ahead
+does not). Row38's claim predates that fix; no code change made.
+
+H-09 (row36): remains deferred, decision recorded. The spatial-grid cache
+and budget-replay already exist (CableClearanceAudit), UI callers already
+run in Task.Run, and the row itself says the frequency is INCOMPLETE and
+needs data. What remains is O(n^2) CheckPair per route pair and the batch
+redo replay — both inside a SAFETY clearance audit, where an incremental
+optimisation without measurement risks false negatives. Verdict: needs a
+benchmark before touching; do not optimise blind.
+
+Queue state: H-07 (2c4bfc4), H-08 (1d2fe6a), F-01 (7da79cb), H-10
+(1415bee) shipped; H-11 pre-fixed (8e48d69); VH-02 design-done,
+implementation gated on user-runnable scripted UI tests; H-09
+measurement-gated. static_checks rerun in flight after this batch.
