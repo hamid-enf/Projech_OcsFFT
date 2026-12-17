@@ -151,9 +151,45 @@ namespace Enf.OcsFFT.Core
             Check(LabProject.FromJson(candidate.ToJson()).Ok,"board-aware LED quarter-turn strictly reopens");
         }
 
+        private static LabProject BodyCentreFlipFixture()
+        {
+            var source=Native("led.red.generic");
+            var footprint=Footprint(source);
+            var component=source.Graph.Component(Owner);
+            foreach(var strip in Board(source).Definition.Strips
+                .Where(s=>s.Kind==BreadboardContactKind.TerminalStrip))
+            {
+                for(int position=0;position<5;position++)
+                {
+                    var hole=new BreadboardContactLocation(Board(source).Id,
+                        new NetId(strip.Id),position,strip.Kind);
+                    foreach(double heading in new[]{0.0,Math.PI/2,Math.PI,-Math.PI/2})
+                    {
+                        var pose=NativeSeatGeometry.AtTerminal(Board(source),footprint,
+                            component.Pins.Count,0,hole,heading);
+                        var insertion=NativeProjectInsertion.Prepare(source,Owner,pose);
+                        if(!insertion.Ready
+                            ||!NativePoseGeometry.Same(pose,insertion.Plan.Placement))
+                            continue;
+                        var seated=insertion.Candidate();
+                        try
+                        {
+                            var flip=BreadboardPackageRotation.Prepare(seated,Owner,180);
+                            var candidate=flip.After();
+                            if(candidate.BreadboardSeats.ContainsOwner(Owner)
+                                &&candidate.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==Owner)==component.Pins.Count)
+                                return seated;
+                        }
+                        catch(ArgumentException) { }
+                    }
+                }
+            }
+            throw new ArgumentException("No exact body-centred 180-degree LED polarity-flip fixture was found on the actual breadboard lattice.");
+        }
+
         private static void BoardAwarePolarityFlip()
         {
-            var source=Seated("led.red.generic");
+            var source=BodyCentreFlipFixture();
             var first=Pin(source,0);
             var second=Pin(source,1);
             var firstHole=Contact(source,0);
