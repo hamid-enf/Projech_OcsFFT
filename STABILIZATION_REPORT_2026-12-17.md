@@ -423,3 +423,19 @@ tree-sitter **OK** ×3 · `git diff --check` OK · انتقال byte-identical �
 **راستی‌آزمایی:** tree-sitter OK ×2 · `git diff --check` OK · **BOM بازگردانی شد** (`efbbbf` مطابق HEAD — تلهٔ همیشگیِ `edit_file`) · فایل جدید بدون BOM مطابق بقیهٔ فایل‌های تست (`757369`) · +4 Check در ران (انتظار: 590364 → 590368 با Failed:0).
 
 **نکتهٔ اجرا برای کاربر:** build + master run؛ چهار assertion جدید در section `Platform & system` باید سبز شوند.
+
+
+---
+
+## ادامهٔ ۱۲ — VH-02: کشفیِ طراحی قبل از پیاده‌سازی (فاز۱ِ پیشنهادیِ گزارش، بدون بازطراحی، unsafe است)
+
+**بررسی برای شروع P-VH02 (کم‌ریسکِ ادعاییِ report.txt):**
+
+1. **ساختار صحنه:** `_scene` یک `Model3DGroup` تخت است؛ `AddPlacedComponent` (`LabScene3D.PackageAudit.cs:112`) برای هر قطعه یک **بازهٔ چند-فرزندی** به `_scene` اضافه می‌کند (بدنه + پین‌ها + جزئیات) و **ریشهٔ per-component وجود ندارد**. پیکینگ از `_pickables` (لیست `MeshHit`) می‌خواند، نه از traversal صحنه — تغییر والدین meshها پیکینگ را خراب نمی‌کند.
+2. **`RebuildPlacementPreview` = `Rebuild` کامل** با سرکوب موقت publication overlay (try/finally) — تأیید شد.
+3. **⚠️ یافتهٔ کلیدی (مانع فاز۱):** `AddCircuitWires` (`LabScene3D.Workbench.cs:311`) هر انتهای سیم را با `TryGetPinPosition(graph, placements, pin, ...)` از **placements** حساب می‌کند (خطوط 341-342، 394، 443-465، 608-614) — یعنی در previewِ امروزِ هر MouseMove، **سیم‌ها دنبالِ قطعهٔ درحال‌درگ می‌روند**. اگر preview فقط `Transform` بدنه را جابه‌جا کند (پیشنهادِ کوتاه‌مدتِ گزارش)، **بدنه می‌رود و سیم‌ها/اورلی‌ها/نقاط اتصالelectrical در جای قبلی می‌مانند** = ناهمگامیِ بصریِ بدتر از وضعیت فعلی، در هر مسیرِ درگِ قطعهٔ دارای سیم. همین‌طور `ShowInsertionTargets` بعد از Rebuild و `_ledBodies` و `BeginElectricalGeometry` از همان placements ساخته می‌شوند.
+4. **نتیجه:** فاز۱ِ «کم‌ریسک»ِ گزارش در عمل **medium-risk** است؛ درست‌کردنش یعنی **stratification صحنه**: ریشهٔ per-component (re-parent بازهٔ فرزندان در گروه با transform هویتی — از نظر بصری بی‌اثر و سازگار با پیکینگ ✓) + **گروه جداگانهٔ سیم‌ها** (پاک‌سازی/بازسازی فقط سیم‌ها در هر preview) + گروه‌های overlay (insertion targets / electrical / publication) که هر کدام جدا refresh شوند — و بعد `PreviewComponentDragCore` به‌جای Rebuild کامل: move ریشه + refill گروه سیم‌ها + refresh اورلی‌ها.
+
+**تصمیم (امن‌بودن):** پیاده‌سازی این تغییرِ ساختاریِ WPF **without a runnable control test** («preview سپس commit ≡ rebuild مستقیم» + picking بعد از درگ — هر دو نیازمند اجرای UI) خارج از قانون «فیکس امن» است → **این راند پیاده‌سازی نشد**. نکتهٔ یافته بالا ثبت شد تا راند بعدی با همین دانش شروع کند: ترتیب پیشنهادی = (۱) re-parent ریشهٔ per-component در `AddPlacedComponent` (با rollback سازگار با `sceneStart`)، (۲) استخراج سیم‌ها به `_wireGroup`، (۳) preview = transform + wire-refill، (۴) کنترل‌تستِ scripted همان‌طور که طرح می‌خواهد.
+
+**وضعیت بقیهٔ صف:** H-07 ✓ (`2c4bfc4`)، H-08 ✓ (`1d2fe6a`)، F-01 ✓ (`7da79cb`)؛ بعدی: VH-02 (با طرح فوق) سپس H-09/H-10/H-11 (همگی «قطعی» در report.txt:36-38).
