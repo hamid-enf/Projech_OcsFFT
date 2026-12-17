@@ -90,6 +90,8 @@ namespace Enf.OcsFFT.Core
             Near(a.BodyExit.Z, pose.Z - footprint.BodyHeightM / 2, "radial exterior exits closed body underside");
             Check(a.BodyExit.X > pose.X - footprint.BodyLengthM / 2, "radial bent lead attaches within body width");
             Check(a.Tip.Z < a.BodyExit.Z, "free radial leg terminates below underside");
+            Check(a.Length >= NativeLeadGeometry.MinimumFreeLeg,
+                "free radial lead preserves the declared minimum visible leg length");
         }
         private static void RoundDiscExit()
         {
@@ -133,7 +135,10 @@ namespace Enf.OcsFFT.Core
             Check(a.Contact == NativeLeadContactDisplay.ActualSeat, "aligned saved seat is the only actual-seat visual claim");
             Check(source.BreadboardSeats.TryGet(a.Pin, out var location), "fixture stores actual selected terminal aperture");
             Check(a.Seat.HasValue && a.Seat.Value.Equals(location), "display retains exact board and aperture identity");
-            Near(a.Tip.Z, Board(source).Placement.Z + NativeLeadGeometry.SeatedTipHeight, "actual seated tip follows owning board plane");
+            Near(a.Tip.Z, Board(source).Placement.Z + NativeLeadGeometry.SeatedTipHeight, "actual seated pin tip reaches into the owning aperture well");
+            Check(a.Tip.Z < Board(source).Placement.Z, "actual seated pin does not stop above the breadboard aperture");
+            Check(a.TipRadius > 0 && a.TipRadius < Board(source).Definition.HoleRadiusM,
+                "visible pin tip is dimensioned to fit inside the actual breadboard hole");
         }
         private static void DetachedPreview()
         {
