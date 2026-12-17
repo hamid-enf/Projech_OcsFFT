@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core
             TheAnswerMatchesAnIndependentSolution();
             ZeroResidualDoesNotAcceptASingularOperatingPoint();
             DcAssemblyEnforcesParameterValidity();
-            DcRejectsBaseDiodeReverseBreakdown();
+            DcRejectsExplicitReverseVoltageExtrapolation();
             EmptyOperatingPointIsAValidEmptySolution();
         }
 
@@ -87,7 +87,10 @@ namespace Enf.OcsFFT.Core
             DiodeModel bare = MakeDiode();
             double conductance;
             double reverseCurrent=bare.Current(-0.2,out conductance);
-            bool finiteReverse=double.IsFinite(reverseCurrent)&&double.IsFinite(conductance)
+            bool validityAccepted=true;
+            try { bare.CheckValidity(-0.2); }
+            catch(InvalidOperationException) { validityAccepted=false; }
+            bool finiteReverse=validityAccepted&&double.IsFinite(reverseCurrent)&&double.IsFinite(conductance)
                 &&Math.Abs(reverseCurrent+bare.SaturationCurrent.Typ)<bare.SaturationCurrent.Typ*1e-3;
             SelfTestHost.Check(finiteReverse,
                 "newton: bare Shockley law retains finite reverse leakage without an invented avalanche knee");
@@ -284,7 +287,7 @@ namespace Enf.OcsFFT.Core
                 result.FailureDetail);
         }
 
-        private static void DcRejectsBaseDiodeReverseBreakdown()
+        private static void DcRejectsExplicitReverseVoltageExtrapolation()
         {
             var graph = new CircuitGraph();
             NetId ground = new NetId("gnd");
