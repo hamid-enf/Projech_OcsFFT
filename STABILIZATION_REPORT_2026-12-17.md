@@ -67,7 +67,7 @@
 | H-11 rebuild پالت در هر کلید | باز | **فیکس شد** (debounce 250ms) |
 | M-07 رندر اسکوپ در پنل مخفی | باز | **فیکس شد** (skip تا show) |
 | BUG-02 (NativeCircuitCanvas) | باز | **فیکس شد** (رد صریح سینگولار) |
-| VH-01 سریالایز JSON در هر درگ | باز | باز — نیازمند `LabProject.Clone()` واقعی؛ رفتار فعلی عمداً یک دروازهٔ اعتبارسنجی save/load هم هست |
+| VH-01 سریالایز JSON در هر درگ | باز | **فیکس جزئی (امن)**: در `CommitComponentDrop` یک snapshot به‌جای سهتا (guard + dispatch بدون هیچ تعامل بینابینی؛ re-read بعد از modal shunt-confirmation حفظ شد) — ۸ به ۵ snapshot در چرخهٔ کامل درگ. باقی‌مانده: `Begin*` baselines و `DeleteSelected` (هر دو یا baseline لازمند یا بعد از modal باید تازه خوانده شوند) و کل `SnapshotBenchDocument` در هر drag-start — نیازمند `LabProject.Clone()` واقعی |
 | VH-02 بازسازی کامل 3D در هر ویرایش | باز | باز — ۵۶ محل فراخوانی؛ نیازمند طراحی throttle |
 | VH-04/VH-07/H-02..H-08/H-12/H-13 | باز | باز — بازطراحی تخصیص موتور؛ پیش‌نیاز بنچمارک |
 | CR-01 | باز | باز (بالا) |
@@ -81,8 +81,8 @@
 همهٔ فایل‌ها با tree-sitter پارس شدند (۰ خطا) و BOM/پایان‌خط فایل‌ها با HEAD مطابقت دارد.
 
 ### 4.1 `DiodeModel.cs` — کش مقادیر ترانسندنتال (VH-05)
-مدل دیود از نظر ساختاری **immutable** است (همهٔ پراپرتی‌ها get-only، `ParameterSpec.Typ` هم get-only — پس کش کاملاً امن است). در پایان سازنده محاسبه و کش می‌شود: `_thermalVoltage`، `_nvt`، `_isatAtModelTemperature`، `_criticalVoltage`. `ThermalVoltage/Nvt/CriticalVoltage` و دو مسیر `Current()` و `ForwardJunctionCurrent()` از کش می‌خوانند.
-**اثر**: در هر ارزیابی residual نیوتن و هر یک از تا ۶۰ backtrack، به‌جای ۳+ بار `Pow+Exp+Log` (داخل `SaturationCurrentAt` و `CriticalVoltage`)، صفر فراخوانی ترانسندنتال اضافه — دقیقاً همان عدد، همان ترتیب عملیات.
+مدل دیود از نظر ساختاری **immutable** است (همهٔ پراپرتی‌ها get-only، `ParameterSpec.Typ` هم get-only — پس کش کاملاً امن است). در پایان سازنده محاسبه و کش می‌شود: `_thermalVoltage`، `_nvt`، `_isatAtModelTemperature`، `_criticalVoltage` **به‌علاوهٔ سه مقدار ثابت شاخهٔ بالای vcrit** (`_criticalExp/_criticalCurrent/_criticalConductance` که قبلاً در هر ارزیابی دوباره ساخته می‌شدند). `ThermalVoltage/Nvt/CriticalVoltage` و دو مسیر `Current()` و `ForwardJunctionCurrent()` (که `ExtendedCurrent` هم از آن عبور می‌کند) از کش می‌خوانند.
+**اثر**: در هر ارزیابی residual نیوتن و هر یک از تا ۶۰ backtrack، به‌جای `Pow+Exp+Log` اضافه (در `SaturationCurrentAt` و `CriticalVoltage`) و یک `Exp` در شاخهٔ خطی‌سازیِ بالای vcrit — دقیقاً همان عدد، همان ترتیب عملیات (bit-identical).
 
 ### 4.2 `TransientSession.cs` — قفل تاریخچه (VH-08)
 یک `object _historyGate` فقط روی: صف‌های `_times`/`_retainedStepIndices`/`_records`/`_receiverRecords` در `Record()` (که روی worker اجرا می‌شود) و **کپی آرایه‌ها** در `Snapshot()` (که UI صدا می‌زند) + `BufferedSamples`. در `Snapshot` اول کل صف‌ها زیر قفل کپی می‌شوند، بعد بقیهٔ snapshot (فیلدهایی که فقط whole-replace می‌شوند) بدون قفل خوانده می‌شوند.
@@ -112,6 +112,12 @@
 
 ### 4.7 `CircuitLabWindow.Scope.cs` — skip رندر اسکوپ در پنل مخفی (M-07)
 اول `RenderScopeFrame`: اگر `ScopePanel.Visibility != Visible` → return. بازرسی XAML نشان داد **همهٔ کنترل‌هایی که `RenderScopeFrame` و `RenderScopeHistory` لمس می‌کنند داخل `ScopePanel` هستند** و `ShowScope` هنگام باز کردن پنل دوباره رندر می‌کند — پس هیچ حالتی کهنه نمی‌ماند. هیچ تستی این متن‌های UI را نمی‌خواند (بررسی شد).
+
+### 4.8 `CircuitLabWindow.Workbench.cs` — جلوگیری از شبکهٔ سرگردان در وایر مستقیم
+در `ConnectWorkbenchPins` مسیر «هر دو پین بی‌شبکه»: اگر `Connect` برای پین اول یا دوم رد می‌شد (پینِ فرسوده از کامپونندهٔ حذف‌شده و …)، شبکهٔ تازه‌ساخته‌شده به‌صورت ghost باقی می‌ماند و پیام «CircuitGraph updated» دروغ می‌گفت. حالا مانند `InsertSelectedPinIntoBreadboard` (الگوی موجود خودِ فایل): شکست پین اول ← `RemoveEmptyNet`؛ شکست پین دوم ← `Disconnect` پین اول + `RemoveEmptyNet` و پیام دقیق.
+
+### 4.9 `CircuitLabWindow.Insertion.cs` — ادغام snapshotهای پشت‌سرهم (VH-01 جزئی)
+`DropGestureGuard.Require` با خواندن کاملِ بدنه تأیید شد که **خالص است** (فقط می‌خواند). پس در `CommitComponentDrop` یک `SnapshotBenchDocument()` به‌جای دو/سه فراخوانی پشت‌سرهم (guard ← dispatch بدون هیچ modal یا mutate در بین) کافی است: هر مسیر drop (physical/glyph/native) اکنون baseline مشترک می‌گیرد و **re-read بعد از `MessageBox` تأیید shunt حفظ شده** (آن یکی واقعاً لازم است). چرخهٔ کامل درگ: ۸ snapshot → ۵. رفتار منتشرشده یکسان است؛ فقط یک round-trip کمتر روی UI thread.
 
 ---
 

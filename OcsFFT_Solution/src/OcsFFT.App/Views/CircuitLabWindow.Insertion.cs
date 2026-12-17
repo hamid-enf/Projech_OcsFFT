@@ -233,9 +233,17 @@ namespace Enf.OcsFFT.App.Views
 
         private void CommitComponentDrop(ComponentInstanceId owner,Placement proposed,PhysicalDragSession retainedDrag=null,NativeDragSession nativeDrag=null,GlyphDragSession glyphDrag=null)
         {
+            // ONE JSON round-trip serves both the gesture guard and the drop
+            // itself: nothing between this snapshot and the dispatch mutates
+            // the document (same dispatcher turn, no modal in between), and
+            // DropGestureGuard.Require only reads the project it is given.
+            // The native path still re-reads AFTER its shunt-confirmation
+            // modal — that second read is mandatory, not wasteful (VH-01).
+            LabProject dropBaseline;
             try
             {
-                DropGestureGuard.Require(SnapshotBenchDocument(),owner,proposed,retainedDrag,nativeDrag,glyphDrag);
+                dropBaseline=SnapshotBenchDocument();
+                DropGestureGuard.Require(dropBaseline,owner,proposed,retainedDrag,nativeDrag,glyphDrag);
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
@@ -254,7 +262,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    var source=SnapshotBenchDocument();
+                    var source=dropBaseline;
                     if(retainedDrag!=null&&retainedDrag.Owner!=owner)
                         throw new ArgumentException("Drag owner changed; no drop was applied.");
                     var result=retainedDrag==null
@@ -282,7 +290,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    var source=SnapshotBenchDocument();
+                    var source=dropBaseline;
                     if(glyphDrag!=null && glyphDrag.Owner!=owner)
                         throw new ArgumentException("Glyph drag owner does not match mouse-up selection.");
                     var plan=glyphDrag!=null ? glyphDrag.Prepare(source,_activeBoardId)
@@ -304,7 +312,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 if(template==null) throw new ArgumentException("Unknown package is not a measurement overlay; no direct pose mutation is permitted.");
-                var source=SnapshotBenchDocument();
+                var source=dropBaseline;
                 if(nativeDrag!=null && nativeDrag.Owner!=owner)
                     throw new ArgumentException("Native drag owner does not match mouse-up selection.");
                 var review=nativeDrag==null ? NativeDropDraft.Prepare(source,owner,proposed)

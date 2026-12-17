@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / CircuitLabWindow.Workbench.cs
 // ---------------------------------------------------------------------
 // Direct 3D workbench interaction. Gestures are mutually exclusive:
@@ -1491,11 +1491,28 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
 
-                attemptedEdit = true;
                 var connectFirst = _editor.Connect(first, created);
-                var connectSecond = connectFirst.Ok
-                    ? _editor.Connect(second, created)
-                    : connectFirst;
+                if (!connectFirst.Ok)
+                {
+                    // Roll back the empty net created moments earlier — the
+                    // same law as InsertSelectedPinIntoBreadboard: a refused
+                    // wire must not leave a ghost logical node behind.
+                    _graph.RemoveEmptyNet(created);
+                    SelectionLine.Text = "Could not connect the first terminal: " + connectFirst;
+                    return;
+                }
+                var connectSecond = _editor.Connect(second, created);
+                if (!connectSecond.Ok)
+                {
+                    // The second terminal is stale (its component is gone).
+                    // Undo the first connection too: a one-pin net plus a
+                    // "CircuitGraph updated" status line would both be lies.
+                    _editor.Disconnect(first);
+                    _graph.RemoveEmptyNet(created);
+                    SelectionLine.Text = "Could not connect the second terminal: " + connectSecond;
+                    return;
+                }
+                attemptedEdit = true;
                 operation = "Created " + created + ".\n"
                     + connectFirst + "\n" + connectSecond;
             }

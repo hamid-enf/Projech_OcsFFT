@@ -119,6 +119,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _nvt = Emission.Typ * _thermalVoltage;
             _isatAtModelTemperature = SaturationCurrentAt(TemperatureKelvin);
             _criticalVoltage = ComputeCriticalVoltage(_nvt,_isatAtModelTemperature);
+            // Value and slope at vcrit are model constants too — the
+            // above-critical continuation rebuilt them on every evaluation.
+            _criticalExp = _criticalVoltage > 0.0 ? Math.Exp(_criticalVoltage / _nvt) : 0.0;
+            _criticalCurrent = _isatAtModelTemperature * (_criticalExp - 1.0);
+            _criticalConductance = _isatAtModelTemperature * _criticalExp / _nvt;
         }
 
         // Construction-time cache of the immutable model's hot quantities.
@@ -127,6 +132,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly double _nvt;
         private readonly double _isatAtModelTemperature;
         private readonly double _criticalVoltage;
+        private readonly double _criticalExp;
+        private readonly double _criticalCurrent;
+        private readonly double _criticalConductance;
 
         /// <summary>Thermal voltage at the junction temperature, in volts.</summary>
         public double ThermalVoltage => _thermalVoltage;
@@ -260,12 +268,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
             if (vcrit > 0.0 && junctionVoltage > vcrit)
             {
-                // Value and slope at vcrit, carried forward linearly.
-                double eC = Math.Exp(vcrit / nvt);
-                double iC = isat * (eC - 1.0);
-                double gC = isat * eC / nvt;
-                conductance = gC;
-                return iC + gC * (junctionVoltage - vcrit);
+                // Value and slope at vcrit, carried forward linearly. All
+                // three numbers are model constants (constructor cache); the
+                // arithmetic below is bit-identical to the old per-call form.
+                conductance = _criticalConductance;
+                return _criticalCurrent + _criticalConductance * (junctionVoltage - vcrit);
             }
 
             // Below vcrit the exponent is bounded by construction.
