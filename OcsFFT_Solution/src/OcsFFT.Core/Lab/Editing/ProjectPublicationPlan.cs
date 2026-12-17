@@ -1,6 +1,7 @@
 using System;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.Core.Lab.Editing
@@ -119,6 +120,50 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             return new ProjectPublicationPlan(label,After(),Before());
         }
+        private static string FirstDifference(JsonElement expected,JsonElement actual,string path)
+        {
+            if(expected.ValueKind!=actual.ValueKind)
+                return path+" (JSON value kind changed from "+expected.ValueKind+" to "+actual.ValueKind+")";
+            if(expected.ValueKind==JsonValueKind.Object)
+            {
+                foreach(var property in expected.EnumerateObject())
+                {
+                    if(!actual.TryGetProperty(property.Name,out var other))
+                        return path+"."+property.Name+" (field was removed)";
+                    string difference=FirstDifference(property.Value,other,path+"."+property.Name);
+                    if(difference!=null) return difference;
+                }
+                foreach(var property in actual.EnumerateObject())
+                    if(!expected.TryGetProperty(property.Name,out _))
+                        return path+"."+property.Name+" (field was added)";
+                return null;
+            }
+            if(expected.ValueKind==JsonValueKind.Array)
+            {
+                int count=Math.Min(expected.GetArrayLength(),actual.GetArrayLength());
+                for(int i=0;i<count;i++)
+                {
+                    string difference=FirstDifference(expected[i],actual[i],path+"["+i+"]");
+                    if(difference!=null) return difference;
+                }
+                return expected.GetArrayLength()==actual.GetArrayLength()
+                    ?null:path+" (array length changed from "+expected.GetArrayLength()+" to "+actual.GetArrayLength()+")";
+            }
+            return string.Equals(expected.GetRawText(),actual.GetRawText(),StringComparison.Ordinal)
+                ?null:path+" (value changed)";
+        }
+        private static string DescribeFirstDifference(string expectedJson,string actualJson)
+        {
+            using(var expected=JsonDocument.Parse(expectedJson))
+            using(var actual=JsonDocument.Parse(actualJson))
+            {
+                string difference=FirstDifference(expected.RootElement,actual.RootElement,"$");
+                return difference==null
+                    ?"Canonical documents differ, but no first field difference was found."
+                    :"First readback difference: "+difference+". Expected document "+expectedJson.Length
+                        +" characters; authoritative readback "+actualJson.Length+" characters.";
+            }
+        }
         internal ProjectPublicationReceipt Execute(Func<LabProject> readback,Action<LabProject> publish,
             Action<LabProject> preflight)
         {
@@ -135,8 +180,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     throw new ArgumentException("Authoritative document changed during preflight; publication refused.");
                 attempted=true;
                 publish(After());
-                if(!MatchesAfter(readback()))
-                    throw new InvalidOperationException("Publisher returned without the exact proposed document being authoritative.");
+                string authoritative=Encode(readback());
+                if(!string.Equals(_after,authoritative,StringComparison.Ordinal))
+                    throw new InvalidOperationException("Publisher returned without the exact proposed document being authoritative. "
+                        +DescribeFirstDifference(_after,authoritative));
                 return new ProjectPublicationReceipt(Label,ProjectPublicationOutcome.Applied,null,null,true,false);
             }
             catch(Exception publication)
