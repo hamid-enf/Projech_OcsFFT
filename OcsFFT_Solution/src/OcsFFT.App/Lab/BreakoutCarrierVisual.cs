@@ -75,6 +75,34 @@ namespace Enf.OcsFFT.App.Lab
             mesh.Freeze();
             group.Children.Add(new GeometryModel3D(mesh,material) {BackMaterial=material});
         }
+        internal static void AddLabelXZ(Model3DGroup group,string text,double x,double y,double z,
+            double width,double height,Brush ink=null)
+        {
+            if(string.IsNullOrEmpty(text)) return;
+            ink=ink??Brushes.White;
+            var drawing=new DrawingGroup();
+            var typeface=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
+            var format=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+                typeface,32,ink,1);
+            drawing.Children.Add(new GeometryDrawing(ink,null,format.BuildGeometry(new Point(0,0))));
+            drawing.Freeze();
+            var brush=new DrawingBrush(drawing) {Stretch=Stretch.Fill};
+            brush.Freeze();
+            var material=new DiffuseMaterial(brush);
+            material.Freeze();
+            var mesh=new MeshGeometry3D();
+            // Front face is the package's X-Z plane at a fixed Y coordinate.
+            mesh.Positions=new Point3DCollection {
+                new Point3D(x-width*.5,y,z-height*.5),
+                new Point3D(x+width*.5,y,z-height*.5),
+                new Point3D(x+width*.5,y,z+height*.5),
+                new Point3D(x-width*.5,y,z+height*.5)};
+            mesh.TextureCoordinates=new PointCollection {new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0)};
+            mesh.TriangleIndices=new Int32Collection {0,1,2,0,2,3};
+            mesh.Freeze();
+            group.Children.Add(new GeometryModel3D(mesh,material) {BackMaterial=material});
+        }
+
         internal static void Box(Model3DGroup group,double x,double y,double z,double length,double width,double height,Material material)
         {
             PotentiometerVisual.Add(group,PotentiometerVisual.Box(x,y,z,length,width,height),material);
