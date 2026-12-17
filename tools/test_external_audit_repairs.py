@@ -36,6 +36,11 @@ class AuditRepairs(unittest.TestCase):
         self.assertNotIn('branches.IndexOf(e)',s)
         self.assertEqual(s.count('BranchPosition(branchPosition'),3)
         self.assertIn('if (!branchPosition.ContainsKey(e)) branchPosition.Add(e, branches.Count);',s)
+    def test_mouse_down_reuses_one_pick_result(self):
+        s=(R/'OcsFFT.App/Views/CircuitLabWindow.Workbench.cs').read_text(encoding='utf-8-sig')
+        self.assertEqual(s.count('pointerHit=_scene.PickAt(point,'),1)
+        self.assertIn('PickedObject hit = pointerHitKnown ? pointerHit :',s)
+        self.assertIn('if(pointerHitKnown&&!pointerHit.Hit)',s)
     def test_resume_cannot_dispose_busy_worker_source(self):
         s=(R/'OcsFFT.App/Views/CircuitLabWindow.ProjectPhysicalRuntime.cs').read_text()
         self.assertLess(s.index('if(_runtimeBusy)'),s.index('_runtimeCancellation?.Dispose()'))

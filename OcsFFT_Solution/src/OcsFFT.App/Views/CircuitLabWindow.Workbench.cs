@@ -95,7 +95,16 @@ namespace Enf.OcsFFT.App.Views
             }
             // Handle empty space before armed lead handlers can consume it.
             // A background click dismisses UI, never disconnects an instrument.
-            if(!_wireToolMode&&!_wireBendEditMode&&!_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight)).Hit)
+            // One hit test serves both the empty-space check and the selection
+            // below: the scene is not rebuilt between them, so the result is identical.
+            PickedObject pointerHit = default(PickedObject);
+            bool pointerHitKnown = false;
+            if(!_wireToolMode&&!_wireBendEditMode)
+            {
+                pointerHit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight));
+                pointerHitKnown=true;
+            }
+            if(pointerHitKnown&&!pointerHit.Hit)
             {
                 DismissWorkbenchPanels(); _workbenchGesture=WorkbenchGesture.None;
                 e.Handled=true; return;
@@ -125,7 +134,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             WirePreviewLine.Visibility = Visibility.Collapsed;
-            PickedObject hit = _scene.PickAt(point,
+            PickedObject hit = pointerHitKnown ? pointerHit : _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
             if(string.IsNullOrEmpty(hit.JumperId)||hit.JumperId.StartsWith("$",StringComparison.Ordinal)) CompactWireSelection.Visibility=Visibility.Collapsed;
