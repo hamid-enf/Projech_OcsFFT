@@ -34,16 +34,18 @@ namespace Enf.OcsFFT.Core
         private static void RadialHeight()
         {
             var f = ExteriorMeshFixture.Footprint(FootprintStyle.RadialBox, height: .01);
-            Near(NativeSeatGeometry.BodyHeight(f, 2), .0062, "radial body has declared bottom lead stand-off");
+            Near(NativeSeatGeometry.BodyStandOff(f), .0025, "10 mm radial body receives a visible 2.5 mm mounting stand-off");
+            Near(NativeSeatGeometry.BodyHeight(f, 2), .0075, "radial body has package-proportional bottom lead stand-off");
             var can = ExteriorMeshFixture.Footprint(FootprintStyle.RadialCan, height: .02);
-            Near(NativeSeatGeometry.BodyHeight(can, 2), .0112, "taller capacitor can does not reuse resistor body height");
+            Near(NativeSeatGeometry.BodyStandOff(can), .0030, "large capacitor can uses the bounded 3 mm stand-off");
+            Near(NativeSeatGeometry.BodyHeight(can, 2), .0130, "taller capacitor can receives a longer visible insertion leg");
         }
         private static void InlineHeight()
         {
             var f = ExteriorMeshFixture.Footprint();
-            Near(NativeSeatGeometry.BodyHeight(f, 3), f.BodyHeightM / 2 + .0012, "three-terminal inline body uses native inline stand-off");
-            Near(NativeSeatGeometry.BodyHeight(f, 4), f.BodyHeightM / 2 + .0012, "four-terminal inline body uses same declared stand-off");
-            Near(NativeSeatGeometry.BodyHeight(f, 64), f.BodyHeightM / 2 + .0012, "maximum bounded inventory retains declared body height");
+            Near(NativeSeatGeometry.BodyHeight(f, 3), f.BodyHeightM / 2 + NativeSeatGeometry.BodyStandOff(f), "three-terminal inline body uses the same package-proportional stand-off");
+            Near(NativeSeatGeometry.BodyHeight(f, 4), f.BodyHeightM / 2 + NativeSeatGeometry.BodyStandOff(f), "four-terminal inline body uses the same declared stand-off");
+            Near(NativeSeatGeometry.BodyHeight(f, 64), f.BodyHeightM / 2 + NativeSeatGeometry.BodyStandOff(f), "maximum bounded inventory retains declared body height");
         }
         private static void HoleWorldCoordinates()
         {
