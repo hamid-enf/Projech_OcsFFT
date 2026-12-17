@@ -300,15 +300,15 @@ namespace Enf.OcsFFT.Core
                 new LabElement(new ComponentInstanceId("v1"), ElementKind.VoltageSource,
                     input, ground, null, ParameterSpec.Exact("V", "V", -1.0, provenance))
             };
-            var provenance=new Provenance(SourceKind.UserDefined,"reverse-validity fixture");
+            var boundedProvenance=new Provenance(SourceKind.UserDefined,"reverse-validity fixture");
             var boundedExtension=new JunctionExtension(
-                ParameterSpec.Exact("BV","V",0,provenance),
-                ParameterSpec.Exact("IBV","A",0,provenance),
-                ParameterSpec.Exact("VbrSlope","V",0,provenance),
-                ParameterSpec.Exact("BVtemp","V/K",0,provenance),
-                ParameterSpec.Exact("Iphoto","A",0,provenance),
-                ParameterSpec.Exact("Vmin","V",-.5,provenance),
-                ParameterSpec.Exact("Vmax","V",1.0,provenance),
+                ParameterSpec.Exact("BV","V",0,boundedProvenance),
+                ParameterSpec.Exact("IBV","A",0,boundedProvenance),
+                ParameterSpec.Exact("VbrSlope","V",0,boundedProvenance),
+                ParameterSpec.Exact("BVtemp","V/K",0,boundedProvenance),
+                ParameterSpec.Exact("Iphoto","A",0,boundedProvenance),
+                ParameterSpec.Exact("Vmin","V",-.5,boundedProvenance),
+                ParameterSpec.Exact("Vmax","V",1.0,boundedProvenance),
                 "Explicit reverse-voltage operating interval");
             var diodes = new List<DiodeElement>
             {
