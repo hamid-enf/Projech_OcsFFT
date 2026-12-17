@@ -343,7 +343,16 @@ namespace Enf.OcsFFT.App
             {
                 if(!template.Definition.Value.StartsWith("capacitor.",StringComparison.Ordinal)) continue;
                 var exterior=PackageExterior.For(template.Footprint);
-                Check(PackageExteriorVisual.TryCreateCadShell(exterior,template.Definition.Value,out var shell),"capacitor finish has embedded CAD: "+template.Definition.Value);
+                bool dedicated=template.Footprint.Style==FootprintStyle.CoinCan
+                    ||template.Footprint.Style==FootprintStyle.AirVariable
+                    ||template.Footprint.Style==FootprintStyle.CeramicTrimmer
+                    ||template.Footprint.Style==FootprintStyle.RadialFilmCylinder
+                    ||template.Footprint.Style==FootprintStyle.SupercapModule
+                    ||template.Footprint.IsSmdCarrier;
+                Check(PackageExteriorVisual.SupportsClosedCapacitorExterior(template.Footprint)!=dedicated,
+                    "capacitor routes to exactly one package renderer: "+template.Definition.Value);
+                Check(PackageExteriorVisual.TryCreateCadShell(exterior,template.Definition.Value,out var shell),
+                    "library preview still owns a bounded exterior for: "+template.Definition.Value);
                 Near(shell.Bounds.SizeX,exterior.ShellLength,"capacitor length retained");
                 Near(shell.Bounds.SizeY,exterior.ShellWidth,"capacitor width retained");
                 Near(shell.Bounds.SizeZ,exterior.ShellHeight,"capacitor height retained");
