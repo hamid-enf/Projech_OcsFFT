@@ -179,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
                 if (hit.Pin.IsEmpty)
                 {
                     SelectionLine.Text = "Selected " + name + " (" + hit.Component
-                        + "). Drag to move; double-click to focus; Space rotates 45° (Shift reverses).";
+                        + "). Drag to move; Space: 90° board orientation; Ctrl+Space: 180° polarity flip; Shift reverses.";
                     if (e.ClickCount >= 2)
                     {
                         Placement focus;
@@ -478,10 +478,12 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 case Key.Space:
                 case Key.R:
-                    // Space is the primary rotate gesture while the workbench
-                    // has focus. R remains as a discoverable compatibility key.
-                    double turn=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-45.0:45.0;
-                    if(!RotateBenchInstrument(turn)) RotateSelected(turn, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+                    // Space changes installation orientation, not arbitrary CAD heading.
+                    // Ctrl+Space performs a 180-degree body flip for deliberate polarity reversal.
+                    bool reverse=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                    bool halfTurn=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+                    double turn=halfTurn?(reverse?-180.0:180.0):(reverse?-90.0:90.0);
+                    if(!RotateBenchInstrument(turn)) RotateSelected(turn);
                     e.Handled = true;
                     break;
                 case Key.Delete:
@@ -1728,7 +1730,7 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
-        private void RotateSelected(double degrees, bool terminalPivot = false)
+        private void RotateSelected(double degrees)
         {
             if (_lastPicked.IsEmpty) return;
             if(!_componentDragOwner.IsEmpty)
@@ -1736,16 +1738,16 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Finish or cancel the active drag before rotating authoritative placement.";
                 return;
             }
-            bool exactPrepared=false;
             try
             {
+                RequirePhysicalPublicationIdle();
                 var source=SnapshotBenchDocument();
-                var pivot=terminalPivot?NativeRotationPivot.SelectedTerminal:NativeRotationPivot.BodyCentre;
-                var pin=terminalPivot?_lastPin:default(PinId);
-                var plan=PackageRotation.Exact(source,_lastPicked,degrees,pivot,pin);
-                exactPrepared=true;
-                if(plan.ChangesDocument) AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
-                SelectionLine.Text="Exact 45-degree rotation accepted; package identity and real contacts preserved.";
+                var plan=BreadboardPackageRotation.Prepare(source,_lastPicked,degrees,_lastPin);
+                if(plan.ChangesDocument)
+                    AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
+                SelectionLine.Text=Math.Abs(Math.Abs(degrees)-180.0)<1e-8
+                    ?"180-degree polarity flip accepted; exact physical holes, package identity and named nets were revalidated."
+                    :"90-degree board orientation accepted; selected/first actual terminal remained the rotation anchor and all other contacts were revalidated.";
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
@@ -1754,55 +1756,7 @@ namespace Enf.OcsFFT.App.Views
                     SelectionLine.Text="Rotation publication recovery is unverified. Stop editing and reload a known project. "+error.Message;
                     return;
                 }
-                SelectionLine.Text="Exact rotation refused; original pose and contacts retained. "+error.Message;
-                // A renderer/publication failure is not evidence that the
-                // package needs unseating. Offer relocation only when exact
-                // geometric preparation itself failed, never after adoption.
-                if(!exactPrepared&&!terminalPivot) OfferDetachedPackageRotation(degrees);
-            }
-        }
-
-        private void OfferDetachedPackageRotation(double degrees)
-        {
-            // A diagonal rigid package generally cannot remain inserted in the
-            // same rectangular hole lattice. Offer a separate, explicit physical
-            // edit rather than silently doing nothing or fabricating contacts.
-            try
-            {
-                RequirePhysicalPublicationIdle();
-                var source=SnapshotBenchDocument();
-                if(!source.BreadboardSeats.ContainsOwner(_lastPicked)) return;
-                var plan=PackageRotation.ToBench(source,_lastPicked,degrees);
-                plan.After().Placements.TryGet(_lastPicked,out var destination);
-                string message="This heading cannot preserve the current breadboard insertion.\n\n"
-                    +"Detach this package and its carrier, move it to the clear bench position ("
-                    +(destination.X*1000).ToString("F0")+", "+(destination.Y*1000).ToString("F0")
-                    +") mm, and rotate it by "+degrees.ToString("G")+" degrees?\n\n"
-                    +"All actual breadboard contacts of this package will be removed. Named wiring nets remain saved, "
-                    +"but breadboard copper contact is no longer present. Simulation readbacks will be invalidated. "
-                    +"Undo restores the complete previous pose and contacts. Cancel leaves everything unchanged.";
-                if(MessageBox.Show(this,message,"Detach and rotate — confirmation required",
-                    MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)
-                {
-                    SelectionLine.Text="Rotation cancelled; original package pose and contacts retained.";
-                    return;
-                }
-                RequirePhysicalPublicationIdle();
-                if(!string.Equals(source.ToJson(),SnapshotBenchDocument().ToJson(),StringComparison.Ordinal))
-                    throw new InvalidOperationException("Document changed during confirmation; retry rotation.");
-                AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
-                // Physical edits preserve the user's current camera pose. The reviewed bench
-                // destination can be well outside that old view (for example -200,-360 mm);
-                // centre the viewport on the newly published package so it remains visible.
-                _scene.FocusPlacement(destination);
-                LabViewport.Focus();
-                SelectionLine.Text="Package detached and rotated on the bench; view centred on the package. No breadboard contacts are claimed. Undo restores insertion.";
-            }
-            catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
-            {
-                SelectionLine.Text=(_physicalDocumentRecoveryRequired
-                    ?"Rotation recovery is unverified. Stop editing and reload a known project. "
-                    :"No rotation published; original pose and contacts retained. ")+error.Message;
+                SelectionLine.Text="Board-aware rotation refused; original pose, actual contacts and named wiring retained. "+error.Message;
             }
         }
 
