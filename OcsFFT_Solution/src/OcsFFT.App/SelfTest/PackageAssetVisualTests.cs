@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.App
             CheckSemiconductorExteriors();
             CheckPinLegends();
             CheckCapacitors();
+            CheckSavedValueMarkings();
             CheckCarrierSeating();
         }
         private static void Check(bool value,string text)=>SelfTestHost.Check(value,"body-only package CAD: "+text);
@@ -276,6 +277,39 @@ namespace Enf.OcsFFT.App
             PackagePinMarkingVisual.Add(coupledBody,coupled);
             Check(coupledBody.Children.Count==coupled.Pins.Count,
                 "coupled DIP package labels use its explicit A/K/E/C pin contract");
+        }
+        private static void CheckSavedValueMarkings()
+        {
+            Check(PackageValueMarkingVisual.Format(4700,"ohm")=="4.7kΩ",
+                "saved resistance is printed with a readable engineering prefix");
+            Check(PackageValueMarkingVisual.Format(100e-6,"F")=="100µF",
+                "saved capacitance is printed with a readable engineering prefix");
+            Check(PackageValueMarkingVisual.Format(1e-3,"H")=="1mH",
+                "saved inductance is printed with a readable engineering prefix");
+            Check(PackageValueMarkingVisual.TryResistorBands(4700,out var bands)
+                &&bands.Length==3,
+                "4.7-kilohm resistor obtains exactly two significant bands and its multiplier, with no invented tolerance band");
+            Check(!PackageValueMarkingVisual.TryResistorBands(33e-3,out _),
+                "unsupported sub-ohm resistor code remains unmarked rather than receiving false color bands");
+
+            var resistor=PartLibrary.All.Single(t=>t.Definition.Value=="resistor.metal-film");
+            var resistorBody=new Model3DGroup();
+            int rendered=PackageValueMarkingVisual.AddAxialResistorBands(
+                resistorBody,resistor.Footprint,4700);
+            Check(rendered==3&&resistorBody.Children.Count==3,
+                "axial resistor gets three distinct physical value bands");
+            Check(!resistorBody.Bounds.IsEmpty,
+                "axial resistor colour bands form visible mesh geometry");
+
+            var capacitor=PartLibrary.All.Single(t=>t.Definition.Value=="capacitor.electrolytic.generic");
+            var exterior=PackageExterior.For(capacitor.Footprint);
+            var markings=new Model3DGroup();
+            PackageExteriorVisual.AddMarkings(markings,exterior,
+                capacitor.Definition.Value,null,"100µF");
+            Check(markings.Children.Count>6,
+                "electrolytic capacitor artwork retains polarity markings and adds its saved capacitance inscription");
+            Check(!markings.Bounds.IsEmpty,
+                "capacitor value inscription is an actual visible exterior geometry");
         }
         private static void CheckCapacitors()
         {
