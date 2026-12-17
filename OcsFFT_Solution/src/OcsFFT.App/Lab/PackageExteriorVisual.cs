@@ -13,6 +13,30 @@ namespace Enf.OcsFFT.App.Lab
             return component != null && component.Definition.Value.StartsWith("capacitor.", StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// Only ordinary closed package families use the generic exterior CAD
+        /// path. Mechanical capacitors (drums, trimmers, air variables, coin
+        /// cans, radial film cylinders and SMD carriers) have dedicated
+        /// production finish builders and must not be intercepted here.
+        /// </summary>
+        public static bool SupportsClosedCapacitorExterior(PartFootprint footprint)
+        {
+            if(footprint==null) return false;
+            switch(footprint.Style)
+            {
+                case FootprintStyle.Axial:
+                case FootprintStyle.RadialDisc:
+                case FootprintStyle.RadialCan:
+                case FootprintStyle.AxialBox:
+                case FootprintStyle.RadialBox:
+                case FootprintStyle.RadialBead:
+                case FootprintStyle.AxialCan:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public static Color Colour(string definition)
         {
             if(definition == "capacitor.ceramic.x7r") return Color.FromRgb(174, 111, 51);
