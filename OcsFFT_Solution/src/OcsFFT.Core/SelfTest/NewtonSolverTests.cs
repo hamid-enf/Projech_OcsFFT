@@ -36,7 +36,7 @@ namespace Enf.OcsFFT.Core
         {
             NewtonWorkspaceOptimizationTests.Run();
             TheThermalVoltageIsDerivedNotTyped();
-            TheDiodeRefusesReverseBreakdown();
+            TheBareShockleyModelDoesNotInventBreakdown();
             TheCriticalVoltageMatchesItsDefinition();
             TheClipperConvergesFromAColdStart();
             TheResidualFallsEveryIterationFromEveryStart();
@@ -82,23 +82,37 @@ namespace Enf.OcsFFT.Core
                 "Is(373.15) = " + hot.ToString("G6", CultureInfo.InvariantCulture));
         }
 
-        private static void TheDiodeRefusesReverseBreakdown()
+        private static void TheBareShockleyModelDoesNotInventBreakdown()
         {
-            DiodeModel d = MakeDiode();
-            // Inside: ~5 nVt below zero is a normal reverse bias.
-            bool insideOk = true;
-            try { d.CheckValidity(-0.1); }
-            catch (InvalidOperationException) { insideOk = false; }
-            SelfTestHost.Check(insideOk, "newton: a diode answers a small reverse bias");
+            DiodeModel bare = MakeDiode();
+            double conductance;
+            double reverseCurrent=bare.Current(-0.2,out conductance);
+            bool finiteReverse=double.IsFinite(reverseCurrent)&&double.IsFinite(conductance)
+                &&Math.Abs(reverseCurrent+bare.SaturationCurrent.Typ)<bare.SaturationCurrent.Typ*1e-3;
+            SelfTestHost.Check(finiteReverse,
+                "newton: bare Shockley law retains finite reverse leakage without an invented avalanche knee");
 
-            bool refused = false;
-            string msg = "";
-            try { d.CheckValidity(-0.2); }
-            catch (InvalidOperationException ex) { refused = true; msg = ex.Message; }
+            var provenance=new Provenance(SourceKind.UserDefined,"explicit diode voltage-window fixture");
+            var extension=new JunctionExtension(
+                ParameterSpec.Exact("BV","V",0,provenance),
+                ParameterSpec.Exact("IBV","A",0,provenance),
+                ParameterSpec.Exact("VbrSlope","V",0,provenance),
+                ParameterSpec.Exact("BVtemp","V/K",0,provenance),
+                ParameterSpec.Exact("Iphoto","A",0,provenance),
+                ParameterSpec.Exact("Vmin","V",-.15,provenance),
+                ParameterSpec.Exact("Vmax","V",1.0,provenance),
+                "Explicit test-only terminal validity interval");
+            var bounded=MakeDiode(extension:extension);
+            bool accepted=true;
+            try { bounded.CheckValidity(-0.1); }
+            catch(InvalidOperationException) { accepted=false; }
+            SelfTestHost.Check(accepted,"newton: explicit diode voltage window accepts an in-range reverse bias");
+            bool refused=false;
+            try { bounded.CheckValidity(-0.2); }
+            catch(InvalidOperationException ex)
+            { refused=ex.Message.IndexOf("explicit model interval",StringComparison.OrdinalIgnoreCase)>=0; }
             SelfTestHost.Check(refused,
-                "newton: reverse breakdown is refused rather than extrapolated");
-            SelfTestHost.Check(msg.Contains("breakdown"),
-                "newton: the refusal says breakdown is not modelled", msg);
+                "newton: an explicitly declared diode voltage window refuses reverse extrapolation");
         }
 
         /// <summary>
@@ -283,17 +297,27 @@ namespace Enf.OcsFFT.Core
                 new LabElement(new ComponentInstanceId("v1"), ElementKind.VoltageSource,
                     input, ground, null, ParameterSpec.Exact("V", "V", -1.0, provenance))
             };
+            var provenance=new Provenance(SourceKind.UserDefined,"reverse-validity fixture");
+            var boundedExtension=new JunctionExtension(
+                ParameterSpec.Exact("BV","V",0,provenance),
+                ParameterSpec.Exact("IBV","A",0,provenance),
+                ParameterSpec.Exact("VbrSlope","V",0,provenance),
+                ParameterSpec.Exact("BVtemp","V/K",0,provenance),
+                ParameterSpec.Exact("Iphoto","A",0,provenance),
+                ParameterSpec.Exact("Vmin","V",-.5,provenance),
+                ParameterSpec.Exact("Vmax","V",1.0,provenance),
+                "Explicit reverse-voltage operating interval");
             var diodes = new List<DiodeElement>
             {
-                new DiodeElement(new ComponentInstanceId("d1"), input, ground, MakeDiode())
+                new DiodeElement(new ComponentInstanceId("d1"), input, ground, MakeDiode(extension:boundedExtension))
             };
 
             NewtonResult result = NewtonSolver.Solve(
                 MnaAssembler.AssembleDc(elements, graph, out AssemblyFailure failure, out string detail),
                 diodes);
             SelfTestHost.Check(result.Status == NewtonStatus.Failed
-                && result.FailureDetail.IndexOf("reverse breakdown", StringComparison.OrdinalIgnoreCase) >= 0,
-                "newton: a base Shockley diode is not accepted beyond its reverse-validity limit",
+                && result.FailureDetail.IndexOf("explicit model interval", StringComparison.OrdinalIgnoreCase) >= 0,
+                "newton: an explicitly bounded diode is not accepted outside its declared reverse-voltage interval",
                 result.FailureDetail);
         }
 
@@ -370,14 +394,15 @@ namespace Enf.OcsFFT.Core
         // Fixtures
         // =================================================================
 
-        private static DiodeModel MakeDiode(double temperatureKelvin = 300.0)
+        private static DiodeModel MakeDiode(double temperatureKelvin = 300.0,JunctionExtension extension=null)
         {
             var prov = new Provenance(SourceKind.UserDefined, "self-test fixture");
             return new DiodeModel(
                 ParameterSpec.Exact("Is", "A", 1e-14, prov),
                 ParameterSpec.Exact("n", "", 1.0, prov),
                 null,
-                temperatureKelvin);
+                temperatureKelvin,
+                extension:extension);
         }
 
         /// <summary>
