@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public int NonlinearStorageBranches { get; }
         public int HeatedResistorBranches { get; }
         public int JunctionBranches { get; }
+        public int BareShockleyBranchesWithoutDeclaredVoltageWindow { get; }
         public int NumericalContinuationIntervals { get; }
         public int ExaminedIntervals { get; }
         public bool Complete { get; }
@@ -80,7 +81,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Fingerprint=run.DocumentFingerprint;
             ExaminedIntervals=run.Samples.Count-1;
             var domains=new List<PhysicalDomainWitness>();
-            int storage=0,thermal=0,junction=0,continued=0;
+            int storage=0,thermal=0,junction=0,bareShockley=0,continued=0;
             foreach(var component in run.Run.Document.Components.Where(c=>c.Infrastructure!=null))
                 foreach(var branch in component.Infrastructure.Branches)
                 {
@@ -123,7 +124,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         if(law.Model.Extension!=null)
                             domains.Add(new PhysicalDomainWitness(component.Id,branch,"junction-terminal-voltage","V",law.Model.Extension.MinimumVoltage.Typ,law.Model.Extension.MaximumVoltage.Typ,Points("voltage",false,0)));
                         else
-                            domains.Add(new PhysicalDomainWitness(component.Id,branch,"junction-reverse-validity-only","V",-5*law.Model.Nvt,2000,Points("voltage",false,0)));
+                            // Bare Shockley has no declared avalanche/terminal
+                            // validity interval. Do not invent a -5*nVt cutoff:
+                            // reverse leakage remains mathematically defined and
+                            // no manufacturer reverse rating is being asserted.
+                            bareShockley++;
                         if(law.Dynamics?.Depletion!=null)
                             domains.Add(new PhysicalDomainWitness(component.Id,branch,"reverse-depletion-voltage","V",law.Dynamics.Depletion.MinimumVoltage.Typ,0,Points("voltage",true,InitialVoltage(branch.Positive)-InitialVoltage(branch.Negative))));
                         if(law.DiffusionLaw!=null)
@@ -140,6 +145,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             NonlinearStorageBranches=storage;
             HeatedResistorBranches=thermal;
             JunctionBranches=junction;
+            BareShockleyBranchesWithoutDeclaredVoltageWindow=bareShockley;
             NumericalContinuationIntervals=continued;
         }
         public static PhysicalConstitutiveEvidence Analyze(ProjectPhysicalRun run)
@@ -151,6 +157,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             var text=new StringBuilder(Complete?"COMPLETE finite constitutive-domain witness\n":"ACCEPTED PREFIX ONLY; remaining trajectory not witnessed\n");
             text.Append("Actual accepted intervals: ").Append(ExaminedIntervals).AppendLine();
             text.Append("Independent charge/flux laws: ").Append(NonlinearStorageBranches).Append(" | heated primary resistors: ").Append(HeatedResistorBranches).Append(" | conduction junctions: ").Append(JunctionBranches).AppendLine();
+            text.Append("Bare Shockley junctions without an explicit terminal-voltage window: ").Append(BareShockleyBranchesWithoutDeclaredVoltageWindow).AppendLine(" (no avalanche-breakdown or manufacturer reverse rating inferred)");
             text.Append("Junction branch-intervals in mathematical continuation: ").Append(NumericalContinuationIntervals).AppendLine();
             foreach(var domain in Domains)
             {
