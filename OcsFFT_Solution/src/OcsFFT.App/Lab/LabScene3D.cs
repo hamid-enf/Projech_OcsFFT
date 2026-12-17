@@ -511,6 +511,26 @@ namespace Enf.OcsFFT.App.Lab
             FreezeGeometryAndMaterial(model);
             _scene.Children.Add(model);
             _pickables.Add(new MeshHit(model, c.Id, default(PinId)));
+            if(c.Definition.Value.StartsWith("inductor.",StringComparison.Ordinal)
+                &&footprint!=null&&PartValues!=null
+                &&PartValues.TryGet(c.Id,out var inductorValue)
+                &&inductorValue.Primary!=null&&inductorValue.Primary.Unit=="H")
+            {
+                var marking=PackageValueMarkingVisual.CreateInductorMarking(
+                    footprint,PackageValueMarkingVisual.Format(inductorValue));
+                if(marking.Children.Count>0)
+                {
+                    var posedMarking=new Model3DGroup();
+                    posedMarking.Children.Add(marking);
+                    var transform=new Transform3DGroup();
+                    transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(
+                        new Vector3D(0,0,1),place.RotationRadians*180/System.Math.PI)));
+                    transform.Children.Add(new TranslateTransform3D(place.X,place.Y,place.Z));
+                    posedMarking.Transform=transform;
+                    posedMarking.Freeze();
+                    _scene.Children.Add(posedMarking);
+                }
+            }
             if(c.Definition.Value.StartsWith("led.",StringComparison.Ordinal)) { _ledBodies[c.Id]=model; SetLedDisplayLevel(c.Id,0); }
         }
 
