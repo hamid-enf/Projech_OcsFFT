@@ -27,6 +27,22 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 ? Math.Max(.002, footprint.BodyHeightM / 2 + .0007)
                 : footprint.BodyHeightM / 2 + BodyStandOff(footprint);
         }
+        /// <summary>
+        /// Previous saved projects used a fixed 1.2 mm radial-package stand-off.
+        /// Keep that exact insertion plane readable while new insertions use the
+        /// package-proportional stand-off above. This is a persistence-compatibility
+        /// allowance, not a second preferred placement height.
+        /// </summary>
+        public static double LegacyBodyHeight(PartFootprint footprint,int terminalCount)
+        {
+            if(footprint==null) throw new ArgumentNullException(nameof(footprint));
+            if(terminalCount<2||terminalCount>64)
+                throw new ArgumentException("Complete supported native terminal count required.");
+            return footprint.AxialLeads&&terminalCount==2
+                ?Math.Max(.002,footprint.BodyHeightM/2+.0007)
+                :footprint.BodyHeightM/2+.0012;
+        }
+
         public static bool TryExactHole(BreadboardInstance board, ExteriorPoint point,
             out BreadboardContactLocation hole)
         {
@@ -67,8 +83,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         {
             if(board == null) throw new ArgumentNullException(nameof(board));
             PhysicalMountGeometry.RequirePose(pose);
-            return Math.Abs(pose.Z - board.Placement.Z - BodyHeight(footprint, terminalCount))
-                <= NativePoseGeometry.PositionTolerance;
+            double relative=pose.Z-board.Placement.Z;
+            return Math.Abs(relative-BodyHeight(footprint,terminalCount))
+                    <=NativePoseGeometry.PositionTolerance
+                ||Math.Abs(relative-LegacyBodyHeight(footprint,terminalCount))
+                    <=NativePoseGeometry.PositionTolerance;
         }
     }
 }
