@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.App.Lab
             foreach(var p in geometry.Path) path.Add(new Point3D(p.X, p.Y, p.Z));
             var metal = MakeMaterial(Color.FromRgb(173, 180, 184), Color.FromRgb(224, 230, 234), 42);
             if(path.Count > 1)
-                AddPickable(CreateTubePath(path, geometry.Radius, 10), metal);
+                AddPickable(CreateTubePath(path, geometry.VisualRadius, 12), metal);
             var tip = geometry.Tip;
             var tipColour = geometry.Contact == NativeLeadContactDisplay.InvalidSavedSeat
                 ? Color.FromRgb(230, 134, 57) : Color.FromRgb(205, 180, 90);
@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Lab
                 &&_activeBreadboards!=null
                 &&_activeBreadboards.TryGet(geometry.Seat.Value.BoardId,out var board))
             {
-                double offset=Math.Min(board.Definition.PitchM*.34,.00095);
+                double offset=Math.Min(board.Definition.PitchM*.52,.00140);
                 double angle=pose.RotationRadians;
                 double lx=tip.X-Math.Sin(angle)*offset;
                 double ly=tip.Y+Math.Cos(angle)*offset;
@@ -40,11 +40,11 @@ namespace Enf.OcsFFT.App.Lab
                 string number=component.Pins[index].Number>0
                     ?component.Pins[index].Number.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     :(index+1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                string label=!string.IsNullOrWhiteSpace(pinName)&&pinName.Length<=3
-                    &&!string.Equals(pinName,number,System.StringComparison.Ordinal)
-                    ?pinName:number;
+                string alias=PackagePinMarkingVisual.ShortName(pinName);
+                string label=!string.IsNullOrWhiteSpace(alias)
+                    &&!string.Equals(alias,number,System.StringComparison.Ordinal)?number+":"+alias:number;
                 var annotation=new Model3DGroup();
-                BreakoutCarrierVisual.AddLabel(annotation,label,lx,ly,labelZ,.00088,.00042,
+                BreakoutCarrierVisual.AddLabel(annotation,label,lx,ly,labelZ,.00124,.00042,
                     Brushes.DarkSlateGray);
                 annotation.Freeze();
                 _scene.Children.Add(annotation);
