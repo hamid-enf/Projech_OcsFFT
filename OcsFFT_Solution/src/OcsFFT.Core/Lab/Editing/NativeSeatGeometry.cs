@@ -6,6 +6,18 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     /// <summary>Read-only mechanical coordinate helpers, not contact creation.</summary>
     public static class NativeSeatGeometry
     {
+        /// <summary>
+        /// Physical air gap between a through-hole package underside and the
+        /// breadboard top. Taller cans receive a larger standoff so their real
+        /// leads remain visually legible instead of disappearing into the body.
+        /// This is a package mounting dimension, not an electrical parameter.
+        /// </summary>
+        public static double BodyStandOff(PartFootprint footprint)
+        {
+            if(footprint==null) throw new ArgumentNullException(nameof(footprint));
+            return Math.Clamp(footprint.BodyHeightM*.25,.0015,.0030);
+        }
+
         public static double BodyHeight(PartFootprint footprint, int terminalCount)
         {
             if(footprint == null) throw new ArgumentNullException(nameof(footprint));
@@ -13,7 +25,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 throw new ArgumentException("Complete supported native terminal count required.");
             return footprint.AxialLeads && terminalCount == 2
                 ? Math.Max(.002, footprint.BodyHeightM / 2 + .0007)
-                : footprint.BodyHeightM / 2 + .0012;
+                : footprint.BodyHeightM / 2 + BodyStandOff(footprint);
         }
         public static bool TryExactHole(BreadboardInstance board, ExteriorPoint point,
             out BreadboardContactLocation hole)
