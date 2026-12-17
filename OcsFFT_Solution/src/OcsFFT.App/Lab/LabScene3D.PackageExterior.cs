@@ -43,7 +43,9 @@ namespace Enf.OcsFFT.App.Lab
             if(exterior.HasCarrier)
                 Add(exterior.Carrier(), PackageExteriorVisual.Material(Color.FromRgb(28, 85, 62)));
             var markings = new Model3DGroup();
-            PackageExteriorVisual.AddMarkings(markings, exterior, component.Definition.Value, pose);
+            string savedValue=PartValues!=null&&PartValues.TryGet(component.Id,out var componentValue)
+                ?PackageValueMarkingVisual.Format(componentValue):null;
+            PackageExteriorVisual.AddMarkings(markings, exterior, component.Definition.Value, pose,savedValue);
             foreach(var child in markings.Children)
             {
                 _scene.Children.Add(child);
