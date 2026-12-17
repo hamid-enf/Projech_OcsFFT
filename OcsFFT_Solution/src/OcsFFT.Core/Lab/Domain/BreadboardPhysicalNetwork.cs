@@ -473,10 +473,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
     /// <summary>
     /// Compiles physical seating into ordinary resistor elements and copper
-    /// node identities in the authoritative CircuitGraph. The generated
-    /// copper nets are private implementation nodes with a reserved "$pbb."
-    /// prefix; they contain no component pins and are pruned when no longer
-    /// referenced by this physical network.
+    /// node identities in the graph supplied for this solve. This builder
+    /// mutates that graph by adding reserved "$pbb." implementation nets and
+    /// pruning obsolete ones. Callers must pass a disposable compilation copy,
+    /// never the serialized/user-authored document graph.
     /// </summary>
     public static class BreadboardPhysicalNetworkBuilder
     {
