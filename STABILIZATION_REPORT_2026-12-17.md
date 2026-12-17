@@ -211,3 +211,42 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _h
 - ۴ مورد `Task.Run` بدون epoch: همگی توجیه‌شده — `OpenSimpleAnalogLibrary` (publish بعداً fresh-snapshot تأیید می‌کند) و سه‌تای cable/bend با گارد `version+token` به‌جای epoch (محور درست: نسخهٔ هندسهٔ صحنه نه epoch اجرا).
 
 با این‌ها **پوشش خط‌به‌خط تمام partialهای بزرگ + پوشش ساختاری تمام partialهای کوچک `CircuitLabWindow` کامل شد.**
+
+---
+
+## ادامهٔ ۵ — ریشه‌یابی۱۴ شکست selftest و فیکس آن‌ها (۲۰۲۶-۱۲-۱۷)
+
+### قضاوت اولیه با مدرک (پیش از فیکس)
+هر ۱۴ شکست در دامنهٔ **هندسه/نشست/چرخش native + CAD باند مقاومت** بود و هیچ‌کدام از ۱۵ فیکس قبلی (DiodeModel/TransientSession/AcTwoPort + UI handlerها) به این دامنه وصل نمی‌شد:
+- گراف وابستگی: مسیر کامل `NativeRotationDraft`/`NativePoseReview`/`NativeProjectInsertion`/`NativeSeatGeometry`/`BreadboardInsertion` → **صفر ارجاع** به فایل‌های تغییریافته.
+- دامنهٔ diff من = ۱۳ فایل (۸ UI + ۴ Analysis/Solver + ۱ گزارش)؛ هیچ فایلی از `Lab/Editing/`.
+- آخرین commit خودِ این کدها = `fe8500e` (commit ریشه).
+
+### ریشهٔ خوشه‌های A/B/C — ۱۲ مورد از ۱۴ (یک باگ واحد)
+**عدم تطابق دو فرمول ارتفاع برای بستهٔ غیرمحوری (radial):**
+
+| محل | فرمول Z |
+|---|---|
+| `NativeSeatGeometry.BodyHeight` (مبنای `AtTerminal` و `ExpectedHeight`) | `H/2 + Clamp(H×0.25, 1.5mm, 3.0mm)` ← طراحی جدید |
+| `BreadboardInsertion.Plan` و `PlanInline` | `H/2 + 1.2mm` ← legacy |
+
+اختلاف ≥۰٫۳ میلی‌متر ≫ tolerance ‏`1e-8` → دقیقاً:
+- **C** (`NativePoseCopperTests:33`): `Ready=true` ولی `Same(Plan.Placement, pose)=false` چون planner Z را بازمحاسبه می‌کرد و proposed.Z را نادیده می‌گیرد.
+- **A** (سه `ReadyForPreparation=false`): نشست در Z legacy، review با `ExpectedHeight` جدید → finding بلاک‌کنندهٔ `WrongHeight`.
+- **B** (سه `ArgumentException: no accepted exact terminal turn`): گیت پذیرش فیکسچر `Ready && Same(...)` برای همهٔ ترکیب‌ها رد می‌شد.
+- محوری‌ها (axial): هر دو فرمول یکسان → پاس؛ **همان الگوی شکست‌ها**.
+
+**فیکس (`4676a12`)**: هر دو سایت planner → `NativeSeatGeometry.BodyHeight(footprint, pins.Count)`. محوری ۲پایه bit-for-bit بدون تغییر؛ `LegacyBodyHeight`/`IsAtInsertionHeight` (خوانش سند قدیمی) دست‌نخورده.
+
+### ریشهٔ خوشهٔ D — ۲ مورد (یک تناقض تستی)
+`PackageAssetVisualTests` (App) برای `Encode(1000,5)` ‏**۴ باند** («دو رقم معنادار + ضریب + تلرانس» = قرارداد واقعی قهوه-سیاه-قرمز-طلایی) می‌خواست، `WorkbenchGeometryRegressionTests` (Core) **۵ باند** (`[1,0,0,1,10]`) — هرگز همزمان قابل پاس شدن نبود. حلقهٔ `digits=3`‌اول همیشه کد۵بانده می‌داد.
+
+**فیکس (`b777fff`)**: سیاست تلرانس‌محور — تلرانس خشن `{5,10,20}٪` → اول ۲ رقم (۴بانده، قرارداد دنیای واقع)؛ تلرانس دقیق `{0.05..2}٪` → اول ۳ رقم (۵بانده)؛ با fallback به عرض دیگر برای مقادیر غیرقابل‌نمایش (مثل `1050Ω`، `0.1Ω`). ادعای اصلی تست Core (باندها از مقدار محاسبه می‌شوند، نه پالت hardcode) حفظ شد؛ assertion به `[1,0,2,10]` به‌روزرسانی شد. `AddAxialResistorBands` از قبل هر دو چیدمان ۴/۵بانده را دارد ✓.
+
+### لبهٔ شناخته‌شده (سند‌های قدیمی)
+اگر سندی از build قبلی بستهٔ غیرمحوری را در Z legacy نشانده باشد: review امروز هم `WrongHeight` می‌دهد (پیش‌از فیکس هم بود) و keyboard-move پس از فیکس با پیام واضح «Planner proposed a different pose» رد می‌شود — راه‌حل: بلند کردن و re-drop (در همان لحظه به صفحهٔ جدید نشست می‌کند). baseline منتشرنشده، کاربر نهایی قدیمی وجود ندارد.
+
+### اعتبارسنجی
+- parse tree-sitter: ۴/۴ فایل OK؛ diff دقیقاً ۴ تغییر مورد انتظار (+۵/−۷).
+- `tools/static_checks.py` در حال اجرا (نتیجه در ادامه ثبت می‌شود؛ baseline = 41/384).
+- **در انتظار**: push (قطعی TLS به github.com در sandbox — retry می‌شود) و **اجرای selftest توسط کاربر** — انتظار: ۱۴ → حداکثر ۰ (۱۲ فیکس ارتفاع +۲ فیکس باند).
