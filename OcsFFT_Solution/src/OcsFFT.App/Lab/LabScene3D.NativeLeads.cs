@@ -21,8 +21,34 @@ namespace Enf.OcsFFT.App.Lab
             var tip = geometry.Tip;
             var tipColour = geometry.Contact == NativeLeadContactDisplay.InvalidSavedSeat
                 ? Color.FromRgb(230, 134, 57) : Color.FromRgb(205, 180, 90);
-            AddPickable(Sphere(3.6e-4, 10, new Point3D(tip.X, tip.Y, tip.Z)),
-                MakeMaterial(tipColour, null, 18));
+            AddPickable(Sphere(geometry.TipRadius, 12, new Point3D(tip.X, tip.Y, tip.Z)),
+                MakeMaterial(tipColour, null, 24));
+
+            // A compact terminal identifier beside the exact saved aperture.
+            // This is a visual annotation only; it neither creates nor moves a
+            // CircuitGraph connection or a breadboard contact.
+            if(geometry.Contact==NativeLeadContactDisplay.ActualSeat&&geometry.Seat.HasValue
+                &&_activeBreadboards!=null
+                &&_activeBreadboards.TryGet(geometry.Seat.Value.BoardId,out var board))
+            {
+                double offset=Math.Min(board.Definition.PitchM*.34,.00095);
+                double angle=pose.RotationRadians;
+                double lx=tip.X-Math.Sin(angle)*offset;
+                double ly=tip.Y+Math.Cos(angle)*offset;
+                double labelZ=board.Placement.Z+.00012;
+                string pinName=component.Pins[index].Name;
+                string number=component.Pins[index].Number>0
+                    ?component.Pins[index].Number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    :(index+1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string label=!string.IsNullOrWhiteSpace(pinName)&&pinName.Length<=3
+                    &&!string.Equals(pinName,number,System.StringComparison.Ordinal)
+                    ?pinName:number;
+                var annotation=new Model3DGroup();
+                BreakoutCarrierVisual.AddLabel(annotation,label,lx,ly,labelZ,.00088,.00042,
+                    Brushes.DarkSlateGray);
+                annotation.Freeze();
+                _scene.Children.Add(annotation);
+            }
 
             void AddPickable(MeshGeometry3D mesh, Material material)
             {
