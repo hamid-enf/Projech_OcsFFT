@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.App.Lab
                 double led=state?.Observation(part.Id,"led-current")??0;
                 var coupledBody=part.Coupled.RelayContacts==null?IsolatedFamilyVisual.Create(part.Coupled.Package,part.Coupled.Relay,position,operated,led,opened,cutaway):RelayPressureContactVisual.Create(part,run,state,cutaway);
                 if(cutaway&&part.Coupled.Dielectrics!=null) coupledBody.Children.Add(DielectricPackageVisual.Create(part,run,state));
+                PackagePinMarkingVisual.Add(coupledBody,part.Coupled.Package);
                 return coupledBody;
             }
             var e=part.Instrumented;
@@ -93,7 +94,10 @@ namespace Enf.OcsFFT.App.Lab
                 observations.Add(("construction-temperature",State("construction-temperature",part.Environment.Before)));
             }
             if(observations.Count==0) observations.Add(("display-state",0));
-            return InstrumentedAssemblyVisual.Create(e,new InstrumentedSample(state?.Seconds??0,"wired-assembly-endpoint",observations.ToArray()),cutaway);
+            var instrumentedVisual=InstrumentedAssemblyVisual.Create(e,
+                new InstrumentedSample(state?.Seconds??0,"wired-assembly-endpoint",observations.ToArray()),cutaway);
+            PackagePinMarkingVisual.Add(instrumentedVisual,e.Package);
+            return instrumentedVisual;
         }
         private static Model3DGroup Primitive(AssemblyComponent part)
         {
