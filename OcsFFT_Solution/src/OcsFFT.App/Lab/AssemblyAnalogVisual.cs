@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Lab
                 for(int index=firstTerminalMesh;index<group.Children.Count;index++)
                     PhysicalTerminalVisualIdentity.Bind(group.Children[index],pin.Id);
             }
+            PackagePinMarkingVisual.Add(group,a.Package);
             return group;
         }
         private static void Device(Model3DGroup g,DevicePhysicalPackage p)
