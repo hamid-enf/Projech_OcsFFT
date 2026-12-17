@@ -94,13 +94,22 @@ namespace Enf.OcsFFT.App.Lab
             {
                 var point=exterior.TopMark(0,0);
                 double labelWidth=Math.Min(exterior.ShellLength*.74,.0072);
-                double labelHeight=Math.Min(Math.Min(exterior.ShellWidth,exterior.ShellHeight)*.26,.00125);
+                double labelHeight=Math.Min(Math.Min(exterior.ShellWidth,exterior.ShellHeight)*.30,.0022);
                 var labelInk=DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="tantalum"
                     ?Brushes.Black:Brushes.White;
                 var labelGroup=new Model3DGroup();
                 if(exterior.Shape==PackageExteriorShape.CoatedDisc)
                     BreakoutCarrierVisual.AddLabelXZ(labelGroup,savedValue,point.X,point.Y,point.Z,
                         labelWidth,labelHeight,labelInk);
+                else if(exterior.Shape==PackageExteriorShape.UprightCan
+                    ||exterior.Shape==PackageExteriorShape.CarrierCan)
+                {
+                    double y=-exterior.ShellWidth*.5-Math.Min(exterior.Height*.002,.00003);
+                    double z=exterior.ShellCentreZ;
+                    labelHeight=Math.Min(exterior.ShellHeight*.40,.0036);
+                    BreakoutCarrierVisual.AddLabelXZ(labelGroup,savedValue,0,y,z,
+                        labelWidth,labelHeight,labelInk);
+                }
                 else
                     BreakoutCarrierVisual.AddLabel(labelGroup,savedValue,point.X,point.Y,point.Z,
                         labelWidth,labelHeight,labelInk);
