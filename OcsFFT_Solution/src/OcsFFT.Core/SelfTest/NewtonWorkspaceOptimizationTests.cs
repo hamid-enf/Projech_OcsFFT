@@ -57,12 +57,23 @@ namespace Enf.OcsFFT.Core
         }
         private static void Compare(NewtonResult a,NewtonResult b)
         {
-            bool same=a.Status==b.Status&&a.Stage==b.Stage&&a.FailureDetail==b.FailureDetail&&a.Iterations==b.Iterations&&
-                a.FinalResidual==b.FinalResidual&&a.History.Count==b.History.Count&&a.X.Length==b.X.Length;
+            // Failure wording is intentionally not part of numerical parity:
+            // the production solver now reports the largest residual equation,
+            // while this frozen oracle still reports the largest unknown.
+            bool same=a.Status==b.Status&&a.Stage==b.Stage&&a.Iterations==b.Iterations&&
+                a.FinalResidual==b.FinalResidual&&a.History.Count==b.History.Count&&
+                a.X!=null&&b.X!=null&&a.X.Length==b.X.Length;
+            if(a.Status==NewtonStatus.Failed) same&=!string.IsNullOrWhiteSpace(a.FailureDetail);
+            if(b.Status==NewtonStatus.Failed) same&=!string.IsNullOrWhiteSpace(b.FailureDetail);
             for(int i=0;same&&i<a.X.Length;i++) same&=a.X[i]==b.X[i];
             for(int i=0;same&&i<a.History.Count;i++) same&=a.History[i].Index==b.History[i].Index&&
                 a.History[i].Residual==b.History[i].Residual&&a.History[i].StepFraction==b.History[i].StepFraction;
-            SelfTestHost.Check(same,"Newton workspace: original solution, stage/refusal and full damping/residual history retained");
+            SelfTestHost.Check(same,"Newton workspace: original solution, stage/refusal and full damping/residual history retained",
+                "status "+a.Status+"/"+b.Status+", stage "+a.Stage+"/"+b.Stage+", iterations "+a.Iterations+"/"+b.Iterations
+                +", residual "+a.FinalResidual.ToString("R",System.Globalization.CultureInfo.InvariantCulture)
+                +"/"+b.FinalResidual.ToString("R",System.Globalization.CultureInfo.InvariantCulture)
+                +", history "+a.History.Count+"/"+b.History.Count+", solution length "
+                +(a.X==null?-1:a.X.Length)+"/"+(b.X==null?-1:b.X.Length));
         }
     }
 }
