@@ -76,8 +76,16 @@ namespace Enf.OcsFFT.Core
             refused=false; try { BiasedAcCircuit.Create(graph,elements,new[]{new DiodeElement(d.Owner,new NetId("absent"),g,d.Model)}); } catch(ArgumentException) { refused=true; }
             SelfTestHost.Check(refused,"diode AC: absent terminal cannot silently alias ground during bias readback");
             elements[0]=new LabElement(elements[0].Owner,ElementKind.VoltageSource,n,g,null,P("V","V",-1));
-            refused=false; try { BiasedAcCircuit.Create(graph,elements,new[]{d}); } catch(InvalidOperationException) { refused=true; }
-            SelfTestHost.Check(refused,"diode AC: an out-of-validity reverse bias is refused, never promoted into a breakdown-capable tangent");
+            var provenance=new Provenance(SourceKind.UserDefined,"explicit AC diode voltage-window fixture");
+            var boundedExtension=new JunctionExtension(
+                P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",0),P("BVtemp","V/K",0),P("Iphoto","A",0),
+                ParameterSpec.Exact("Vmin","V",-.5,provenance),
+                ParameterSpec.Exact("Vmax","V",1.0,provenance),
+                "Explicit AC reverse-voltage operating interval");
+            var bounded=new DiodeElement(d.Owner,n,g,new DiodeModel(
+                P("Is","A",1e-12),P("n","",1),null,300,extension:boundedExtension));
+            refused=false; try { BiasedAcCircuit.Create(graph,elements,new[]{bounded}); } catch(InvalidOperationException) { refused=true; }
+            SelfTestHost.Check(refused,"diode AC: an explicitly out-of-validity reverse bias is refused, never promoted into an unsupported tangent");
         }
     }
 }
