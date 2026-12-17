@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.App.Lab
                 package.Pins.Select(pin=>new PinMark(pin.Id,pin.Number,pin.BodyAnchor.X,pin.BodyAnchor.Y)));
         }
 
-        private static string ShortName(string name)
+        internal static string ShortName(string name)
         {
             if(string.IsNullOrWhiteSpace(name)) return string.Empty;
             switch(name)
