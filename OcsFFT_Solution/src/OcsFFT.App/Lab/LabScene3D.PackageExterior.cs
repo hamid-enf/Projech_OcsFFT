@@ -14,10 +14,15 @@ namespace Enf.OcsFFT.App.Lab
                 definition.StartsWith("diode.",System.StringComparison.Ordinal)?"axial-diode":null;
             if(asset==null) return false;
             if(asset=="axial-diode"&&DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="glass") asset="axial-glass-diode";
-            // This replaces body artwork only. Existing lead builders, value
-            // bands, cathode markings and terminal picking stay authoritative.
+            // Body mesh and electrical marking are independent: axial
+            // resistor bands are generated only from its saved Primary value;
+            // diode cathode polarity remains defined by the package asset.
             var group=new Model3DGroup();
             group.Children.Add(PackageAssetLibrary.Create(asset,footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM));
+            if(asset=="axial-resistor"&&PartValues!=null
+                &&PartValues.TryGet(component.Id,out var savedValue)
+                &&savedValue.Primary!=null&&savedValue.Primary.Unit=="ohm")
+                PackageValueMarkingVisual.AddAxialResistorBands(group,footprint,savedValue.Primary.Typ);
             var transform=new Transform3DGroup();
             transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),pose.RotationRadians*180/System.Math.PI)));
             transform.Children.Add(new TranslateTransform3D(pose.X,pose.Y,pose.Z));
