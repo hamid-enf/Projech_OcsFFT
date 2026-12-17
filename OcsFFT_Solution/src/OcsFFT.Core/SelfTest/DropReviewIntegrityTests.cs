@@ -160,10 +160,15 @@ namespace Enf.OcsFFT.Core
         {
             var source = Free();
             var draft = NativeDropDraft.Prepare(source, Owner, Bench(source));
+            var original=source.Graph.Component(Owner).Pins;
+            var nets=original.Select(pin=>source.Graph.NetOf(PinId.Of(Owner,pin.Name))).ToArray();
+            foreach(var pin in original) source.Graph.Disconnect(PinId.Of(Owner,pin.Name));
             source.Graph.SetPins(Owner, new[] {
                 new PinDefinition("new.left", PinElectricalType.Passive, 1),
                 new PinDefinition("new.right", PinElectricalType.Passive, 2)
             });
+            source.Graph.Connect(PinId.Of(Owner,"new.left"),nets[0]);
+            source.Graph.Connect(PinId.Of(Owner,"new.right"),nets[1]);
             Check(!draft.Matches(source), "same owner and body pose with renamed terminals is a different consent baseline");
             Reject(() => Accept(draft, source), "old terminal evidence cannot overwrite replacement pin inventory");
             Check(source.Graph.Component(Owner).Pins[0].Name == "new.left", "refused old confirmation retains newer named terminals");
