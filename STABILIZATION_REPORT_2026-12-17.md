@@ -177,3 +177,18 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPortSweep.cs        (+VH-06 sw
 OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DiodeModel.cs              (+VH-05 کش سازنده)
 OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _historyGate)
 ```
+
+---
+
+## پیوست: پیشرفت بازبینی خط‌به‌خط — دور دوم (۲۰۲۶-۱۲-۱۷)
+
+**کامل خوانده شد (خط‌به‌خط):** `CircuitLabWindow.Workbench.cs` (۱۸۱۰)، `Insertion.cs` (۳۵۵)، `BoardDrag.cs` (۹۸)، `Effects.cs` (۵۶) + انضباط پرچم `_passiveEffectBusy` در هر سه هندلر جدید، `CircuitGraph.cs` (۵۶۶)، `BreadboardInsertion.cs` + `.Inline.cs` (۲۹۶)، `TransientSession.Schedule/SourceBoundaries/ThermalEvidence` (۳۲۲)، `ScopeHistoryStore.cs` (۷۹ + همهٔ کاربران)، `Balance.cs` (۹۳)، `AcAnalysis.Assemble/SweepVoltage/SolveComplex`، `DiodeModel.Extension` (تأیید اینکه `ExtendedCurrent` هم از همان مسیر کش‌شده عبور می‌کند).
+
+**در این دور فیکس شد (committed در `13b6550`):** ۴.۸ ghost-net rollback وایر مستقیم، ۴.۹ ادغام snapshot درگ (VH-01 جزئی)، و گسترش کش دیود به ثابت‌های شاخهٔ بالای vcrit.
+
+**معماری ایمنی تأیید شد (بدون نقص):**
+- ۲۳ هندلر `async void` بدون `catch` محلی وجود دارد — اما همه به calleeهایی با `catch (OperationCanceledException) + catch(…ArgumentException/InvalidOperationException)` واگذار می‌کنند و **`App.OnDispatcherUnhandledException`** (با fault-storm detection، dedup مودال، `CrashWatch` و `e.Handled=true`) هر استثنای غیرمنتظرهٔ UI را می‌بلعد و اپ ادامه می‌دهد. طراحی عمدی است؛ نیاز به تغییر ندارد.
+- `TransientSession` تنها مالک `ScopeHistoryStore` است و Append/Snapshot هر دو زیر `_historyGate` (VH-08) انجام می‌شوند.
+- `LabExpansionHubWindow.OnRunAssistant` بدون catch محلی است ولی زیر همان شبکهٔ ایمنی سراسری است.
+
+**باقی‌ماندهٔ داغ برای ادامه:** `AcAnalysis.Assemble`-per-point (H-07 — نیازمند تقسیم API + benchmark؛ LU برای n=64 حدود ۸n³ flop در هر نقطه)، `ScopeHistoryStore.Append/Snapshot` (H-08 — نیازمند طراحی بازاستفادهٔ بافر)، باقی‌ماندهٔ VH-01 (نیازمند `LabProject.Clone()` واقعی)، VH-02 (throttle هر-حرکت درگ)، `CircuitLabWindow.xaml.cs` باقی‌ماندهٔ خطوط ۶۶۰–۱۹۶۰ و پوشهٔ `Editing/` (≈۱۳۰ فایل کوچک با الگوی validate-first که نمونه‌هایش عاری از نقص بود).
