@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / CircuitLabWindow.Workbench.cs
 // ---------------------------------------------------------------------
 // Direct 3D workbench interaction. Gestures are mutually exclusive:
@@ -1667,10 +1667,21 @@ namespace Enf.OcsFFT.App.Views
 
             if (_graph.Component(ProbeOwner) != null)
             {
+                // A refused probe move keeps the probe on its previous, still
+                // valid net. Report it instead of silently showing a reading
+                // that no longer matches the wire the user just edited.
+                string probeProblem = null;
                 if (!_measuredNet.IsEmpty)
-                    _editor.Rewire(PinId.Of(ProbeOwner, "tip"), _measuredNet);
+                {
+                    EditResult tip = _editor.Rewire(PinId.Of(ProbeOwner, "tip"), _measuredNet);
+                    if (tip == null || !tip.Ok) probeProblem = "Probe tip not moved: " + (tip == null ? "unknown refusal" : tip.Detail);
+                }
                 if (!_groundNet.IsEmpty)
-                    _editor.Rewire(PinId.Of(ProbeOwner, "ref"), _groundNet);
+                {
+                    EditResult reference = _editor.Rewire(PinId.Of(ProbeOwner, "ref"), _groundNet);
+                    if (reference == null || !reference.Ok) probeProblem = "Probe reference not moved: " + (reference == null ? "unknown refusal" : reference.Detail);
+                }
+                if (probeProblem != null) StatusLine.Text = probeProblem;
             }
 
             BuildProbe();
