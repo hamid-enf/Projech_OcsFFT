@@ -86,7 +86,11 @@ namespace Enf.OcsFFT.Core
             var graph=new CircuitGraph(); var n=new NetId("n"); var g=new NetId("g"); graph.AddNet(n,false); graph.AddNet(g,true);
             var resistor=new LabElement(new ComponentInstanceId("r"),ElementKind.Resistor,n,g,P("R","ohm",1000));
             var source=new LabElement(new ComponentInstanceId("v"),ElementKind.VoltageSource,n,g,null,Interval("V","V",-1,.2,.3));
-            var diode=new DiodeElement(new ComponentInstanceId("d"),n,g,new DiodeModel(P("Is","A",1e-12),P("n","",1),null,300));
+            var window=new JunctionExtension(P("BV","V",0),P("IBV","A",0),P("VbrSlope","V",0),P("BVtemp","V/K",0),
+                P("Iphoto","A",0),P("Vmin","V",-.1),P("Vmax","V",1),
+                "Explicit joint uncertainty diode voltage-validity fixture");
+            var diode=new DiodeElement(new ComponentInstanceId("d"),n,g,
+                new DiodeModel(P("Is","A",1e-12),P("n","",1),null,300,extension:window));
             var catalog=new AcUncertaintyCatalog(new[]{resistor,source},new ValueMap(),new[]{diode});
             var design=new AcUncertaintyDesign(catalog,AcUncertaintySampling.JointEndpoints,2,2);
             var report=AcUncertaintyCampaign.Run(graph,catalog,design,1000,25,n,g);
