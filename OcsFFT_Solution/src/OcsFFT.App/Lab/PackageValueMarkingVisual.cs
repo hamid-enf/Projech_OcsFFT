@@ -111,6 +111,48 @@ namespace Enf.OcsFFT.App.Lab
             return colors.Length;
         }
 
+        public static Model3DGroup CreateInductorMarking(PartFootprint footprint,string text)
+        {
+            if(footprint==null) throw new ArgumentNullException(nameof(footprint));
+            var group=new Model3DGroup();
+            if(string.IsNullOrWhiteSpace(text)) return group;
+            var ink=Brushes.White;
+            double labelWidth=Math.Min(footprint.BodyLengthM*.52,.0072);
+            double labelHeight=Math.Min(footprint.BodyWidthM*.30,.0013);
+            switch(footprint.Style)
+            {
+                case FootprintStyle.Axial:
+                case FootprintStyle.AxialCan:
+                case FootprintStyle.FerriteRod:
+                    BreakoutCarrierVisual.AddLabelOnAxialCylinder(group,text,
+                        footprint.BodyWidthM*.5,footprint.BodyHeightM*.5,0,
+                        labelWidth,labelHeight,ink);
+                    break;
+                case FootprintStyle.RadialDrum:
+                    BreakoutCarrierVisual.AddLabelOnUprightCylinder(group,text,
+                        footprint.BodyWidthM*.5,footprint.BodyLengthM*.5,0,
+                        labelWidth,Math.Min(footprint.BodyHeightM*.42,.003),ink);
+                    break;
+                case FootprintStyle.Bobbin:
+                case FootprintStyle.LaminatedChoke:
+                case FootprintStyle.CoinCan:
+                case FootprintStyle.CeramicTrimmer:
+                case FootprintStyle.Module:
+                case FootprintStyle.AxialBox:
+                case FootprintStyle.RadialBox:
+                    BreakoutCarrierVisual.AddLabel(group,text,0,0,
+                        footprint.BodyHeightM*.5+Math.Min(footprint.BodyHeightM*.01,.00005),
+                        labelWidth,labelHeight,ink);
+                    break;
+                default:
+                    // Open-air coils, toroids and mechanically open frames do
+                    // not have a safe flat label face; do not float text in air.
+                    break;
+            }
+            group.Freeze();
+            return group;
+        }
+
         private static MeshGeometry3D Ring(double centreX,double width,double radiusY,double radiusZ,int segments)
         {
             var mesh=new MeshGeometry3D();
