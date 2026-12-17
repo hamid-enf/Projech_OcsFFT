@@ -291,18 +291,21 @@ namespace Enf.OcsFFT.App
                 "saved capacitance is printed with a readable engineering prefix");
             Check(PackageValueMarkingVisual.Format(1e-3,"H")=="1mH",
                 "saved inductance is printed with a readable engineering prefix");
-            Check(PackageValueMarkingVisual.TryResistorBands(4700,out var bands)
-                &&bands.Length==3,
-                "4.7-kilohm resistor obtains exactly two significant bands and its multiplier, with no invented tolerance band");
-            Check(!PackageValueMarkingVisual.TryResistorBands(33e-3,out _),
-                "unsupported sub-ohm resistor code remains unmarked rather than receiving false color bands");
-
             var resistor=PartLibrary.All.Single(t=>t.Definition.Value=="resistor.metal-film");
+            var resistorValue=resistor.NewValue();
+            Check(PackageValueMarkingVisual.TryResistorBands(resistorValue,out var bands)
+                &&bands.Length==4,
+                "1-kilohm 5-percent metal-film resistor receives two significant bands, multiplier and real tolerance band");
+            var exactNoTolerance=new PartValue(ParameterSpec.Exact("R","ohm",4700,
+                new Provenance(SourceKind.UserDefined,"resistor colour-code fixture")));
+            Check(!PackageValueMarkingVisual.TryResistorBands(exactNoTolerance,out _),
+                "an exact resistance without explicit tolerance does not acquire a fabricated tolerance band");
+
             var resistorBody=new Model3DGroup();
             int rendered=PackageValueMarkingVisual.AddAxialResistorBands(
-                resistorBody,resistor.Footprint,4700);
-            Check(rendered==3&&resistorBody.Children.Count==3,
-                "axial resistor gets three distinct physical value bands");
+                resistorBody,resistor.Footprint,resistorValue);
+            Check(rendered==4&&resistorBody.Children.Count==4,
+                "axial resistor gets four distinct physical value and tolerance bands");
             Check(!resistorBody.Bounds.IsEmpty,
                 "axial resistor colour bands form visible mesh geometry");
 
