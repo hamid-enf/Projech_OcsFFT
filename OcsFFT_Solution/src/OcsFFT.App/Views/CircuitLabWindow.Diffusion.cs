@@ -277,7 +277,23 @@ namespace Enf.OcsFFT.App.Views
             if(dialog.ShowDialog(this)!=true) return;
             try
             {
-                File.WriteAllText(dialog.FileName,content,new UTF8Encoding(false));
+                // Atomic temp+replace, the same standard as every other export
+                // in this window: an interrupted write keeps the previous file.
+                string full=Path.GetFullPath(dialog.FileName);
+                string dir=Path.GetDirectoryName(full);
+                if(string.IsNullOrEmpty(dir)) dir=Environment.CurrentDirectory;
+                string temporary=Path.Combine(dir,"."+Path.GetFileName(full)+"."+Guid.NewGuid().ToString("N")+".tmp");
+                try
+                {
+                    File.WriteAllText(temporary,content,new UTF8Encoding(false));
+                    File.Move(temporary,full,true);
+                }
+                finally
+                {
+                    try { if(File.Exists(temporary)) File.Delete(temporary); }
+                    catch(IOException) { }
+                    catch(UnauthorizedAccessException) { }
+                }
                 _status.Text="Export saved. Accepted and imposed-bias modes remain explicitly distinguished.";
             }
             catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||ex is ArgumentException)
