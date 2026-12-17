@@ -309,6 +309,22 @@ namespace Enf.OcsFFT.App
             Check(!resistorBody.Bounds.IsEmpty,
                 "axial resistor colour bands form visible mesh geometry");
 
+            var axialInductor=PartLibrary.All.Single(t=>t.Definition.Value=="inductor.wirewound");
+            var axialMark=PackageValueMarkingVisual.CreateInductorMarking(
+                axialInductor.Footprint,"1mH");
+            Check(axialMark.Children.Count==1&&!axialMark.Bounds.IsEmpty,
+                "axial inductor value marking follows its cylindrical barrel");
+            var drumInductor=PartLibrary.All.Single(t=>t.Definition.Value=="inductor.radial.drum.generic");
+            var drumMark=PackageValueMarkingVisual.CreateInductorMarking(
+                drumInductor.Footprint,"10µH");
+            Check(drumMark.Children.Count==1&&!drumMark.Bounds.IsEmpty,
+                "radial drum inductor value marking follows its cylindrical side");
+            var smdInductor=PartLibrary.All.Single(t=>t.Definition.Value=="inductor.smd.ferrite.carrier.educational");
+            var smdMark=PackageValueMarkingVisual.CreateInductorMarking(
+                smdInductor.Footprint,"4.7µH");
+            Check(smdMark.Children.Count==1&&!smdMark.Bounds.IsEmpty,
+                "shielded SMD inductor receives a top-face value marking");
+
             var capacitor=PartLibrary.All.Single(t=>t.Definition.Value=="capacitor.electrolytic.generic");
             var exterior=PackageExterior.For(capacitor.Footprint);
             var baseline=new Model3DGroup();
