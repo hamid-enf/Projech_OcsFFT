@@ -24,6 +24,9 @@ namespace Enf.OcsFFT.Core
             RotaryNativeSeat();
             AllFamilyCentreNoOps();
             TerminalTurnHalf();
+            BoardAwareQuarterTurn();
+            BoardAwarePolarityFlip();
+            BoardAwareRejectsFortyFive();
             FamilyNoncardinalRefusal();
         }
         private static void FreeFamily(string definition)
@@ -126,8 +129,58 @@ namespace Enf.OcsFFT.Core
             Check(draft.Board == Board(source).Id, "LED pivot turn retains original board");
             Check(next.Graph.Component(Owner).Pins.Count == 2, "LED pivot turn does not add adapter pins");
             SameNets(source, next, Owner);
-            Check(NativePoseGeometry.Same(draft.Requested, draft.Accepted), "LED pivot half-turn cannot adopt nearby centre instead");
+            Check(NativePose
+        private static void BoardAwareQuarterTurn()
+        {
+            // Search a real seated LED pose for which an exact terminal-pivot
+            // quarter-turn is physically accepted; this is not a synthetic
+            // centre-only geometry assertion.
+            var source=TerminalFixture("led.red.generic",Math.PI/2);
+            var pivot=Pin(source);
+            var original=Contact(source);
+            string before=source.ToJson();
+            var plan=BreadboardPackageRotation.Prepare(source,Owner,90,pivot);
+            var candidate=plan.After();
+            Check(source.ToJson()==before,"board-aware quarter-turn planning never mutates the authoritative LED document");
+            Check(candidate.BreadboardSeats.TryGet(pivot,out var retained)&&original.Equals(retained),
+                "90-degree installation turn keeps the selected real terminal in its original breadboard aperture");
+            Check(candidate.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==Owner)==source.Graph.Component(Owner).Pins.Count,
+                "90-degree installation turn retains every actual LED terminal contact");
+            SameNets(source,candidate,Owner);
+            Check(LabProject.FromJson(candidate.ToJson()).Ok,"board-aware LED quarter-turn strictly reopens");
         }
+
+        private static void BoardAwarePolarityFlip()
+        {
+            var source=Seated("led.red.generic");
+            var first=Pin(source,0);
+            var second=Pin(source,1);
+            var firstHole=Contact(source,0);
+            var secondHole=Contact(source,1);
+            string before=source.ToJson();
+            var plan=BreadboardPackageRotation.Prepare(source,Owner,180);
+            var candidate=plan.After();
+            Check(source.ToJson()==before,"180-degree polarity flip preparation leaves the original document untouched");
+            Check(candidate.BreadboardSeats.TryGet(first,out var firstAfter)&&firstAfter.Equals(secondHole),
+                "180-degree body flip moves the first named LED terminal to the opposite physical aperture");
+            Check(candidate.BreadboardSeats.TryGet(second,out var secondAfter)&&secondAfter.Equals(firstHole),
+                "180-degree body flip moves the second named LED terminal to the opposite physical aperture");
+            Check(candidate.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==Owner)==2,
+                "180-degree polarity flip preserves both actual LED contacts");
+            SameNets(source,candidate,Owner);
+            Check(LabProject.FromJson(candidate.ToJson()).Ok,"180-degree polarity-flipped LED strictly reopens");
+        }
+
+        private static void BoardAwareRejectsFortyFive()
+        {
+            var source=Seated("led.red.generic");
+            string before=source.ToJson();
+            Reject(()=>BreadboardPackageRotation.Prepare(source,Owner,45),
+                "user-facing breadboard rotation no longer accepts a 45-degree free heading");
+            Check(source.ToJson()==before,
+                "rejected 45-degree UI request preserves original pose, pin identities and actual contacts");
+        }
+
         private static void FamilyNoncardinalRefusal()
         {
             foreach(string definition in new[] {"capacitor.ceramic.x7r", "led.red.generic", "potentiometer.rotary.educational"})
