@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.App
             CheckPhysicalParts();
             CheckGenericIcPackage();
             CheckSemiconductorExteriors();
+            CheckPinLegends();
             CheckCapacitors();
             CheckCarrierSeating();
         }
@@ -252,6 +253,29 @@ namespace Enf.OcsFFT.App
                 Check(part.Analog.Package.Pins.Count==3,
                     "semiconductor exterior keeps three independently mapped package terminals: "+id);
             }
+        }
+        private static void CheckPinLegends()
+        {
+            var dip=ThreeStageInstrumentationModel.EducationalPackage();
+            var dipBody=MoldedIcPackageVisual.CreateCad(dip.Length,dip.Width,dip.Height,"3-STAGE INA");
+            int before=dipBody.Children.Count;
+            PackagePinMarkingVisual.Add(dipBody,dip);
+            Check(dipBody.Children.Count==before+dip.Pins.Count,
+                "DIP-8 exterior prints one ordered pin identifier beside every physical lead");
+            Check(dipBody.Bounds.SizeZ>dip.Height,
+                "DIP pin legends sit on the exterior top face without changing the physical package dimensions");
+
+            var instrumented=InstrumentedPackage.Educational(InstrumentedFamily.InstrumentationAmplifier);
+            var instrumentedBody=new Model3DGroup();
+            PackagePinMarkingVisual.Add(instrumentedBody,instrumented);
+            Check(instrumentedBody.Children.Count==instrumented.Pins.Count,
+                "instrumented IC pin labels use its explicit numbered package inventory");
+
+            var coupled=IsolatedFamilyPackage.Educational(CoupledDeviceFamily.PhototransistorOptocoupler);
+            var coupledBody=new Model3DGroup();
+            PackagePinMarkingVisual.Add(coupledBody,coupled);
+            Check(coupledBody.Children.Count==coupled.Pins.Count,
+                "coupled DIP package labels use its explicit A/K/E/C pin contract");
         }
         private static void CheckCapacitors()
         {
