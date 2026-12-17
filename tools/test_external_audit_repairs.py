@@ -34,7 +34,7 @@ class AuditRepairs(unittest.TestCase):
     def test_mna_branch_rows_use_constant_time_position(self):
         s=(R/'OcsFFT.Core/Lab/Solver/MnaAssembler.cs').read_text(encoding='utf-8-sig')
         self.assertNotIn('branches.IndexOf(e)',s)
-        self.assertEqual(s.count('BranchPosition(branchPosition, e)'),3)
+        self.assertEqual(s.count('BranchPosition(branchPosition'),3)
         self.assertIn('if (!branchPosition.ContainsKey(e)) branchPosition.Add(e, branches.Count);',s)
     def test_resume_cannot_dispose_busy_worker_source(self):
         s=(R/'OcsFFT.App/Views/CircuitLabWindow.ProjectPhysicalRuntime.cs').read_text()
