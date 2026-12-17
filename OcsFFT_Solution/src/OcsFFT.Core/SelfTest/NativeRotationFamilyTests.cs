@@ -129,7 +129,8 @@ namespace Enf.OcsFFT.Core
             Check(draft.Board == Board(source).Id, "LED pivot turn retains original board");
             Check(next.Graph.Component(Owner).Pins.Count == 2, "LED pivot turn does not add adapter pins");
             SameNets(source, next, Owner);
-            Check(NativePose
+            Check(NativePoseGeometry.Same(draft.Requested, draft.Accepted), "LED pivot half-turn cannot adopt nearby centre instead");
+        }
         private static void BoardAwareQuarterTurn()
         {
             // Search a real seated LED pose for which an exact terminal-pivot
