@@ -33,6 +33,8 @@ namespace Enf.OcsFFT.App
             CheckParserRefusals();
             CheckIndependentInstances();
             CheckPhysicalParts();
+            CheckGenericIcPackage();
+            CheckSemiconductorExteriors();
             CheckCapacitors();
             CheckCarrierSeating();
         }
@@ -195,7 +197,44 @@ namespace Enf.OcsFFT.App
                 Check(reopened.Ok,"accepted contacted part round trips: "+part.Name);
                 if(reopened.Ok)
                     foreach(string name in part.Pins)
-                        Check(reopened.Project.Graph.NetOf(PinId.Of(owner,name))==seated.Graph.NetOf(PinId.Of(owner,name)),"saved terminal identity survives reopen: "+name);
+                        Check(reopened.Project.Graph.NetOf(PinId.Of(owner,name))==seated.Graph.NetOf(PinId.Of(owner,na        private static void CheckGenericIcPackage()
+        {
+            // The currently authored GeneralIc recipe is a generic single-row
+            // inline body. Do not dress it with a two-row DIP shell that implies
+            // a package/pin arrangement not present in the physical document.
+            var descriptor=new ProjectPhysicalCatalog().Entries.Single(e=>e.Id=="analog.generalpurposeic");
+            var part=descriptor.Create().Construction();
+            var package=part.Analog.Package;
+            Check(package.Id.StartsWith("general-ic.",StringComparison.Ordinal),
+                "general IC retains its explicit generic inline package identity");
+            Check(package.Pins.Count==part.PinIds.Count
+                &&package.Pins.All(pin=>Math.Abs(pin.Anchor.Y)<1e-12&&Math.Abs(pin.End.Y)<1e-12),
+                "general IC's single-row physical lead declaration is retained");
+            var body=GeneralIcVisual.Create(part,null,null,false);
+            Check(!body.Bounds.IsEmpty,"generic inline IC has a visible molded exterior");
+            Check(Math.Abs(body.Bounds.SizeX-package.Length)<package.Length*.03,
+                "generic inline IC visual preserves the declared package length");
+            Check(Math.Abs(body.Bounds.SizeY-package.Width)<package.Width*.03,
+                "generic inline IC visual preserves the declared package width");
+            Check(body.Bounds.SizeZ>=package.Height&&body.Bounds.SizeZ<package.Height*1.08,
+                "generic inline IC markings remain within a bounded molded package height");
+        }
+        private static void CheckSemiconductorExteriors()
+        {
+            var catalog=new ProjectPhysicalCatalog();
+            foreach(string id in new[]{"analog.npn","analog.nmos"})
+            {
+                var descriptor=catalog.Entries.Single(e=>e.Id==id);
+                var part=descriptor.Create().Construction();
+                var package=part.Analog.Semiconductor.Package;
+                var visual=AssemblyAnalogVisual.Create(part,null,null,false);
+                Check(!visual.Bounds.IsEmpty,"retained semiconductor has a nonempty production exterior: "+id);
+                Check(package.Style==DeviceBodyStyle.RoundedThroughHole
+                    ?package.Id.Contains("roundedthroughhole",StringComparison.OrdinalIgnoreCase)
+                    :package.Style==DeviceBodyStyle.PowerTab,
+                    "semiconductor package style remains explicit and independently declared: "+id);
+                Check(part.Analog.Package.Pins.Count==3,
+                    "semiconductor exterior keeps three independently mapped package terminals: "+id);
             }
         }
         private static void CheckCapacitors()
