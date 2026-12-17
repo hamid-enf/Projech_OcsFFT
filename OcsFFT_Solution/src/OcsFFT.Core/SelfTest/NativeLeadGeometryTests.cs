@@ -115,7 +115,9 @@ namespace Enf.OcsFFT.Core
                 var lead = Lead(source, pose, i);
                 Check(lead.Pin == PinId.Of(Owner, component.Pins[i].Name), "lead pick identity retains exact component terminal name");
                 Check(lead.Index == i, "display terminal index is explicit");
-                Check(lead.Radius > 0 && double.IsFinite(lead.Radius), "lead radius is declared finite metal geometry");
+                Check(lead.Radius > 0 && double.IsFinite(lead.Radius), "lead radius is declared finite physical metal geometry");
+                Check(lead.VisualRadius>=lead.Radius&&lead.VisualRadius<=lead.Radius*1.21,
+                    "visible shaft receives a restrained display-only thickness increase without changing physical lead diameter");
             }
         }
         private static void DisplayDoesNotEdit()
@@ -139,6 +141,8 @@ namespace Enf.OcsFFT.Core
             Check(a.Tip.Z < Board(source).Placement.Z, "actual seated pin does not stop above the breadboard aperture");
             Check(a.TipRadius > 0 && a.TipRadius < Board(source).Definition.HoleRadiusM,
                 "visible pin tip is dimensioned to fit inside the actual breadboard hole");
+            Check(a.VisualRadius<=Board(source).Definition.HoleRadiusM*.52,
+                "visible seated shaft remains inside the mechanical hole-fit budget");
         }
         private static void DetachedPreview()
         {
