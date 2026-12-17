@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!requireOperatingPoint&&(diodes==null||diodes.Count==0)&&(storage==null||storage.Count==0))
                 return new BiasedAcCircuit(new List<LabElement>(elements),readbacks,0);
             var bias=NonlinearStorageSolver.OperatingPoint(graph,elements,diodes,null,storage);
-            if(!bias.Ok) throw new ArgumentException("AC operating-point solve refused: "+bias.FailureDetail);
+            if(!bias.Ok) throw new InvalidOperationException("AC operating-point solve refused: "+bias.FailureDetail);
             var linear=NonlinearStorageSolver.LinearizeAtBias(elements,storage,bias);
             if(diodes!=null) foreach(var diode in diodes)
             {
