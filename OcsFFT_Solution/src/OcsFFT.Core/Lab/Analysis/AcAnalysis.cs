@@ -93,7 +93,41 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 detail = "an AC point needs a positive frequency";
                 return null;
             }
+            var structure = BuildStructure(elements, graph, excitations, out failure, out detail);
+            if (structure == null) return null;
+            var sys = AllocateSystem(structure);
+            StampSystem(sys, structure, elements, frequencyHz, excitations);
+            return sys;
+        }
 
+        /// <summary>
+        /// Everything <see cref="Assemble"/> does that does not depend on the
+        /// frequency: drive validation, the ground/datum scan, node
+        /// numbering, branch collection and the row labels. A sweep builds
+        /// this ONCE — the topology of a circuit does not change while the
+        /// frequency does (H-07).
+        /// </summary>
+        private sealed class AcStructure
+        {
+            public CircuitReferenceDomains ReferenceDomains;
+            public Dictionary<NetId, int> Index;
+            public List<NetId> NodeNets;
+            public List<LabElement> Branches;
+            public Dictionary<LabElement, int> BranchIndices;
+            public int NodeCount;
+            public int Order;
+            public string[] RowLabels;
+            public NetId[] RowNet;
+        }
+
+        private static AcStructure BuildStructure(IList<LabElement> elements, CircuitGraph graph,
+            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations,
+            out AssemblyFailure failure, out string detail)
+        {
+            failure = AssemblyFailure.None;
+            detail = "";
+            if (elements == null) throw new ArgumentNullException(nameof(elements));
+            if (graph == null) throw new ArgumentNullException(nameof(graph));
             if(excitations!=null && excitations.Count>0)
             {
                 var independentSources = new HashSet<ComponentInstanceId>();
@@ -157,26 +191,62 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
 
             int n = nodeNets.Count + branches.Count;
-            var sys = new AcSystem
+            var structure = new AcStructure
             {
                 ReferenceDomains=domains,
-                Order = n,
-                Real = new double[n * n],
-                Imaginary = new double[n * n],
-                BReal = new double[n],
-                BImaginary = new double[n],
-                NodeRows = nodeNets.Count,
-                RowLabels = new string[n],
-                RowNet = new NetId[n]
+                Index=index,
+                NodeNets=nodeNets,
+                Branches=branches,
+                BranchIndices=branchIndices,
+                NodeCount=nodeNets.Count,
+                Order=n,
+                RowLabels=new string[n],
+                RowNet=new NetId[n]
             };
             for (int i = 0; i < nodeNets.Count; i++)
             {
-                sys.RowLabels[i] = "node:" + nodeNets[i];
-                sys.RowNet[i] = nodeNets[i];
+                structure.RowLabels[i] = "node:" + nodeNets[i];
+                structure.RowNet[i] = nodeNets[i];
             }
             for (int i = 0; i < branches.Count; i++)
-                sys.RowLabels[nodeNets.Count + i] = "branch:" + branches[i].Owner;
+                structure.RowLabels[nodeNets.Count + i] = "branch:" + branches[i].Owner;
+            return structure;
+        }
 
+        private static AcSystem AllocateSystem(AcStructure structure)
+        {
+            return new AcSystem
+            {
+                ReferenceDomains=structure.ReferenceDomains,
+                Order = structure.Order,
+                Real = new double[structure.Order * structure.Order],
+                Imaginary = new double[structure.Order * structure.Order],
+                BReal = new double[structure.Order],
+                BImaginary = new double[structure.Order],
+                NodeRows = structure.NodeCount,
+                RowLabels = structure.RowLabels,
+                RowNet = structure.RowNet
+            };
+        }
+
+        /// <summary>
+        /// Stamp every frequency-dependent entry of an existing system. The
+        /// per-frequency checks inside (model validity, source range) stay
+        /// here because they answer a question about THIS frequency; the
+        /// stamps themselves are the same arithmetic Assemble has always
+        /// done, in the same order, so a swept point stays bit-identical to
+        /// the corresponding single-point assembly.
+        /// </summary>
+        private static void StampSystem(AcSystem sys, AcStructure structure, IList<LabElement> elements,
+            double frequencyHz, IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations)
+        {
+            Array.Clear(sys.Real, 0, sys.Real.Length);
+            Array.Clear(sys.Imaginary, 0, sys.Imaginary.Length);
+            Array.Clear(sys.BReal, 0, sys.BReal.Length);
+            Array.Clear(sys.BImaginary, 0, sys.BImaginary.Length);
+            var index = structure.Index;
+            var nodeNets = structure.NodeNets;
+            var branchIndices = structure.BranchIndices;
             double w = 2.0 * Math.PI * frequencyHz;
 
             for (int i = 0; i < elements.Count; i++)
@@ -248,7 +318,52 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             MagneticWinding.StampAc(elements,sys,frequencyHz);
             PinCarrierBinding.StampAc(elements,sys,frequencyHz);
-            return sys;
+        }
+
+        /// <summary>
+        /// One reused factorisation for a whole sweep: the embedded real
+        /// matrix changes with frequency, so it must be refactorised at every
+        /// point, but nothing about the solver has to be re-allocated or
+        /// re-labelled to do it. Solve() mirrors <see cref="SolveComplex"/>
+        /// entry for entry — same checks, same messages, same order — so a
+        /// swept point and the corresponding single point cannot disagree.
+        /// </summary>
+        private sealed class SweepSolver
+        {
+            private readonly DenseLu _lu;
+            private readonly double[] _b;
+
+            public SweepSolver(AcStructure structure)
+            {
+                int n = structure.Order;
+                int m = 2 * n;
+                _lu = new DenseLu(m);
+                _b = new double[m];
+                var rowLabels = new string[m];
+                for (int i = 0; i < n; i++)
+                {
+                    string label = structure.RowLabels != null && i < structure.RowLabels.Length
+                        && !string.IsNullOrEmpty(structure.RowLabels[i])
+                        ? structure.RowLabels[i] : "row " + i;
+                    rowLabels[i] = "real " + label;
+                    rowLabels[i + n] = "imaginary " + label;
+                }
+                _lu.RowLabels = rowLabels;
+            }
+
+            public void Solve(AcSystem sys, out double[] xr, out double[] xi)
+            {
+                int n = sys.Order;
+                Array.Copy(sys.BReal, 0, _b, 0, n);
+                Array.Copy(sys.BImaginary, 0, _b, n, n);
+                _lu.SetComplexBlockMatrix(sys.Real, sys.Imaginary);
+                _lu.Factor();
+                double[] x = _lu.Solve(_b);
+                foreach(double value in x) if(!double.IsFinite(value)) throw new InvalidOperationException("Nonfinite AC response refused.");
+                xr = new double[n];
+                xi = new double[n];
+                for (int i = 0; i < n; i++) { xr[i] = x[i]; xi[i] = x[i + n]; }
+            }
         }
 
         /// <summary>
@@ -345,17 +460,39 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             ValidateMeasurement(graph,measureA,measureB);
             double logStart=Math.Log(fStart),logStop=Math.Log(fStop);
             double f = fStart;
+            // H-07: build the frequency-independent skeleton ONCE and stamp
+            // every point into the same buffers with one reused DenseLu.
+            // Order of observable operations per point is the one the
+            // original per-point Assemble+SolveComplex had: frequency
+            // refusal, drive validation, stamps, row validation, solver.
+            AcStructure structure = null;
+            AcSystem sys = null;
+            SweepSolver solver = null;
             for (int i = 0; i < points; i++)
             {
                 f=i==0?fStart:i==points-1?fStop:Math.Exp(logStart+(logStop-logStart)*i/(points-1));
-                AcSystem sys = Assemble(elements, graph, f, out failure, out detail,excitations);
-                if (sys == null) return null;
+                // Same refusal Assemble gives a non-positive frequency: the
+                // log map can underflow a denormal fStart to 0.
+                if (!(f > 0.0) || double.IsInfinity(f))
+                {
+                    failure = AssemblyFailure.OutOfValidityRange;
+                    detail = "an AC point needs a positive frequency";
+                    return null;
+                }
+                if (structure == null)
+                {
+                    structure = BuildStructure(elements, graph, excitations, out failure, out detail);
+                    if (structure == null) return null;
+                    sys = AllocateSystem(structure);
+                }
+                StampSystem(sys, structure, elements, f, excitations);
                 ValidateMeasurementRows(sys,graph,measureA,measureB);
+                if (solver == null) solver = new SweepSolver(structure);
 
                 // Solve the complex system by embedding it in a real one of
                 // twice the order: [Re −Im; Im Re][xr; xi] = [br; bi].
                 double[] xr, xi;
-                try { SolveComplex(sys, out xr, out xi); }
+                try { solver.Solve(sys, out xr, out xi); }
                 catch (SingularMatrixException ex)
                 {
                     failure = AssemblyFailure.FloatingTerminal;
