@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if(!BreadboardLayout.TrySnapPlacement(new Placement(x,y,z,rotation),template.Footprint,board.Definition,out var local)) continue;
                 double distance=Math.Sqrt((local.X-x)*(local.X-x)+(local.Y-y)*(local.Y-y));
                 if(distance>board.Definition.PitchM*1.25||distance>=best) continue;
-                double height=template.Footprint.BodyHeightM/2+.0012;
+                double height=NativeSeatGeometry.BodyHeight(template.Footprint,component.Pins.Count);
                 board.LocalToWorld(local.X,local.Y,height,out double wx,out double wy,out double wz);
                 var pose=new Placement(wx,wy,wz,rotation+board.Placement.RotationRadians);
                 if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner,values))

@@ -59,9 +59,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     + Math.Abs(Math.Cos(rotation))*footprint.BodyWidthM/2;
                 if (Math.Abs(local.X)+halfX > board.Definition.WidthM/2
                     || Math.Abs(local.Y)+halfY > board.Definition.DepthM/2) continue;
-                double height = (footprint.AxialLeads)
-                    ? Math.Max(0.002,footprint.BodyHeightM/2+0.0007)
-                    : footprint.BodyHeightM/2+0.0012;
+                double height = NativeSeatGeometry.BodyHeight(footprint,component.Pins.Count);
                 double wx,wy,wz;
                 board.LocalToWorld(local.X,local.Y,height,out wx,out wy,out wz);
                 var world = new Placement(wx,wy,wz,rotation+board.Placement.RotationRadians);
