@@ -126,9 +126,9 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
-            // The closed body already carries its outer ink. Do not add foil,
-            // electrode, pore, oxide or internal terminal routes to the bench.
-            if(PackageExteriorVisual.IsCapacitor(component)) return true;
+            // Ordinary closed capacitor packages have already returned through
+            // AddClosedCapacitorBody. Specialized capacitors must continue into
+            // their family-specific body/finish builders below.
             if(template.Footprint.Style==FootprintStyle.Potentiometer) { AddPotentiometer(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.MagneticAssembly) { AddMagneticAssembly(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.RgbLedRadial) { AddRgbPackageFinish(component,template,pose); return true; }
