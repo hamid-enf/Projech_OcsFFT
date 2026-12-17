@@ -316,3 +316,25 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _h
 
 ### برای کاربر
 1. build؛ ۲. **master run بدون فیلتر بخش** (کیس‌های Clone جدید در بخش Circuit Laboratory اجرا می‌شوند؛ همچنان تأیید فیکس‌های قبلی)؛ ۳. در صورت تمایل، اندازه‌گیری B-SNAPSHOT: `Stopwatch` روی `SnapshotBenchDocument` (یا `Clone`) ×۱۰۰ روی پروژهٔ پر — انتظار میانگین «بسیار زیر ۵ms» چون بدون سریالایز است.
+
+## ادامهٔ ۸ — BUG-08: پارک ابدی teardown اسکوپ (۲۰۲۶-۱۲-۱۷)
+
+**وضعیت: ✅ فیکس شد** (جدول continuation-6 را جایگزین می‌کند).
+
+### ریشه
+در `OscilloscopeWindow.TeardownDevice`، شاخهٔ `planar` داخل حلقهٔ walk زنجیره: اگر detachِ planar **عملاً مرده** باشد (`planarDrainStartError != null` یا task faulted/canceled)، کد به‌جای پیگیری، thread را روی `new TaskCompletionSource<bool>().Task.Wait()` برای همیще می‌خواباند. نتیجه برای کاربر: باید برنامه را Kill می‌کرد؛ و چون park داخل `try` بود، `finally` (که خط `RUN_END` را چاپ می‌کند) هرگز اجرا نمی‌شد.
+
+### چرا «حذف صرف wait» خطرناک بود (همان‌چه مستندات remediation گفته بود)
+اگر walk تمام می‌شد، `_deviceTeardown` کامل می‌شد و گیتِ شروعِ `TryBuildSources` — که `doomed = FaultedStopping` را **فقط داخل** شرط `!gate.IsCompleted` می‌خواند — رد نمی‌شد؛ یعنی start جدید روی bundleِ جدا نشدهٔ planar (دقیقاً همان hazard که park برای جلوگیری از آن بود).
+
+### فیکس (۲ بخش — گزینهٔ A گزارش + قانون GPT-F06/R100)
+1. **`TeardownDevice`:** جایگزینی park با `break`. زنجیره از قبل هنگام اولین park در `FaultedStopping@planar` است (دقیقاً همان‌جا `OnFault` پیام «restart required» را در `ConfigHint` فرستاده)، `WaitExit` این stage دیگر هیچ‌گاه رد نمی‌شود، و `finally` حالا `RUN_END` را با حقایق «ناشناخته» چاپ می‌کند (به‌قول خود کامنت: «fields the host cannot read are unknown»).
+2. **`TryBuildSources`:** خواندن `doomed` **خارج** از شرطِ تکمیلِ gate — verdict خراب دیگر از کنار گیت رد نمی‌شود (پوشش همچنین hole نهفتهٔ stageهای دیگر مثل `device` که با `else break` برمی‌گشتند). دو پیام صادقانه:
+   - walk زنده → همان متن قبلی («held until its borrower actually exits» — با خروج borrower، walk ادامه می‌یابد و زنجیره تمام می‌شود؛ رفتار قبلی حفظ ✓)
+   - walk مرده → «the teardown returned without a clean detach; restart the application (see the log)»
+   - `_startBusyRefusal` مطابق قانون R100: فقط برای BUSY واقعی true می‌شود.
+
+### راستی‌آزمایی
+tree-sitter **OK** · `git diff --check` · BOM بازگردانی · grep: هیچ تستی متن/رفتار قدیمی park را نقل نمی‌کند · متغیرهای `runEnd*` همه قبل از `try` مقدار اولیه دارند (finally امن) · `doomed` بدون تعارض نام · متغیرهای walk (drain/trigger/previous/planar) دست‌نخورده. تست واحد جدید ممکن نبود: مسیر lifecycle مربوط به پنجرهٔ WPF است؛ خودِ `TeardownChain` دست‌نخورده و تست‌های GPT-F06 (`SelfTestCases:44028–44226`) پابرجاست.
+
+**نکتهٔ اجرا برای کاربر:** build مجدد + اجرای master run؛ سناریوی بازگشتیِ BUG-08 (شکست detach planar) عملاً قابل بازتولید test-only نیست — پوشش از طراحیِ gate + تست‌های وضعیت زنجیره است.

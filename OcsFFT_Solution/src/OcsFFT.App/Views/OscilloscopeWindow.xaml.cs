@@ -12328,6 +12328,25 @@ namespace Enf.OcsFFT.App.Views
             liveDevice = HasDetachedRunBundle(liveDevice, _runPlanarShadow, _runPlanarSources.Count);
             StopRunDevice();   // R115: a rebuild closes the previous run's device (the fresh chain rides AFTER boardCloser)
             Task gate = liveDevice ? _deviceTeardown : boardCloser;   // R100: never the task this very call just born incomplete
+            // BUG-08: the FAULTED verdict is read OUTSIDE the gate's completion
+            // check. A teardown that returns with its chain still
+            // FaultedStopping (the planar detach failure) used to slip past
+            // here the moment its task completed, releasing the run gate over
+            // an un-detached planar bundle — the very hazard the park existed
+            // to prevent. The pre-spawn oracle dooms every chain behind it,
+            // completed walk or not (R100's own law).
+            bool doomed = boardChain != null && boardChain.FaultedStopping;
+            if (doomed)
+            {
+                _startBusyRefusal = false;   // R100: only the BUSY verdict re-asks the defer law
+                bool walkAlive = gate != null && !gate.IsCompleted;
+                error = walkAlive
+                    ? "The previous session's stop is FAULTED (stuck at '" + boardChain.FaultStage
+                        + "') — new runs are held until its borrower actually exits (named in the log)."
+                    : "The previous session's stop is FAULTED (stuck at '" + boardChain.FaultStage
+                        + "') — the teardown returned without a clean detach; restart the application (see the log).";
+                return false;
+            }
             if (gate != null && !gate.IsCompleted)
             {
                 // R62 (S5-09 — the last UI freeze): the 1.5 s Wait is GONE
@@ -12340,15 +12359,8 @@ namespace Enf.OcsFFT.App.Views
                 // (DeferStartIfTeardownBusy, ticket-guarded; R100: the
                 // caller RE-ASKS it on this BUSY refusal, so the promise
                 // "restarts itself the moment it is free" keeps itself).
-                // The FAULTED chain never defers — its borrower must exit
-                // first — so it keeps its own honest reason here, read
-                // from the PRE-SPAWN oracle above.
-                bool doomed = boardChain != null && boardChain.FaultedStopping;
-                _startBusyRefusal = !doomed;   // R100: only the BUSY verdict re-asks the defer law
-                error = doomed
-                    ? "The previous session's stop is FAULTED (stuck at '" + boardChain.FaultStage
-                        + "') — new runs are held until its borrower actually exits (named in the log)."
-                    : "The previous session is still closing the board (one session at a time) — the run restarts itself the moment it is free.";
+                _startBusyRefusal = true;   // R100: only the BUSY verdict re-asks the defer law
+                error = "The previous session is still closing the board (one session at a time) — the run restarts itself the moment it is free.";
                 return false;
             }
             _enabledCount = 0;
@@ -14165,8 +14177,17 @@ namespace Enf.OcsFFT.App.Views
                         Exception detachError = planarDrainStartError;
                         if (detachError == null && planarDrain != null)
                             detachError = planarDrain.Exception;
-                        Log.Error("Planar detach failed; keeping the run gate held until application restart.", detachError);
-                        new TaskCompletionSource<bool>().Task.Wait();
+                        Log.Error("Planar detach failed; the run gate stays held (FAULTED) until application restart.", detachError);
+                        // BUG-08: this used to park the teardown thread forever on a
+                        // TaskCompletionSource nobody completes — the user had to kill
+                        // the app, and the RUN_END line in the finally below never
+                        // printed. The chain ALREADY parked at 'planar' (its OnFault
+                        // posted the restart hint), the stage's WaitExit can never
+                        // pass again, and TryBuildSources reads FaultedStopping from
+                        // the pre-spawn oracle — the honest fault verdict, not a
+                        // murdered thread, holds the gate. Return and let the
+                        // finally emit RUN_END.
+                        break;
                     }
                 }
                 else
