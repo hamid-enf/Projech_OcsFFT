@@ -93,6 +93,39 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(columns==0&&rows==0) return ProjectPhysicalEdits.Copy(source);
             return ReseatAt(source,owner,boardId,proposed);
         }
+        /// <summary>
+        /// Rotates a retained package about one named physical terminal. When
+        /// seated, that terminal must remain in its original actual aperture;
+        /// every other terminal is re-seated through the ordinary independent-
+        /// strip and clearance checks. This is the board-aware 90-degree path.
+        /// </summary>
+        public static LabProject RotateAroundTerminal(LabProject source,ComponentInstanceId owner,
+            string pinName,double radians)
+        {
+            if(!double.IsFinite(radians)||Math.Abs(radians)>2*Math.PI)
+                throw new ArgumentException("One terminal-pivot rotation must be finite and no more than a complete turn.");
+            if(string.IsNullOrWhiteSpace(pinName))
+                throw new ArgumentException("An exact retained terminal identity is required as the rotation pivot.");
+            var part=source?.PhysicalParts.Require(owner)
+                ??throw new ArgumentNullException(nameof(source));
+            if(!part.Pins.Contains(pinName,StringComparer.Ordinal))
+                throw new ArgumentException("Rotation pivot is not an external terminal of this retained package: "+pinName);
+            var current=Pose(source,owner);
+            if(radians==0) return ProjectPhysicalEdits.Copy(source);
+            var local=part.LocalEndpoint(pinName);
+            var world=PhysicalMountGeometry.ToWorld(current,local);
+            var pivot=new ExteriorPoint(world.X,world.Y,world.Z);
+            var proposed=NativePoseGeometry.RotateAt(current,radians,pivot);
+            var board=SeatedBoard(source,owner);
+            if(board.IsEmpty) return PlaceFree(source,owner,proposed);
+            var pin=PinId.Of(owner,pinName);
+            if(!source.BreadboardSeats.TryGet(pin,out var originalSeat))
+                throw new ArgumentException("Selected pivot terminal has no authoritative physical breadboard contact.");
+            var candidate=ReseatAt(source,owner,board,proposed);
+            if(!candidate.BreadboardSeats.TryGet(pin,out var actualSeat)||!originalSeat.Equals(actualSeat))
+                throw new ArgumentException("Terminal-pivot rotation did not preserve the selected terminal's exact original aperture.");
+            return candidate;
+        }
         public static LabProject Rotate(LabProject source,ComponentInstanceId owner,double radians)
         {
             if(!double.IsFinite(radians)||Math.Abs(radians)>2*Math.PI)
