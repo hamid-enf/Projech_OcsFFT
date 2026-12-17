@@ -103,6 +103,88 @@ namespace Enf.OcsFFT.App.Lab
             group.Children.Add(new GeometryModel3D(mesh,material) {BackMaterial=material});
         }
 
+        internal static void AddLabelOnUprightCylinder(Model3DGroup group,string text,
+            double radiusX,double radiusY,double centreZ,double width,double height,Brush ink=null)
+        {
+            if(string.IsNullOrEmpty(text)) return;
+            ink=ink??Brushes.White;
+            var drawing=new DrawingGroup();
+            var typeface=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
+            var format=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+                typeface,32,ink,1);
+            drawing.Children.Add(new GeometryDrawing(ink,null,format.BuildGeometry(new Point(0,0))));
+            drawing.Freeze();
+            var brush=new DrawingBrush(drawing) {Stretch=Stretch.Fill};
+            brush.Freeze();
+            var material=new DiffuseMaterial(brush);
+            material.Freeze();
+            double maxWidth=radiusX*1.86;
+            width=Math.Min(width,maxWidth);
+            int segments=Math.Clamp((int)Math.Ceiling(width/.00018),12,48);
+            double epsilon=Math.Min(radiusY*.012,.000035);
+            var mesh=new MeshGeometry3D();
+            for(int i=0;i<=segments;i++)
+            {
+                double x=(i/(double)segments-.5)*width;
+                double ratio=x/radiusX;
+                double y=-radiusY*Math.Sqrt(Math.Max(0,1-ratio*ratio))-epsilon;
+                mesh.Positions.Add(new Point3D(x,y,centreZ-height*.5));
+                mesh.Positions.Add(new Point3D(x,y,centreZ+height*.5));
+                mesh.TextureCoordinates.Add(new Point(i/(double)segments,1));
+                mesh.TextureCoordinates.Add(new Point(i/(double)segments,0));
+            }
+            for(int i=0;i<segments;i++)
+            {
+                int a=i*2,b=a+1,c=(i+1)*2+1,d=(i+1)*2;
+                mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(d); mesh.TriangleIndices.Add(c);
+                mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(c); mesh.TriangleIndices.Add(b);
+            }
+            mesh.Freeze();
+            group.Children.Add(new GeometryModel3D(mesh,material) {BackMaterial=material});
+        }
+
+        internal static void AddLabelOnAxialCylinder(Model3DGroup group,string text,
+            double radiusY,double radiusZ,double centreX,double width,double height,Brush ink=null)
+        {
+            if(string.IsNullOrEmpty(text)) return;
+            ink=ink??Brushes.White;
+            var drawing=new DrawingGroup();
+            var typeface=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
+            var format=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+                typeface,32,ink,1);
+            drawing.Children.Add(new GeometryDrawing(ink,null,format.BuildGeometry(new Point(0,0))));
+            drawing.Freeze();
+            var brush=new DrawingBrush(drawing) {Stretch=Stretch.Fill};
+            brush.Freeze();
+            var material=new DiffuseMaterial(brush);
+            material.Freeze();
+            double maxWidth=width;
+            double maxHeight=radiusY*1.5;
+            height=Math.Min(height,maxHeight);
+            int segments=Math.Clamp((int)Math.Ceiling(maxWidth/.00018),12,48);
+            double epsilon=Math.Min(radiusZ*.012,.000035);
+            var mesh=new MeshGeometry3D();
+            for(int i=0;i<=segments;i++)
+            {
+                double x=centreX+(i/(double)segments-.5)*maxWidth;
+                foreach(double sign in new[]{-1.0,1.0})
+                {
+                    double y=sign*height*.5;
+                    double z=radiusZ*Math.Sqrt(Math.Max(0,1-y*y/(radiusY*radiusY)))+epsilon;
+                    mesh.Positions.Add(new Point3D(x,y,z));
+                    mesh.TextureCoordinates.Add(new Point(i/(double)segments,sign<0?1:0));
+                }
+            }
+            for(int i=0;i<segments;i++)
+            {
+                int a=i*2,b=a+1,c=(i+1)*2+1,d=(i+1)*2;
+                mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(d); mesh.TriangleIndices.Add(c);
+                mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(c); mesh.TriangleIndices.Add(b);
+            }
+            mesh.Freeze();
+            group.Children.Add(new GeometryModel3D(mesh,material) {BackMaterial=material});
+        }
+
         internal static void Box(Model3DGroup group,double x,double y,double z,double length,double width,double height,Material material)
         {
             PotentiometerVisual.Add(group,PotentiometerVisual.Box(x,y,z,length,width,height),material);
