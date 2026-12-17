@@ -92,6 +92,115 @@ namespace Enf.OcsFFT.Core
             TheBoardLayoutSurvivesTheRoundTrip();
             AV1DocumentIsMigratedAndNothingIsInvented();
             ThePlacementAuditNamesThePartsItCannotDraw();
+            CloneMatchesTheJsonRoundTrip();
+            CloneIsIndependentOfTheOriginal();
+        }
+
+        // -----------------------------------------------------------------
+        // VH-01: Clone replaced the FromJson(ToJson()) round-trip on the
+        // editing hot paths (every physical edit through
+        // ProjectPhysicalEdits.Copy, every bench capture through
+        // SnapshotBenchDocument). It must
+        // therefore hold the round-trip's own contract — byte-identical JSON
+        // — and hand back a document that shares no mutable structure with
+        // its original.
+        // -----------------------------------------------------------------
+        private static void CloneMatchesTheJsonRoundTrip()
+        {
+            LabProject original = BuildDivider();
+            original.AppVersion = "test-build";
+            original.AutomaticCableMode = WireRoutingMode.Pcb45;
+            original.ProbeLoading = "Ideal";
+            original.AmbientCelsius = 40.0;
+            original.State = new StateSnapshot();
+            original.State.Set(new StateVariableId("c1.da1"), 0.0031);
+            original.State.ModelVersions["resistor.metal-film"] = 2;
+            original.Placements.Set(new ComponentInstanceId("v1"),
+                new Placement(-0.045, 0.004, 0.003, 0.0));
+            original.Placements.Set(new ComponentInstanceId("r1"),
+                new Placement(-0.015, 0.004, 0.0035, Math.PI / 2));
+            original.Values.Set(new ComponentInstanceId("v1"), new PartValue(null,
+                ParameterSpec.Exact("V", "V", 12.0,
+                    new Provenance(SourceKind.UserDefined, "typed by the user"))));
+            original.Values.Set(new ComponentInstanceId("r1"),
+                new PartValue(ParameterSpec.Exact("R", "ohm", 4700.0,
+                    new Provenance(SourceKind.Datasheet, "Vishay MRS25", "table 2", 1.0))));
+
+            string viaOriginal = original.ToJson();
+            ProjectLoadResult loaded = LabProject.FromJson(viaOriginal);
+            SelfTestHost.Check(loaded.Ok, "VH-01: the fixture loads", loaded.Detail);
+            if (!loaded.Ok) return;
+
+            LabProject cloned = original.Clone();
+            SelfTestHost.CheckEqual(viaOriginal, cloned.ToJson(),
+                "VH-01: Clone serializes byte-identically to the document the " +
+                "JSON round-trip would have produced");
+            SelfTestHost.CheckEqual(loaded.Project.ToJson(), cloned.ToJson(),
+                "VH-01: Clone == FromJson(ToJson()) — the editing hot paths may " +
+                "trust Clone with the contract the round-trip used to enforce");
+            SelfTestHost.Check(cloned.ContentRefusalDetail() == null,
+                "VH-01: a document cloned from a valid document passes the " +
+                "loader's content checks");
+
+            // Every structural field must be a COPY, not an alias: a shared
+            // reference here is exactly the defect class VH-01 removed from
+            // the snapshot's graph.
+            SelfTestHost.Check(!ReferenceEquals(original.Graph, cloned.Graph),
+                "VH-01: the graph is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.Placements, cloned.Placements),
+                "VH-01: the placement map is copied, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.Values, cloned.Values),
+                "VH-01: the value map is copied, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.State, cloned.State),
+                "VH-01: the physics state is copied, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.Breadboards, cloned.Breadboards),
+                "VH-01: the breadboard workspace is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.BreadboardSeats, cloned.BreadboardSeats),
+                "VH-01: the seat map is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.WireRoutes, cloned.WireRoutes),
+                "VH-01: the wire routes are cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.DcSupply, cloned.DcSupply),
+                "VH-01: the DC supply is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.Generator, cloned.Generator),
+                "VH-01: the signal generator is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.InstrumentLayout, cloned.InstrumentLayout),
+                "VH-01: the instrument layout is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.Scope, cloned.Scope),
+                "VH-01: the scope is cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.PhysicalParts, cloned.PhysicalParts),
+                "VH-01: the physical parts are cloned, not shared");
+            SelfTestHost.Check(!ReferenceEquals(original.PhysicalSettings, cloned.PhysicalSettings),
+                "VH-01: the physical settings are cloned, not shared");
+        }
+
+        private static void CloneIsIndependentOfTheOriginal()
+        {
+            LabProject original = BuildDivider();
+            original.Title = "original";
+            original.Placements.Set(new ComponentInstanceId("v1"),
+                new Placement(1.0, 2.0, 3.0, 0.0));
+
+            LabProject cloned = original.Clone();
+            cloned.Title = "copy";
+            cloned.Placements.Set(new ComponentInstanceId("v1"),
+                new Placement(9.0, 9.0, 9.0, 0.0));
+            cloned.Graph.AddComponent(new ComponentInstanceId("x1"),
+                new ComponentDefinitionId("resistor.metal-film"), "X1");
+
+            SelfTestHost.CheckEqual("original", original.Title,
+                "VH-01: a title written on the clone never reaches the original");
+            Placement kept;
+            bool got = original.Placements.TryGet(new ComponentInstanceId("v1"), out kept);
+            SelfTestHost.Check(got, "VH-01: the original keeps its placement");
+            if (got)
+                SelfTestHost.CheckEqual(1.0, kept.X,
+                    "VH-01: a placement written on the clone never reaches the original");
+            SelfTestHost.CheckEqual(4, original.Graph.ComponentCount,
+                "VH-01: a component added to the clone's graph never reaches the original");
+            SelfTestHost.CheckEqual(5, cloned.Graph.ComponentCount,
+                "VH-01: the clone kept the component it was given");
+            SelfTestHost.Check(original.ToJson() != cloned.ToJson(),
+                "VH-01: after the divergence the two documents serialize differently");
         }
 
         // -----------------------------------------------------------------

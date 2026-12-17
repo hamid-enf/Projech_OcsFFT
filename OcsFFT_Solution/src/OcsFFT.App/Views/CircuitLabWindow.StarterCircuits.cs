@@ -22,11 +22,16 @@ namespace Enf.OcsFFT.App.Views
         {
             // Serialization/inspection owns a document copy, never a mutable
             // alias to the live editor or worker-owned transient session.
+            // VH-01: the FromJson(ToJson()) tail that used to enforce this
+            // with a full document round-trip is gone — the graph is cloned
+            // below and the loader's content checks run explicitly. Parameter
+            // records are shared by design: replaced wholesale, never mutated
+            // in place.
             var project=new LabProject
             {
                 Title=_documentTitle,
                 AppVersion=typeof(CircuitLabWindow).Assembly.GetName().Version?.ToString()??"",
-                Graph=_graph,
+                Graph=_graph.Clone(), // VH-01: was a shared alias; the JSON tail that closed it is gone
                 PhysicalParts=_physicalParts.Clone(),
                 PhysicalSettings=_physicalSettings.Prune(_graph),
                 AmbientCelsius=_ambientCelsius,
@@ -46,9 +51,14 @@ namespace Enf.OcsFFT.App.Views
                 PartValue value;
                 if(_values.TryGet(id,out value)) project.Values.Set(id,value);
             }
-            var loaded=LabProject.FromJson(project.ToJson());
-            if(!loaded.Ok) throw new InvalidOperationException("Current project snapshot was refused: "+loaded.Detail);
-            return loaded.Project;
+            // VH-01: the JSON round-trip tail is gone. The two things it did
+            // are now explicit: the graph was cloned in the assembly above
+            // (it used to be a shared alias), and the loader's content
+            // checks run on the assembled document under the same refusal
+            // contract the old Ok gate had.
+            string refusal=project.ContentRefusalDetail();
+            if(refusal!=null) throw new InvalidOperationException("Current project snapshot was refused: "+refusal);
+            return project;
         }
 
         private static string StarterGuideText(LabStarterCircuit guide)

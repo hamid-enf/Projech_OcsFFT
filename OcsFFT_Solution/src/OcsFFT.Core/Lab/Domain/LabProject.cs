@@ -191,6 +191,103 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
 
         // -----------------------------------------------------------------
+        // VH-01: in-memory deep copy
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// A deep copy with the same content as <c>FromJson(ToJson())</c>,
+        /// without building, writing and re-parsing the whole document — the
+        /// round-trip that every editing transaction and every bench snapshot
+        /// used to pay for. The structural collections are cloned; parameter
+        /// records (PartValue) and their nested model objects are shared on
+        /// purpose: the codebase replaces them wholesale through
+        /// <see cref="ValueMap.Set"/> and never mutates one in place, so a
+        /// shared record cannot change under the copy. The Clone ≡ round-trip
+        /// golden test pins the content, and the mutation test pins the
+        /// independence of the structure.
+        /// </summary>
+        public LabProject Clone()
+        {
+            var copy=new LabProject
+            {
+                SchemaVersion=SchemaVersion,
+                AutomaticCableMode=AutomaticCableMode,
+                AppVersion=AppVersion,
+                Title=Title,
+                ProbeLoading=ProbeLoading,
+                AmbientCelsius=AmbientCelsius,
+                Graph=Graph.Clone(),
+                PhysicalParts=PhysicalParts==null?null:PhysicalParts.Clone(),
+                PhysicalSettings=PhysicalSettings==null?null:PhysicalSettings.Clone(),
+                Breadboards=Breadboards==null?null:Breadboards.Clone(),
+                BreadboardSeats=BreadboardSeats==null?null:BreadboardSeats.Clone(),
+                WireRoutes=WireRoutes==null?null:WireRoutes.Clone(),
+                DcSupply=DcSupply==null?null:DcSupply.Clone(),
+                Generator=Generator==null?null:Generator.Clone(),
+                InstrumentLayout=InstrumentLayout==null?null:InstrumentLayout.Clone(),
+                Scope=Scope==null?null:Scope.Clone(),
+                State=CloneState(State),
+                Placements=new PlacementMap(),
+                Values=new ValueMap(),
+            };
+            foreach(ComponentInstanceId id in Placements.Ids)
+            {
+                Placement placed;
+                if(Placements.TryGet(id,out placed)) copy.Placements.Set(id,placed);
+            }
+            foreach(ComponentInstanceId id in Values.Ids)
+            {
+                PartValue value;
+                if(Values.TryGet(id,out value)) copy.Values.Set(id,value);
+            }
+            return copy;
+        }
+
+        private static StateSnapshot CloneState(StateSnapshot state)
+        {
+            if(state==null) return null;
+            var copy=new StateSnapshot();
+            foreach(var pair in state.Values) copy.Values[pair.Key]=pair.Value;
+            foreach(var pair in state.ModelVersions) copy.ModelVersions[pair.Key]=pair.Value;
+            return copy;
+        }
+
+        /// <summary>
+        /// The content checks the JSON loader used to perform, for documents
+        /// that never went through a file. Returns null when the document is
+        /// acceptable, otherwise the refusal detail the old FromJson Ok gate
+        /// produced — including the named non-warning problems the old
+        /// message appended. Source and physical-package problems still
+        /// throw directly, exactly as the save path always has.
+        /// </summary>
+        public string ContentRefusalDetail()
+        {
+            ValidateDiscreteSources();
+            ValidatePhysicalParts();
+            var problems=new List<GraphProblem>();
+            bool badSeat=false;
+            if(BreadboardSeats!=null)
+                foreach(GraphProblem problem in BreadboardSeats.Validate(Graph,Placements,Breadboards,Values,PhysicalParts))
+                {
+                    problems.Add(problem);
+                    if(!string.Equals(problem.Severity,"warning",StringComparison.Ordinal)) badSeat=true;
+                }
+            foreach(GraphProblem problem in Validate()) problems.Add(problem);
+            if(!badSeat&&Graph.IsValid()) return null;
+            string detail=badSeat
+                ?"the physical breadboard seating map is inconsistent; see Problems."
+                :"the circuit in the file is inconsistent; see Problems.";
+            var named=new List<string>();
+            foreach(GraphProblem problem in problems)
+            {
+                if(string.Equals(problem.Severity,"warning",StringComparison.Ordinal)) continue;
+                named.Add(problem.Object+": "+problem.Detail);
+                if(named.Count==8) break;
+            }
+            return detail+" "+string.Join("; ",named);
+        }
+
+        // -----------------------------------------------------------------
         // Save
         // -----------------------------------------------------------------
 

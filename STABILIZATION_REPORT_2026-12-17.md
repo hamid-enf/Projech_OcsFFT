@@ -282,3 +282,37 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _h
 
 ### راستی‌آزمایی selftest کاربر
 اجراهای اخیر کاربر: **۳۸۴,۳۸۸ پاس / ۰ خطا** (ولی با فیلتر بخش، فقط۸۵ کیس Circuit Lab). برای تأیید نهایی فیکس۱۴تایی قبلی + این دور، **یک bar master run بدون فیلتر** لازم است (فلترِ بخش۷۳۴ کیس را رد می‌کند).
+
+## ادامهٔ ۷ — VH-01: حذف round-trip JSON از مسیرهای داغ ویرایش (۲۰۲۶-۱۲-۱۷)
+
+**مسیر اجرا (تأییدشده توسط کاربر: «فعلا بریم جلو»):** VH-01 → BUG-08 → smoke ذخیره/بارگذاری.
+
+### ریشهٔ مسئله
+دو مسیرِ تولیدی، سند را کامل سریالایز و دوباره پارس می‌کردند:
+1. **`ProjectPhysicalEdits.Copy`** — قبل از **هر** تراکنش ویرایش فیزیکی (drop/move/rotate/connect/… و باز کردن هر دیالوگ `ProjectPhysical*`): `LabProject.FromJson(project.ToJson())`.
+2. **`SnapshotBenchDocument`** — قبل از هر شروع درگ/دیالوگ/عملیات تاریخچه روی نخ UI: درگِ درج (Insertion)، `BoardDragSession` (دو بار)، `AnalogLibrary` (دو بار برای امضا)، `HistoryFiles` (۲–۳ بار)، `FinishComponentDrag` (تا ۴ بار).
+
+### آنچه ساخته شد (۵ فایل، بدون قابلیت جدید)
+- **`LabProject.Clone()`** (`Domain/LabProject.cs`): کپی عمیق در-حافظه با همان محتوای `FromJson(ToJson())`. استرکچرها (`Graph`، `Breadboards`، `BreadboardSeats`، `WireRoutes`، تجهیزات، `PhysicalParts`، `PhysicalSettings`، `State`، `Placements`) عمیق کپی می‌شوند؛ رکوردهای `PartValue` **عمداً مشترک**‌اند — در کل کد فقط با `ValueMap.Set` جایگزین کلی می‌شوند و هیچ‌جا in-place mutate نمی‌شوند (grep اثبات: هیچ `.Primary =` / `.Source =` / `.Typ =` روی رکوردهای موجود نیست). `ProjectPhysicalSettings.Clone()` اضافه شد (سازنده دوباره dictionary را می‌سازد؛ اشتراک storage ندارد).
+- **`LabProject.ContentRefusalDetail()`**: همان چک‌های loader برای سندِ بدون فایل — `ValidateDiscreteSources` + `ValidatePhysicalParts` (پرتاب خام، مثل مسیر save) + مشکلات non-warning نشست‌ها + `Graph.IsValid`، با همان پیام‌های refusal قبلی **و** جزئیات حداکثر ۸ مشکل (مثل پیام قدیمی `read.Detail + join(problems)`).
+- **`SnapshotBenchDocument`**: `Graph=_graph.Clone()` (گپِ alias-مشترکِ ثبت‌شده بسته شد) + حذف کامل دُم `FromJson(ToJson())` → `ContentRefusalDetail` با همان قرارداد `Current project snapshot was refused: …`.
+- **`ProjectPhysicalEdits.Copy`**: حذف round-trip → `ContentRefusalDetail` + `Clone()` با همان قرارداد `Main-project transactional copy refused: …`.
+
+### جاهایی که round-trip **عمداً** ماند (مدل ذخیره‌سازی است، نه کپی داغ)
+`ProjectPhysicalEditSession` (دفترچهٔ staged با بودجهٔ ۴ مگاکاراکتر)، `ProjectHistoryArchive`، `ProjectPublicationPlan`/`Journal`، `ProjectPhysicalPackage` (مرز دیسک) و تست‌های persistence — همه جایی‌اند که JSON خودِ ذخیره‌سازی است.
+
+### تست‌های طلایی (در `LabProjectTests` — کیس ثبت‌شدهٔ «the project document»)
+- **`CloneMatchesTheJsonRoundTrip`**: برابری بایت‌به‌بایت `ToJson` بین original، `Clone()` و `FromJson(ToJson())` (با fixture پر: چیدمان+state+مقادیر+مقیاس‌های غیرپیش‌فرض) + ۱۳ assertion عدم-اشتراک referential برای همهٔ فیلدهای ساختاری + `ContentRefusalDetail()==null`.
+- **`CloneIsIndependentOfTheOriginal`**: ایزولاسیون mutation (title/-placement/component روی کلون به اصل نمی‌رسد؛ JSON دو سند بعد از واگرایی متفاوت می‌شود).
+
+### انحراف آگاهانه از طرح P-VH01 (با دلیل)
+- **«امضای AnalogLibrary با هش ساختاری» انجام نشد.** هشِ دستیِ کاملِ سند = یک serializer دوم است که با اضافه‌شدن فیلد جدید به `LabProject` **بی‌صدا** می‌پوسد؛ guardِ امضا باز می‌شود و placementِ همزمان می‌تواند ویرایش کاربر را بی‌صدا بازنویسی کند (دقیقاً همان چیزی که این guard برای جلوگیری از آن ساخته شده). پس از VH-01 آن جریان فقط **۲× ساخت رشته بدون هیچ parse** است و per-keystroke نیست (روی کلیک placement اجرا می‌شود). توصیه: اول اندازه‌گیری در اجرای کاربر؛ در صورت نیاز واقعی، `document-revision stamp` (exact) نه هش تقریبی.
+- **`ProjectPublicationJournal.ExportArchive` (M-09)**: هر ورودیِ بایگانی نسخهٔ کامل سند را نگه می‌دارد؛ تغییر آن = تغییر فرمت پایداری با migration — جداگانه و با احتیاط. `Matches` فعلاً ۱× Encode است.
+
+### راستی‌آزمایی
+- tree-sitter: **۵/۵ OK** (LabProject, ProjectPhysicalParts, ProjectPhysicalEdits, StarterCircuits, LabProjectTests)؛ `git diff --check` تمیز؛ BOM دو فایل بازگردانی شد.
+- audit caller: `Copy` →۷ دیالوگ `ProjectPhysical*` + ده‌ها تست SelfTest؛ `SnapshotBenchDocument` → درج/دراگ/تاریخچه/امضا (بایت‌پایداری `ToJson` از `TheRoundTripIsByteIdentical` + تست جدید Clone پشتیبانی می‌کند).
+- static_checks کاملِ مخزن در حال اجراست (لاگ: `/tmp/static_checks_vh01.log`) — نتیجه در پیام تحویل.
+
+### برای کاربر
+1. build؛ ۲. **master run بدون فیلتر بخش** (کیس‌های Clone جدید در بخش Circuit Laboratory اجرا می‌شوند؛ همچنان تأیید فیکس‌های قبلی)؛ ۳. در صورت تمایل، اندازه‌گیری B-SNAPSHOT: `Stopwatch` روی `SnapshotBenchDocument` (یا `Clone`) ×۱۰۰ روی پروژهٔ پر — انتظار میانگین «بسیار زیر ۵ms» چون بدون سریالایز است.

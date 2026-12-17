@@ -136,6 +136,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return _initial.TryGetValue(id.Value,out double value)?value:0;
         }
         public ProjectPhysicalSettings WithTiming(double step,double duration) => new ProjectPhysicalSettings(step,duration,_initial,UseNominalInfrastructure);
+        /// <summary>VH-01: an in-memory copy for LabProject.Clone. The
+        /// constructor re-materializes the initial-condition map into its own
+        /// sorted dictionary, so the copy shares no storage with the original
+        /// and keeps the timing, the inventory and the nominal-infrastructure
+        /// flag exactly as the JSON round-trip would have.</summary>
+        public ProjectPhysicalSettings Clone() =>
+            new ProjectPhysicalSettings(Step,Duration,_initial,UseNominalInfrastructure);
         public ProjectPhysicalSettings WithInitial(NetId id,double value)
         {
             if(id.IsEmpty) throw new ArgumentException("Existing main net identity required.");

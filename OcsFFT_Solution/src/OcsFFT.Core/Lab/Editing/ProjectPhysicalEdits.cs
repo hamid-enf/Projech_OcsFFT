@@ -11,15 +11,17 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static LabProject Copy(LabProject project)
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
-            var read=LabProject.FromJson(project.ToJson());
-            if(!read.Ok)
-            {
-                var details = read.Problems.Where(p => p.Severity != "warning").Take(8)
-                    .Select(p => p.Object + ": " + p.Detail);
-                throw new ArgumentException("Main-project transactional copy refused: " + read.Detail
-                    + " " + string.Join("; ", details));
-            }
-            return read.Project;
+            // VH-01: the FromJson(ToJson()) round-trip that used to run here
+            // deep-copied the document and re-validated it by re-parsing — on
+            // every drop, move and rotate. Clone is the same deep copy in
+            // memory; ContentRefusalDetail runs the loader's content checks
+            // and keeps the refusal contract of the old Ok gate (source and
+            // physical-package problems still throw directly, as the save
+            // path always has).
+            string refusal=project.ContentRefusalDetail();
+            if(refusal!=null)
+                throw new ArgumentException("Main-project transactional copy refused: "+refusal);
+            return project.Clone();
         }
         public static LabProject Add(LabProject before,ComponentInstanceId id,ProjectPhysicalPart part,Placement placement,string reference)
         {
