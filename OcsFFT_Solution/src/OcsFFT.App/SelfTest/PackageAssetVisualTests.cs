@@ -10,6 +10,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Editing;
+using Enf.OcsFFT.Core.Lab.Semiconductors;
 
 namespace Enf.OcsFFT.App
 {
@@ -197,7 +198,10 @@ namespace Enf.OcsFFT.App
                 Check(reopened.Ok,"accepted contacted part round trips: "+part.Name);
                 if(reopened.Ok)
                     foreach(string name in part.Pins)
-                        Check(reopened.Project.Graph.NetOf(PinId.Of(owner,name))==seated.Graph.NetOf(PinId.Of(owner,na        private static void CheckGenericIcPackage()
+                        Check(reopened.Project.Graph.NetOf(PinId.Of(owner,name))==seated.Graph.NetOf(PinId.Of(owner,name)),"saved terminal identity survives reopen: "+name);
+            }
+        }
+        private static void CheckGenericIcPackage()
         {
             // The currently authored GeneralIc recipe is a generic single-row
             // inline body. Do not dress it with a two-row DIP shell that implies
