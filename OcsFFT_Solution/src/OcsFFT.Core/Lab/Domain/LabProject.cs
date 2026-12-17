@@ -1221,8 +1221,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                                 }
                             }
                             else type = PinElectricalType.Passive;
-                            defs.Add(new PinDefinition(name, type,
-                                (int)ReadDouble(pin, "number", defs.Count + 1)));
+                            double number=ReadDouble(pin,"number",defs.Count+1);
+                            if(!double.IsFinite(number)||number<1||number>int.MaxValue||number!=Math.Truncate(number))
+                                throw new ArgumentException("Pin number must be a positive 32-bit integer: "+name);
+                            defs.Add(new PinDefinition(name,type,(int)number));
                         }
                         project.Graph.SetPins(instance.Id, defs);
                     }

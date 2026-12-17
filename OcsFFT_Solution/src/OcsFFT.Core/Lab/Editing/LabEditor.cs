@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Editing / LabEditor.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: editing the circuit.
@@ -210,10 +210,18 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (!from.IsEmpty && from.Equals(netId))
                 return EditResult.Done("pin '" + pin + "' is already on net '" + netId + "'");
 
+            // Validate the destination before removing the accepted wire.
+            // Connect also validates the original terminal; rollback covers
+            // any refusal without leaving a document/UI connectivity split.
+            if(netId.IsEmpty||_graph.Net(netId)==null)
+                return EditResult.Refused("The destination net does not exist.","Pick an existing named net.");
             _graph.Disconnect(pin);
             EditResult connected = Connect(pin, netId);
             if (!connected.Ok)
+            {
+                if(!from.IsEmpty) _graph.Connect(pin,from);
                 return connected;
+            }
             return EditResult.Done(from.IsEmpty
                 ? "pin '" + pin + "' joined net '" + netId + "'"
                 : "pin '" + pin + "' moved from net '" + from + "' to net '" + netId + "'");
@@ -262,6 +270,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 _graph.Connect(pins[i], into);
                 moved++;
             }
+            if(source.IsGround)
+            {
+                source.IsGround=false;
+                target.IsGround=true;
+            }
             return EditResult.Done("merged net '" + from + "' into '" + into + "', "
                 + moved.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " pin(s) moved");
@@ -297,6 +310,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 if (pins[i] == null || string.IsNullOrEmpty(pins[i].Name))
                     return EditResult.Refused("component '" + id + "' has an unnamed pin",
                         "Give every pin a name; the name is its identity.");
+                if(!Enum.IsDefined(typeof(PinElectricalType),pins[i].Type))
+                    return EditResult.Refused("Unknown pin electrical type.","Use a declared pin type.");
                 if (!names.Add(pins[i].Name))
                     return EditResult.Refused(
                         "component '" + id + "' declares pin '" + pins[i].Name + "' twice",

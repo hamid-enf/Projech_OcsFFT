@@ -831,7 +831,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation();
             var project = new LabProject
             {
-                Title = "Circuit Laboratory",
+                Title = _documentTitle,
                 AppVersion = System.Reflection.Assembly.GetExecutingAssembly()
                     .GetName().Version == null ? "" :
                     System.Reflection.Assembly.GetExecutingAssembly()
@@ -991,6 +991,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void AdoptProject(LabProject project,bool preserveGraphExactly,bool preserveLocalHistory=false)
         {
+            _documentTitle=project.Title??"";
             _starterOrigin=null;
             _lastPicked=default(ComponentInstanceId); _lastPin=default(PinId);
             _workbenchConnectingPin=default(PinId); CancelBoardDrag(); _wireBendEditMode=false;

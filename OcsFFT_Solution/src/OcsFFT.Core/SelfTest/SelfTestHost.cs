@@ -548,6 +548,7 @@ namespace Enf.OcsFFT.Core
             RunCase("probe loading and the scope adapter (steps 7-8)", ProbeAndAdapterTests.Run);
             RunCase("the window and its registration (steps 9-10)", LabRegistrationTests.Run);
             RunCase("editing, and an inductor at DC", LabEditorTests.Run);
+            RunCase("external audit refused edits ground merge and bounded history", ExternalAuditAtomicityTests.Run);
             RunCase("the chart plots what the analysis returned", LabChartDataTests.Run);
             RunCase("what to measure, on a circuit that is not the fixture", LabMeasurementTargetTests.Run);
             RunCase("part values, the palette and the builder", LabValueTests.Run);

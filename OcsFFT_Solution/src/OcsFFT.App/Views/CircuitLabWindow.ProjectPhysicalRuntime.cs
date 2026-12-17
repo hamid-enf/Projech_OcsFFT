@@ -19,6 +19,9 @@ namespace Enf.OcsFFT.App.Views
         {
             try
             {
+                // A paused tick may still own the current cancellation source
+                // on its worker. Do not replace/dispose it until that tick exits.
+                if(_runtimeBusy) throw new ArgumentException("Wait for the current physical step to finish before resuming.");
                 if(_runtimeStepSource) throw new ArgumentException("A legacy implicit step source cannot modify a retained physical network. Edit its actual finite-output source timeline explicitly.");
                 double rate=RuntimeNumber(RuntimeRateBox.Text);
                 if(rate<=0) throw new ArgumentException("Positive physical seconds per wall second required.");

@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private LabStarterProject _starterOrigin;
+        private string _documentTitle="Circuit Laboratory";
 
         private LabProject SnapshotBenchDocument()
         {
@@ -23,7 +24,7 @@ namespace Enf.OcsFFT.App.Views
             // alias to the live editor or worker-owned transient session.
             var project=new LabProject
             {
-                Title=_starterOrigin?.Guide.Title??"Circuit Laboratory owner inspection",
+                Title=_documentTitle,
                 AppVersion=typeof(CircuitLabWindow).Assembly.GetName().Version?.ToString()??"",
                 Graph=_graph,
                 PhysicalParts=_physicalParts.Clone(),

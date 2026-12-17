@@ -39,7 +39,18 @@ namespace Enf.OcsFFT.Core
             Limit = limit;
         }
 
-        public int Limit { get; set; }
+        private int _limit;
+        public int Limit
+        {
+            get { return _limit; }
+            set
+            {
+                if(value<0) throw new ArgumentOutOfRangeException(nameof(value));
+                _limit=value;
+                if(_entries.Count>value) _entries.RemoveRange(value,_entries.Count-value);
+                ResetCursor();
+            }
+        }
 
         public int Count
         {
@@ -53,6 +64,7 @@ namespace Enf.OcsFFT.Core
 
         public void Add(string item)
         {
+            if(Limit==0) { ResetCursor();return; }
             if (string.IsNullOrEmpty(item)) return;
 
             int existing = _entries.IndexOf(item);
