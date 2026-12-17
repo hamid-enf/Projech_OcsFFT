@@ -137,6 +137,10 @@ namespace Enf.OcsFFT.App.Lab
                 case FootprintStyle.LaminatedChoke:
                 case FootprintStyle.CoinCan:
                 case FootprintStyle.CeramicTrimmer:
+                case FootprintStyle.SmdChipCarrier:
+                case FootprintStyle.SmdCanCarrier:
+                case FootprintStyle.SmdMoldedCarrier:
+                case FootprintStyle.SmdShieldedCarrier:
                 case FootprintStyle.Module:
                 case FootprintStyle.AxialBox:
                 case FootprintStyle.RadialBox:
