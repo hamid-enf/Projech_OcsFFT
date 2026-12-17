@@ -49,6 +49,30 @@ namespace Enf.OcsFFT.App.Lab
                 package.Pins.Select(pin=>new PinMark(pin.Id,pin.Number,pin.BodyAnchor.X,pin.BodyAnchor.Y)));
         }
 
+        private static string ShortName(string name)
+        {
+            if(string.IsNullOrWhiteSpace(name)) return string.Empty;
+            switch(name)
+            {
+                case "coil+": return "C+";
+                case "coil-": return "C-";
+                case "RESETN": return "RST";
+                case "THRESH": return "THR";
+                case "DISCH": return "DIS";
+                case "SCLK": return "SCK";
+                case "SEROUT": return "SO";
+                case "COLLECTOR": return "COL";
+                case "EMITTER": return "EM";
+                case "VOUT": return "VO";
+                case "VIN": return "VI";
+                case "ENABLE": return "EN";
+                case "TRIGGER": return "TRIG";
+                case "OUTPUT": return "OUT";
+                case "INPUT": return "IN";
+                default: return name.Length<=4?name:name.Substring(0,3);
+            }
+        }
+
         private static void Add(Model3DGroup group,double length,double width,double height,
             IEnumerable<PinMark> source)
         {
@@ -105,10 +129,10 @@ namespace Enf.OcsFFT.App.Lab
                 }
 
                 string text=pin.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if(!string.IsNullOrWhiteSpace(pin.Name)
-                    &&pin.Name.Length<=3
-                    &&!string.Equals(pin.Name,text,StringComparison.Ordinal))
-                    text+=":"+pin.Name;
+                string alias=ShortName(pin.Name);
+                if(!string.IsNullOrWhiteSpace(alias)
+                    &&!string.Equals(alias,text,StringComparison.Ordinal))
+                    text+=":"+alias;
                 BreakoutCarrierVisual.AddLabel(group,text,x,y,top,labelWidth,labelHeight);
             }
         }
