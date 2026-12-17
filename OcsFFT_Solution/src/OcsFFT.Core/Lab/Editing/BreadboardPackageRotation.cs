@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     /// User-facing orientation commands for physical packages. Unlike free CAD
     /// rotation, this accepts only quarter- or half-turns and requires an exact
     /// physical re-seat. A seated quarter-turn is anchored at one real terminal;
-    /// a half-turn is about the package datum and is suitable for polarity reversal.
+    /// a half-turn is about the package datum and reverses the physical terminal positions where the package is polarized.
     /// No command silently detaches a package or moves it to the bench.
     /// </summary>
     public static class BreadboardPackageRotation
@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if(!double.IsFinite(degrees)
                 ||Math.Abs(Math.Abs(degrees)-90.0)>AngleToleranceDegrees
                     &&Math.Abs(Math.Abs(degrees)-180.0)>AngleToleranceDegrees)
-                throw new ArgumentException("Workbench package rotation accepts only ±90° orientation changes or a 180° polarity flip. 45° free rotation is not a breadboard placement command.");
+                throw new ArgumentException("Workbench package rotation accepts only ±90° orientation changes or a 180° package half-turn. 45° free rotation is not a breadboard placement command.");
         }
 
         private static PinId ResolveNativeAnchor(LabProject source,ComponentInstance component,
