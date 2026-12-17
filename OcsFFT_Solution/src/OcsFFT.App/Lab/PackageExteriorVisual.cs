@@ -90,19 +90,29 @@ namespace Enf.OcsFFT.App.Lab
             string definition, Placement? pose,string savedValue=null)
         {
             var ink = Material(Color.FromRgb(216, 222, 222));
-            if(!string.IsNullOrWhiteSpace(savedValue)
-                &&(exterior.Shape==PackageExteriorShape.UprightCan
-                    ||exterior.Shape==PackageExteriorShape.CarrierCan
-                    ||exterior.Shape==PackageExteriorShape.MoldedBox))
+            if(!string.IsNullOrWhiteSpace(savedValue))
             {
                 var point=exterior.TopMark(0,0);
-                if(pose.HasValue) point=point.World(pose.Value);
                 double labelWidth=Math.Min(exterior.ShellLength*.74,.0072);
-                double labelHeight=Math.Min(exterior.ShellWidth*.26,.00125);
+                double labelHeight=Math.Min(Math.Min(exterior.ShellWidth,exterior.ShellHeight)*.26,.00125);
                 var labelInk=DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="tantalum"
                     ?Brushes.Black:Brushes.White;
-                BreakoutCarrierVisual.AddLabel(group,savedValue,point.X,point.Y,point.Z,
-                    labelWidth,labelHeight,labelInk);
+                var labelGroup=new Model3DGroup();
+                if(exterior.Shape==PackageExteriorShape.CoatedDisc)
+                    BreakoutCarrierVisual.AddLabelXZ(labelGroup,savedValue,point.X,point.Y,point.Z,
+                        labelWidth,labelHeight,labelInk);
+                else
+                    BreakoutCarrierVisual.AddLabel(labelGroup,savedValue,point.X,point.Y,point.Z,
+                        labelWidth,labelHeight,labelInk);
+                if(pose.HasValue)
+                {
+                    var transform=new Transform3DGroup();
+                    transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(
+                        new Vector3D(0,0,1),pose.Value.RotationRadians*180/Math.PI)));
+                    transform.Children.Add(new TranslateTransform3D(pose.Value.X,pose.Value.Y,pose.Value.Z));
+                    labelGroup.Transform=transform;
+                }
+                group.Children.Add(labelGroup);
             }
             // Abstract ink bars are not ratings, a manufacturer logo or a
             // claimed part number. They remain on the outer package surface.
