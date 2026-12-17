@@ -15,7 +15,11 @@ namespace Enf.OcsFFT.App.Lab
             // Exterior-only phase. Historical cutaway flags do not expose an
             // invented die, thermal field, optical barrier or bond topology.
             // Electrical/thermal/gate observations remain numerical evidence.
-            return MoldedIcPackageVisual.CreateCad(package.Length,package.Width,package.Height,model.Sign>0?"POS REGULATOR":"NEG REGULATOR");
+            // The retained regulator construction is an explicitly inline
+            // educational macro package, not an LM317/78xx DIP footprint.
+            // Keep the molded exterior consistent with other generic ICs and
+            // leave all terminal positions owned by the independent package record.
+            return MoldedIcPackageVisual.Create(package.Length,package.Width,package.Height,model.Sign>0?"POS REGULATOR":"NEG REGULATOR");
         }
     }
 }
