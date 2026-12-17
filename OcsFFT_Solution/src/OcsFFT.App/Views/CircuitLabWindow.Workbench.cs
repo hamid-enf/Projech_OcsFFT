@@ -196,7 +196,7 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     SelectionLine.Text = "Selected terminal " + hit.Pin + " of " + name
-                        + ". Drag this terminal onto another terminal to create or join a net.";
+                        + ". Space rotates 90° about this exact aperture; Ctrl+Space flips 180° about the package centre. Drag to another terminal to create or join a net.";
                     _workbenchConnectingPin = hit.Pin;
                     _workbenchGesture = WorkbenchGesture.ConnectPins;
                 }
