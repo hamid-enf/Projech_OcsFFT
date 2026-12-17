@@ -144,13 +144,13 @@ class ActualPackageAuditWiringTests(unittest.TestCase):
 
     def test_failed_publication_does_not_offer_detachment_or_claim_verified_recovery(self):
         text = app("Views/CircuitLabWindow.Workbench.cs")
-        rotate = text.split("private void RotateSelected(", 1)[1].split("private void OfferDetachedPackageRotation", 1)[0]
-        self.assertIn("exactPrepared=true;", rotate)
-        self.assertIn("if(!exactPrepared&&!terminalPivot) OfferDetachedPackageRotation(degrees)", rotate)
+        rotate = text.split("private void RotateSelected(", 1)[1].split("private void RestoreAutomaticCableMode", 1)[0]
+        self.assertIn("BreadboardPackageRotation.Prepare(source,_lastPicked,degrees,_lastPin)", rotate)
+        self.assertNotIn("OfferDetachedPackageRotation", text)
         self.assertIn("if(_physicalDocumentRecoveryRequired)", rotate)
         self.assertIn("recovery is unverified", rotate)
         guard = rotate.index("if(_physicalDocumentRecoveryRequired)")
-        retained = rotate.index("original pose and contacts retained", guard)
+        retained = rotate.index("original pose, actual contacts and named wiring retained", guard)
         self.assertIn("return;", rotate[guard:retained])
 
     def test_ray_contracts_call_the_real_wpf_picker(self):
