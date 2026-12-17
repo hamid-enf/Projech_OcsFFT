@@ -16,12 +16,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ExteriorPoint Tip { get; }
         public IReadOnlyList<ExteriorPoint> Path { get; }
         public double Radius { get; }
+        public double TipRadius { get; }
         public NativeLeadContactDisplay Contact { get; }
         public BreadboardContactLocation? Seat { get; }
         public string Notice { get; }
         public double Length { get; }
-        public const double SeatedTipHeight = .00017;
-        public const double MinimumFreeLeg = .0015;
+        // The visible pin end reaches into the recessed metal contact well,
+        // while remaining large enough to catch the light at the aperture.
+        public const double SeatedTipHeight = -.00020;
+        public const double MinimumFreeLeg = .0025;
         private NativeLeadGeometry(ComponentInstance component, PartFootprint footprint,
             Placement pose, int index, BreadboardSeatMap seats, BreadboardWorkspace boards,
             NetId assignedNet, bool allowLegacyIdeal)
@@ -33,6 +36,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Index = index;
             Pin = PinId.Of(component.Id, component.Pins[index].Name);
             Radius = footprint.LeadDiameterM * .5;
+            double tipRadius=Math.Max(Radius*1.35,.00027);
             double exitX = footprint.AxialLeads ? Math.Sign(along) * footprint.BodyLengthM * .5 : along;
             double exitZ = footprint.AxialLeads ? 0 : -footprint.BodyHeightM * .5;
             if(!footprint.AxialLeads)
@@ -55,6 +59,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 seats.TryGet(Pin, out var location);
                 if(Aligned(boards, location, bend, footprint, component.Pins.Count, pose, out var board))
                 {
+                    tipRadius=Math.Min(tipRadius,board.Definition.HoleRadiusM*.52);
                     Contact = NativeLeadContactDisplay.ActualSeat;
                     Seat = location;
                     tipZ = board.Placement.Z + SeatedTipHeight;
@@ -71,6 +76,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 tipZ = legacy.Placement.Z + SeatedTipHeight;
                 Notice = "Legacy ideal bb.* visual only; no actual physical seat is created or certified.";
             }
+            TipRadius=tipRadius;
             Tip = new ExteriorPoint(bend.X, bend.Y, tipZ);
             var path = new List<ExteriorPoint>();
             Add(BodyExit);
