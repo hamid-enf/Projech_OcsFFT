@@ -218,6 +218,10 @@ namespace Enf.OcsFFT.App
                 "general IC's single-row physical lead declaration is retained");
             var body=GeneralIcVisual.Create(part,null,null,false);
             Check(!body.Bounds.IsEmpty,"generic inline IC has a visible molded exterior");
+            var completeIc=AssemblyAnalogVisual.Create(part,null,null,false);
+            Check(!completeIc.Bounds.IsEmpty
+                &&completeIc.Children.Count>=1+package.Pins.Count*3,
+                "complete generic IC visual includes its physical leads and one printed number/alias per terminal");
             Check(Math.Abs(body.Bounds.SizeX-package.Length)<package.Length*.03,
                 "generic inline IC visual preserves the declared package length");
             Check(Math.Abs(body.Bounds.SizeY-package.Width)<package.Width*.03,
@@ -236,6 +240,10 @@ namespace Enf.OcsFFT.App
                 &&Math.Abs(regulatorBody.Bounds.SizeX-regulatorPackage.Length)<regulatorPackage.Length*.03
                 &&Math.Abs(regulatorBody.Bounds.SizeY-regulatorPackage.Width)<regulatorPackage.Width*.03,
                 "generic linear-pass macro uses a dimensionally matched molded body, not an implied DIP mesh");
+            var completeRegulator=AssemblyAnalogVisual.Create(regulator,null,null,false);
+            Check(!completeRegulator.Bounds.IsEmpty
+                &&completeRegulator.Children.Count>=1+regulatorPackage.Pins.Count*3,
+                "complete linear-pass macro shows all terminal leads and printed pin numbers/aliases");
         }
         private static void CheckSemiconductorExteriors()
         {
