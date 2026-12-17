@@ -32,7 +32,8 @@ namespace Enf.OcsFFT.App.Lab
         }
         private bool AddClosedCapacitorBody(ComponentInstance component, PartFootprint footprint, Placement pose)
         {
-            if(!PackageExteriorVisual.IsCapacitor(component) || footprint == null) return false;
+            if(!PackageExteriorVisual.IsCapacitor(component)
+                ||!PackageExteriorVisual.SupportsClosedCapacitorExterior(footprint)) return false;
             var exterior = PackageExterior.For(footprint);
             var material = PackageExteriorVisual.Material(PackageExteriorVisual.Colour(component.Definition.Value));
             if(PackageExteriorVisual.TryCreateCadShell(exterior,component.Definition.Value,out var imported))
