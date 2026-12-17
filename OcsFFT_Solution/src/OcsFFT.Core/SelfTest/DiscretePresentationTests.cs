@@ -33,7 +33,19 @@ namespace Enf.OcsFFT.Core
                 if(row.GeometryOwned) SelfTestHost.Check(!row.CommonPrimaryApplied,"physical geometry is not refitted to fabricate a common primary in family comparison");
             SelfTestHost.CheckThrows<ArgumentException>(()=>DiscreteFamilyComparison.AtFrequency(DiscreteFamily.Diode,1000,1e-9),"diodes cannot be normalized as linear passives");
             var diode=PartLibrary.Find(new ComponentDefinitionId("diode.rectifier.generic"));
-            var preview=DiscreteJunctionPreview.Sample(diode,diode.NewValue(),0,1,300,17);
+            var originalDiodeValue=diode.NewValue();
+            var voltageWindow=new JunctionExtension(
+                new ParameterSpec("BV","V",0,0,0,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("IBV","A",0,0,0,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("VbrSlope","V",0,0,0,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("BVtemp","V/K",0,0,0,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("Iphoto","A",0,0,0,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("Vmin","V",-.1,-.1,-.1,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                new ParameterSpec("Vmax","V",1,1,1,new Provenance(SourceKind.UserDefined,"explicit preview window")),
+                "Explicit reverse validity range for preview regression");
+            var boundedDiodeValue=new PartValue(originalDiodeValue.Primary,originalDiodeValue.Source,
+                originalDiodeValue.SeriesResistance,junction:voltageWindow);
+            var preview=DiscreteJunctionPreview.Sample(diode,boundedDiodeValue,0,1,300,17);
             SelfTestHost.Check(preview.Points.Count==17&&preview.Points[0].TerminalVoltage==0&&preview.Points[16].TerminalVoltage==1,"junction preview keeps explicit endpoint voltages");
             SelfTestHost.Check(preview.Points[0].CurrentAmps==0,"zero-terminal junction preview preserves exact zero current");
             double prior=double.NegativeInfinity;
@@ -42,7 +54,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(point.CurrentAmps>=prior&&double.IsFinite(point.DifferentialConductance),"sampled implemented terminal law is monotone and finite");
                 prior=point.CurrentAmps;
             }
-            SelfTestHost.CheckThrows<InvalidOperationException>(()=>DiscreteJunctionPreview.Sample(diode,diode.NewValue(),-1,1,300,17),"preview respects existing reverse-validity refusal");
+            SelfTestHost.CheckThrows<InvalidOperationException>(()=>DiscreteJunctionPreview.Sample(diode,boundedDiodeValue,-1,1,300,17),"preview refuses to cross an explicitly declared reverse-validity boundary");
             SelfTestHost.CheckThrows<ArgumentException>(()=>DiscreteJunctionPreview.Sample(diode,diode.NewValue(),0,1,double.NaN,17),"preview refuses nonfinite temperature");
             SelfTestHost.Check(preview.Csv().Contains("uses_linear_continuation"),"junction preview exports its numerical continuation flag rather than hiding it");
         }
