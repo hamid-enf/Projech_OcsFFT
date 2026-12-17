@@ -87,9 +87,23 @@ namespace Enf.OcsFFT.App.Lab
         }
 
         public static void AddMarkings(Model3DGroup group, PackageExterior exterior,
-            string definition, Placement? pose)
+            string definition, Placement? pose,string savedValue=null)
         {
             var ink = Material(Color.FromRgb(216, 222, 222));
+            if(!string.IsNullOrWhiteSpace(savedValue)
+                &&(exterior.Shape==PackageExteriorShape.UprightCan
+                    ||exterior.Shape==PackageExteriorShape.CarrierCan
+                    ||exterior.Shape==PackageExteriorShape.MoldedBox))
+            {
+                var point=exterior.TopMark(0,0);
+                if(pose.HasValue) point=point.World(pose.Value);
+                double labelWidth=Math.Min(exterior.ShellLength*.74,.0072);
+                double labelHeight=Math.Min(exterior.ShellWidth*.26,.00125);
+                var labelInk=DiscreteLibraryProfiles.Find(definition)?.BodyFinish=="tantalum"
+                    ?Brushes.Black:Brushes.White;
+                BreakoutCarrierVisual.AddLabel(group,savedValue,point.X,point.Y,point.Z,
+                    labelWidth,labelHeight,labelInk);
+            }
             // Abstract ink bars are not ratings, a manufacturer logo or a
             // claimed part number. They remain on the outer package surface.
             AddLine(-.55, .12, .4, .12);
