@@ -50,13 +50,15 @@ namespace Enf.OcsFFT.App.Lab
                 Math.Min(carrier.Length*.7,.018),.0012);
             return result;
         }
-        internal static void AddLabel(Model3DGroup group,string text,double x,double y,double z,double width,double height)
+        internal static void AddLabel(Model3DGroup group,string text,double x,double y,double z,double width,double height,Brush ink=null)
         {
             if(string.IsNullOrEmpty(text)) return;
+            ink=ink??Brushes.White;
             var drawing=new DrawingGroup();
+            var typeface=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
             var format=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"),20,Brushes.White,1);
-            drawing.Children.Add(new GeometryDrawing(Brushes.White,null,format.BuildGeometry(new Point(0,0))));
+                typeface,32,ink,1);
+            drawing.Children.Add(new GeometryDrawing(ink,null,format.BuildGeometry(new Point(0,0))));
             drawing.Freeze();
             var brush=new DrawingBrush(drawing) {Stretch=Stretch.Fill};
             brush.Freeze();
