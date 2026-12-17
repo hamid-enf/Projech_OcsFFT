@@ -222,6 +222,18 @@ namespace Enf.OcsFFT.App
                 "generic inline IC visual preserves the declared package width");
             Check(body.Bounds.SizeZ>=package.Height&&body.Bounds.SizeZ<package.Height*1.08,
                 "generic inline IC markings remain within a bounded molded package height");
+
+            var regulator=new ProjectPhysicalCatalog().Entries
+                .First(e=>e.Id.StartsWith("linear-pass.",StringComparison.Ordinal)).Create().Construction();
+            var regulatorPackage=regulator.Analog.Package;
+            Check(regulatorPackage.Pins.All(pin=>Math.Abs(pin.Anchor.Y)<1e-12
+                &&Math.Abs(pin.End.Y)<1e-12),
+                "generic linear-pass macro retains its explicitly declared single-row terminal arrangement");
+            var regulatorBody=LinearPassIcVisual.Create(regulator,null,null,false);
+            Check(!regulatorBody.Bounds.IsEmpty
+                &&Math.Abs(regulatorBody.Bounds.SizeX-regulatorPackage.Length)<regulatorPackage.Length*.03
+                &&Math.Abs(regulatorBody.Bounds.SizeY-regulatorPackage.Width)<regulatorPackage.Width*.03,
+                "generic linear-pass macro uses a dimensionally matched molded body, not an implied DIP mesh");
         }
         private static void CheckSemiconductorExteriors()
         {
