@@ -105,29 +105,48 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             SeriesResistance = seriesResistance;
             TemperatureKelvin = temperatureKelvin;
             ReferenceTemperatureKelvin = referenceTemperatureKelvin;
+
+            // The model is immutable once constructed (every property is
+            // get-only and ParameterSpec.Typ is get-only), so the three
+            // transcendental quantities every junction evaluation needs are
+            // computed once here instead of on every residual call.
+            // ForwardJunctionCurrent used to rebuild CriticalVoltage — which
+            // itself calls SaturationCurrentAt (Pow + Exp) — plus another
+            // SaturationCurrentAt on EVERY Newton residual and EVERY one of
+            // the up-to-60 line-search trials, on top of the Rs loop. Same
+            // numbers, same order of operations, one evaluation each.
+            _thermalVoltage = Boltzmann * TemperatureKelvin / ElementaryCharge;
+            _nvt = Emission.Typ * _thermalVoltage;
+            _isatAtModelTemperature = SaturationCurrentAt(TemperatureKelvin);
+            _criticalVoltage = ComputeCriticalVoltage(_nvt,_isatAtModelTemperature);
         }
 
+        // Construction-time cache of the immutable model's hot quantities.
+        // Assigned exactly once, at the end of the constructor, above.
+        private readonly double _thermalVoltage;
+        private readonly double _nvt;
+        private readonly double _isatAtModelTemperature;
+        private readonly double _criticalVoltage;
+
         /// <summary>Thermal voltage at the junction temperature, in volts.</summary>
-        public double ThermalVoltage => Boltzmann * TemperatureKelvin / ElementaryCharge;
+        public double ThermalVoltage => _thermalVoltage;
 
         /// <summary>Emission coefficient times thermal voltage — the scale of
         /// the exponential.</summary>
-        public double Nvt => Emission.Typ * ThermalVoltage;
+        public double Nvt => _nvt;
 
         /// <summary>
         /// The critical voltage: where the exponential's slope equals the
         /// slope of a resistor n·Vt/Is. Above this the model is linearised.
         /// vcrit = n·Vt·ln(n·Vt / (√2·Is)).
         /// </summary>
-        public double CriticalVoltage
+        public double CriticalVoltage => _criticalVoltage;
+
+        private static double ComputeCriticalVoltage(double nvt,double isatAtModelTemperature)
         {
-            get
-            {
-                double v = Nvt;
-                double arg = v / (Math.Sqrt(2.0) * SaturationCurrentAt(TemperatureKelvin));
-                if (arg <= 1.0) return 0.0;
-                return v * Math.Log(arg);
-            }
+            double arg = nvt / (Math.Sqrt(2.0) * isatAtModelTemperature);
+            if (arg <= 1.0) return 0.0;
+            return nvt * Math.Log(arg);
         }
 
         /// <summary>
@@ -167,7 +186,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return 0.0;
             }
 
-            double isat = SaturationCurrentAt(TemperatureKelvin);
+            double isat = _isatAtModelTemperature;
 
             // F(I) = Ij(Vterminal - I*Rs) - I is strictly decreasing.
             // These bounds place one point below and one above its unique root.
@@ -235,9 +254,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Shockley junction current with SPICE-style vcrit continuation.</summary>
         private double ForwardJunctionCurrent(double junctionVoltage, out double conductance)
         {
-            double nvt = Nvt;
-            double isat = SaturationCurrentAt(TemperatureKelvin);
-            double vcrit = CriticalVoltage;
+            double nvt = _nvt;
+            double isat = _isatAtModelTemperature;
+            double vcrit = _criticalVoltage;
 
             if (vcrit > 0.0 && junctionVoltage > vcrit)
             {

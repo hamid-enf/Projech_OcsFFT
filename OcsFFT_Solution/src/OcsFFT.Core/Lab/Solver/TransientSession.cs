@@ -37,6 +37,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private long _stepOriginTicks;
         private Dictionary<int,ScopeReceiverState> _receiverStates=new Dictionary<int,ScopeReceiverState>();
         private readonly Dictionary<int,Queue<double>> _receiverRecords=new Dictionary<int,Queue<double>>();
+        /// <summary>Guards ONLY the retained-history queues and their lazy
+        /// dictionaries (_times, _retainedStepIndices, _records,
+        /// _receiverRecords) plus the scope-history append/snapshot pair.
+        /// Record() runs on the advance worker while Snapshot() may be called
+        /// from another thread; without this gate a reader could observe a
+        /// half-enqueued step (Queue count changed mid-enumeration) and the
+        /// UI's "solver fault" path would discard an accepted trajectory.
+        /// No solve, no allocation-heavy work and no other lock is held under
+        /// this gate, so it cannot participate in a lock cycle.</summary>
+        private readonly object _historyGate=new object();
         private long _ticks;
         private ScopeHistoryStore _scopeHistory;
         private IReadOnlyList<TransientBranchState> _branchStates=Array.Empty<TransientBranchState>();
@@ -136,7 +146,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double EnergyStored { get; private set; }
         public double InitialEnergyStored { get; private set; }
         public long AcceptedSteps { get { return _ticks; } }
-        public int BufferedSamples { get { return _times.Count; } }
+        public int BufferedSamples { get { lock(_historyGate) return _times.Count; } }
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
@@ -619,25 +629,31 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private void Record(MnaSystem sys,double[] x,IList<LabElement> live)
         {
             ReferenceDomains=sys.ReferenceDomains;
-            foreach(var receiver in _receiverStates)
+            // Everything that mutates the retained-history queues lives under
+            // one gate so Snapshot() copies a coherent set of arrays.
+            lock(_historyGate)
             {
-                Queue<double> samples;
-                if(!_receiverRecords.TryGetValue(receiver.Key,out samples)) { samples=new Queue<double>(); _receiverRecords.Add(receiver.Key,samples); }
-                samples.Enqueue(receiver.Value.OutputVolts); if(samples.Count>_capacity) samples.Dequeue();
+                foreach(var receiver in _receiverStates)
+                {
+                    Queue<double> samples;
+                    if(!_receiverRecords.TryGetValue(receiver.Key,out samples)) { samples=new Queue<double>(); _receiverRecords.Add(receiver.Key,samples); }
+                    samples.Enqueue(receiver.Value.OutputVolts); if(samples.Count>_capacity) samples.Dequeue();
+                }
+                if(_receiverStates.Count>0)
+                {
+                    if(_scopeHistory==null) _scopeHistory=new ScopeHistoryStore();
+                    var values=new Dictionary<int,double>(_receiverStates.Count);
+                    foreach(var receiver in _receiverStates) values.Add(receiver.Key,receiver.Value.OutputVolts);
+                    _scopeHistory.Append(Time,values);
+                }
+                _retainedStepIndices.Enqueue(AcceptedSteps);
+                if(_retainedStepIndices.Count>_capacity) _retainedStepIndices.Dequeue();
+                _times.Enqueue(Time); if(_times.Count>_capacity) _times.Dequeue();
+                foreach(var e in _elements) if(e!=null) Append(e.Owner,TransientSolver.ElementVoltage(sys,x,e));
+                foreach(var d in _diodes) Append(d.Owner,d.VoltageAcross(x,sys));
             }
-            if(_receiverStates.Count>0)
-            {
-                if(_scopeHistory==null) _scopeHistory=new ScopeHistoryStore();
-                var values=new Dictionary<int,double>(_receiverStates.Count);
-                foreach(var receiver in _receiverStates) values.Add(receiver.Key,receiver.Value.OutputVolts);
-                _scopeHistory.Append(Time,values);
-            }
-            _retainedStepIndices.Enqueue(AcceptedSteps);
-            if(_retainedStepIndices.Count>_capacity) _retainedStepIndices.Dequeue();
-            _times.Enqueue(Time); if(_times.Count>_capacity) _times.Dequeue();
-            foreach(var e in _elements) if(e!=null) Append(e.Owner,TransientSolver.ElementVoltage(sys,x,e));
-            foreach(var d in _diodes) Append(d.Owner,d.VoltageAcross(x,sys));
         }
+        /// <summary>Caller holds _historyGate (Record is its only caller).</summary>
         private void Append(ComponentInstanceId id,double value)
         {
             Queue<double> q; if(!_records.TryGetValue(id,out q)) { q=new Queue<double>(); _records.Add(id,q); }
@@ -645,13 +661,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public TransientResult Snapshot()
         {
-            var result=new TransientResult {MaximumStepSeconds=MaximumStepSeconds,InitialState=InitialState,Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
+            // Copy every retained-history queue under one gate (VH-08): the
+            // arrays published in this result must describe ONE consistent
+            // step boundary, never a half-enqueued mixture. Only array copies
+            // happen under the lock; the rest of the snapshot reads fields
+            // that are replaced wholesale (never mutated in place) by the
+            // owning thread.
+            double[] times; long[] retained; Dictionary<int,double[]> receiverRecords;
+            Dictionary<ComponentInstanceId,double[]> records; ScopeHistorySnapshot scopeHistory;
+            lock(_historyGate)
+            {
+                times=_times.ToArray();
+                retained=_retainedStepIndices.ToArray();
+                receiverRecords=new Dictionary<int,double[]>(_receiverRecords.Count);
+                foreach(var receiver in _receiverRecords) receiverRecords.Add(receiver.Key,receiver.Value.ToArray());
+                records=new Dictionary<ComponentInstanceId,double[]>(_records.Count);
+                foreach(var pair in _records) records.Add(pair.Key,pair.Value.ToArray());
+                scopeHistory=_scopeHistory?.Snapshot();
+            }
+            var result=new TransientResult {MaximumStepSeconds=MaximumStepSeconds,InitialState=InitialState,Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=times,
                 StepSeconds=LastAcceptedStepSeconds>0?LastAcceptedStepSeconds:StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)
                 result.NonlinearStorageByComponent.Add(binding.Owner,new NonlinearStorageReadback(binding,
                     binding.Model.Kind==ElementKind.Capacitor?_volts[binding.Primitive]:_currents[binding.Primitive]));
-            long[] retained=_retainedStepIndices.ToArray();
             if(retained.Length==result.Time.Length&&retained.Length>0)
             {
                 result.FirstRetainedStepIndex=retained[0]; result.LastRetainedStepIndex=retained[retained.Length-1];
@@ -659,7 +692,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 for(int i=1;i<retained.Length;i++) if(retained[i]!=retained[i-1]+1) { result.RetainsEveryAcceptedStep=false; break; }
             }
             foreach(var receiver in _receiverStates) result.ReceiverSettingsByChannel.Add(receiver.Key,receiver.Value.Settings);
-            foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
+            foreach(var receiver in receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value);
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             foreach(var element in _elements) if(element?.PinCarrier!=null&&_volts!=null)
             {
@@ -678,13 +711,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             result.LastThermalStep=_lastThermalStep;
             result.ThermalLedger=_thermalLedger;
             result.ThermalHistory=_thermalHistory?.Snapshot();
-            result.ScopeHistory=_scopeHistory?.Snapshot();
+            result.ScopeHistory=scopeHistory;
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
             result.GeneratorBoundaryReceipts=_generatorBoundaryReceipts.ToArray();
             result.GeneratorOutputsOff=_generatorOutputsOff;
             result.GeneratorTimelineRevision=_generatorTimelineRevision;
             result.PendingScheduledChanges=_scheduledChanges.Count;
-            foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
+            foreach(var pair in records) result.VoltageByComponent.Add(pair.Key,pair.Value);
             return result;
         }
     }

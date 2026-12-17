@@ -348,6 +348,20 @@ namespace Enf.OcsFFT.App.Controls
                     }
                 }
                 Complex[] sol = SolveComplexGaussian(y, rhs, maxNode);
+                if (sol == null)
+                {
+                    // Singular system: publish the method's own numerical
+                    // floor (20*log10(1e-7) = -140 dB, the clamp the sweep
+                    // already applies to tiny magnitudes) for this and every
+                    // remaining frequency instead of a fabricated response.
+                    for (int s = k; s < nPts; s++)
+                    {
+                        if (s > k) freqsHz[s] = Math.Pow(10.0, 1.0 + 5.0 * s / (double)(nPts - 1));
+                        magDb[s] = -140.0;
+                        phaseDeg[s] = 0.0;
+                    }
+                    return;
+                }
                 Complex vp = sol[probe - 1];
                 magDb[k] = 20.0 * Math.Log10(Math.Max(1e-7, vp.Magnitude));
                 phaseDeg[k] = vp.Phase * 180.0 / Math.PI;
@@ -418,6 +432,17 @@ namespace Enf.OcsFFT.App.Controls
                     }
                 }
                 double[] sol = SolveGaussian(g, rhs, maxNode);
+                if (sol == null)
+                {
+                    // Singular despite the 1 nS leak: stop the run and hold
+                    // the last state instead of integrating a fabricated one.
+                    for (int s = step; s < steps; s++)
+                    {
+                        timeSec[s] = s * dt;
+                        probeVolts[s] = prevV[probe];
+                    }
+                    break;
+                }
                 for (int i = 0; i < maxNode; i++) prevV[i + 1] = sol[i];
                 for (int pi = 0; pi < _parts.Count; pi++)
                 {
@@ -443,12 +468,16 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     if (m[row, col].Magnitude > best) { best = m[row, col].Magnitude; piv = row; }
                 }
+                // Same BUG-02 law as the real solver: a pivot below 1e-12 is a
+                // singular system, and a fabricated response is worse than an
+                // explicit floor.
+                if (best < 1e-12) return null;
                 if (piv != col)
                 {
                     for (int k = col; k < n; k++) { Complex t = m[col, k]; m[col, k] = m[piv, k]; m[piv, k] = t; }
                     Complex tb = r[col]; r[col] = r[piv]; r[piv] = tb;
                 }
-                Complex diag = m[col, col].Magnitude < 1e-12 ? new Complex(1e-12, 0.0) : m[col, col];
+                Complex diag = m[col, col];
                 for (int row = col + 1; row < n; row++)
                 {
                     Complex f = m[row, col] / diag;
@@ -461,7 +490,8 @@ namespace Enf.OcsFFT.App.Controls
             {
                 Complex s = r[row];
                 for (int k = row + 1; k < n; k++) s -= m[row, k] * x[k];
-                Complex d = m[row, row].Magnitude < 1e-12 ? new Complex(1e-12, 0.0) : m[row, row];
+                Complex d = m[row, row];
+                if (d.Magnitude < 1e-12) return null;
                 x[row] = s / d;
             }
             return x;
@@ -533,6 +563,13 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             double[] sol = SolveGaussian(g, rhs, n);
+            if (sol == null)
+            {
+                // BUG-02: singular system — publish an explicit refusal instead
+                // of a netlist built from a fabricated solution. Neither the
+                // SchematicSolved event nor LastSpiceNetlist is touched.
+                return "* REFUSED: the free-form system is singular (floating node, duplicated ideal source or redundant rows); no solution was published.";
+            }
             for (int i = 0; i < n; i++) _nodeVolts[i + 1] = sol[i];
 
             var sb = new StringBuilder();
@@ -587,12 +624,18 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     if (Math.Abs(m[row, col]) > best) { best = Math.Abs(m[row, col]); piv = row; }
                 }
+                // BUG-02: a pivot below 1e-12 means the system is singular
+                // (floating node, duplicated ideal source, redundant row).
+                // The old clamp divided by 1e-12 anyway and returned a
+                // plausible-but-fabricated answer with no warning; null is the
+                // refusal and the callers publish an explicit message instead.
+                if (best < 1e-12) return null;
                 if (piv != col)
                 {
                     for (int k = col; k < n; k++) { double t = m[col, k]; m[col, k] = m[piv, k]; m[piv, k] = t; }
                     double tb = r[col]; r[col] = r[piv]; r[piv] = tb;
                 }
-                double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
+                double diag = m[col, col];
                 for (int row = col + 1; row < n; row++)
                 {
                     double f = m[row, col] / diag;
@@ -605,7 +648,9 @@ namespace Enf.OcsFFT.App.Controls
             {
                 double s = r[row];
                 for (int k = row + 1; k < n; k++) s -= m[row, k] * x[k];
-                x[row] = s / (Math.Abs(m[row, row]) < 1e-12 ? 1e-12 : m[row, row]);
+                double d = m[row, row];
+                if (Math.Abs(d) < 1e-12) return null;
+                x[row] = s / d;
             }
             return x;
         }

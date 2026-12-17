@@ -178,6 +178,12 @@ namespace Enf.OcsFFT.App.Views
         { return channel==1?Color.FromRgb(241,181,63):channel==2?Color.FromRgb(75,196,224):channel==3?Color.FromRgb(187,140,239):Color.FromRgb(105,212,149); }
         private void RenderScopeFrame()
         {
+            // M-07: the scope panel ships collapsed; drawing envelopes, traces
+            // and measurements into a hidden panel every tick is pure cost.
+            // Every control this method and RenderScopeHistory touch lives
+            // inside ScopePanel, and ShowScope re-renders on the way back, so
+            // nothing is lost by skipping while collapsed.
+            if(ScopePanel==null||ScopePanel.Visibility!=Visibility.Visible) return;
             if(ScopeMiniChart==null) return;
             var frame=_scope.LastFrame;
             if(ScopeCursorReadout!=null&&(frame==null||!frame.Ok)) ScopeCursorReadout.Text="No valid captured frame; acquire before measuring or exporting.";

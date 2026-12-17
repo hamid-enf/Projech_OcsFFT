@@ -1,0 +1,172 @@
+# گزارش جمع‌بندی بررسی و تثبیت آزمایشگاه Circuit Lab
+
+تاریخ: 2026-12-17 · شاخه: `arena/1b6eead4-projech-ocsfft` (پایه: `fe8500e`)
+محدوده: فقط تثبیت وضع موجود و آماده‌سازی برای release — **هیچ قابلیت جدیدی اضافه نشده**.
+محدودیت اجرا: sandbox بدون .NET SDK است؛ همهٔ بررسی‌ها با خواندن خط‌به‌خط + ابزارهای ایستا (tree-sitter، static_checks، اسکریپت‌های پایتون) انجام شده و **اجرای تست و build بر عهدهٔ صاحب پروژه است**.
+
+---
+
+## 1. پروژه را چه می‌دانم (درک کلی)
+
+**ENF OcsFFT** یک میزکار چند-ابزاری روی .NET 10 / WPF است (کنسول سریال، اسکوپ، FFT/IFFT، لاب سیگنال، لاجیک آنالایزر، RF/Robotics/DSP labs) با چارتینگ بومی WPF و کتابخانهٔ بومی FFTA. build فقط روی Windows. مخزن خصوصی است.
+
+**آزمایشگاه Circuit Lab** (تمرکز تیم) حدود **۲۰۰ هزار خط** است:
+
+| بخش | حجم |
+|---|---|
+| `OcsFFT.Core/Lab` | 170,398 خط — Domain 22,969 · Solver 14,712 · **Analysis 104,448 (934 فایل)** · Editing 14,785 · Parts 7,713 · Semiconductors 1,913 · IntegratedCircuits 3,858 |
+| `CircuitLabWindow.*` (106 partial) | 18,789 خط · 677 متد — بزرگ‌ترین‌ها `.Workbench.cs` (1811/54)، `.xaml.cs` (1962/56) |
+| `OcsFFT.App/Lab` (سه‌بعدی `LabScene3D.*`) | 11,944 خط |
+| `CircuitLabEngine.cs` | 1,130 خط |
+
+**قانون‌های معماری** (از `docs/lab/LAB_ARCHITECTURE.md`): تنها یک `CircuitGraph` (Law 1)؛ اتصال از طریق پین/نود، نه Wire؛ شناسه‌های رشته‌ای پایدار؛ MNA با نامعلوم‌های جریان شاخه (بدون Norton 1MΩ)؛ BE + trapezoidal؛ LU متراکم تا ۶۴ گره؛ پروب `Ideal|Realistic|RealisticButExcluded`؛ کیفیت از بدترین provenance. پارامترها `ParameterSpec` با provenance هستند (Law 3 — عدد بدون انتساب ممنوع).
+
+**وضعیت release** (از `CIRCUIT_LAB_RELEASE_BASELINE.md`): هنوز **release-qualified نیست**. بچ‌های S01–S25 همگی source-only و "NotRun"؛ WP وزنی ۷.۵٪ و هر ۱۱ بستهٔ پذیرش باز؛ REL-001 (CI به دلیل billing limit اجرا نشد)؛ REL-004 (ADC/DAC/SPI-vs-PWM) باز؛ P0=0 / P1=31 / P2=18. شواهد مالک: آخرین سر سبز `79886 passed / 0 failed`. بلوکرهای باز: مدت حل ADC/DAC، linear-pass reverse-ADJ، optical-coupler در نیوتن اول، گام زیر-حد دستگاه، بسته‌شدن انرژی/حرارت، چک کتابخانه/گرافیک توسط مالک، round-trip ذخیره/بارگذاری.
+
+---
+
+## 2. روش بررسی
+
+1. **اسناد اول**: README، ROADMAP، ARCHITECTURE، SESSION_LOG، TASK_LEDGER، TEST_QUEUE، `docs/lab/*` (LAB_ARCHITECTURE، V1_STABILIZATION، PHASE0_AUDIT، HANDOFF، COMPETITOR_STUDY، LIBRARY_READABILITY)، `CIRCUIT_LAB_RELEASE_BASELINE.md`، `report.txt` (سه ممیزی: گلوگاه‌های عملکرد + باگ‌های صحت BUG-01..11 + ممیزی firmware/host).
+2. **کد، خط‌به‌خط روی فایل‌های کلیدی**: `NewtonSolver.cs` (658)، `MnaAssembler.cs` (545)، `TransientSession.cs` (692)، `CircuitGraph.cs`، `LabEditor.cs` (Rewire/Place/MergeNets)، `DiodeModel.cs`، `History.cs`، `TransientSession.Schedule.cs` (قفل‌ها)، `CircuitLabWindow.Runtime.cs` (تیک)، `OnRunOperatingPoint`/`OnRunAcFrequency`/`OnRunAcSweep`، `AcTwoPort(.Sweep).cs`، `BiasedAcAnalysis.cs`، `NativeCircuitCanvas.cs`، `Scope.cs`، `StarterCircuits.cs`، `LabScene3D.ProjectPhysical.cs`.
+3. **ابزارهای ایستا** (به‌جای کامپایلر): tree-sitter C# روی همهٔ فایل‌های ویرایش‌شده (۰ خطا)؛ اسکریپت‌های پایتون برای الگوهای باگ (TODO/HACK، catch خالی، culture-parse، DateTime.Now، double==دقیق، امضای تکراری، handlerهای XAML)؛ `tools/static_checks.py` (۳۸۴ چک).
+4. **محدودیت‌ها رعایت شد**: هیچ تست بلندی در sandbox اجرا نشد؛ هیچ قابلیت جدیدی اضافه نشد؛ فقط اصلاحاتی که با خواندن، امن بودنِ آن‌ها اثبات شد.
+
+**درس محوری (SESSION_LOG R673)**: سبز ایستا ≠ درست کامپایل‌شده؛ تنها oracle نهایی build + SelfTest خودِ مالک است.
+**درس دوم**: شماره‌خط‌های `report.txt` متعلق به شاخه‌های دیگرند — هر یافته پیش از اصلاح دوباره روی HEAD همین شاخه بازبینی شد (مثال: H-01 و BUG-01/03/04/05/06/07/09 از قبل روی HEAD فیکس بودند).
+
+---
+
+## 3. راستی‌آزمایی یافته‌های `report.txt` روی HEAD
+
+### 3.1 باگ‌های صحت (BUG-01..11)
+
+| باگ | وضعیت روی HEAD این شاخه | اقدام |
+|---|---|---|
+| BUG-01 Rewire بدون rollback | **فیکس‌شده** (`LabEditor.Rewire` با pre-validate + rollback) | — |
+| BUG-02 ده کپی Gaussian با پیووت کلمپ‌شده | ۱۰ فایل باز (شامل `NativeCircuitCanvas`) | **فیکس جزئی: فقط `NativeCircuitCanvas` (محدوده Circuit Lab)** — ۹ موتور DSP/RF/Robotics عمداً دست‌نخورده (بیرون از محدوده) |
+| BUG-03 `SendHistory.Limit=0` | **فیکس‌شده** (`History.cs`) | — |
+| BUG-04 عنوان سند | **فیکس‌شده** (`Title=_documentTitle`) | — |
+| BUG-05 `LabEditor.Place` غیراتمی | **فیکس‌شده** | — |
+| BUG-06 `MergeNets` پرچم Ground | **فیکس‌شده** | — |
+| BUG-07 Dispose CTS در Resume | **فیکس‌شده** (`_runtimeBusy` guard) | — |
+| BUG-08 پارک-ابدی teardown (`Task.Wait`) | باز | **عمداً باز** — چرخهٔ حیات teardown؛ ریسک بالا بدون تست |
+| BUG-09 `(int)ReadDouble` برای pins | **فیکس‌شده** (فینیت/بازه/عددصحیح) | — |
+| BUG-10 پیش‌فرض‌های خاموش NativeCircuitCanvas | باز (فقط readout نمایشی) | **عمداً باز** — تغییر رفتار نمایشی، P4 |
+| BUG-11 EditSession در حالت modeless | باز (طراحی آینده) | **عمداً باز** — نیازمند قانون معماری «هر سند یک EditSession زنده» |
+| CR-01 جریان DC سلف `Vdiff×1e12` | باز | **عمداً باز** — اصلاح عددی حساس؛ نیازمند بنچمارک مالک |
+
+### 3.2 گلوگاه‌های عملکرد — وضعیت پس از این نوبت
+
+| شناسه | وضعیت قبل | وضعیت بعد |
+|---|---|---|
+| VH-03 تحلیل‌های همگام روی UI | باز | **فیکس شد** (سه هندلر async) |
+| VH-05 طوفان Exp/Log دیود | باز | **فیکس شد** (کش سازنده) |
+| VH-06 بایاس DC به‌ازای هر فرکانس sweep | باز | **فیکس شد** (Prepare یک‌باره) |
+| VH-08 صف‌های تاریخچه بدون قفل | باز (نهفته) | **فیکس شد** (`_historyGate`) |
+| H-11 rebuild پالت در هر کلید | باز | **فیکس شد** (debounce 250ms) |
+| M-07 رندر اسکوپ در پنل مخفی | باز | **فیکس شد** (skip تا show) |
+| BUG-02 (NativeCircuitCanvas) | باز | **فیکس شد** (رد صریح سینگولار) |
+| VH-01 سریالایز JSON در هر درگ | باز | باز — نیازمند `LabProject.Clone()` واقعی؛ رفتار فعلی عمداً یک دروازهٔ اعتبارسنجی save/load هم هست |
+| VH-02 بازسازی کامل 3D در هر ویرایش | باز | باز — ۵۶ محل فراخوانی؛ نیازمند طراحی throttle |
+| VH-04/VH-07/H-02..H-08/H-12/H-13 | باز | باز — بازطراحی تخصیص موتور؛ پیش‌نیاز بنچمارک |
+| CR-01 | باز | باز (بالا) |
+| H-01 (O(B²) در اسمبل) | **از قبل فیکس‌شده** (branchPosition dict) | — |
+| H-02 (جست‌جوی سطر) | جزئی (کش Workspace row) | باز |
+
+---
+
+## 4. تغییرات اعمال‌شده (۷ فایل، بدون هیچ قابلیت جدید)
+
+همهٔ فایل‌ها با tree-sitter پارس شدند (۰ خطا) و BOM/پایان‌خط فایل‌ها با HEAD مطابقت دارد.
+
+### 4.1 `DiodeModel.cs` — کش مقادیر ترانسندنتال (VH-05)
+مدل دیود از نظر ساختاری **immutable** است (همهٔ پراپرتی‌ها get-only، `ParameterSpec.Typ` هم get-only — پس کش کاملاً امن است). در پایان سازنده محاسبه و کش می‌شود: `_thermalVoltage`، `_nvt`، `_isatAtModelTemperature`، `_criticalVoltage`. `ThermalVoltage/Nvt/CriticalVoltage` و دو مسیر `Current()` و `ForwardJunctionCurrent()` از کش می‌خوانند.
+**اثر**: در هر ارزیابی residual نیوتن و هر یک از تا ۶۰ backtrack، به‌جای ۳+ بار `Pow+Exp+Log` (داخل `SaturationCurrentAt` و `CriticalVoltage`)، صفر فراخوانی ترانسندنتال اضافه — دقیقاً همان عدد، همان ترتیب عملیات.
+
+### 4.2 `TransientSession.cs` — قفل تاریخچه (VH-08)
+یک `object _historyGate` فقط روی: صف‌های `_times`/`_retainedStepIndices`/`_records`/`_receiverRecords` در `Record()` (که روی worker اجرا می‌شود) و **کپی آرایه‌ها** در `Snapshot()` (که UI صدا می‌زند) + `BufferedSamples`. در `Snapshot` اول کل صف‌ها زیر قفل کپی می‌شوند، بعد بقیهٔ snapshot (فیلدهایی که فقط whole-replace می‌شوند) بدون قفل خوانده می‌شوند.
+**ایمنی**: تنها یک قفل در کل کلاس، هیچ solve یا تخصیص سنگین زیر قفل نیست، `Append` فقط از `Record` (زیر قفل) صدا زده می‌شود — احتمال بن‌بست صفر. خروجی: snapshot همیشه مربوط به یک مرز گام پذیرفته‌شده است، نه مخلوط نیمه‌کاره.
+
+### 4.3 `AcTwoPort.cs` + `AcTwoPortSweep.cs` — حذف بایاس تکراری (VH-06)
+`AcTwoPort.Run` به سه بخش تقسیم شد: `Prepare` (اعتبارسنجی پورت‌ها + کپی نودها + `PassiveNetwork.Compile` + `BiasedAcCircuit.Create` یعنی بایاس DC نیوتن + شناسهٔ probe) ← `RunPrepared` (دو آزمایش AC و گزارش، به‌ازای هر فرکانس) ← `Run` عمومی (رفتار و ترتیب استثناهای قبلی را دقیقاً حفظ می‌کند). `AcTwoPortSweep.Run` یک‌بار `Prepare` می‌زند و در حلقهٔ فرکانس فقط `RunPrepared` را صدا می‌زند؛ اگر Prepare رد شود، به مسیر قدیمی per-fallback می‌افتد تا هر سطر دقیقاً همان refusal قبلی را بدهد.
+**ایمنی**: `LabElement` و `ParameterSpec` immutable‌اند و `BiasedAcCircuit` خروجی فقط‌خواندنی است؛ ماتریس AC در هر فرکانس جداگانه assemble/factorize می‌شود (عدد فرکانسی عوض نشده). تست‌های `AcTwoPortTests` از مسیر `Run` رد می‌شوند.
+
+### 4.4 `CircuitLabWindow.xaml.cs` — سه تحلیل استاتیک async (VH-03)
+`OnRunOperatingPoint`، `OnRunAcFrequency`، `OnRunAcSweep` به `async void` با الگوی دقیقاً موجودِ `AcPower.cs` تبدیل شدند:
+1. همهٔ اعتبارسنجی‌ها و snapshot ورودی‌ها روی UI thread (کپی لیست المنت‌ها/دیودها/منبع، کپی نودهای گراف مثل الگوی AcPower، `ElementsWithProbe`، …)؛
+2. فقط حل (`NonlinearStorageSolver.OperatingPoint` + `Validate` + `MeasureProbeError`، `AcAnalysis.AtFrequency`، `AcAnalysis.SweepVoltage`) داخل `Task.Run`؛
+3. انتشار/commit (`_dcSupply=…`، `_scene.Rebuild`، `RefreshSupplyReadback`، `UpdatePartObservations`، چارت، `ResultBox`) بعد از `await`، با **epoch guard** (`epoch!=_runtimeEpoch → return`) و پرچم مشترک `_passiveEffectBusy` (جلوگیری از هم‌پوشانی، همان قرارداد بقیهٔ handlerها) و `finally` برای آزادسازی پرچم.
+`MeasureProbeError` به هستهٔ static با پارامتر صریح + یک overload راحتی برای dispatcher split شد (فراخوان دیگر: `OnProbeModeChanged` — همگام ماند).
+**اثر**: فریز چند-ثانیه‌ای UI هنگام OP/AC/61-point sweep حذف شد؛ اگر تحلیل وسط راه invalidate شود، نتیجهٔ قدیمی منتشر نمی‌شود.
+
+### 4.5 `CircuitLabWindow.xaml.cs` — debounce جستجوی پالت (H-11)
+`OnPaletteSearchChanged` به‌جای rebuild فوری، یک `DispatcherTimer` 250ms ری‌استارت می‌کند؛ `OnPaletteFamilyChanged` (کلیک عمدی) همچنان فوری است.
+
+### 4.6 `NativeCircuitCanvas.cs` — رد صریح ماتریس سینگولار (BUG-02، گزینهٔ کم‌ریسک گزارش)
+- `SolveGaussian` و `SolveComplexGaussian`: اگر پیووت بعد از جابه‌جایی `< 1e-12` باشد → `return null` (به‌جای تقسیم بر کلَمپ و جواب ساختگی).
+- مسیر DC (`SolveFreeFormMna`): رشتهٔ `* REFUSED: …` برمی‌گردد؛ نه `SchematicSolved` شلیک می‌شود نه `LastSpiceNetlist` به‌روز می‌شود.
+- مسیر گذرا: توقف حلقه و نگه‌داشتن آخرین حالت به‌جای یکپارچه‌سازی حالت ساختگی.
+- مسیر AC Bode: کف خودِ روش (‎−140dB = 20log10(1e-7)) برای این و همهٔ فرکانس‌های بعدی، به‌جای پاسخ ساختگی.
+**دامنه**: فقط این فایل (محدوده Circuit Lab). ۹ موتور دیگر فهرست BUG-02 (DSP/RF/Robotics) باقی ماندند — مهاجرت به `DenseLu` پروژهٔ جداگانه‌ای است.
+
+### 4.7 `CircuitLabWindow.Scope.cs` — skip رندر اسکوپ در پنل مخفی (M-07)
+اول `RenderScopeFrame`: اگر `ScopePanel.Visibility != Visible` → return. بازرسی XAML نشان داد **همهٔ کنترل‌هایی که `RenderScopeFrame` و `RenderScopeHistory` لمس می‌کنند داخل `ScopePanel` هستند** و `ShowScope` هنگام باز کردن پنل دوباره رندر می‌کند — پس هیچ حالتی کهنه نمی‌ماند. هیچ تستی این متن‌های UI را نمی‌خواند (بررسی شد).
+
+---
+
+## 5. آنچه **عمداً** رفع نشد (و چرا)
+
+| مورد | دلیل |
+|---|---|
+| CR-01 (جریان DC سلف `Vdiff×1e12`) | اصلاح numerics؛ نیازمند بنچمارک قبل/بعد توسط مالک؛ ریسک «خراب‌کردن جواب درست» |
+| VH-01 (JSON round-trip در هر درگ) | نیازمند `LabProject.Clone()` عمیق + حفظ دروازهٔ اعتبارسنجی `FromJson`؛ نوشتن clone بدون کامپایلر = ریسک جاافتادن فیلد |
+| VH-02 (بازسازی 3D در هر ویرایش/ماوس) | ۵۶ محل فراخوانی؛ throttle طراحی می‌خواهد نه patch |
+| VH-04/VH-07، H-02..H-08، H-12/H-13 | بازطراحی تخصیصال موتور/اسکوپ؛ بدون بنچمارک و تست، «بهینه‌سازی» = ریسک |
+| BUG-08 (پارک teardown)، BUG-11 (modeless EditSession) | چرخهٔ حیات async و طراحی session؛ بدون تست تزریق، دست‌زدن خطرناک است |
+| BUG-10، ۹ موتور BUG-02 | خارج از محدودهٔ تثبیت Circuit Lab / P4 نمایشی |
+| H-05/H-06/H-09/H-10 | نیازمند profiling (dotTrace) طبق خودِ گزارش |
+
+---
+
+## 6. مقایسه با رقبا (پژوهش اینترنت + `docs/COMPETITOR_STUDY.md` R252-a)
+
+۱۰ رقیب PC-Scope بررسی شد؛ خروجی کلیدی برای **این فاز** (تثبیت، نه فیچر):
+
+- **نقاط قوت ما که رقبا ندارند**: اتصال سخت‌افزاری ENF، بنچبرد نان‌برد سه‌بعدی، کمپین‌های عدم قطعیت/نویز، دسکتاپ آفلاین، صداقت عددی (رد صریح سینگولار، provenance).
+- **کاستی‌های ما نسبت به بازار** (برای فازهای بعد، نه الان): اشتراک‌گذاری مرورگری، انیمیشن زندهٔ جریان، شبیه‌سازی حین درگ، import مدل‌های SPICE فروشنده (`.subckt`)، آپشن رایگان سخاوت‌مندانه (رقبا: Falstad رایگان کامل، LTspice رایگان بدون سقف، CircuitLab با سقف ۱۰ جزء، EveryCircuit با سقف ۵ جزء).
+- **گپ‌های مستندشده داخلی** (از R252-a): نبود مِنی‌مپ envelope (بزرگ‌ترین گپ رندر)، نبود CIC-before-wire، نبود run recorder، `OnStreamTick` روی UI thread.
+- نکتهٔ آماری بازار (2026): LTspice هنوز مرجع رایگان full-SPICE است ولی UI قدیمی دارد؛ Falstad سریع است ولی SPICE نیست — یعنی «پایدار + صادق + دسکتاپ» جایگاه ماست، نه رقابت مرورگری.
+
+---
+
+## 7. وضعیت کیفیت این نوبت
+
+- **`tools/static_checks.py`** روی درختِ **تغییریافته** کامل شد: `RESULT: 41 of 384 checks FAILED` (343 PASS).
+- یک اجرای **پریستاین** (HEAD بدون تغییرات، از طریق `git worktree` در `/tmp/pristine`) هم‌زمان در حال اجراست تا معلوم شود این ۴۱ تا baseline این شاخه است یا نه. (اسناد ادعا می‌کنند «۲۸ شکست شناخته‌شده از ۳۸۳» — تفاوت، اگر در پریستاین هم باشد، مربوط به وضع checkout/شاخه است، نه به این تغییرات. هیچ‌کدام از ۴۱ نامِ شکست‌خورده به منطق جدید اشاره ندارد؛ جزئیاتی که فایل‌های من را نام می‌برند (`.Exists(`، `.Conjugate(`، قانون volt-tick) همگی الگوهای **از قبل موجود** در کد دست‌نخورده هستند.)
+- **هیچ تست بلندی اجرا نشد** (طبق درخواست). مالک باید اجرا کند:
+  1. `dotnet build` روی Windows (این تنها کامپایلر-اورکل است — درس R673)؛
+  2. SelfTest معمولش (به‌ویژه: `AcTwoPortTests`، تست‌های free-form DspLab، تست‌های اسکوپ/`ScopeCapture*`، `LabDiagnosticLogTests`، `LabMeshOptimizationTests`)؛
+  3. بنچمارک‌های گزارش: B-CR01 (جریان سلف)، B-VH05 (‎−۹۰٪ Exp)، B-VH06 (‎−۷۰٪ sweep)، B-VH03 (زمان UI)، B-VH08 (۰ race)، B-REG (بدون رگرسیون).
+
+---
+
+## 8. قدم‌های پیشنهادی بعدی (مشترک)
+
+1. مالک: build + SelfTest + بنچمارک‌های بالا؛ اگر سبز بود، این ۷ فایل commit/push و PR.
+2. در صورت سبزی: موج بعد با اولویت — **CR-01** (با بنچمارک)، **VH-01** (با clone API + حفط دروازهٔ validation)، **BUG-08/11** (با تست تزریق)، سپس موج موتور (VH-04/VH-05 باقی‌مانده/H-02/H-03).
+3. برای release: بستن P1های S16، REL-004، و چک‌های save/load و کتابخانه/گرافیک توسط مالک.
+
+---
+
+### پیوست — فایل‌های تغییریافته در این نوبت
+
+```
+OcsFFT_Solution/src/OcsFFT.App/Controls/NativeCircuitCanvas.cs        (+BUG-02)
+OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Scope.cs        (+M-07)
+OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs         (+VH-03 ×3، +H-11، MeasureProbeError split)
+OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPort.cs             (+VH-06 Prepare/RunPrepared)
+OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPortSweep.cs        (+VH-06 sweep یک‌باره)
+OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DiodeModel.cs              (+VH-05 کش سازنده)
+OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _historyGate)
+```

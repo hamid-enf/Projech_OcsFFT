@@ -178,13 +178,28 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Two-port Hermitian diagnostic exceeds finite numeric support.");
             report.MinimumHermitianEigenvalueOhms=minimum;
         }
-        public static AcTwoPortReport Run(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,IList<DiodeElement> diodes,
-            double frequency,double ambient,AcPort port1,AcPort port2,CancellationToken cancellation=default(CancellationToken))
+        /// <summary>Everything a two-port analysis needs that does NOT depend
+        /// on frequency: the validated port/graph snapshot, the compiled
+        /// network, the DC-bias linearisation and the audit-probe identity.
+        /// A sweep builds this ONCE instead of recompiling and re-solving the
+        /// operating point at every grid frequency — the bias solve is the
+        /// expensive, frequency-independent part (VH-06).</summary>
+        internal sealed class AcTwoPortPreparation
+        {
+            internal CircuitGraph Graph;
+            internal NetId Ground;
+            internal IReadOnlyList<LabElement> LinearElements;
+            internal ComponentInstanceId Probe;
+        }
+
+        /// <summary>Frequency-independent validation, compilation and DC bias.
+        /// Throws exactly what Run used to throw for the same inputs, before
+        /// any frequency-specific work.</summary>
+        internal static AcTwoPortPreparation Prepare(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,IList<DiodeElement> diodes,
+            double ambient,AcPort port1,AcPort port2,CancellationToken cancellation=default(CancellationToken))
         {
             if(graph==null||primitives==null||values==null||port1==null||port2==null)
                 throw new ArgumentNullException();
-            if(!double.IsFinite(frequency)||frequency<=0||!double.IsFinite(ambient)||ambient<=-273.15)
-                throw new ArgumentException("Two-port analysis needs positive finite frequency and absolute temperature.");
             if((port1.Positive==port2.Positive&&port1.Negative==port2.Negative)||(port1.Positive==port2.Negative&&port1.Negative==port2.Positive))
                 throw new ArgumentException("Ports cannot be identical or polarity-reversed copies.");
             var snapshot=new CircuitGraph();
@@ -221,6 +236,29 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int suffix=0;
             while(owners.Contains(probe))
                 probe=new ComponentInstanceId("audit.port.current."+(++suffix));
+            return new AcTwoPortPreparation
+            {
+                Graph=physical.Graph,
+                Ground=ground,
+                LinearElements=linear.Elements,
+                Probe=probe
+            };
+        }
+
+        /// <summary>The two AC experiments and the report, against a
+        /// preparation built by <see cref="Prepare"/>. LabElement and the
+        /// biased network are immutable, so one preparation may serve every
+        /// frequency of a sweep; each call still assembles and factorises its
+        /// own frequency-dependent system.</summary>
+        internal static AcTwoPortReport RunPrepared(AcTwoPortPreparation prepared,
+            double frequency,double ambient,AcPort port1,AcPort port2,CancellationToken cancellation=default(CancellationToken))
+        {
+            if(prepared==null)
+                throw new ArgumentNullException(nameof(prepared));
+            if(port1==null||port2==null)
+                throw new ArgumentNullException();
+            if(!double.IsFinite(frequency)||frequency<=0||!double.IsFinite(ambient)||ambient<=-273.15)
+                throw new ArgumentException("Two-port analysis needs positive finite frequency and absolute temperature.");
             var experiments=new List<AcPortExperiment>(2);
             AcRepeatedRightHandSides factorization = null;
             var ports=new[]{port1,port2};
@@ -228,13 +266,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 cancellation.ThrowIfCancellationRequested();
                 var port=ports[p];
-                var elements=new List<LabElement>(linear.Elements);
-                elements.Add(new LabElement(probe,ElementKind.CurrentSource,port.Negative,port.Positive,null,
+                var elements=new List<LabElement>(prepared.LinearElements);
+                elements.Add(new LabElement(prepared.Probe,ElementKind.CurrentSource,port.Negative,port.Positive,null,
                     ParameterSpec.Exact("port test current","A",0,new Provenance(SourceKind.UserDefined,"Small-signal 1 A normalization only; not a physical large-signal drive"))));
-                var drive=new Dictionary<ComponentInstanceId,AcExcitation>{{probe,new AcExcitation(1,0)}};
+                var drive=new Dictionary<ComponentInstanceId,AcExcitation>{{prepared.Probe,new AcExcitation(1,0)}};
                 AssemblyFailure failure;
                 string detail;
-                var system=AcAnalysis.Assemble(elements,physical.Graph,frequency,out failure,out detail,drive);
+                var system=AcAnalysis.Assemble(elements,prepared.Graph,frequency,out failure,out detail,drive);
                 if(system==null)
                     throw new ArgumentException("Two-port assembly refused: "+detail);
                 double[] real,imaginary;
@@ -242,7 +280,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 catch(SingularMatrixException ex) { throw new ArgumentException("Open-circuit Z experiment refused: "+ex.Message); }
                 experiments.Add(new AcPortExperiment
                 {
-                    DrivenPort=p+1,Voltage1=Voltage(system,real,imaginary,port1,ground),Voltage2=Voltage(system,real,imaginary,port2,ground),
+                    DrivenPort=p+1,Voltage1=Voltage(system,real,imaginary,port1,prepared.Ground),Voltage2=Voltage(system,real,imaginary,port2,prepared.Ground),
                     MaximumRelativeResidual=Residual(system,real,imaginary)
                 });
             }
@@ -255,6 +293,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             Convert(report);
             cancellation.ThrowIfCancellationRequested();
             return report;
+        }
+
+        /// <summary>Single-frequency entry point. Behaviour and exception
+        /// order are unchanged: argument/frequency validation, then the
+        /// frequency-independent preparation, then the experiments.</summary>
+        public static AcTwoPortReport Run(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,IList<DiodeElement> diodes,
+            double frequency,double ambient,AcPort port1,AcPort port2,CancellationToken cancellation=default(CancellationToken))
+        {
+            if(graph==null||primitives==null||values==null||port1==null||port2==null)
+                throw new ArgumentNullException();
+            if(!double.IsFinite(frequency)||frequency<=0||!double.IsFinite(ambient)||ambient<=-273.15)
+                throw new ArgumentException("Two-port analysis needs positive finite frequency and absolute temperature.");
+            var prepared=Prepare(graph,primitives,values,diodes,ambient,port1,port2,cancellation);
+            return RunPrepared(prepared,frequency,ambient,port1,port2,cancellation);
         }
     }
 }

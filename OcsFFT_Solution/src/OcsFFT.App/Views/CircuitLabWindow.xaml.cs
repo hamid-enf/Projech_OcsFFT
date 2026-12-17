@@ -17,10 +17,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
@@ -268,24 +270,47 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Recompute the probe's report from TWO real operating points:
-        /// the circuit as it is, and the circuit with the probe removed.</summary>
+        /// the circuit as it is, and the circuit with the probe removed.
+        /// Static: every input is snapshotted by the caller on the UI thread,
+        /// so the two DC solves can run off the dispatcher (VH-03).</summary>
+        private static ProbeReport MeasureProbeError(double frequencyHz, ProbeModel probe,
+            CircuitGraph graph, List<LabElement> elementsWithProbe, List<LabElement> bareElements,
+            List<DiodeElement> diodes, DcPowerSupply supply, NetId measuredNet)
+        {
+            if (probe == null) return null;
+            return MeasureProbeErrorCore(frequencyHz, probe, graph, elementsWithProbe, bareElements, diodes, supply, measuredNet);
+        }
+
+        /// <summary>Dispatcher-thread convenience overload: snapshots the
+        /// window's current probe configuration, then runs the two DC solves.
+        /// Handlers that must not block the UI call the parameterised
+        /// overload with snapshots taken before their await instead.</summary>
         private ProbeReport MeasureProbeError(double frequencyHz)
         {
             if (_probe == null) return null;
+            return MeasureProbeError(frequencyHz, _probe, _solverGraph ?? _graph, ElementsWithProbe(),
+                new List<LabElement>(_elements), _diodes, _dcSupply, _measuredNet);
+        }
+
+        private static ProbeReport MeasureProbeErrorCore(double frequencyHz, ProbeModel probe,
+            CircuitGraph graph, List<LabElement> elementsWithProbe, List<LabElement> bareElements,
+            List<DiodeElement> diodes, DcPowerSupply supply, NetId measuredNet)
+        {
+            if (probe == null) return null;
             OperatingPointResult stamped;
             OperatingPointResult bare;
             try
             {
-                stamped = DcSupplyNetwork.Solve(_solverGraph??_graph, ElementsWithProbe(), _diodes, _dcSupply.Clone());
-                bare = DcSupplyNetwork.Solve(_solverGraph??_graph, _elements, _diodes, _dcSupply.Clone());
+                stamped = DcSupplyNetwork.Solve(graph, elementsWithProbe, diodes, supply.Clone());
+                bare = DcSupplyNetwork.Solve(graph, bareElements, diodes, supply.Clone());
             }
             catch (Exception)
             {
                 return null;
             }
             if (!stamped.Ok || !bare.Ok) return null;
-            return ProbeAnalysis.Measure(_probe, frequencyHz,
-                bare.VoltsAt(_measuredNet), stamped.VoltsAt(_measuredNet));
+            return ProbeAnalysis.Measure(probe, frequencyHz,
+                bare.VoltsAt(measuredNet), stamped.VoltsAt(measuredNet));
         }
 
         // =================================================================
@@ -362,13 +387,15 @@ namespace Enf.OcsFFT.App.Views
         // Analysis: every number below comes from Core
         // =================================================================
 
-        private void OnRunOperatingPoint(object sender, RoutedEventArgs e)
+        private async void OnRunOperatingPoint(object sender, RoutedEventArgs e)
         { LabLogOperation();
+            if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="report"},e);
             _lastOperatingPointReferenceReport=null;
-            if ((_solverGraph??_graph).Ground==null)
+            var dcGraph=_solverGraph??_graph;
+            if (dcGraph.Ground==null)
             {
                 ResultBox.Text="No primary numerical voltage datum is available in the compiled circuit.\n\n"
                     +"Place an explicit voltage-reference marker, or connect an instrument return that supplies a datum. "
@@ -377,34 +404,73 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // Snapshot every input on the dispatcher; the DC Newton solve and
+            // the two probe-error solves are the expensive part and run off
+            // the UI thread (VH-03). LabElement/DiodeElement are immutable and
+            // the supply is cloned, so the worker shares no mutable state with
+            // live editing; everything that touches the window or the scene
+            // runs after the await, under the same epoch guard every other
+            // async analysis handler uses.
             var dcElements=ElementsWithProbe(); var dcSupply=_dcSupply.Clone();
-            OperatingPointResult op = NonlinearStorageSolver.OperatingPoint(_solverGraph??_graph, dcElements, _diodes, dcSupply,_storageBindings);
-            if(op.Ok)
+            var dcDiodes=new List<DiodeElement>(_diodes);
+            var storageBindings=_storageBindings;
+            var bareElements=new List<LabElement>(_elements);
+            var probe=_probe; var measuredNet=_measuredNet;
+            int epoch=_runtimeEpoch;
+            _passiveEffectBusy=true;
+            try
             {
-                try { NonlinearStorageSolver.Validate(op.System,op.X,dcElements,_storageBindings); _dcSupply=dcSupply; _scene.DcSupply=_dcSupply; }
-                catch(InvalidOperationException ex) { LabLogException(ex); op.Ok=false; op.FailureDetail=ex.Message; }
-            }
-            if(!op.Ok) _dcSupply.InvalidateReadbacks();
-            RefreshSupplyReadback();
-            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-            UpdatePartObservations(op,dcElements);
-            if (!op.Ok)
-            {
-                ResultBox.Text = "DC operating point failed.\n\n" + op.FailureDetail;
-                return;
-            }
-            _lastOperatingPointReferenceReport=new OperatingPointReferenceReport(op,_solverGraph??_graph);
-            ResultBox.Text=_lastOperatingPointReferenceReport.Describe();
+                ResultBox.Text="Solving DC operating point…";
+                var outcome=await Task.Run(() =>
+                {
+                    var op=NonlinearStorageSolver.OperatingPoint(dcGraph,dcElements,dcDiodes,dcSupply,storageBindings);
+                    InvalidOperationException validateFailure=null;
+                    if(op.Ok)
+                    {
+                        try { NonlinearStorageSolver.Validate(op.System,op.X,dcElements,storageBindings); }
+                        catch(InvalidOperationException ex) { validateFailure=ex; op.Ok=false; op.FailureDetail=ex.Message; }
+                    }
+                    ProbeReport probeReport=null;
+                    if(op.Ok&&probe!=null)
+                        probeReport=MeasureProbeError(0.0,probe,dcGraph,new List<LabElement>(dcElements),bareElements,dcDiodes,dcSupply,measuredNet);
+                    return (op:op,validateFailure:validateFailure,probeReport:probeReport);
+                });
+                if(epoch!=_runtimeEpoch) return;
+                var op=outcome.op;
+                if(outcome.validateFailure!=null) LabLogException(outcome.validateFailure);
+                if(op.Ok) { _dcSupply=dcSupply; _scene.DcSupply=_dcSupply; }
+                if(!op.Ok) _dcSupply.InvalidateReadbacks();
+                RefreshSupplyReadback();
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                UpdatePartObservations(op,dcElements);
+                if (!op.Ok)
+                {
+                    ResultBox.Text = "DC operating point failed.\n\n" + op.FailureDetail;
+                    return;
+                }
+                _lastOperatingPointReferenceReport=new OperatingPointReferenceReport(op,dcGraph);
+                ResultBox.Text=_lastOperatingPointReferenceReport.Describe();
 
-            if(_generator.HasTips) ResultBox.Text+="\nGenerator contribution is a static t=0 snapshot. Use generator Run for its time waveform.\n";
-            ResultBox.Text+=DescribeMaterialBias(op,dcElements);
-            ProbeReport report = MeasureProbeError(0.0);
-            if (report != null)
-                ResultBox.Text += "\n" + report.Summary + "\n";
+                if(_generator.HasTips) ResultBox.Text+="\nGenerator contribution is a static t=0 snapshot. Use generator Run for its time waveform.\n";
+                ResultBox.Text+=DescribeMaterialBias(op,dcElements);
+                ProbeReport report = outcome.probeReport;
+                if (report != null)
+                    ResultBox.Text += "\n" + report.Summary + "\n";
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                LabLogException(ex);
+                ResultBox.Text="DC analysis refused: "+ex.Message;
+            }
+            finally
+            {
+                _passiveEffectBusy=false;
+            }
         }
 
-        private void OnRunAcFrequency(object sender, RoutedEventArgs e)
+        private async void OnRunAcFrequency(object sender, RoutedEventArgs e)
         { LabLogOperation();
+            if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
@@ -423,32 +489,53 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text = "Select a measurable net and mark a ground before AC analysis.";
                 return;
             }
-            AssemblyFailure failure;
-            string detail;
+            AssemblyFailure failure=default(AssemblyFailure);
+            string detail=null;
             List<LabElement> acElements;
             IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations;
             try { acElements=AcElementsWithMaterialBias(); excitations=AcExcitations(); }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { LabLogException(ex); ResultBox.Text="AC bias refused: "+ex.Message; return; }
-            AcPoint? point;
-            try { point = AcAnalysis.AtFrequency(acElements, _solverGraph??_graph,
-                frequency, _measuredNet, _groundNet, out failure, out detail,excitations); }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { LabLogException(ex); ResultBox.Text="AC analysis refused: "+ex.Message; return; }
-            if (!point.HasValue)
+            // Snapshot the graph's net table (same pattern as every async
+            // analysis handler): the worker must not read a graph a live edit
+            // can mutate in place. VH-03: the assembly+solve runs off the UI
+            // thread; validation and publishing stay on the dispatcher.
+            var acGraph=new CircuitGraph();
+            foreach(var net in (_solverGraph??_graph).Nets) acGraph.AddNet(net.Id,net.IsGround);
+            var measured=_measuredNet; var ground=_groundNet; var materialNote=_materialAcNote;
+            int epoch=_runtimeEpoch;
+            _passiveEffectBusy=true;
+            try
             {
-                ResultBox.Text = "AC analysis failed.\n\n" + detail;
-                return;
+                ResultBox.Text="Solving AC response at "+Format(frequency)+" Hz…";
+                AcPoint? point = await Task.Run(()=>AcAnalysis.AtFrequency(acElements,acGraph,
+                    frequency,measured,ground,out failure,out detail,excitations));
+                if(epoch!=_runtimeEpoch) return;
+                if (!point.HasValue)
+                {
+                    ResultBox.Text = "AC analysis failed.\n\n" + detail;
+                    return;
+                }
+                AcPoint value = point.Value;
+                ResultBox.Text = "AC voltage, v(" + measured + ") - v(" + ground + ")\n"
+                    + "  frequency = " + Format(value.FrequencyHz) + " Hz\n"
+                    + "  magnitude = " + Format(value.Magnitude) + " V\n"
+                    + "  phase = " + Format(value.PhaseDegrees) + " deg\n"
+                    + "Uses the configured source amplitudes.\n"+materialNote;
             }
-            AcPoint value = point.Value;
-            ResultBox.Text = "AC voltage, v(" + _measuredNet + ") - v(" + _groundNet + ")\n"
-                + "  frequency = " + Format(value.FrequencyHz) + " Hz\n"
-                + "  magnitude = " + Format(value.Magnitude) + " V\n"
-                + "  phase = " + Format(value.PhaseDegrees) + " deg\n"
-                + "Uses the configured source amplitudes.\n"+_materialAcNote;
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                LabLogException(ex);
+                ResultBox.Text="AC analysis refused: "+ex.Message;
+            }
+            finally
+            {
+                _passiveEffectBusy=false;
+            }
         }
 
-        private void OnRunAcSweep(object sender, RoutedEventArgs e)
+        private async void OnRunAcSweep(object sender, RoutedEventArgs e)
         { LabLogOperation();
+            if(_passiveEffectBusy) return;
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
@@ -471,41 +558,58 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            AssemblyFailure failure; string detail;
+            AssemblyFailure failure=default(AssemblyFailure); string detail=null;
             List<AcPoint> sweep;
             // SweepVoltage THROWS on an unusable range rather than returning
             // null -- the guard above covers the ordering, this covers the
-            // solver refusing the assembled system.
+            // solver refusing the assembled system. VH-03: bias, assembly and
+            // the 61 solves run off the UI thread; the snapshot below is taken
+            // on the dispatcher first.
             try
             {
-                sweep = AcAnalysis.SweepVoltage(AcElementsWithMaterialBias(), _solverGraph??_graph,
-                    fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail,AcExcitations());
+                var acElements=AcElementsWithMaterialBias();
+                var excitations=AcExcitations();
+                var acGraph=new CircuitGraph();
+                foreach(var net in (_solverGraph??_graph).Nets) acGraph.AddNet(net.Id,net.IsGround);
+                var measured=_measuredNet; var ground=_groundNet; var materialNote=_materialAcNote;
+                int epoch=_runtimeEpoch;
+                _passiveEffectBusy=true;
+                try
+                {
+                    ResultBox.Text="Sweeping "+Format(fStart)+" Hz … "+Format(fStop)+" Hz…";
+                    sweep = await Task.Run(()=>AcAnalysis.SweepVoltage(acElements, acGraph,
+                        fStart, fStop, 61, measured, ground, out failure, out detail,excitations));
+                    if(epoch!=_runtimeEpoch) return;
+                }
+                finally
+                {
+                    _passiveEffectBusy=false;
+                }
+                if (sweep == null || sweep.Count == 0)
+                {
+                    ResultBox.Text = "AC sweep produced no points.\n\n" + detail;
+                    return;
+                }
+
+                AcPoint peak = AcAnalysis.Peak(sweep);
+                var sb = new System.Text.StringBuilder();
+                sb.Append(materialNote);
+                sb.AppendLine("AC voltage sweep, v(" + measured + ") - v(" + ground + "), " + sweep.Count + " points");
+                sb.Append("  peak voltage magnitude (V) = ").Append(Format(peak.Magnitude))
+                  .Append(" at ").AppendFormat(CultureInfo.InvariantCulture, "{0:F1}", peak.FrequencyHz)
+                  .AppendLine(" Hz");
+                sb.AppendLine("  f (Hz)        |H|            phase (deg)");
+                for (int i = 0; i < sweep.Count; i += Math.Max(1, sweep.Count / 12))
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "  {0,-12:F1}  {1,-13:F6}  {2,9:F2}\n",
+                        sweep[i].FrequencyHz, sweep[i].Magnitude, sweep[i].PhaseDegrees);
+                ResultBox.Text = sb.ToString();
             }
             catch (Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
                 LabLogException(ex);
                 ResultBox.Text = "AC sweep refused.\n\n" + ex.Message;
-                return;
             }
-            if (sweep == null || sweep.Count == 0)
-            {
-                ResultBox.Text = "AC sweep produced no points.\n\n" + detail;
-                return;
-            }
-
-            AcPoint peak = AcAnalysis.Peak(sweep);
-            var sb = new System.Text.StringBuilder();
-            sb.Append(_materialAcNote);
-            sb.AppendLine("AC voltage sweep, v(" + _measuredNet + ") - v(" + _groundNet + "), " + sweep.Count + " points");
-            sb.Append("  peak voltage magnitude (V) = ").Append(Format(peak.Magnitude))
-              .Append(" at ").AppendFormat(CultureInfo.InvariantCulture, "{0:F1}", peak.FrequencyHz)
-              .AppendLine(" Hz");
-            sb.AppendLine("  f (Hz)        |H|            phase (deg)");
-            for (int i = 0; i < sweep.Count; i += Math.Max(1, sweep.Count / 12))
-                sb.AppendFormat(CultureInfo.InvariantCulture,
-                    "  {0,-12:F1}  {1,-13:F6}  {2,9:F2}\n",
-                    sweep[i].FrequencyHz, sweep[i].Magnitude, sweep[i].PhaseDegrees);
-            ResultBox.Text = sb.ToString();
         }
 
         /// <summary>
@@ -1340,8 +1444,28 @@ namespace Enf.OcsFFT.App.Views
             RefreshPalette(PaletteSearchBox?.Text);
         }
 
+        // H-11: the palette used to rebuild on EVERY keystroke — each refresh
+        // walks the whole part library and rebuilds the searchable string of
+        // every template. Debounce so a typed query rebuilds once when the
+        // typist pauses; the family combo (a single deliberate click) still
+        // refreshes immediately through OnPaletteFamilyChanged.
+        private DispatcherTimer _paletteSearchDebounce;
+
         private void OnPaletteSearchChanged(object sender, TextChangedEventArgs e)
         {
+            if (_paletteSearchDebounce == null)
+            {
+                _paletteSearchDebounce = new DispatcherTimer(DispatcherPriority.Background)
+                { Interval = TimeSpan.FromMilliseconds(250) };
+                _paletteSearchDebounce.Tick += OnPaletteSearchDebounceTick;
+            }
+            _paletteSearchDebounce.Stop();
+            _paletteSearchDebounce.Start();
+        }
+
+        private void OnPaletteSearchDebounceTick(object sender, EventArgs e)
+        {
+            _paletteSearchDebounce.Stop();
             RefreshPalette(PaletteSearchBox == null ? null : PaletteSearchBox.Text);
         }
 

@@ -82,13 +82,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Two-port sweep whole-band dense/bias work budget exceeded; reduce frequencies or circuit size.");
             var result=new AcTwoPortSweepReport {Port1=port1,Port2=port2,AmbientCelsius=ambient};
             var rows=new List<AcTwoPortSweepPoint>();
+            // VH-06: compile and DC-bias ONCE for the whole grid. The bias
+            // solve does not depend on frequency, so repeating it at every
+            // point was the dominant cost of a nonlinear two-port sweep; the
+            // LabElement/biased network it returns is immutable, so one
+            // preparation serves every frequency. If preparation itself is
+            // refused, fall back to the original per-frequency path so every
+            // row reports exactly the refusal it always did.
+            AcTwoPort.AcTwoPortPreparation prepared=null;
+            try { prepared=AcTwoPort.Prepare(snapshot,elements,captured,junctions,ambient,port1,port2,cancellation); }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            { prepared=null; }
             foreach(double frequency in grid)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var row=new AcTwoPortSweepPoint {FrequencyHz=frequency};
                 try
                 {
-                    row.Network=AcTwoPort.Run(snapshot,elements,captured,junctions,frequency,ambient,port1,port2,cancellation);
+                    row.Network=prepared==null
+                        ? AcTwoPort.Run(snapshot,elements,captured,junctions,frequency,ambient,port1,port2,cancellation)
+                        : AcTwoPort.RunPrepared(prepared,frequency,ambient,port1,port2,cancellation);
                     row.MaximumScatteringSingularValue=ScatteringNorm(row.Network);
                     if(!row.Network.S11.HasValue||!row.Network.S12.HasValue||!row.Network.S21.HasValue||!row.Network.S22.HasValue)
                     {
