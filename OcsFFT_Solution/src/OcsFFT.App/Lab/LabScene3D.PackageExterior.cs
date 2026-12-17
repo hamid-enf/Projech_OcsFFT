@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Lab
             if(asset=="axial-resistor"&&PartValues!=null
                 &&PartValues.TryGet(component.Id,out var savedValue)
                 &&savedValue.Primary!=null&&savedValue.Primary.Unit=="ohm")
-                PackageValueMarkingVisual.AddAxialResistorBands(group,footprint,savedValue.Primary.Typ);
+                PackageValueMarkingVisual.AddAxialResistorBands(group,footprint,savedValue);
             var transform=new Transform3DGroup();
             transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),pose.RotationRadians*180/System.Math.PI)));
             transform.Children.Add(new TranslateTransform3D(pose.X,pose.Y,pose.Z));
