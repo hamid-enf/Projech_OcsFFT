@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ExteriorPoint Tip { get; }
         public IReadOnlyList<ExteriorPoint> Path { get; }
         public double Radius { get; }
+        public double VisualRadius { get; }
         public double TipRadius { get; }
         public NativeLeadContactDisplay Contact { get; }
         public BreadboardContactLocation? Seat { get; }
@@ -36,7 +37,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Index = index;
             Pin = PinId.Of(component.Id, component.Pins[index].Name);
             Radius = footprint.LeadDiameterM * .5;
-            double tipRadius=Math.Max(Radius*1.35,.00027);
+            // Rendering gets a restrained 20% visibility boost. This radius is
+            // never used for mechanical clearance, seating or electrical physics.
+            double visualRadius=Math.Max(Radius*1.20,.00030);
+            double tipRadius=Math.Max(visualRadius*1.12,.00034);
             double exitX = footprint.AxialLeads ? Math.Sign(along) * footprint.BodyLengthM * .5 : along;
             double exitZ = footprint.AxialLeads ? 0 : -footprint.BodyHeightM * .5;
             if(!footprint.AxialLeads)
@@ -59,7 +63,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 seats.TryGet(Pin, out var location);
                 if(Aligned(boards, location, bend, footprint, component.Pins.Count, pose, out var board))
                 {
-                    tipRadius=Math.Min(tipRadius,board.Definition.HoleRadiusM*.52);
+                    double holeFitRadius=board.Definition.HoleRadiusM*.52;
+                    visualRadius=Math.Min(visualRadius,holeFitRadius);
+                    tipRadius=Math.Min(Math.Max(visualRadius*1.12,.00034),holeFitRadius);
                     Contact = NativeLeadContactDisplay.ActualSeat;
                     Seat = location;
                     tipZ = board.Placement.Z + SeatedTipHeight;
@@ -76,6 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 tipZ = legacy.Placement.Z + SeatedTipHeight;
                 Notice = "Legacy ideal bb.* visual only; no actual physical seat is created or certified.";
             }
+            VisualRadius=visualRadius;
             TipRadius=tipRadius;
             Tip = new ExteriorPoint(bend.X, bend.Y, tipZ);
             var path = new List<ExteriorPoint>();
