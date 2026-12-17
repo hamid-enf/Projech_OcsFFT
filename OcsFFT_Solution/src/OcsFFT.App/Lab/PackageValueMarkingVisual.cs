@@ -40,28 +40,33 @@ namespace Enf.OcsFFT.App.Lab
             return number+prefix+suffix;
         }
 
-        public static bool TryResistorBands(double ohms,out Color[] bands)
+        public static bool TryResistorBands(PartValue value,out Color[] bands)
         {
             bands=null;
-            if(!double.IsFinite(ohms)||ohms<.1||ohms>990e6) return false;
-            int exponent=(int)Math.Floor(Math.Log10(ohms));
-            int multiplier=exponent-1;
-            if(multiplier< -2||multiplier>9) return false;
-            double quantum=Math.Pow(10,multiplier);
-            int significant=(int)Math.Round(ohms/quantum,MidpointRounding.AwayFromZero);
-            if(significant<10) {significant*=10;multiplier--;quantum/=10;}
-            if(significant>=100) {significant=(int)Math.Round(significant/10.0);multiplier++;quantum*=10;}
-            if(significant<10||significant>99||multiplier< -2||multiplier>9) return false;
-            double represented=significant*quantum;
-            if(Math.Abs(represented-ohms)/ohms>.015) return false;
-            int first=significant/10,second=significant%10;
-            bands=new[] {Digit(first),Digit(second),Multiplier(multiplier)};
+            var parameter=value?.Primary;
+            if(parameter==null||!double.IsFinite(parameter.Typ)||parameter.Unit!="ohm"
+                ||parameter.Typ<0) return false;
+            double tolerance=0;
+            if(parameter.Typ>0)
+            {
+                double lower=(parameter.Typ-parameter.Min)/parameter.Typ*100.0;
+                double upper=(parameter.Max-parameter.Typ)/parameter.Typ*100.0;
+                if(!double.IsFinite(lower)||!double.IsFinite(upper)||lower<0||upper<0
+                    ||Math.Abs(lower-upper)>1e-6) return false;
+                tolerance=(lower+upper)*.5;
+            }
+            int[] code=ResistorColourCode.Encode(parameter.Typ,tolerance);
+            if(code==null||code.Length==0) return false;
+            var result=new Color[code.Length];
+            for(int i=0;i<code.Length;i++)
+                result[i]=BandColour(code[i]);
+            bands=result;
             return true;
         }
 
-        private static Color Digit(int digit)
+        private static Color BandColour(int code)
         {
-            switch(digit)
+            switch(code)
             {
                 case 0: return Color.FromRgb(28,29,31);
                 case 1: return Color.FromRgb(119,70,42);
@@ -73,29 +78,26 @@ namespace Enf.OcsFFT.App.Lab
                 case 7: return Color.FromRgb(119,76,151);
                 case 8: return Color.FromRgb(129,133,137);
                 case 9: return Color.FromRgb(239,235,221);
-                default: throw new ArgumentOutOfRangeException(nameof(digit));
+                case 10: return Color.FromRgb(190,143,69);
+                case 11: return Color.FromRgb(187,190,195);
+                case 12: return Color.FromRgb(32,34,36);
+                default: throw new ArgumentOutOfRangeException(nameof(code));
             }
         }
 
-        private static Color Multiplier(int multiplier)
-        {
-            if(multiplier==-2) return Color.FromRgb(187,190,195);
-            if(multiplier==-1) return Color.FromRgb(190,143,69);
-            return Digit(multiplier);
-        }
-
-        public static int AddAxialResistorBands(Model3DGroup group,PartFootprint footprint,double ohms)
+        public static int AddAxialResistorBands(Model3DGroup group,PartFootprint footprint,PartValue value)
         {
             if(group==null||footprint==null) throw new ArgumentNullException(group==null?nameof(group):nameof(footprint));
-            if(!TryResistorBands(ohms,out var colors)) return 0;
+            if(!TryResistorBands(value,out var colors)) return 0;
             double length=footprint.BodyLengthM;
             double ry=footprint.BodyWidthM*.502;
             double rz=footprint.BodyHeightM*.502;
             double bandWidth=Math.Clamp(Math.Min(footprint.BodyWidthM,footprint.BodyHeightM)*.19,.00018,.00038);
-            double[] positions={-length*.255,-length*.075,length*.105};
+            double span=length*.55;
             for(int i=0;i<colors.Length;i++)
             {
-                var mesh=Ring(positions[i],bandWidth,ry,rz,32);
+                double x=colors.Length==1?0:-span*.5+span*i/(colors.Length-1);
+                var mesh=Ring(x,bandWidth,ry,rz,32);
                 var material=PotentiometerVisual.Material(colors[i]);
                 var model=new GeometryModel3D(mesh,material) {BackMaterial=material};
                 model.Freeze();
