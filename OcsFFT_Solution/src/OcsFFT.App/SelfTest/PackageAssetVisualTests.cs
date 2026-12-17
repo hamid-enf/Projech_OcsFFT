@@ -308,11 +308,13 @@ namespace Enf.OcsFFT.App
 
             var capacitor=PartLibrary.All.Single(t=>t.Definition.Value=="capacitor.electrolytic.generic");
             var exterior=PackageExterior.For(capacitor.Footprint);
+            var baseline=new Model3DGroup();
+            PackageExteriorVisual.AddMarkings(baseline,exterior,capacitor.Definition.Value,null);
             var markings=new Model3DGroup();
             PackageExteriorVisual.AddMarkings(markings,exterior,
                 capacitor.Definition.Value,null,"100µF");
-            Check(markings.Children.Count>6,
-                "electrolytic capacitor artwork retains polarity markings and adds its saved capacitance inscription");
+            Check(markings.Children.Count==baseline.Children.Count+1,
+                "electrolytic capacitor artwork retains polarity markings and adds one saved capacitance inscription");
             Check(!markings.Bounds.IsEmpty,
                 "capacitor value inscription is an actual visible exterior geometry");
         }
