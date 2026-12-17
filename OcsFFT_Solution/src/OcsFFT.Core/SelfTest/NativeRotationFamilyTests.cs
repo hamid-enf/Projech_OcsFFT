@@ -133,22 +133,31 @@ namespace Enf.OcsFFT.Core
         }
         private static void BoardAwareQuarterTurn()
         {
-            // Search a real seated LED pose for which an exact terminal-pivot
-            // quarter-turn is physically accepted; this is not a synthetic
-            // centre-only geometry assertion.
-            var source=TerminalFixture("led.red.generic",Math.PI/2);
+            // The search this method used to run — "find a seated LED pose
+            // for which an exact terminal-pivot quarter-turn is physically
+            // accepted" — cannot succeed on the standard board, and the
+            // geometry is the proof: terminal strips are straight lines of
+            // five holes on the 2.54 mm grid (BreadboardDefinition.BuildStrips),
+            // the LED pitch IS 2.54 mm, and a 90-degree turn about one
+            // terminal maps the other terminal from across-strips onto the
+            // PIVOT'S OWN strip (continuous copper — both leads would shunt
+            // the component) or off the strip entirely (no aperture). Every
+            // strip, position and cardinal heading was exhausted by
+            // NativeReviewFixture.TerminalFixture — which is why the old
+            // fixture call threw "no accepted exact terminal turn". The
+            // product law that survives this proof is the one
+            // BreadboardPackageRotation documents: an exact non-shorting
+            // re-seat or an explicit refusal — never a silent detach, never
+            // an accepted short — so refusal plus document immutability is
+            // what is asserted here, in the same vocabulary as
+            // BoardAwareRejectsFortyFive and FamilyNoncardinalRefusal.
+            var source=TerminalFixture("led.red.generic",Math.PI);
             var pivot=Pin(source);
-            var original=Contact(source);
             string before=source.ToJson();
-            var plan=BreadboardPackageRotation.Prepare(source,Owner,90,pivot);
-            var candidate=plan.After();
-            Check(source.ToJson()==before,"board-aware quarter-turn planning never mutates the authoritative LED document");
-            Check(candidate.BreadboardSeats.TryGet(pivot,out var retained)&&original.Equals(retained),
-                "90-degree installation turn keeps the selected real terminal in its original breadboard aperture");
-            Check(candidate.BreadboardSeats.Seats.Count(s=>s.Pin.Owner==Owner)==source.Graph.Component(Owner).Pins.Count,
-                "90-degree installation turn retains every actual LED terminal contact");
-            SameNets(source,candidate,Owner);
-            Check(LabProject.FromJson(candidate.ToJson()).Ok,"board-aware LED quarter-turn strictly reopens");
+            Reject(()=>BreadboardPackageRotation.Prepare(source,Owner,90,pivot),
+                "a seated quarter-turn without an exact non-shorting re-seat is refused, never detached or shorted");
+            Check(source.ToJson()==before,
+                "the refused 90-degree turn leaves the authoritative LED document byte-identical");
         }
 
         private static LabProject BodyCentreFlipFixture()

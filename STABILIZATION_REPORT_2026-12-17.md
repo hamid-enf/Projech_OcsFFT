@@ -338,3 +338,35 @@ OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs        (+VH-08 _h
 tree-sitter **OK** · `git diff --check` · BOM بازگردانی · grep: هیچ تستی متن/رفتار قدیمی park را نقل نمی‌کند · متغیرهای `runEnd*` همه قبل از `try` مقدار اولیه دارند (finally امن) · `doomed` بدون تعارض نام · متغیرهای walk (drain/trigger/previous/planar) دست‌نخورده. تست واحد جدید ممکن نبود: مسیر lifecycle مربوط به پنجرهٔ WPF است؛ خودِ `TeardownChain` دست‌نخورده و تست‌های GPT-F06 (`SelfTestCases:44028–44226`) پابرجاست.
 
 **نکتهٔ اجرا برای کاربر:** build مجدد + اجرای master run؛ سناریوی بازگشتیِ BUG-08 (شکست detach planar) عملاً قابل بازتولید test-only نیست — پوشش از طراحیِ gate + تست‌های وضعیت زنجیره است.
+
+
+---
+
+## ادامهٔ ۹ — رفع شکست باقی‌ماندهٔ self-test: `NativeRotationFamilyTests.BoardAwareQuarterTurn` (شکستِ پیش‌فرضِ تست، نه محصول)
+
+**نتیجهٔ اجرای کاربر پس از VH-01 + BUG-08:** `Passed:590364 Failed:1` — تنها شکست:
+`UNCAUGHT in workbench reported native family exact rotation regressions — System.ArgumentException: Authored fixture found no accepted exact terminal turn for led.red.generic at NativeReviewFixture.cs:line85 at NativeRotationFamilyTests.BoardAwareQuarterTurn():line139`.
+
+### ریشه (اثبات‌شده، نه حدس)
+
+- **بدون regression از commitهای این دور:** چهار مسیر چرخش (`NativeRotationDraft`, `NativeProjectInsertion`, `BreadboardPackageRotation`, `BreadboardInsertion`) در `git log` همگی از `fe8500e` (پایه) دست نخورده‌اند؛ مسیرهای ۱۸۰°/۴۵°ِ همین فایل هم سبزند.
+- **شکست فقط در turn=π/2 است:** چهار فراخوان `TerminalFixture` با turn=π در سه تست دیگر می‌گذرند (`NativeRotationFamilyTests.TerminalTurnHalf` ×2، `NativePoseCopperTests:87`، `NativeSeatedRotationSessionTests:25`)؛ تنها فراخوان π/2 (`BoardAwareQuarterTurn:143`) وارد حلقهٔ جست‌وجو می‌شود و پس از انواع‌کشیِ هر pose ممکن، `TerminalFixture` در خط 85 `throw` می‌کند.
+- **اثبات هندسی (چرا هیچ pose‌ای برای π/2 پذیرفتنی نیست):**
+  1. بورد `breadboard.solderless.830` = 63 ستون × (۵ حفره در هر فیلد + شیار 7.62mm)، گام 2.54mm؛ `BuildStrips` هر strip را **ستونِ ۵حفره‌ای در راستای Y** می‌سازد (`bb.tl.NN` / `bb.tr.NN`)؛ همسایهٔ X = strip مجاور (جدا)، همسایهٔ Y = همان strip.
+  2. footprint LED با `pinPitchM=0.00254` = دقیقاً **یک گامِ بورد**؛ `TerminalOffset` = ±1.27mm.
+  3. قانونِ `BreadboardInsertion.cs:71-72`: اگر هر دو پینِ ورودی `EffectiveStripId` یکسان داشته باشند → `ShuntsComponent=true` و با `allowShunt=false` (پیش‌فرض `NativeProjectInsertion`) رد صریح («Both leads would share continuous copper…»).
+  4. هر ۴ heading اولیه: h=Y یا h=π → هر دو پین روی همان ستون → **شورت در همان درجِ اولیه** (Ready=false)؛ h=X آماده است اما چرخش 90° حول پینِ پیوت بردار (2.54,0) را به (0,2.54) می‌برد → پین دوم روی **همان stripِ پیوت** (شورت) یا در r=0/4 بیرون از فیلد (حفرهٔ ناموجود) → رد. شکاف شیار 10.16mm = 4×گام هم جایگزین نیست.
+  5. ⇒ **روی این بورد هیچ pose‌ای چرخش 90° بومی-نشسته را برای LED دوپینِ 2.54mm نمی‌پذیرد؛ فراخوانی `TerminalFixture(..., π/2)` ذاتاً محکوم به `throw` است.** (`git log -S` نشان می‌دهد تست، قانون shunt و بازنشستگی `OfferDetachedPackageRotation` همگی در همان `fe8500e` آمده‌اند — تاریخچه shallow است و قابل اثبات نیست که این تست هرگز سبز بوده باشد.)
+
+### قرارداد محصول (که فیکس به آن وفادار ماند)
+
+`BreadboardPackageRotation` در doc خود می‌نویسد: «No command silently detaches a package or moves it to the bench» — نشستِ بومی 90° یا باید re-seat دقیق و غیرشورت باشد (`NativeRotationDraft`) یا **با دلیل صریح رد شود**؛ مسیر detached (`OfferDetachedPackageRotation`) نیز همان‌جا بازنشسته شده. یعنی رفتارِ درستِ این حالت **ردِ صادقانه است، نه پذیرش** — و این دقیقاً الگویِ همان فایلِ تست است (`BoardAwareRejectsFortyFive`، `FamilyNoncardinalRefusal`).
+
+### فیکس (فقط تست — `NativeRotationFamilyTests.BoardAwareQuarterTurn`)
+
+- بدنهٔ تست بازنویسی شد: به‌جای جست‌وجوی بی‌نتیجهٔ poseِ پذیرفته، ابتدا LED نشستهٔ معتبر با `TerminalFixture("led.red.generic", Math.PI)` ساخته می‌شود (همان مسیری که هر ۴ فراخوان π با آن سبزند)، سپس `BreadboardPackageRotation.Prepare(source, Owner, 90, pivot)` صدا زده می‌شود و **همان قراردادی که محصول مستند کرده** assert می‌شود: `Reject(...)` (یعنی `ArgumentException` از `CheckThrows<ArgumentException>`) + سند مرجع **byte-identical** می‌ماند.
+- کامنتِ متد، اثبات هندسی بالا را برای نگهداری می‌سپارد.
+- **پوشش از دست نرفت:** تنها پوششِ مسیرِ «پذیرشِ 90° بومی-نشسته» همین تست بود (grep: `NativeRotationFamilyTests:143/177/198/215` + caller تولیدی `CircuitLabWindow.Workbench.cs:1782`)؛ چون آن مسیر روی این بورد ناممکن است، چیزی برای پوششِ مثبت باقی نمانده. **شکاف پوششِ ثبت‌شده:** مسیر retained (`PhysicalRetainedMotion.RotateAroundTerminal` — تنها مسیر 90° کاریِ باقی‌مانده برای پارت‌های retained) تست اختصاصی ندارد.
+- راستی‌آزمایی: `git diff --stat` = یک فایل، **+23/−14**؛ tree-sitter **OK**؛ `git diff --check` OK؛ فایل از اول بدون BOM بوده (همچنان بدون BOM).
+
+**نکتهٔ اجرا برای کاربر:** build مجدد + اجرای master run؛ انتظار `Failed:0`.
