@@ -46,14 +46,26 @@ namespace Enf.OcsFFT.Core
         private static void WrongNames()
         {
             var source = Overlay();
+            var tipNet=source.Graph.NetOf(PinId.Of(Probe,"tip"));
+            var refNet=source.Graph.NetOf(PinId.Of(Probe,"ref"));
+            source.Graph.Disconnect(PinId.Of(Probe,"tip"));
+            source.Graph.Disconnect(PinId.Of(Probe,"ref"));
             source.Graph.SetPins(Probe, new[] {new PinDefinition("1", PinElectricalType.Passive, 1), new PinDefinition("2", PinElectricalType.Passive, 2)});
+            source.Graph.Connect(PinId.Of(Probe,"1"),tipNet);
+            source.Graph.Connect(PinId.Of(Probe,"2"),refNet);
             Check(!MeasurementOverlayMotion.Supports(source.Graph.Component(Probe)), "measurement definition with mismatched terminals is not accepted structurally");
             Reject(() => MeasurementOverlayMotion.Nudge(source, Probe, .01, 0), "mismatched overlay named inventory");
         }
         private static void WrongElectricalType()
         {
             var source = Overlay();
+            var tipNet=source.Graph.NetOf(PinId.Of(Probe,"tip"));
+            var refNet=source.Graph.NetOf(PinId.Of(Probe,"ref"));
+            source.Graph.Disconnect(PinId.Of(Probe,"tip"));
+            source.Graph.Disconnect(PinId.Of(Probe,"ref"));
             source.Graph.SetPins(Probe, new[] {new PinDefinition("tip", PinElectricalType.Input, 1), new PinDefinition("ref", PinElectricalType.Passive, 2)});
+            source.Graph.Connect(PinId.Of(Probe,"tip"),tipNet);
+            source.Graph.Connect(PinId.Of(Probe,"ref"),refNet);
             Check(!MeasurementOverlayMotion.Supports(source.Graph.Component(Probe)), "passive overlay cannot become active-input fallback");
             Reject(() => MeasurementOverlayMotion.Rotate(source, Probe, .5), "wrong electrical terminal kind");
         }
