@@ -127,8 +127,11 @@ namespace Enf.OcsFFT.App.Lab
         private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
             // Ordinary closed capacitor packages have already returned through
-            // AddClosedCapacitorBody. Specialized capacitors must continue into
-            // their family-specific body/finish builders below.
+            // AddClosedCapacitorBody. Keep them opaque; specialized mechanical
+            // capacitor families must continue into their own finish builders.
+            if(PackageExteriorVisual.IsCapacitor(component)
+                &&PackageExteriorVisual.SupportsClosedCapacitorExterior(template.Footprint))
+                return true;
             if(template.Footprint.Style==FootprintStyle.Potentiometer) { AddPotentiometer(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.MagneticAssembly) { AddMagneticAssembly(component,template,pose); return true; }
             if(template.Footprint.Style==FootprintStyle.RgbLedRadial) { AddRgbPackageFinish(component,template,pose); return true; }
