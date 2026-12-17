@@ -1791,7 +1791,12 @@ namespace Enf.OcsFFT.App.Views
                 if(!string.Equals(source.ToJson(),SnapshotBenchDocument().ToJson(),StringComparison.Ordinal))
                     throw new InvalidOperationException("Document changed during confirmation; retry rotation.");
                 AdoptPhysicalProjectAtomically(plan.After(),plan.Before(),plan.Label);
-                SelectionLine.Text="Package detached and rotated on the bench with explicit confirmation; no breadboard contacts claimed. Undo restores insertion.";
+                // Physical edits preserve the user's current camera pose. The reviewed bench
+                // destination can be well outside that old view (for example -200,-360 mm);
+                // centre the viewport on the newly published package so it remains visible.
+                _scene.FocusPlacement(destination);
+                LabViewport.Focus();
+                SelectionLine.Text="Package detached and rotated on the bench; view centred on the package. No breadboard contacts are claimed. Undo restores insertion.";
             }
             catch(Exception error) when(error is ArgumentException || error is InvalidOperationException)
             {
