@@ -56,8 +56,8 @@ namespace Enf.OcsFFT.Core
         private static void MarkingsFollowActualValues()
         {
             int[] thousand=ResistorColourCode.Encode(1000,5);
-            SelfTestHost.Check(thousand.Length==5&&thousand[0]==1&&thousand[1]==0&&thousand[2]==0&&thousand[3]==1&&thousand[4]==10,
-                "graphics: 1k 5% marking is brown-black-black-brown-gold, not hardcoded unrelated bands");
+            SelfTestHost.Check(thousand.Length==4&&thousand[0]==1&&thousand[1]==0&&thousand[2]==2&&thousand[3]==10,
+                "graphics: 1k 5% marking is brown-black-red-gold (four-band convention), not hardcoded unrelated bands");
             int[] fraction=ResistorColourCode.Encode(.1,1);
             SelfTestHost.Check(fraction.Length==4&&fraction[0]==1&&fraction[1]==0&&fraction[2]==11&&fraction[3]==1,
                 "graphics: fractional-ohm markings use the silver multiplier correctly");

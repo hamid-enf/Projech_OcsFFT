@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             double[] percentages={1,2,.5,.25,.1,.05,5,10,20}; int[] colours={1,2,5,6,7,8,10,11,12};
             for(int i=0;i<percentages.Length;i++) if(Math.Abs(tolerancePercent-percentages[i])<1e-7) tolerance=colours[i];
             if(tolerance<0) return Array.Empty<int>();
-            for(int digits=3;digits>=2;digits--)
+            foreach(int digits in tolerancePercent>=5?new[]{2,3}:new[]{3,2})
             {
                 int exponent=(int)Math.Floor(Math.Log10(ohms))-digits+1;
                 if(exponent< -2||exponent>9) continue;
