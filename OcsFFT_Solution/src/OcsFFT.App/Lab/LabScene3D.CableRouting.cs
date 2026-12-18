@@ -13,6 +13,12 @@ namespace Enf.OcsFFT.App.Lab
         private int _clearanceRouteSerial;
         private string _clearanceFailure="";
         public int CableClearanceWarnings => _cableClearance?.Findings.Count??0;
+        /// <summary>How many route parts the current capture has recorded.
+        /// A preview refresh must recapture (reset, then record the fresh
+        /// set) rather than accumulate across pointer moves — the control
+        /// tests assert this count stays stable during a drag
+        /// (continuation-18).</summary>
+        public int CableClearanceRouteCount => _clearanceRouteSerial;
         public bool CableClearanceIncomplete => _cableClearance==null||!_cableClearance.Complete||_clearanceFailure.Length>0;
         public string CableClearanceReport => (_cableClearance?.ToText()??"No cable clearance snapshot available.")+(_clearanceFailure.Length>0?"\nINCOMPLETE geometry: "+_clearanceFailure:"");
         private readonly Dictionary<WireRouteId,List<Point3D>> _preparedWirePaths=new Dictionary<WireRouteId,List<Point3D>>();

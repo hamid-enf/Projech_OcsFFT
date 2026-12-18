@@ -319,9 +319,21 @@ namespace Enf.OcsFFT.App.Lab
             WireRouteMap routes)
         {
             if (_activeGraph == null || placements == null) return;
+            if (routes != null) _activeWireRoutes = routes;
+            // Mirror Rebuild's wiring prologue (BeginCableRouting precedes
+            // AddCircuitWires there). Route() reserves every path it returns
+            // and RecordCableClearance appends with a fresh serial, so a
+            // refresh against a router still holding the previous preview's
+            // state would route around its own ghosts and grow the capture
+            // until the reservation budget refused the drag outright. A
+            // fresh capture per refresh costs what the pre-VH-02 per-move
+            // rebuild cost for routing while still skipping every component
+            // mesh bake; the gesture-end Rebuild records the authoritative
+            // set.
+            BeginCableRouting(placements);
             _wireGroup.Children.Clear();
             if (!_scene.Children.Contains(_wireGroup)) _scene.Children.Add(_wireGroup);
-            AddCircuitWires(_activeGraph, placements, routes ?? new WireRouteMap());
+            AddCircuitWires(_activeGraph, placements, _activeWireRoutes);
         }
 
         private static bool FinitePose(Placement place)

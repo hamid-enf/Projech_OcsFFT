@@ -92,6 +92,10 @@ namespace Enf.OcsFFT.App
             // ----------------------------------------------------------
             SelfTestHost.Check(scene.TryPreviewComponentPose(a, moved[a], moved),
                 "VH-02: the fast path accepts a valid pose over recorded ranges");
+            int cableSerialFirst = scene.CableClearanceRouteCount;
+            SelfTestHost.Check(cableSerialFirst > 0,
+                "VH-02: the preview wire refresh recaptures the cable workspace",
+                "serial=" + cableSerialFirst);
             SelfTestHost.Check(scene.TransformPreviewActive && scene.TransformPreviewOwner == a,
                 "VH-02: the preview reports the owner it is holding");
             var during = Snapshot(scene);
@@ -119,6 +123,10 @@ namespace Enf.OcsFFT.App
             further[a] = new Placement(.09, .055, .01, 0.0);
             SelfTestHost.Check(scene.TryPreviewComponentPose(a, further[a], further),
                 "VH-02: a second sample for the same owner updates the held transform");
+            int cableSerialSecond = scene.CableClearanceRouteCount;
+            SelfTestHost.Check(cableSerialSecond == cableSerialFirst,
+                "VH-02: successive preview refreshes recapture instead of accumulating cable reservations",
+                "first=" + cableSerialFirst + " second=" + cableSerialSecond);
             SelfTestHost.Check(scene.TransformPreviewActive && scene.TransformPreviewOwner == a,
                 "VH-02: the update path keeps holding the same owner");
             int wiresBeforeEnd = scene.WireGroupChildCount;
