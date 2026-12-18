@@ -74,6 +74,10 @@ namespace Enf.OcsFFT.Core
             // sits with the domains, before the R286 instrument section that has
             // to stay last on purpose.
             CircuitLabSection,
+            // The Power Lab: the 2D schematic sheet, its catalog and the
+            // netlist builder — a domain like the Circuit Lab 3D's, before
+            // the R286 instrument section that has to stay last on purpose.
+            PowerLabSection,
             // R286 (his order): the simulated ENF board is its own section, so
             // a run of the simulator never requires the 9,000-case master
             // suite. It sits LAST because its subject is an INSTRUMENT, not a
@@ -86,6 +90,11 @@ namespace Enf.OcsFFT.Core
         /// the runner's filter, the window's combo and this array cannot drift
         /// apart -- the R286 section had exactly that defect once.</summary>
         public const string CircuitLabSection = "Circuit Lab 3D";
+
+        /// <summary>The Power Lab section, named in one place: the runner's
+        /// filter, the window's combo and the Sections array cannot drift
+        /// apart (the R286 lesson).</summary>
+        public const string PowerLabSection = "Power Lab";
 
         /// <summary>The R286 section's name, in one place: the App registers
         /// its battery with it, the window's combo lists it, and a static
@@ -1069,6 +1078,12 @@ namespace Enf.OcsFFT.Core
             RunCase("Scope one-pole receiver bandwidth and filtered trigger", ScopeBandwidthTests.Run);
             RunCase("Breadboard series inductance and contact coupling", BreadboardReactiveTests.Run);
             RunCase("PCB-style angular routes, endpoints and saved geometry", AngularCableRoutingTests.Run);
+            // The Power Lab's own section: sheet, catalog, netlist and
+            // document round-trip. Registered with the domains — before the
+            // externals and the section map, so the map sees it.
+            Area(PowerLabSection);
+            RunCase("the Power Lab catalog, placement, netlist and document",
+                PowerLabSelfTest.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

@@ -111,6 +111,13 @@ namespace Enf.OcsFFT.Core
         /// NOT a second scope (the Scope reads what the Lab's runs produce).</summary>
         public const string CircuitLab = "circuit-lab";
 
+        /// <summary>The Power Lab: a 2D schematic instrument for designing
+        /// and simulating power supplies (linear, switching, transformer)
+        /// on an Altium-style sheet. Separate instrument, separate document
+        /// (.pslab), no breadboard and no 3D — the Circuit Lab 3D keeps
+        /// that world.</summary>
+        public const string PowerLab = "power-lab";
+
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
         {
@@ -172,6 +179,7 @@ namespace Enf.OcsFFT.Core
             // can be run above 10 MS/s where the bench has no hardware.
             new Instrument(Simulator, "ENF Simulated Board"),
             new Instrument(CircuitLab, "Circuit Lab 3D"),
+            new Instrument(PowerLab, "Power Lab"),
         };
 
         public static bool IsKnown(string id)
@@ -236,6 +244,7 @@ namespace Enf.OcsFFT.Core
                 case NativeChartLab:
                 case Simulator:
                 case CircuitLab:
+                case PowerLab:
                     return WorkbenchInstrumentTier.DevelopmentLab;
 
                 case FraBode:

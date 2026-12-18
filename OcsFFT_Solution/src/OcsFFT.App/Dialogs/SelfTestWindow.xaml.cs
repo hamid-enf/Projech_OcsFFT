@@ -145,6 +145,10 @@ namespace Enf.OcsFFT.App.Dialogs
                 // and nothing else -- the reason the section exists.
                 case "SimulatorWindow":
                     return SelfTestHost.SimulatedBoardSection;
+                // The Power Lab window runs the Power Lab battery — the
+                // same one-window/one-section law as the simulator.
+                case "PowerLabWindow":
+                    return SelfTestHost.PowerLabSection;
                 default:
                     return null;
             }

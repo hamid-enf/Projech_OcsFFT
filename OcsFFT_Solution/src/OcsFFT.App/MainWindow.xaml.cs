@@ -1376,6 +1376,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.SimulatorWindow();
                 case WorkbenchInstruments.CircuitLab:
                     return new Enf.OcsFFT.App.Views.CircuitLabWindow();
+                case WorkbenchInstruments.PowerLab:
+                    return new Enf.OcsFFT.App.Views.PowerLabWindow();
                 default:
                     return null;   // the console lives in this window
             }

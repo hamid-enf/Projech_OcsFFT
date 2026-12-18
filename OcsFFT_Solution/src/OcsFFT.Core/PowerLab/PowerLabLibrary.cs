@@ -1,0 +1,517 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / PowerLab / PowerLabLibrary.cs
+// ---------------------------------------------------------------------
+// The Power Lab's INITIAL component catalog — phase 1 of the pivot:
+// the parts a power-supply schematic needs first (passives, sources,
+// the semiconductor basics, an op-amp and a transformer), each with a
+// real symbol, a real pin map and a netlist contract.
+//
+// Accuracy clause 1 (research §5): every part that emits a SPICE line
+// emits it against a MODEL named in Value — the model pack itself lands
+// with the engine phase, and ModelNote says so in the UI instead of
+// letting an idealised line pose as a measurement.
+//
+// Adding a part = one entry here. The window, the netlist builder and
+// the self-test all read this array; there is no second registry.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.PowerLab
+{
+    /// <summary>The shipped Power Lab library. Static, immutable after
+    /// construction, and the single source of truth for the palette.</summary>
+    public static class PowerLabLibrary
+    {
+        public static readonly string[] Categories = new string[]
+        {
+            "Passives", "Sources", "Semiconductors", "Amplifiers", "Power"
+        };
+
+        public static readonly LibraryPart[] All = BuildParts();
+
+        public static LibraryPart Find(string id)
+        {
+            if (id == null) return null;
+            for (int i = 0; i < All.Length; i++)
+            {
+                if (All[i].Id == id) return All[i];
+            }
+            return null;
+        }
+
+        /// <summary>Parts of one category, in catalog order (the palette
+        /// panel renders categories in <see cref="Categories"/> order).</summary>
+        public static LibraryPart[] InCategory(string category)
+        {
+            var list = new List<LibraryPart>();
+            for (int i = 0; i < All.Length; i++)
+            {
+                if (All[i].Category == category) list.Add(All[i]);
+            }
+            return list.ToArray();
+        }
+
+        private static LibraryPart[] BuildParts()
+        {
+            var parts = new List<LibraryPart>();
+
+            // ---------------------------------------------------------- passives
+            parts.Add(new LibraryPart
+            {
+                Id = "resistor",
+                Name = "Resistor",
+                Category = "Passives",
+                Designator = "R",
+                Description = "Linear resistor. Value in ohms (1k, 4.7k, 100).",
+                DefaultValue = "1k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "cap",
+                Name = "Capacitor",
+                Category = "Passives",
+                Designator = "C",
+                Description = "Non-polarised capacitor. Value in farads (100n, 10u).",
+                DefaultValue = "100n",
+                SpiceTemplate = "C{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -1.6, -0.6, 1.6),
+                    SymbolPrimitive.Line(0.6, -1.6, 0.6, 1.6),
+                    SymbolPrimitive.Line(0.6, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "cap-pol",
+                Name = "Capacitor (polarised)",
+                Category = "Passives",
+                Designator = "C",
+                Description = "Polarised (electrolytic) capacitor. Positive toward pin 1.",
+                DefaultValue = "10u",
+                SpiceTemplate = "C{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "+", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "-", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -1.6, -0.6, 1.6),
+                    SymbolPrimitive.Line(0.6, -1.6, 0.6, 1.6),
+                    SymbolPrimitive.Line(0.6, 0, 3, 0),
+                    // The "+" marks the positive plate side (pin 1).
+                    SymbolPrimitive.Line(-2.4, -2.4, -1.4, -2.4),
+                    SymbolPrimitive.Line(-1.9, -2.9, -1.9, -1.9)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ind",
+                Name = "Inductor",
+                Category = "Passives",
+                Designator = "L",
+                Description = "Linear inductor. Value in henries (1m, 10u).",
+                DefaultValue = "1m",
+                SpiceTemplate = "L{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.8, 0, -1.575, -0.778, -1.35, -1.1, -1.125, -0.778, -0.9, 0,
+                        -0.675, -0.778, -0.45, -1.1, -0.225, -0.778, 0, 0,
+                        0.225, -0.778, 0.45, -1.1, 0.675, -0.778, 0.9, 0,
+                        1.125, -0.778, 1.35, -1.1, 1.575, -0.778, 1.8, 0),
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            // ---------------------------------------------------------- sources
+            parts.Add(new LibraryPart
+            {
+                Id = "vsource",
+                Name = "Voltage source",
+                Category = "Sources",
+                Designator = "V",
+                Description = "Independent DC voltage source. Value in volts.",
+                DefaultValue = "12",
+                SpiceTemplate = "V{ref} {n1} {n2} DC {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("pos", "+", 0, -3, PinElectricalType.Power),
+                    new PartPin("neg", "-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(0, -3, 0, -1.7),
+                    SymbolPrimitive.Line(0, 1.7, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -0.9, 0.5, -0.9),
+                    SymbolPrimitive.Line(0, -1.4, 0, -0.4),
+                    SymbolPrimitive.Line(-0.5, 0.9, 0.5, 0.9)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "isource",
+                Name = "Current source",
+                Category = "Sources",
+                Designator = "I",
+                Description = "Independent DC current source. Value in amps (flowing into pin pos).",
+                DefaultValue = "1m",
+                SpiceTemplate = "I{ref} {n1} {n2} DC {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("pos", "+", 0, -3, PinElectricalType.Power),
+                    new PartPin("neg", "-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(0, -3, 0, -1.7),
+                    SymbolPrimitive.Line(0, 1.7, 0, 3),
+                    SymbolPrimitive.Line(0, 1.0, 0, -1.0),
+                    SymbolPrimitive.Line(-0.4, -0.5, 0, -1.0),
+                    SymbolPrimitive.Line(0.4, -0.5, 0, -1.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "gnd",
+                Name = "Ground",
+                Category = "Sources",
+                Designator = "GND",
+                Description = "Reference node. SPICE requires exactly this node to exist (node 0).",
+                DefaultValue = "",
+                SpiceTemplate = null,
+                EmitsNothing = true,
+                Pins = new PartPin[]
+                {
+                    new PartPin("g", "0", 0, 0, PinElectricalType.Ground)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(0, 0, 0, 0.7),
+                    SymbolPrimitive.Line(-1.5, 0.7, 1.5, 0.7),
+                    SymbolPrimitive.Line(-1, 1.4, 1, 1.4),
+                    SymbolPrimitive.Line(-0.5, 2.1, 0.5, 2.1)
+                }
+            });
+
+            // ------------------------------------------------------ semiconductors
+            parts.Add(new LibraryPart
+            {
+                Id = "diode",
+                Name = "Diode",
+                Category = "Semiconductors",
+                Designator = "D",
+                Description = "PN junction diode. Value is the model name (D1N4148…).",
+                DefaultValue = "D1N4148",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("k", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.8, 0),
+                    SymbolPrimitive.Polyline(-0.8, -1.4, -0.8, 1.4, 0.8, 0, -0.8, -1.4),
+                    SymbolPrimitive.Line(0.8, -1.4, 0.8, 1.4),
+                    SymbolPrimitive.Line(0.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "led",
+                Name = "LED",
+                Category = "Semiconductors",
+                Designator = "D",
+                Description = "Light-emitting diode. Value is the model name.",
+                DefaultValue = "LED_RED",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "the LED is netlisted as a diode whose model is named in Value; "
+                    + "the Vf/If curve arrives with the model pack (accuracy clause 1)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("k", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.8, 0),
+                    SymbolPrimitive.Polyline(-0.8, -1.4, -0.8, 1.4, 0.8, 0, -0.8, -1.4),
+                    SymbolPrimitive.Line(0.8, -1.4, 0.8, 1.4),
+                    SymbolPrimitive.Line(0.8, 0, 3, 0),
+                    // The two emission arrows.
+                    SymbolPrimitive.Line(0.3, -1.9, 1.1, -2.7),
+                    SymbolPrimitive.Line(0.7, -2.7, 1.1, -2.7),
+                    SymbolPrimitive.Line(1.1, -2.7, 1.1, -2.3),
+                    SymbolPrimitive.Line(0.9, -1.6, 1.7, -2.4),
+                    SymbolPrimitive.Line(1.3, -2.4, 1.7, -2.4),
+                    SymbolPrimitive.Line(1.7, -2.4, 1.7, -2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "npn",
+                Name = "NPN transistor",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Bipolar junction transistor, NPN. Pins: C B E (node order).",
+                DefaultValue = "BC547",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    // Emitter arrow pointing OUT (NPN: not pointing into the base).
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "pnp",
+                Name = "PNP transistor",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Bipolar junction transistor, PNP. Pins: C B E (node order).",
+                DefaultValue = "BC557",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    // Emitter arrow pointing INTO the base (PNP).
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "nmos",
+                Name = "NMOS transistor",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "N-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
+                DefaultValue = "IRF540",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    // Substrate arrow pointing toward the channel (NMOS).
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "pmos",
+                Name = "PMOS transistor",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "P-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
+                DefaultValue = "IRF9540",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    // Substrate arrow pointing away from the channel (PMOS).
+                    SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)
+                }
+            });
+
+            // -------------------------------------------------------- amplifiers
+            parts.Add(new LibraryPart
+            {
+                Id = "opamp",
+                Name = "Operational amplifier",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Idealised op-amp (3-pin). Pins: + − out (node order).",
+                DefaultValue = "OPAMP_IDEAL",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "OPAMP_IDEAL is a placeholder subcircuit name — attach a real "
+                    + "model before trusting any number (accuracy clause 1)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            // ------------------------------------------------------------- power
+            parts.Add(new LibraryPart
+            {
+                Id = "transformer",
+                Name = "Transformer",
+                Category = "Power",
+                Designator = "T",
+                Description = "Two-winding transformer (primary p1-p2, secondary s1-s2).",
+                DefaultValue = "1:1",
+                SpiceTemplate = null,
+                UnsupportedReason = "the transformer winding/coupling model lands with the "
+                    + "engine phase — no line is invented in its place",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "switch",
+                Name = "Switch (SPST)",
+                Category = "Power",
+                Designator = "S",
+                Description = "Single-pole single-throw switch. Netlisted as a closed contact.",
+                DefaultValue = "0.001",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "the switch is netlisted as a closed resistor (Value = contact "
+                    + "resistance) until the contact model lands",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            return parts.ToArray();
+        }
+    }
+}

@@ -1,0 +1,849 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Controls / SchematicCanvasControl.cs
+// ---------------------------------------------------------------------
+// The Power Lab's schematic surface: a code-drawn (OnRender) 2D canvas
+// over the Core sheet — grid, symbols, wires, pins, labels, selection,
+// placement ghost and wire preview. Altium's interaction model, at the
+// scale phase 1 needs:
+//
+//   * Select tool: click to select, drag to move (grid-snapped, attached
+//     wire ends follow through the sheet's rebind law), wheel to zoom
+//     around the cursor, middle-drag or Space+drag to pan;
+//   * Place tool: a ghost of the pending library part follows the cursor
+//     and drops on click (multiple placements until Escape);
+//   * Wire tool: click a pin to start, click a pin to finish; the preview
+//     line follows the cursor and Escape cancels;
+//   * keys: W toggles wire, R rotates, M mirrors, Del deletes, Ctrl+Z/Y
+//     undo/redo — all surfaced to the window as ShortcutInvoked.
+//
+// The control OWNS no document logic: it mutates the sheet only for the
+// live drag (the window is told first, so undo snapshots the pre-drag
+// state) and raises semantic events for everything else. Rendering is
+// deliberately independent from the Circuit Lab 3D scene — no seats, no
+// carriers, no metres: cells on a sheet.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using Enf.OcsFFT.Core.PowerLab;
+
+namespace Enf.OcsFFT.App.Controls
+{
+    /// <summary>Which gesture the canvas currently speaks.</summary>
+    public enum SchematicTool
+    {
+        Select = 0,
+        Place = 1,
+        Wire = 2
+    }
+
+    public sealed class SchematicCanvasControl : FrameworkElement
+    {
+        /// <summary>Base pixels per grid cell at zoom 1.</summary>
+        private const double CellPixels = 14.0;
+        private const double MinZoom = 0.35;
+        private const double MaxZoom = 4.0;
+
+        // ------------------------------------------------------- state
+
+        public SchematicSheet Sheet { get; set; }
+        public SchematicTool Tool { get; set; }
+
+        /// <summary>Catalog id being placed (Place tool), null otherwise.</summary>
+        public string PendingPartId { get; set; }
+
+        /// <summary>Wire-tool origin (first pin), null when no wire is open.</summary>
+        public string WireStartComponentId { get; set; }
+        public string WireStartPinId { get; set; }
+
+        public string SelectedComponentId { get; set; }
+        public string SelectedWireId { get; set; }
+
+        private double _zoom = 1.0;
+        private double _panX = 16.0;
+        private double _panY = 10.0;
+
+        private bool _isPanning;
+        private Point _panAnchorScreen;
+        private double _panAnchorX;
+        private double _panAnchorY;
+
+        private bool _isLeftDown;
+        private bool _isDragging;
+        private bool _dragRaised;
+        private string _dragComponentId;
+        private GridPoint _dragOffset;
+        private Point _dragStartScreen;
+
+        private bool _spaceDown;
+        private GridPoint _hoverCell;
+        private bool _hoverKnown;
+
+        private Typeface _typeface;
+
+        // ------------------------------------------------------- events
+
+        /// <summary>A component was clicked (selection). Null component =
+        /// the click landed on empty sheet (the window deselects).</summary>
+        public event Action<SchematicComponent> ComponentSelected;
+        /// <summary>Raised BEFORE the first actual move of a drag — the
+        /// window pushes its undo snapshot here.</summary>
+        public event Action<SchematicComponent> ComponentDragStarted;
+        public event Action<SchematicComponent> ComponentDragEnded;
+        public event Action<string> WireSelected;
+        /// <summary>A pin was clicked (wire tool start/finish, or inspection).</summary>
+        public event Action<string, string> PinActivated;
+        /// <summary>An empty cell was clicked (placement / deselect / cancel).</summary>
+        public event Action<GridPoint> EmptyActivated;
+        /// <summary>Cursor cell for the status bar.</summary>
+        public event Action<GridPoint> CursorCellChanged;
+        /// <summary>Keyboard gesture: "delete", "rotate", "mirror", "escape",
+        /// "undo", "redo", "toggle-wire".</summary>
+        public event Action<string> ShortcutInvoked;
+
+        public SchematicCanvasControl()
+        {
+            Focusable = true;
+            ClipToBounds = true;
+            Tool = SchematicTool.Select;
+        }
+
+        /// <summary>Redraw after the window mutated the sheet.</summary>
+        public void Refresh()
+        {
+            InvalidateVisual();
+        }
+
+        // ------------------------------------------------- transforms
+
+        private Point CellToScreen(double cx, double cy)
+        {
+            double scale = CellPixels * _zoom;
+            return new Point((cx - _panX) * scale, (cy - _panY) * scale);
+        }
+
+        private Point WorldToScreen(double wx, double wy)
+        {
+            return CellToScreen(wx, wy);
+        }
+
+        private void ScreenToWorld(Point screen, out double wx, out double wy)
+        {
+            double scale = CellPixels * _zoom;
+            wx = screen.X / scale + _panX;
+            wy = screen.Y / scale + _panY;
+        }
+
+        private GridPoint ScreenToCell(Point screen)
+        {
+            double wx, wy;
+            ScreenToWorld(screen, out wx, out wy);
+            return PowerLabGeometry.Snap(wx, wy);
+        }
+
+        private double ToleranceCells
+        {
+            get { return 9.0 / (CellPixels * _zoom); }
+        }
+
+        private double WireToleranceCells
+        {
+            get { return 4.5 / (CellPixels * _zoom); }
+        }
+
+        // ---------------------------------------------------- brushes
+
+        private static Brush ResolveBrush(object resource, Color fallback)
+        {
+            Brush brush = resource as Brush;
+            if (brush != null) return brush;
+            return new SolidColorBrush(fallback);
+        }
+
+        private Brush SurfaceBrush()
+        {
+            return ResolveBrush(TryFindResource("Brush.Surface"),
+                Color.FromRgb(0x26, 0x27, 0x2E));
+        }
+
+        private Brush AccentBrush()
+        {
+            return ResolveBrush(TryFindResource("Brush.Accent"),
+                Color.FromRgb(0x4F, 0x8C, 0xF7));
+        }
+
+        private Brush TextBrush()
+        {
+            return ResolveBrush(TryFindResource("Brush.Text"),
+                Color.FromRgb(0xE6, 0xE6, 0xEA));
+        }
+
+        private Brush TextDimBrush()
+        {
+            return ResolveBrush(TryFindResource("Brush.TextDim"),
+                Color.FromRgb(0x8A, 0x8B, 0x96));
+        }
+
+        private Brush BorderBrushResource()
+        {
+            return ResolveBrush(TryFindResource("Brush.Border"),
+                Color.FromRgb(0x3A, 0x3B, 0x45));
+        }
+
+        private Typeface TypeFace()
+        {
+            if (_typeface == null)
+            {
+                _typeface = new Typeface(new FontFamily("Segoe UI"),
+                    FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            }
+            return _typeface;
+        }
+
+        private double PixelsPerDip
+        {
+            get { return VisualTreeHelper.GetDpi(this).PixelsPerDip; }
+        }
+
+        private FormattedText MakeText(string text, double size, Brush brush)
+        {
+            return new FormattedText(text, CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, TypeFace(), size, brush, PixelsPerDip);
+        }
+
+        // ---------------------------------------------------- rendering
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawRectangle(SurfaceBrush(), null,
+                new Rect(0, 0, ActualWidth, ActualHeight));
+
+            DrawGrid(dc);
+
+            if (Sheet == null) return;
+
+            DrawWires(dc);
+            DrawJunctions(dc);
+
+            for (int i = 0; i < Sheet.Components.Count; i++)
+                DrawComponent(dc, Sheet.Components[i], false, false, 1.0);
+
+            DrawLabels(dc);
+            DrawCaptions(dc);
+
+            // Selection highlight sits above the plain drawing.
+            if (SelectedComponentId != null)
+            {
+                SchematicComponent selected = Sheet.FindComponent(SelectedComponentId);
+                if (selected != null)
+                    DrawComponent(dc, selected, true, false, 1.0);
+            }
+
+            DrawWirePreview(dc);
+            DrawPlacementGhost(dc);
+        }
+
+        private void DrawGrid(DrawingContext dc)
+        {
+            double cell = CellPixels * _zoom;
+            if (cell < 5.0) return;
+
+            Brush dot = BorderBrushResource();
+
+            double wx0, wy0, wx1, wy1;
+            ScreenToWorld(new Point(0, 0), out wx0, out wy0);
+            ScreenToWorld(new Point(ActualWidth, ActualHeight), out wx1, out wy1);
+            int cx0 = (int)Math.Floor(wx0);
+            int cy0 = (int)Math.Floor(wy0);
+            int cx1 = (int)Math.Ceiling(wx1);
+            int cy1 = (int)Math.Ceiling(wy1);
+
+            // Beyond a fine zoom the per-cell pass is skipped for the
+            // minor grid and only the 5-cell lattice is drawn.
+            bool minor = cell >= 8.0;
+            double minorSize = Math.Max(1.0, Math.Min(1.6, cell * 0.10));
+            double majorSize = Math.Max(1.5, Math.Min(2.4, cell * 0.16));
+
+            // One opacity scope around the whole lattice — never mutate a
+            // theme brush (resource brushes may be frozen).
+            Brush majorBrush = AccentBrush();
+            dc.PushOpacity(0.75);
+            try
+            {
+                for (int cx = cx0; cx <= cx1; cx++)
+                {
+                    for (int cy = cy0; cy <= cy1; cy++)
+                    {
+                        bool major = (cx % 5 == 0) && (cy % 5 == 0);
+                        if (!major && !minor) continue;
+                        double size = major ? majorSize : minorSize;
+                        Point s = CellToScreen(cx, cy);
+                        dc.DrawRectangle(major ? majorBrush : dot, null,
+                            new Rect(s.X - size / 2, s.Y - size / 2, size, size));
+                    }
+                }
+            }
+            finally
+            {
+                dc.Pop();
+            }
+        }
+
+        private void DrawWires(DrawingContext dc)
+        {
+            Brush accent = AccentBrush();
+            var pen = new Pen(accent, 1.7);
+            pen.Freeze();
+
+            for (int i = 0; i < Sheet.Wires.Count; i++)
+            {
+                SchematicWire wire = Sheet.Wires[i];
+                if (wire.Points == null || wire.Points.Count < 2) continue;
+                bool selected = wire.Id == SelectedWireId;
+                Pen use = pen;
+                if (selected)
+                {
+                    var hot = new Pen(accent, 2.6);
+                    hot.Freeze();
+                    use = hot;
+                }
+                for (int j = 0; j + 1 < wire.Points.Count; j++)
+                {
+                    GridPoint a = wire.Points[j];
+                    GridPoint b = wire.Points[j + 1];
+                    dc.DrawLine(use, CellToScreen(a.X, a.Y), CellToScreen(b.X, b.Y));
+                }
+
+                // Free ends get a small open dot so an unattached stub is
+                // visible as unattached.
+                DrawFreeEnd(dc, wire.Start, accent);
+                DrawFreeEnd(dc, wire.End, accent);
+            }
+        }
+
+        private void DrawFreeEnd(DrawingContext dc, WireEndpoint end, Brush accent)
+        {
+            if (end == null || end.Attached) return;
+            Point s = CellToScreen(end.X, end.Y);
+            var pen = new Pen(accent, 1.4);
+            pen.Freeze();
+            dc.DrawEllipse(null, pen, s, 2.6, 2.6);
+        }
+
+        private void DrawJunctions(DrawingContext dc)
+        {
+            var counts = new Dictionary<GridPoint, int>();
+            for (int i = 0; i < Sheet.Wires.Count; i++)
+            {
+                SchematicWire wire = Sheet.Wires[i];
+                CountEnd(counts, wire.Start);
+                CountEnd(counts, wire.End);
+            }
+            Brush accent = AccentBrush();
+            foreach (KeyValuePair<GridPoint, int> pair in counts)
+            {
+                if (pair.Value < 2) continue;
+                Point s = CellToScreen(pair.Key.X, pair.Key.Y);
+                dc.DrawEllipse(accent, null, s, 3.2, 3.2);
+            }
+        }
+
+        private void CountEnd(Dictionary<GridPoint, int> counts, WireEndpoint end)
+        {
+            if (end == null) return;
+            double wx, wy;
+            if (!Sheet.TryResolveEndpoint(end, out wx, out wy)) return;
+            GridPoint cell = PowerLabGeometry.Snap(wx, wy);
+            int current;
+            counts.TryGetValue(cell, out current);
+            counts[cell] = current + 1;
+        }
+
+        private void DrawComponent(DrawingContext dc, SchematicComponent comp,
+            bool isSelected, bool isGhost, double opacity)
+        {
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null)
+            {
+                // An unknown part is drawn as a crossed box, not skipped —
+                // a missing catalog entry must be visible, not invisible.
+                Point c = CellToScreen(comp.X, comp.Y);
+                var bad = new Pen(Colors.OrangeRed, 1.6);
+                bad.Freeze();
+                dc.DrawRectangle(null, bad, new Rect(c.X - 10, c.Y - 10, 20, 20));
+                dc.DrawLine(bad, new Point(c.X - 10, c.Y - 10), new Point(c.X + 10, c.Y + 10));
+                dc.DrawLine(bad, new Point(c.X + 10, c.Y - 10), new Point(c.X - 10, c.Y + 10));
+                return;
+            }
+
+            Brush stroke = isSelected ? AccentBrush() : TextBrush();
+            var pen = new Pen(stroke, isSelected ? 2.2 : 1.6);
+            pen.Freeze();
+
+            if (opacity < 1.0) dc.PushOpacity(opacity);
+            try
+            {
+                if (part.Symbol != null)
+                {
+                    for (int i = 0; i < part.Symbol.Length; i++)
+                        DrawPrimitive(dc, comp, part.Symbol[i], pen);
+                }
+
+                // Pins: filled dots; the names appear once zoomed in or
+                // while the part is selected (wiring needs the names).
+                bool showNames = isSelected || _zoom >= 1.5;
+                if (part.Pins != null)
+                {
+                    Brush accent = AccentBrush();
+                    for (int i = 0; i < part.Pins.Length; i++)
+                    {
+                        PartPin pin = part.Pins[i];
+                        double wx, wy;
+                        if (!comp.TryPinWorld(part, pin.Id, out wx, out wy)) continue;
+                        Point s = WorldToScreen(wx, wy);
+                        dc.DrawEllipse(accent, null, s, 3.4, 3.4);
+                        if (showNames && !string.IsNullOrEmpty(pin.Name))
+                        {
+                            FormattedText t = MakeText(pin.Name, 9.5, TextDimBrush());
+                            dc.DrawText(t, new Point(s.X + 5, s.Y - t.Height - 1));
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (opacity < 1.0) dc.Pop();
+            }
+        }
+
+        private void DrawPrimitive(DrawingContext dc, SchematicComponent comp,
+            SymbolPrimitive primitive, Pen pen)
+        {
+            switch (primitive.Kind)
+            {
+                case SymbolPrimitiveKind.Line:
+                    dc.DrawLine(pen,
+                        LocalToScreen(comp, primitive.X1, primitive.Y1),
+                        LocalToScreen(comp, primitive.X2, primitive.Y2));
+                    break;
+
+                case SymbolPrimitiveKind.Rectangle:
+                {
+                    Point a = LocalToScreen(comp, primitive.X1, primitive.Y1);
+                    Point b = LocalToScreen(comp, primitive.X2, primitive.Y2);
+                    Rect rect = new Rect(new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)),
+                        new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)));
+                    dc.DrawRectangle(null, pen, rect);
+                    break;
+                }
+
+                case SymbolPrimitiveKind.Circle:
+                {
+                    Point center = LocalToScreen(comp, primitive.X1, primitive.Y1);
+                    double radius = primitive.X2 * CellPixels * _zoom;
+                    dc.DrawEllipse(null, pen, center, radius, radius);
+                    break;
+                }
+
+                case SymbolPrimitiveKind.Polyline:
+                {
+                    if (primitive.Points == null || primitive.Points.Length < 4) break;
+                    Point previous = LocalToScreen(comp,
+                        primitive.Points[0], primitive.Points[1]);
+                    for (int j = 2; j + 1 < primitive.Points.Length; j += 2)
+                    {
+                        Point next = LocalToScreen(comp,
+                            primitive.Points[j], primitive.Points[j + 1]);
+                        dc.DrawLine(pen, previous, next);
+                        previous = next;
+                    }
+                    break;
+                }
+            }
+        }
+
+        private Point LocalToScreen(SchematicComponent comp, double lx, double ly)
+        {
+            double wx, wy;
+            PowerLabGeometry.TransformLocal(lx, ly, comp.Rotation, comp.Mirrored,
+                out wx, out wy);
+            return WorldToScreen(comp.X + wx, comp.Y + wy);
+        }
+
+        private void DrawLabels(DrawingContext dc)
+        {
+            if (Sheet.Labels == null) return;
+            Brush accent = AccentBrush();
+            for (int i = 0; i < Sheet.Labels.Count; i++)
+            {
+                NetLabel label = Sheet.Labels[i];
+                FormattedText text = MakeText(label.Text, 11.5, accent);
+                Point s = CellToScreen(label.X, label.Y);
+                dc.DrawText(text, new Point(s.X - text.Width / 2, s.Y - text.Height - 3));
+            }
+        }
+
+        /// <summary>Designator above each part, value below — upright at
+        /// every rotation (readability beats rotation purity; Altium does
+        /// the same with its designator display mode).</summary>
+        private void DrawCaptions(DrawingContext dc)
+        {
+            Brush dim = TextDimBrush();
+            for (int i = 0; i < Sheet.Components.Count; i++)
+            {
+                SchematicComponent comp = Sheet.Components[i];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null) continue;
+                double minX, minY, maxX, maxY;
+                SchematicSheet.GetWorldBounds(comp, part, out minX, out minY,
+                    out maxX, out maxY);
+                Point topLeft = WorldToScreen(minX, minY);
+                Point bottomRight = WorldToScreen(maxX, maxY);
+
+                FormattedText designator = MakeText(comp.Designator, 11, TextBrush());
+                double dx = (topLeft.X + bottomRight.X) / 2 - designator.Width / 2;
+                dc.DrawText(designator, new Point(dx, topLeft.Y - designator.Height - 4));
+
+                if (!string.IsNullOrEmpty(comp.Value))
+                {
+                    FormattedText value = MakeText(comp.Value, 10, dim);
+                    double vx = (topLeft.X + bottomRight.X) / 2 - value.Width / 2;
+                    dc.DrawText(value, new Point(vx, bottomRight.Y + 3));
+                }
+            }
+        }
+
+        private void DrawWirePreview(DrawingContext dc)
+        {
+            if (Tool != SchematicTool.Wire || WireStartComponentId == null
+                || !_hoverKnown || Sheet == null)
+                return;
+
+            SchematicComponent startComp = Sheet.FindComponent(WireStartComponentId);
+            if (startComp == null) return;
+            LibraryPart part = PowerLabLibrary.Find(startComp.PartId);
+            if (part == null) return;
+            double wx, wy;
+            if (!startComp.TryPinWorld(part, WireStartPinId, out wx, out wy)) return;
+
+            Point from = WorldToScreen(wx, wy);
+            Point to = CellToScreen(_hoverCell.X, _hoverCell.Y);
+            var pen = new Pen(AccentBrush(), 1.6);
+            pen.DashStyle = DashStyles.Dash;
+            pen.Freeze();
+            dc.DrawLine(pen, from, to);
+            dc.DrawEllipse(null, pen, from, 6, 6);
+        }
+
+        private void DrawPlacementGhost(DrawingContext dc)
+        {
+            if (Tool != SchematicTool.Place || PendingPartId == null
+                || !_hoverKnown || Sheet == null)
+                return;
+            LibraryPart part = PowerLabLibrary.Find(PendingPartId);
+            if (part == null) return;
+            var ghost = new SchematicComponent
+            {
+                Id = "__ghost__",
+                Designator = part.Designator,
+                PartId = part.Id,
+                Value = part.DefaultValue,
+                X = _hoverCell.X,
+                Y = _hoverCell.Y,
+                Rotation = 0,
+                Mirrored = false
+            };
+            DrawComponent(dc, ghost, false, true, 0.45);
+        }
+
+        // ---------------------------------------------------- mouse
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            Focus();
+            Point p = e.GetPosition(this);
+            _isLeftDown = true;
+
+            if (_spaceDown)
+            {
+                StartPan(p);
+                CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
+            if (Sheet == null) return;
+            _dragStartScreen = p;
+
+            if (Tool == SchematicTool.Place)
+            {
+                // Placement never depends on hit-testing: the snapped cell
+                // under the cursor is where the part goes.
+                if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
+                e.Handled = true;
+                return;
+            }
+
+            double wx, wy;
+            ScreenToWorld(p, out wx, out wy);
+
+            SchematicComponent pinComp;
+            PartPin pin;
+            if (Sheet.TryFindPin(wx, wy, ToleranceCells, out pinComp, out pin))
+            {
+                if (Tool == SchematicTool.Wire)
+                {
+                    if (PinActivated != null) PinActivated(pinComp.Id, pin.Id);
+                }
+                else
+                {
+                    SelectedComponentId = pinComp.Id;
+                    SelectedWireId = null;
+                    BeginDragCandidate(pinComp, wx, wy);
+                    if (ComponentSelected != null) ComponentSelected(pinComp);
+                    Refresh();
+                }
+                e.Handled = true;
+                return;
+            }
+
+            if (Tool == SchematicTool.Wire)
+            {
+                if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
+                e.Handled = true;
+                return;
+            }
+
+            SchematicComponent comp = Sheet.FindComponentAt(wx, wy, ToleranceCells);
+            if (comp != null)
+            {
+                SelectedComponentId = comp.Id;
+                SelectedWireId = null;
+                BeginDragCandidate(comp, wx, wy);
+                if (ComponentSelected != null) ComponentSelected(comp);
+                Refresh();
+                e.Handled = true;
+                return;
+            }
+
+            SchematicWire wire = Sheet.FindWireAt(wx, wy, WireToleranceCells);
+            if (wire != null)
+            {
+                SelectedWireId = wire.Id;
+                SelectedComponentId = null;
+                if (WireSelected != null) WireSelected(wire.Id);
+                Refresh();
+                e.Handled = true;
+                return;
+            }
+
+            SelectedComponentId = null;
+            SelectedWireId = null;
+            if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
+            Refresh();
+            e.Handled = true;
+        }
+
+        private void BeginDragCandidate(SchematicComponent comp, double wx, double wy)
+        {
+            _isDragging = true;
+            _dragRaised = false;
+            _dragComponentId = comp.Id;
+            _dragOffset = new GridPoint(
+                (int)Math.Floor(wx - comp.X + 0.5),
+                (int)Math.Floor(wy - comp.Y + 0.5));
+            CaptureMouse();
+        }
+
+        private void StartPan(Point screen)
+        {
+            _isPanning = true;
+            _panAnchorScreen = screen;
+            _panAnchorX = _panX;
+            _panAnchorY = _panY;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            Point p = e.GetPosition(this);
+
+            if (_isPanning)
+            {
+                double scale = CellPixels * _zoom;
+                _panX = _panAnchorX - (p.X - _panAnchorScreen.X) / scale;
+                _panY = _panAnchorY - (p.Y - _panAnchorScreen.Y) / scale;
+                Refresh();
+                return;
+            }
+
+            if (Sheet == null) return;
+
+            GridPoint cell = ScreenToCell(p);
+            bool cellChanged = !_hoverKnown || cell != _hoverCell;
+            _hoverCell = cell;
+            _hoverKnown = true;
+            if (cellChanged)
+            {
+                if (CursorCellChanged != null) CursorCellChanged(cell);
+                if (Tool == SchematicTool.Place || Tool == SchematicTool.Wire)
+                    Refresh();
+            }
+
+            if (_isDragging && _isLeftDown && _dragComponentId != null)
+            {
+                double dx = Math.Abs(p.X - _dragStartScreen.X);
+                double dy = Math.Abs(p.Y - _dragStartScreen.Y);
+                if (!_dragRaised && (dx > 3 || dy > 3))
+                {
+                    _dragRaised = true;
+                    SchematicComponent comp = Sheet.FindComponent(_dragComponentId);
+                    if (comp != null && ComponentDragStarted != null)
+                        ComponentDragStarted(comp);
+                }
+                if (_dragRaised)
+                {
+                    double wx, wy;
+                    ScreenToWorld(p, out wx, out wy);
+                    int targetX = (int)Math.Floor(wx - _dragOffset.X + 0.5);
+                    int targetY = (int)Math.Floor(wy - _dragOffset.Y + 0.5);
+                    SchematicComponent moving = Sheet.FindComponent(_dragComponentId);
+                    if (moving != null && (moving.X != targetX || moving.Y != targetY))
+                    {
+                        Sheet.MoveComponent(moving.Id, targetX, targetY);
+                        Refresh();
+                    }
+                }
+            }
+        }
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            _isLeftDown = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+
+            if (_isDragging)
+            {
+                bool moved = _dragRaised;
+                _isDragging = false;
+                _dragRaised = false;
+                string id = _dragComponentId;
+                _dragComponentId = null;
+                if (moved && id != null && Sheet != null && ComponentDragEnded != null)
+                {
+                    SchematicComponent comp = Sheet.FindComponent(id);
+                    if (comp != null) ComponentDragEnded(comp);
+                }
+            }
+            e.Handled = true;
+        }
+
+        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseRightButtonUp(e);
+            if (ShortcutInvoked != null) ShortcutInvoked("escape");
+            e.Handled = true;
+        }
+
+        protected override void OnMouseMiddleButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseMiddleButtonDown(e);
+            Focus();
+            StartPan(e.GetPosition(this));
+            CaptureMouse();
+            e.Handled = true;
+        }
+
+        protected override void OnMouseLeave(MouseEventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hoverKnown = false;
+            if (Tool == SchematicTool.Place || Tool == SchematicTool.Wire)
+                Refresh();
+        }
+
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Point p = e.GetPosition(this);
+
+            double beforeScale = CellPixels * _zoom;
+            double worldX = p.X / beforeScale + _panX;
+            double worldY = p.Y / beforeScale + _panY;
+
+            double factor = e.Delta > 0 ? 1.15 : (1.0 / 1.15);
+            double next = _zoom * factor;
+            if (next < MinZoom) next = MinZoom;
+            if (next > MaxZoom) next = MaxZoom;
+            _zoom = next;
+
+            double afterScale = CellPixels * _zoom;
+            _panX = worldX - p.X / afterScale;
+            _panY = worldY - p.Y / afterScale;
+            Refresh();
+            e.Handled = true;
+        }
+
+        // ------------------------------------------------------ keys
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            // R181: the canvas must never steal typing from a text box —
+            // the caret owns the keys while it has focus, even though key
+            // routing would normally keep them away from us.
+            if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
+                return;
+            if (e.Key == Key.Space)
+            {
+                _spaceDown = true;
+                e.Handled = true;
+                return;
+            }
+
+            string gesture = null;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                if (e.Key == Key.Z) gesture = "undo";
+                else if (e.Key == Key.Y) gesture = "redo";
+            }
+            else
+            {
+                switch (e.Key)
+                {
+                    case Key.Delete: gesture = "delete"; break;
+                    case Key.R: gesture = "rotate"; break;
+                    case Key.M: gesture = "mirror"; break;
+                    case Key.Escape: gesture = "escape"; break;
+                    case Key.W: gesture = "toggle-wire"; break;
+                }
+            }
+
+            if (gesture != null)
+            {
+                if (ShortcutInvoked != null) ShortcutInvoked(gesture);
+                e.Handled = true;
+            }
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            base.OnKeyUp(e);
+            // R181, same law as OnKeyDown: no Space bookkeeping while a
+            // text box holds the focus.
+            if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
+                return;
+            if (e.Key == Key.Space)
+            {
+                _spaceDown = false;
+                e.Handled = true;
+            }
+        }
+    }
+}

@@ -8824,7 +8824,10 @@ namespace Enf.OcsFFT.Core
             // R286: 29. The new entry is the simulated ENF board ("board-simulator"),
             // an instrument that stands in for the board AND its Ethernet so the
             // scope can run above 10 MS/s where the bench has no hardware.
-            SelfTestHost.CheckEqual(30, WorkbenchInstruments.All.Length, "instrument catalogue has 30 entries including the simulated ENF board (R286) and the Circuit Lab 3D (R297)");
+            // Power Lab (the schematic instrument for power supplies): 31.
+            // The same law as every previous grow — the pinned count and
+            // Workbench.cs move together in ONE change (static check #56).
+            SelfTestHost.CheckEqual(31, WorkbenchInstruments.All.Length, "instrument catalogue has 31 entries including the simulated ENF board (R286), the Circuit Lab 3D (R297) and the Power Lab");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)

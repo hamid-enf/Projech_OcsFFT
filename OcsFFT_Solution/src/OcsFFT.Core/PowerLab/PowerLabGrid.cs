@@ -1,0 +1,172 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / PowerLab / PowerLabGrid.cs
+// ---------------------------------------------------------------------
+// The schematic sheet's coordinate law for the Power Lab instrument.
+//
+// A schematic is drawn on an INTEGER CELL GRID (Altium's 100-mil grid is
+// the mental model): components sit on cell corners, pins live at fixed
+// local offsets from their component's origin, and wires run between
+// resolved pin positions or free cells. Keeping cells integral while
+// symbol geometry stays in fractional local cells gives snapping for
+// free without corrupting the drawn shape.
+//
+// Rotation is 0/90/180/270 clockwise in SCREEN coordinates (y grows
+// downward — the WPF convention), applied AFTER an optional horizontal
+// mirror. The transform order (mirror, then rotate) matches every EDA
+// tool's behaviour: M then R is not R then M.
+//
+// Power Lab is a separate instrument from the Circuit Lab 3D: no scene,
+// no physics seats, no breadboard — a 2D sheet only.
+// =====================================================================
+
+using System;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.PowerLab
+{
+    /// <summary>An integer cell coordinate on the schematic sheet. Equality
+    /// is structural: two endpoints at the same cell ARE the same junction.</summary>
+    public struct GridPoint : IEquatable<GridPoint>
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+
+        public GridPoint(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+
+        public static GridPoint Origin { get { return new GridPoint(0, 0); } }
+
+        public bool Equals(GridPoint other) { return X == other.X && Y == other.Y; }
+
+        public override bool Equals(object obj)
+        {
+            return obj is GridPoint && Equals((GridPoint)obj);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked { return (X * 397) ^ Y; }
+        }
+
+        public static bool operator ==(GridPoint a, GridPoint b) { return a.Equals(b); }
+        public static bool operator !=(GridPoint a, GridPoint b) { return !a.Equals(b); }
+
+        public override string ToString()
+        {
+            return "(" + X.ToString(CultureInfo.InvariantCulture) + ","
+                + Y.ToString(CultureInfo.InvariantCulture) + ")";
+        }
+    }
+
+    /// <summary>The local→world transform, snapping, distances and the
+    /// SPICE number format. Everything here is pure and unit-tested by
+    /// PowerLabSelfTest — the window must never carry its own copy of
+    /// this arithmetic (two transforms that disagree place a pin where
+    /// no wire can reach it).</summary>
+    public static class PowerLabGeometry
+    {
+        public const int RotationStepDegrees = 90;
+
+        /// <summary>Any angle snaps to the nearest quarter turn; the sheet
+        /// only ever stores 0, 90, 180 or 270.</summary>
+        public static int NormalizeRotation(int degrees)
+        {
+            int wrapped = degrees % 360;
+            if (wrapped < 0) wrapped += 360;
+            int snapped = ((wrapped + (RotationStepDegrees / 2)) / RotationStepDegrees)
+                * RotationStepDegrees;
+            if (snapped == 360) snapped = 0;
+            return snapped;
+        }
+
+        /// <summary>Local symbol coordinates → world offset from the
+        /// component origin. Mirror flips X first, then the quarter-turn
+        /// rotates clockwise on screen (y down).</summary>
+        public static void TransformLocal(double lx, double ly,
+            int rotationDegrees, bool mirrored, out double wx, out double wy)
+        {
+            if (mirrored) lx = -lx;
+            switch (NormalizeRotation(rotationDegrees))
+            {
+                case 90: wx = -ly; wy = lx; break;
+                case 180: wx = -lx; wy = -ly; break;
+                case 270: wx = ly; wy = -lx; break;
+                default: wx = lx; wy = ly; break;
+            }
+        }
+
+        /// <summary>The cell a screen/mouse position snaps to (round-half-up
+        /// away from zero is NOT wanted — plain midpoint rounding).</summary>
+        public static GridPoint Snap(double x, double y)
+        {
+            return new GridPoint((int)Math.Floor(x + 0.5), (int)Math.Floor(y + 0.5));
+        }
+
+        public static double Distance(double x1, double y1, double x2, double y2)
+        {
+            double dx = x1 - x2;
+            double dy = y1 - y2;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>Distance from a point to the segment a→b, in the same
+        /// units as the inputs (cells). Used for wire hit-testing and for
+        /// placing a net label ON a wire.</summary>
+        public static double DistanceToSegment(double px, double py,
+            double ax, double ay, double bx, double by)
+        {
+            double dx = bx - ax;
+            double dy = by - ay;
+            double lengthSquared = dx * dx + dy * dy;
+            if (lengthSquared < 1e-12)
+                return Distance(px, py, ax, ay);
+            double t = ((px - ax) * dx + (py - ay) * dy) / lengthSquared;
+            if (t < 0.0) t = 0.0;
+            if (t > 1.0) t = 1.0;
+            return Distance(px, py, ax + t * dx, ay + t * dy);
+        }
+
+        /// <summary>True when the point lies on the segment within tolerance
+        /// (cells). Net labels attach to wires with this, never with a
+        /// separate guessing pass in the window.</summary>
+        public static bool PointOnSegment(double px, double py,
+            double ax, double ay, double bx, double by, double tolerance)
+        {
+            return DistanceToSegment(px, py, ax, ay, bx, by) <= tolerance;
+        }
+
+        /// <summary>SPICE accepts plain decimal and E-notation; it does NOT
+        /// accept 1.5e-6 style with a lowercase letter in every dialect, and
+        /// it does not accept 0.30000000000000004 either. Fixed-point with
+        /// up to 15 decimals in invariant culture covers every value a
+        /// schematic stores (and is what the self-test pins).</summary>
+        public static string FormatSpice(double value)
+        {
+            if (value == 0.0) return "0";
+            return value.ToString("0.###############", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>A net/label text made SPICE-safe: letters, digits and
+        /// underscore only, never starting with a digit (node "1n" would be
+        /// parsed as a number by some readers).</summary>
+        public static string SanitizeNetName(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            char[] buffer = text.Trim().ToCharArray();
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                char c = buffer[i];
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_';
+                if (!ok) buffer[i] = '_';
+            }
+            string result = new string(buffer);
+            if (result.Length == 0) return null;
+            if (result[0] >= '0' && result[0] <= '9') result = "n_" + result;
+            return result;
+        }
+    }
+}

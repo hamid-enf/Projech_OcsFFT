@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core
         {
             TheLaboratoryIsInTheCatalogueExactlyOnce();
             TheLaboratoryIsALaboratoryNotAFakeInstrument();
+            ThePowerLabIsRegisteredHonestly();
             TheRailProjectionIsUnchangedForEveryOtherInstrument();
             TheSceneDrawsAndPicksTheSameObjects();
         }
@@ -99,11 +100,47 @@ namespace Enf.OcsFFT.Core
 
             // The tier the laboratory joined must have grown by exactly one,
             // and it must still contain the three laboratories that were
-            // already there.
-            SelfTestHost.CheckEqual(4,
+            // already there. It grew again when the Power Lab registered —
+            // five now, each entry named so a drift is readable.
+            SelfTestHost.CheckEqual(5,
                 WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab),
-                "the laboratory tier holds four entries: Robotics, Chart, the "
-                + "simulated board, and the Circuit Lab 3D");
+                "the laboratory tier holds five entries: Robotics, Chart, the "
+                + "simulated board, the Circuit Lab 3D, and the Power Lab");
+        }
+
+        /// <summary>
+        /// The Power Lab registers under its OWN id and label, wears the LAB
+        /// badge honestly (it computes its nets from a sheet — no board has
+        /// ever touched it), and obeys the taxonomy rule: the name must not
+        /// say "analog" (the owner rejected that word for a rail label).
+        /// </summary>
+        private static void ThePowerLabIsRegisteredHonestly()
+        {
+            int seen = 0;
+            foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+            {
+                if (instrument.Id == WorkbenchInstruments.PowerLab) seen++;
+            }
+            SelfTestHost.CheckEqual(1, seen,
+                "the Power Lab appears in the instrument rail exactly once");
+
+            SelfTestHost.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.PowerLab),
+                "the Power Lab's id is a known instrument");
+            SelfTestHost.CheckEqual("Power Lab",
+                WorkbenchInstruments.LabelOf(WorkbenchInstruments.PowerLab),
+                "the Power Lab has a readable label");
+            SelfTestHost.CheckEqual(WorkbenchInstrumentTier.DevelopmentLab,
+                WorkbenchInstruments.TierOf(WorkbenchInstruments.PowerLab),
+                "the Power Lab has laboratory provenance");
+            SelfTestHost.CheckEqual("LAB",
+                WorkbenchInstruments.BadgeOf(WorkbenchInstruments.PowerLab),
+                "the Power Lab wears the LAB badge");
+            SelfTestHost.Check(
+                WorkbenchInstruments.PowerLab.IndexOf("analog",
+                    StringComparison.OrdinalIgnoreCase) < 0
+                && WorkbenchInstruments.LabelOf(WorkbenchInstruments.PowerLab)
+                    .IndexOf("analog", StringComparison.OrdinalIgnoreCase) < 0,
+                "the Power Lab is not named after a signal domain");
         }
 
         /// <summary>
