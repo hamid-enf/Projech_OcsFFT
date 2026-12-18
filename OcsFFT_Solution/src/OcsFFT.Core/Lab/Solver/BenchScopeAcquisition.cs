@@ -312,7 +312,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
                 if(c.Settings.ReceiverBandwidthHz>0) status+=" · CH"+c.Number+" one-pole BW "+c.Settings.ReceiverBandwidthHz.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" Hz";
-                if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
+                if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (rails follow V/div at ±4 divisions)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
             return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity,scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,triggerCrossing:triggerCrossing,

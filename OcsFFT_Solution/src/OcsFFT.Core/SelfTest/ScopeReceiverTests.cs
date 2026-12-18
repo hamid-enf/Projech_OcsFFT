@@ -28,6 +28,13 @@ namespace Enf.OcsFFT.Core
             var display=noisy.WithDisplay(.1,-2);
             SelfTestHost.Check(display.AcquireVolts(.123,.001)==sample&&display.InputCapacitanceFarads==1e-6&&display.NoiseSeed==19,
                 "receiver: autoscale preserves real loading, noise and ADC transfer");
+            var gain=noisy.WithVerticalScale(.1,-2);
+            SelfTestHost.Check(gain.AdcFullScaleVolts==.4&&gain.VoltsPerDivision==.1&&gain.PositionVolts==-2
+                &&Math.Abs(gain.AcquireVolts(100,0)-.4)<1e-12&&Math.Abs(gain.AcquireVolts(-100,0)+.4)<1e-12
+                &&gain.InputCapacitanceFarads==1e-6&&gain.NoiseSeed==19,
+                "receiver: vertical gain sets the ADC rails at ±4 divisions without touching loading, noise or seed");
+            SelfTestHost.Check(display.AdcFullScaleVolts==noisy.AdcFullScaleVolts,
+                "receiver: display-only edits keep the declared rails");
             InputLoadingIsSolvedEvenWhenHidden(); TriggerUsesReceiverSamples();
             var project=new LabProject(); project.Scope.Channel(3).Configure(noisy);
             string json=project.ToJson(); var loaded=LabProject.FromJson(json);

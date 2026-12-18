@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             Summary=ClockLabel+" · "+items.Count+" electrical overlays · "+missing+" unavailable · "+omitted+" omitted by bound"
                 +(fault?" · last accepted before fault":"")
                 +". V is terminal A−B; arrows show signed conventional current A→B, not electrons or propagation. "
-                +(staticPoint?"Static directions only; no fabricated animation clock.":"Phase is symbolic accepted-time motion, not waveform reconstruction.");
+                +(staticPoint?"Static directions only; no fabricated animation clock.":"Phase advances one visual cycle per accepted simulation second — locked to the accepted clock, never to the display window; motion, not waveform reconstruction.");
         }
         internal static BenchElectricalVisualFrame StaticOperatingPoint(List<BenchElectricalVisualItem> items,int missing,int omitted,
             double voltageReference,double currentReference)
@@ -237,7 +237,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.Append("Voltage item inventory: positive ").Append(PositiveVoltageItems).Append(" / negative ").Append(NegativeVoltageItems)
                 .Append(" / known zero ").Append(KnownZeroVoltageItems).Append(" / unavailable ").AppendLine(UnavailableVoltageItems.ToString(CultureInfo.InvariantCulture));
             if(IsStaticOperatingPoint) text.AppendLine("Static DC result: no acquisition time, symbolic period or temporal interpolation.");
-            else text.Append("Symbolic cycle period: ").Append(N(SymbolicPeriodSeconds)).AppendLine(" physical s; no wall-clock advancement.");
+            else text.Append("Visual cycle period: ").Append(N(SymbolicPeriodSeconds)).AppendLine(" accepted s per cycle; locked to the accepted clock, never to the display window; no wall-clock advancement.");
             text.Append("Visual magnitude references: ").Append(N(VoltageReferenceVolts)).Append(" V / ").Append(N(CurrentReferenceAmps)).AppendLine(" A; level=|value|/(reference+|value|). Geometry, not calibrated brightness/speed.");
             foreach(var item in Items)
             {

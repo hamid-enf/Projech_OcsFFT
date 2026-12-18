@@ -37,7 +37,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double division=RuntimeNumber(ScopeVoltsBox.Text),position=RuntimeNumber(ScopePositionBox.Text);
-                channel.Configure(channel.Settings.WithDisplay(division,position));
+                // Vertical gain, not a viewport-only edit: with the ADC
+                // enabled the input rails follow ±4 divisions (P2).
+                channel.Configure(channel.Settings.WithVerticalScale(division,position));
                 ScopeFollowDisplayCheck.IsChecked=false;
                 RenderScopeFrame(); _scene.RefreshScopeDisplay();
             }
@@ -99,7 +101,7 @@ namespace Enf.OcsFFT.App.Views
                 var channel=new ScopeChannelSettings(ScopeEnabledCheck.IsChecked==true,(ScopeCoupling)ScopeCouplingCombo.SelectedIndex,
                     ScopeProbeCombo.SelectedIndex==1?10:1,SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopePositionBox.Text),
                     SupplyNumber(ScopeInputResistanceBox.Text),SupplyNumber(ScopeInputCapacitanceBox.Text),SupplyNumber(ScopeReceiverNoiseBox.Text),
-                    SupplyNumber(ScopeReceiverRateBox.Text),noiseSeed,adcBits,SupplyNumber(ScopeAdcRangeBox.Text),SupplyNumber(ScopeBandwidthBox.Text));
+                    SupplyNumber(ScopeReceiverRateBox.Text),noiseSeed,adcBits,4*SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopeBandwidthBox.Text));
                 var acquisition=new ScopeAcquisitionSettings(SupplyNumber(ScopeTimeBox.Text),SupplyNumber(ScopeStepBox.Text),
                     ScopeTriggerChannelCombo.SelectedIndex+1,SupplyNumber(ScopeLevelBox.Text),(ScopeTriggerSlope)ScopeSlopeCombo.SelectedIndex,
                     (ScopeTriggerMode)ScopeTriggerModeCombo.SelectedIndex,SupplyNumber(ScopePreBox.Text)/100,ScopeBondCheck.IsChecked==true);
@@ -186,6 +188,7 @@ namespace Enf.OcsFFT.App.Views
             if(ScopePanel==null||ScopePanel.Visibility!=Visibility.Visible) return;
             if(ScopeMiniChart==null) return;
             var frame=_scope.LastFrame;
+            UpdateScopeSampleRateReadout(frame);
             if(ScopeCursorReadout!=null&&(frame==null||!frame.Ok)) ScopeCursorReadout.Text="No valid captured frame; acquire before measuring or exporting.";
             ScopeHoldButton.Content=_scope.Hold?"Release hold":"Hold frame";
             ScopeStatusText.Text=(frame==null?"SIMULATED · NO ACQUISITION":frame.Status)+(_scope.Hold?" · HELD":"");
@@ -256,6 +259,33 @@ namespace Enf.OcsFFT.App.Views
             if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside voltage viewport: enable Auto range or select the channel and Fit";
             RenderScopeRawAnalysis(frame);
             RefreshScopeCursors();
+        }
+        /// <summary>The classic front-panel sample-rate readout: derived ONLY
+        /// from the accepted samples of the captured frame — never from the
+        /// requested step — so a request can never be displayed as if it were
+        /// a measurement (rewrite acceptance, continuation-16 P1/P3).</summary>
+        private void UpdateScopeSampleRateReadout(ScopeFrame frame)
+        {
+            if(ScopeSampleRateText==null) return;
+            if(frame==null||!frame.Ok||frame.IsHistorySummary||frame.TimeSpan==null||frame.TimeSpan.Length<2)
+            {
+                ScopeSampleRateText.Text="Actual sample rate: no raw capture yet.";
+                return;
+            }
+            var time=frame.TimeSpan;
+            double minimum=double.MaxValue,maximum=0;
+            for(int i=1;i<time.Length;i++)
+            {
+                double delta=time[i]-time[i-1];
+                if(delta<minimum) minimum=delta;
+                if(delta>maximum) maximum=delta;
+            }
+            bool uniform=maximum<=minimum*(1+1e-9)&&minimum>0;
+            ScopeSampleRateText.Text="Actual sample rate: "
+                +(uniform
+                    ?G(1/maximum)+" Hz (Δt "+G(minimum)+" s)"
+                    :"Δt "+G(minimum)+"…"+G(maximum)+" s → "+G(1/maximum)+"…"+G(1/minimum)+" Hz · nonuniform; no single sample rate")
+                +" · "+time.Length+" accepted samples";
         }
         private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
         private void OnScopeCursorSpan(object sender,RoutedEventArgs e)

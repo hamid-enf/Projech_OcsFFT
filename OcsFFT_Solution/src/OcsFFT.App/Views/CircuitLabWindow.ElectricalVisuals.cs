@@ -152,10 +152,13 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 var settings=CurrentWorkbenchAppearanceSettings;
-                // Four symbolic traversals per ten-division physical window.
-                // This phase is purely a visual scale, never source frequency,
-                // electron velocity, charge integration or propagation delay.
-                double period=2.5*_scope.Settings.SecondsPerDivision;
+                // One visual cycle per accepted simulation second. The phase
+                // is locked to the accepted clock — never to the display
+                // window — so turning time/div cannot remap marker positions
+                // (continuation-16 P4). Speed and direction remain visual
+                // scale, never source frequency, electron velocity, charge
+                // integration or propagation delay.
+                const double period=1.0;
                 var frame=BenchElectricalVisualFrame.Create(run,_graph,_breadboards,_values,_passiveTerminalBindings,_dcSupply,_generator,_scope,
                     period,settings.ElectricalVoltageReference,settings.ElectricalCurrentReference);
                 string refusal;

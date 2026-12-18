@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ScopeChannelSettings Apply(ScopeChannelSettings settings)
         {
             if(settings==null) throw new ArgumentNullException(nameof(settings));
-            return settings.WithDisplay(VoltsPerDivision,PositionVolts);
+            return settings.WithVerticalScale(VoltsPerDivision,PositionVolts);
         }
 
         public bool IsClipped(double minimumVolts,double maximumVolts)

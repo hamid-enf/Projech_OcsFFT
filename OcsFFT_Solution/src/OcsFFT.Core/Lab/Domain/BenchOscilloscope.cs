@@ -49,6 +49,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ScopeChannelSettings WithDisplay(double voltsPerDivision,double positionVolts)
         { return new ScopeChannelSettings(Enabled,Coupling,ProbeFactor,voltsPerDivision,positionVolts,InputResistanceOhms,InputCapacitanceFarads,
             ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed,AdcBits,AdcFullScaleVolts,ReceiverBandwidthHz); }
+        /// <summary>Front-panel vertical gain: the ADC input-referred rails
+        /// follow the scale at ±4 divisions (eight divisions total), the way
+        /// a hardware scope's input range tracks its V/div setting, so the
+        /// quantization a trace receives is decided by the same knob that
+        /// frames it. Position remains a display offset and never moves the
+        /// rails. With the ADC disabled the rails field is inert.</summary>
+        public ScopeChannelSettings WithVerticalScale(double voltsPerDivision,double positionVolts)
+        { return new ScopeChannelSettings(Enabled,Coupling,ProbeFactor,voltsPerDivision,positionVolts,InputResistanceOhms,InputCapacitanceFarads,
+            ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed,AdcBits,4*voltsPerDivision,ReceiverBandwidthHz); }
         /// <summary>Input-referred receiver noise followed by fixed ADC rails
         /// and round-to-nearest codes. This memoryless conversion follows the
         /// record-level bandwidth filter in ScopeReceiver.Process; calling it
@@ -102,7 +111,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool changed=settings.Enabled!=Settings.Enabled||settings.Coupling!=Settings.Coupling||settings.ProbeFactor!=Settings.ProbeFactor
                 ||settings.InputResistanceOhms!=Settings.InputResistanceOhms||settings.InputCapacitanceFarads!=Settings.InputCapacitanceFarads
                 ||settings.ReceiverNoiseRmsVolts!=Settings.ReceiverNoiseRmsVolts||settings.NoiseKnotRateHz!=Settings.NoiseKnotRateHz
-                ||settings.ReceiverBandwidthHz!=Settings.ReceiverBandwidthHz||settings.NoiseSeed!=Settings.NoiseSeed||settings.AdcBits!=Settings.AdcBits||settings.AdcFullScaleVolts!=Settings.AdcFullScaleVolts;
+                ||settings.ReceiverBandwidthHz!=Settings.ReceiverBandwidthHz||settings.NoiseSeed!=Settings.NoiseSeed||settings.AdcBits!=Settings.AdcBits;
+            // The ADC rails follow the vertical gain (WithVerticalScale), so a
+            // rails change is a DISPLAY-group change: it must not invalidate a
+            // captured frame. Staleness is handled where it is observed — the
+            // next publication re-derives receiver samples through
+            // ScopeReceiver.SameFrontEnd, which still compares the rails.
             Settings=settings; if(changed) _invalidate?.Invoke();
         }
         public void Attach(bool tip,BreadboardContactLocation? hole)
