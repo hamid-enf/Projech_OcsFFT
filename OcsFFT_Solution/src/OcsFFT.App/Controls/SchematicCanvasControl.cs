@@ -110,6 +110,12 @@ namespace Enf.OcsFFT.App.Controls
             Focusable = true;
             ClipToBounds = true;
             Tool = SchematicTool.Select;
+
+            // Middle-button panning rides the CLR events: WPF exposes no
+            // OnMouseMiddleButtonDown/Up virtuals to override (CS0115 —
+            // only the left and right buttons get protected methods).
+            MouseMiddleButtonDown += OnCanvasMiddleButtonDown;
+            MouseMiddleButtonUp += OnCanvasMiddleButtonUp;
         }
 
         /// <summary>Redraw after the window mutated the sheet.</summary>
@@ -726,6 +732,11 @@ namespace Enf.OcsFFT.App.Controls
         {
             base.OnMouseLeftButtonUp(e);
             _isLeftDown = false;
+            // The Space+left pan gesture ends with the left button; the
+            // middle-button gesture has its own up handler. Without this
+            // _isPanning stayed true forever and the sheet froze in pan
+            // mode after the first pan.
+            _isPanning = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
 
             if (_isDragging)
@@ -751,13 +762,27 @@ namespace Enf.OcsFFT.App.Controls
             e.Handled = true;
         }
 
-        protected override void OnMouseMiddleButtonDown(MouseButtonEventArgs e)
+        private void OnCanvasMiddleButtonDown(object sender, MouseButtonEventArgs e)
         {
-            base.OnMouseMiddleButtonDown(e);
             Focus();
             StartPan(e.GetPosition(this));
             CaptureMouse();
             e.Handled = true;
+        }
+
+        private void OnCanvasMiddleButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            _isPanning = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            // Window deactivation releases capture under us: never leave
+            // the sheet stuck in pan mode with no button held.
+            _isPanning = false;
         }
 
         protected override void OnMouseLeave(MouseEventArgs e)
