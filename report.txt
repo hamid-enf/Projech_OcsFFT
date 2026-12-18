@@ -1475,3 +1475,61 @@ changes that had never been built).
   only → carrier). Re-place them from the catalogue to get the new 2.54 mm
   direct seat.
 ================================================================================
+
+================================================================================
+CONTINUATION-21B — EVIDENCE: THE USER'S OWN DIAGNOSTICS CONFIRM ROUND-21
+SOURCE: Report3.txt (user-pushed commit 1bd4ddd) — CircuitLab session
+4b9cf1b26e5d45d8a4baa3a2f4d1e8c3, build R282.700 (= round-20 code), Windows.
+================================================================================
+* ROOT CAUSE OF "THE CIRCUIT DID NOTHING" — CONFIRMED, NOT INFERRED:
+  OnRuntimePlay fired THREE times (#324 @15:19:42, #357 @15:20:07,
+  #414 @15:22:51) and ALL THREE died with the same [Error]
+  [PlayProjectPhysical:91] InvalidOperationException from RequireAssembly():
+  "reference: Exactly one explicit datum net is required; found 0." The
+  refusal text went only to RuntimeClockText/ResultBox, which reads as
+  "nothing happened". No solver/tick/runtime-start event exists anywhere in
+  the session — Main Play never once ran. The round-21 guard removal is the
+  direct cure: island numerical anchors now apply whenever references==0,
+  including attached-source documents.
+* WHY THE OLD FALLBACK DIDN'T SAVE IT: the window-level BenchReference saw
+  the supply/generator Terminal nets in the graph early in the session
+  (compile.reference: "Automatic 0 V datum: DC supply CH 1 negative" x10,
+  "generator CH 1 return" x2, island message x21) — but at every physical
+  play attempt the graph lacked them (found0 is only possible when the
+  fallback condition Graph.Net(Terminal)!=null is false while a channel is
+  connected, i.e. exactly the floating-source guard path). By15:19 the nets
+  were gone (undo/reset churn:7 undo entries,6 "Reset to t=0" invalidations).
+  Play-time graph therefore also has NO $pbb identity, so the infrastructure
+  reserved-identity check (ProjectPhysicalInfrastructure.cs:51) passes after
+  the datum fix — both refusal doors are closed for this document.
+* INFRASTRUCTURE STRUCTURAL REVIEW (it was never reached in their session):
+  - interface nets are registered into netToSolver inside the infra try
+    BEFORE Bind runs, so netToSolver[main] in Bind cannot throw KeyNotFound;
+  - Compile mutates only a GraphCopy — it never writes derived nodes back
+    into project.Graph;
+  - seats/boards/tips Validate path: their document reached seating reports
+    ("3/11/14 seated pin(s)") without seat errors in this session.
+  REMAINING KNOWN GATE (not changed this round — deliberate policy): the
+  estimated board profile produces interval coefficients, and
+  PhysicalSettings.UseNominalInfrastructure defaults to false, so the FIRST
+  successful infra run on such a document may demand the explicit checkbox
+  ("Explicitly select nominal infrastructure analysis") in
+  ProjectPhysicalBoardWindow / ProjectPhysicalWorkbenchWindow. If the next
+  run shows that message, tick the box — no typical value is ever silently
+  substituted by design.
+* DIP CARRIERS IN THE LOG: Q1, F1, Q4 "Mounted on a separate DIP breakout
+  board". Q1/Q4 are DevicePhysicalPackage devices — fixed by the 2.54 mm
+  grid pitch (ea28484). F1 is a coupled fuse whose lead span is not a
+  lattice distance; per the user's own policy a part that genuinely cannot
+  match the hole lattice may keep the carrier — re-checked after rebuild.
+* WIRING:26x OnToggleWireTool (arm/disarm) and ZERO wire-commit operations
+  in the whole session — either the commit path does not log operations or
+  wiring truly never completed. No refusal message for wiring appears in
+  the log. Precise repro needed: which two terminals are clicked, what
+  SelectionLine shows, and whether the cursor changes over a pin.
+* TEST FAILURES (Passed:590435 Failed:2): both fixed in ea28484 — the
+  wired-datum test had put a reserved $pbb Terminal net into the authored
+  graph (refused by design; the App never does this) and the VH-02 test
+  constructed Placement(NaN) which the Placement contract itself has always
+  refused (ArgumentException, Placement.cs:63).
+================================================================================
