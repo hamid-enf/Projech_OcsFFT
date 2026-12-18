@@ -246,7 +246,15 @@ namespace Enf.OcsFFT.App.Lab
             _pickables.Clear();
             _pickableIndex = null;
             _pickableIndexCount = -1;
+            // VH-02: a transform preview cannot survive a rebuild — its root
+            // was just detached with _scene.Children.Clear() — and every
+            // component range must be re-recorded against the new children.
+            DiscardTransformPreview();
+            _componentRanges.Clear();
             _activeGraph = graph;
+            // VH-02: the pose source this rebuild bakes geometry from; a
+            // preview's End rewinds wires and glyphs to it.
+            _buildPlacements = placements;
             _activeBreadboardSeats = breadboardSeats;
             _activeBreadboards = breadboards ?? BreadboardWorkspace.CreateDefault(
                 BreadboardElectricalProfile.CreateGenericEstimate());
@@ -287,6 +295,10 @@ namespace Enf.OcsFFT.App.Lab
                             "Physical construction data is missing for component '" + component.Id + "'.");
 
                     AddPlacedComponent(component,placement);
+                    // VH-02: remember where this component's meshes landed
+                    // and the pose they were baked at, so a drag preview can
+                    // move them by transform instead of rebuilding the scene.
+                    RecordComponentRange(component.Id, sceneStart, placement);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException)
                     && !(ex is AccessViolationException))
@@ -304,6 +316,12 @@ namespace Enf.OcsFFT.App.Lab
 
             // The graph defines connectivity; WireRouteMap defines how explicit
             // jumper wires are drawn. Untouched nets retain their auto route.
+            // VH-02: wire tubes go into their own group so a drag preview can
+            // rebuild them from preview placements without touching anything
+            // else. The group attaches AFTER the component loop, so recorded
+            // component ranges keep their indices.
+            _wireGroup.Children.Clear();
+            _scene.Children.Add(_wireGroup);
             AddCircuitWires(graph, placements, _activeWireRoutes);
             EndElectricalGeometry();
             if (_sceneWarnings.Count > 0)

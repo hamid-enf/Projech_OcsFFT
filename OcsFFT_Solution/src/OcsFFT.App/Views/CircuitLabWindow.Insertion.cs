@@ -129,8 +129,13 @@ namespace Enf.OcsFFT.App.Views
             if(_componentGlyphDrag!=null)
             {
                 _componentDragProposed=_componentGlyphDrag.ProposeOffset(offsetX,offsetY);
-                _scene.RebuildPlacementPreview(_graph,_componentGlyphDrag.PreviewPlacements(),
-                    _componentGlyphDrag.PreviewSeats(),_breadboards,_wireRoutes);
+                var glyphPlacements=_componentGlyphDrag.PreviewPlacements();
+                // VH-02: transform-only preview; a refused fast path keeps
+                // the full rebuild it replaces.
+                if(!_scene.TryPreviewComponentPose(_componentDragOwner,
+                    glyphPlacements[_componentDragOwner],glyphPlacements))
+                    _scene.RebuildPlacementPreview(_graph,glyphPlacements,
+                        _componentGlyphDrag.PreviewSeats(),_breadboards,_wireRoutes);
                 SelectionLine.Text=_componentGlyphDrag.Kind==GlyphDragKind.VoltageDatum
                     ?"Move datum glyph · release near a free actual aperture on the active board; named reference net stays unchanged"
                     :"Move measurement overlay · presentation only, no physical contact implied; Esc cancels";
@@ -147,7 +152,11 @@ namespace Enf.OcsFFT.App.Views
                 else previewPlacements[_componentDragOwner]=_componentDragProposed;
                 var detachedPreview=_breadboardSeats.Clone();
                 detachedPreview.RemoveComponent(_componentDragOwner);
-                _scene.RebuildPlacementPreview(_graph,previewPlacements,detachedPreview,_breadboards,_wireRoutes);
+                // VH-02: transform-only preview; the detached seat map is
+                // only needed by the full-rebuild fallback.
+                if(!_scene.TryPreviewComponentPose(_componentDragOwner,
+                    previewPlacements[_componentDragOwner],previewPlacements))
+                    _scene.RebuildPlacementPreview(_graph,previewPlacements,detachedPreview,_breadboards,_wireRoutes);
                 SelectionLine.Text=retained.Carrier==null
                     ?"Move retained package · release over board for exact lead fit or a separate DIP carrier; Esc cancels"
                     :"Move package and DIP carrier together · release over board to reseat all named headers; Esc cancels";
@@ -174,7 +183,10 @@ namespace Enf.OcsFFT.App.Views
             previewSeats.RemoveComponent(_componentDragOwner);
             // A temporary render snapshot only: neither physical contacts nor
             // the graph/solver elements are modified while the pointer moves.
-            _scene.RebuildPlacementPreview(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
+            // VH-02: the stratified fast path moves the part by transform and
+            // rebuilds only the wires; a refused lookup keeps the full path.
+            if(!_scene.TryPreviewComponentPose(_componentDragOwner,renderPose,previewPlacements))
+                _scene.RebuildPlacementPreview(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
             if (target!=null) _scene.ShowInsertionTargets(target.Contacts,preview.Ok,target.ShuntsComponent);
             SelectionLine.Text=preview.Ok
                 ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · all lead holes available")

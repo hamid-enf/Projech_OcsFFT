@@ -312,6 +312,19 @@ namespace Enf.OcsFFT.App.Lab
             IDictionary<ComponentInstanceId, Placement> placements,
             WireRouteMap wireRoutes)
         {
+            // VH-02: divert this call's AddDynamicMesh traffic into the wire
+            // group so a drag preview can rebuild wires alone. Every other
+            // AddDynamicMesh caller (component finishes, instruments,
+            // jumpers) runs while _wireTarget is null and lands in _scene.
+            _wireTarget = _wireGroup;
+            try { AddCircuitWiresCore(graph, placements, wireRoutes); }
+            finally { _wireTarget = null; }
+        }
+
+        private void AddCircuitWiresCore(CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> placements,
+            WireRouteMap wireRoutes)
+        {
             Color[] colours =
             {
                 Color.FromRgb(196, 61, 55),
@@ -652,7 +665,9 @@ namespace Enf.OcsFFT.App.Lab
                 BackMaterial = material
             };
             FreezeGeometryAndMaterial(model);
-            _scene.Children.Add(model);
+            // VH-02: inside AddCircuitWires this lands in the wire group;
+            // everywhere else _wireTarget is null and it lands in the scene.
+            (_wireTarget ?? _scene).Children.Add(model);
         }
 
         private void AddEnvironmentBox(Point3D centre, double dx, double dy, double dz, Material material)

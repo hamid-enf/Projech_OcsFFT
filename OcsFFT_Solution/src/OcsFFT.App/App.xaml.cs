@@ -271,6 +271,9 @@ namespace Enf.OcsFFT.App
                 NativeChartingTests.CaseName, NativeChartingTests.Section,
                 NativeChartingTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal("Discrete box-package mutable rotation regression", "Circuit Laboratory", DiscretePackageGeometryTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "VH-02 stratified transform-only drag preview equivalence", "Circuit Laboratory",
+                SceneTransformPreviewTests.Run);
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build
             // Native WPF chart surfaces require no third-party GPU/licence bootstrap.

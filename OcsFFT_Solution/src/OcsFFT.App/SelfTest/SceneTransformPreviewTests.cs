@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Controls;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.App.Lab;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.App
+{
+    /// <summary>
+    /// VH-02 control tests for the stratified transform-only drag preview.
+    /// The acceptance shape from report.txt: preview-then-commit is
+    /// equivalent to a direct rebuild (pickable count and structure),
+    /// picking still resolves the moved part, a refused fast path falls
+    /// back safely, and the delta matrix carries a baked pose onto a new
+    /// one exactly. Frame-time and allocation budgets are bench
+    /// measurements, not self-test claims; what is pinned here is
+    /// CORRECTNESS of the fast path and its fallbacks.
+    /// </summary>
+    internal static class SceneTransformPreviewTests
+    {
+        public static void Run()
+        {
+            var template = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            SelfTestHost.Check(template != null && template.Pins != null && template.Pins.Count >= 2,
+                "VH-02 fixture: metal-film resistor template with real pins resolves");
+
+            var a = new ComponentInstanceId("vh02a");
+            var b = new ComponentInstanceId("vh02b");
+            var graph = new CircuitGraph();
+            graph.AddComponent(a, template.Definition, "R1");
+            graph.SetPins(a, template.Pins);
+            graph.AddComponent(b, template.Definition, "R2");
+            graph.SetPins(b, template.Pins);
+            var signal = new NetId("vh02sig");
+            var ground = new NetId("vh02gnd");
+            graph.AddNet(signal, false);
+            graph.AddNet(ground, true);
+            foreach (var id in new[] { a, b })
+            {
+                graph.Connect(PinId.Of(id, "1"), signal);
+                graph.Connect(PinId.Of(id, "2"), ground);
+            }
+
+            var original = new Dictionary<ComponentInstanceId, Placement>
+            {
+                [a] = new Placement(.06, .04, .01, 0.0),
+                [b] = new Placement(-.06, .04, .01, 0.0)
+            };
+
+            // ----------------------------------------------------------
+            // Baseline rebuild on the production path.
+            // ----------------------------------------------------------
+            var scene = new LabScene3D(new Viewport3D());
+            scene.Rebuild(graph, original);
+            var baseline = Snapshot(scene);
+            SelfTestHost.Check(scene.ComponentRangeCount == 2,
+                "VH-02: Rebuild records a component range for every placed component",
+                "ranges=" + scene.ComponentRangeCount);
+            SelfTestHost.Check(baseline.Pickables > 0 && baseline.Children > 0,
+                "VH-02: fixture scene actually drew pickable geometry",
+                "pickables=" + baseline.Pickables + " children=" + baseline.Children);
+            SelfTestHost.Check(scene.WireGroupChildCount > 0,
+                "VH-02: the two-pin shared net produced wire tubes in the wire group",
+                "wires=" + scene.WireGroupChildCount);
+
+            // ----------------------------------------------------------
+            // The refused-fast-path contracts: every one of these must
+            // return false and leave the scene untouched.
+            // ----------------------------------------------------------
+            var moved = new Dictionary<ComponentInstanceId, Placement>(original);
+            moved[a] = new Placement(.09, .04, .01, 0.0);
+            SelfTestHost.Check(!scene.TryPreviewComponentPose(default(ComponentInstanceId), moved[a], moved),
+                "VH-02: an empty owner refuses the fast path instead of guessing");
+            SelfTestHost.Check(!scene.TryPreviewComponentPose(a,
+                    new Placement(double.NaN, .04, .01, 0.0), moved),
+                "VH-02: a non-finite render pose refuses the fast path");
+            var stranger = new LabScene3D(new Viewport3D());
+            SelfTestHost.Check(!stranger.TryPreviewComponentPose(a, moved[a], moved),
+                "VH-02: a renderer that never rebuilt has no ranges and refuses the fast path");
+            SelfTestHost.Check(Snapshot(stranger).Children == 0
+                    && Snapshot(stranger).Pickables == 0,
+                "VH-02: a refused fast path on an empty renderer draws nothing");
+            var afterRefusals = Snapshot(scene);
+            SameSnapshot(baseline, afterRefusals,
+                "VH-02: refused fast paths leave the scene byte-for-byte structurally identical");
+
+            // ----------------------------------------------------------
+            // The preview itself: stratify, move by transform, keep
+            // picking identity, refresh wires, then flatten.
+            // ----------------------------------------------------------
+            SelfTestHost.Check(scene.TryPreviewComponentPose(a, moved[a], moved),
+                "VH-02: the fast path accepts a valid pose over recorded ranges");
+            SelfTestHost.Check(scene.TransformPreviewActive && scene.TransformPreviewOwner == a,
+                "VH-02: the preview reports the owner it is holding");
+            var during = Snapshot(scene);
+            SelfTestHost.Check(during.Pickables == baseline.Pickables,
+                "VH-02: a transform preview never adds or removes pickable meshes",
+                "baseline=" + baseline.Pickables + " during=" + during.Pickables);
+
+            // Picking after the drag: the moved part must resolve at its
+            // NEW position, and its OLD position must no longer resolve
+            // to it (the meshes all ride the preview root).
+            var hitNew = scene.Pick(new RayHitTestParameters(
+                new Point3D(moved[a].X, moved[a].Y, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(hitNew.Hit && hitNew.Component == a,
+                "VH-02: a ray at the previewed position picks the dragged component",
+                "hit=" + hitNew.Hit + " component=" + hitNew.Component);
+            var hitOld = scene.Pick(new RayHitTestParameters(
+                new Point3D(original[a].X, original[a].Y, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(!hitOld.Hit || hitOld.Component != a,
+                "VH-02: a ray at the vacated position no longer picks the dragged component",
+                "component=" + hitOld.Component);
+
+            // Second sample through the UPDATE path (same owner): the
+            // transform is rewritten in place, no re-stratification.
+            var further = new Dictionary<ComponentInstanceId, Placement>(moved);
+            further[a] = new Placement(.09, .055, .01, 0.0);
+            SelfTestHost.Check(scene.TryPreviewComponentPose(a, further[a], further),
+                "VH-02: a second sample for the same owner updates the held transform");
+            SelfTestHost.Check(scene.TransformPreviewActive && scene.TransformPreviewOwner == a,
+                "VH-02: the update path keeps holding the same owner");
+            int wiresBeforeEnd = scene.WireGroupChildCount;
+            SelfTestHost.Check(wiresBeforeEnd > 0,
+                "VH-02: preview wire refresh rebuilt the wire group from preview placements",
+                "wires=" + wiresBeforeEnd);
+
+            scene.EndTransformPreview();
+            SelfTestHost.Check(!scene.TransformPreviewActive,
+                "VH-02: ending the preview clears the stratified root");
+            var flattened = Snapshot(scene);
+            SameSnapshot(baseline, flattened,
+                "VH-02: end-of-preview restores the exact baseline structure",
+                "end restored the ORIGINAL build pose, baseline was captured at that pose");
+
+            // ----------------------------------------------------------
+            // preview-then-commit ≡ direct rebuild: the SAME scene runs a
+            // preview then a real Rebuild at the new placements (what a
+            // commit does); a FRESH scene Rebuilds at the new placements
+            // directly. Both must produce the identical structure.
+            // ----------------------------------------------------------
+            SelfTestHost.Check(scene.TryPreviewComponentPose(a, moved[a], moved),
+                "VH-02: the second gesture stratifies again after ranges were re-recorded");
+            scene.Rebuild(graph, moved);           // the commit-shaped rebuild
+            var viaPreview = Snapshot(scene);
+
+            var direct = new LabScene3D(new Viewport3D());
+            direct.Rebuild(graph, moved);          // the direct rebuild
+            var directSnap = Snapshot(direct);
+            SameSnapshot(directSnap, viaPreview,
+                "VH-02: preview-then-commit ≡ direct rebuild (children, pickables, bounds)");
+
+            // A fresh gesture on the rebuilt scene must still find its
+            // ranges: Rebuild re-records them after discarding the old.
+            SelfTestHost.Check(direct.ComponentRangeCount == 2,
+                "VH-02: ranges are re-recorded by every rebuild");
+            SelfTestHost.Check(direct.TryPreviewComponentPose(b,
+                    new Placement(-.06, .07, .01, 0.0),
+                    new Dictionary<ComponentInstanceId, Placement>
+                    {
+                        [a] = moved[a],
+                        [b] = new Placement(-.06, .07, .01, 0.0)
+                    }),
+                "VH-02: a fresh gesture on a rebuilt scene finds its ranges");
+            direct.EndTransformPreview();
+
+            // ----------------------------------------------------------
+            // The delta matrix: exact carry of a baked pose onto a new
+            // one, rotation included (row-vector WPF convention).
+            // ----------------------------------------------------------
+            CheckDeltaMatrix(new Placement(.06, .04, .01, 0.0),
+                new Placement(.09, .04, .01, 0.0),
+                "pure translation keeps every baked point on the line");
+            CheckDeltaMatrix(new Placement(.06, .04, .01, 0.0),
+                new Placement(.09, .04, .015, 0.0),
+                "a lift rides the same exact translate on Z");
+            CheckDeltaMatrix(new Placement(.06, .04, .01, 0.3),
+                new Placement(.09, .02, .012, 1.1),
+                "rotation plus translation carries the baked pose exactly");
+            CheckDeltaMatrix(new Placement(-.05, .03, .008, -1.2),
+                new Placement(-.05, .03, .008, -1.2),
+                "identity delta maps every point to itself");
+
+            // Rotation-only about the part: centre must not drift.
+            var spinFrom = new Placement(.02, .02, .01, 0.0);
+            var spinTo = new Placement(.02, .02, .01, Math.PI / 2);
+            var spin = LabScene3D.PreviewDeltaMatrix(spinFrom, spinTo);
+            var centre = spin.Transform(new Point3D(.02, .02, .01));
+            SelfTestHost.Check(
+                Math.Abs(centre.X - .02) < 1e-12 && Math.Abs(centre.Y - .02) < 1e-12
+                && Math.Abs(centre.Z - .01) < 1e-12,
+                "VH-02: rotation about a fixed centre never drifts the part",
+                "centre=" + centre);
+        }
+
+        private static void CheckDeltaMatrix(Placement from, Placement to, string what)
+        {
+            var m = LabScene3D.PreviewDeltaMatrix(from, to);
+            // A point rigidly attached to the part at build time: half a
+            // body length along the part's axis, lifted by a quarter body.
+            const double half = .00315;
+            const double lift = .00115;
+            var localAxis = new Vector3D(Math.Cos(from.RotationRadians) * half,
+                Math.Sin(from.RotationRadians) * half, lift);
+            var baked = new Point3D(from.X + localAxis.X, from.Y + localAxis.Y, from.Z + localAxis.Z);
+            var expected = new Point3D(
+                to.X + Math.Cos(to.RotationRadians) * half,
+                to.Y + Math.Sin(to.RotationRadians) * half,
+                to.Z + lift);
+            var mapped = m.Transform(baked);
+            double error = Math.Abs(mapped.X - expected.X) + Math.Abs(mapped.Y - expected.Y)
+                + Math.Abs(mapped.Z - expected.Z);
+            SelfTestHost.Check(error < 1e-9,
+                "VH-02 delta matrix: " + what,
+                "error=" + error.ToString("E2", System.Globalization.CultureInfo.InvariantCulture));
+            // Determinant must stay +1 (no mirroring, no scaling).
+            SelfTestHost.Check(Math.Abs(m.M11 * m.M22 - m.M12 * m.M21 - 1) < 1e-9,
+                "VH-02 delta matrix: " + what + " keeps unit determinant",
+                "det=" + (m.M11 * m.M22 - m.M12 * m.M21));
+        }
+
+        /// <summary>Structural equivalence for the control tests: identical
+        /// child counts, pickable counts, mesh counts, type nesting and a
+        /// bounds union equal to 1 nm. Geometry is baked, so two rebuilds
+        /// of one document are bit-identical in double maths; 1e-9 absorbs
+        /// only the union's accumulation order.</summary>
+        private static void SameSnapshot(SceneSnapshot expected, SceneSnapshot actual,
+            string message, string detail = null)
+        {
+            bool same = expected.Pickables == actual.Pickables
+                && expected.Children == actual.Children
+                && expected.Meshes == actual.Meshes
+                && string.Equals(expected.Types, actual.Types, StringComparison.Ordinal)
+                && Near(expected.Union, actual.Union);
+            SelfTestHost.Check(same, message,
+                (detail == null ? "" : detail + " | ")
+                + "expected p=" + expected.Pickables + " c=" + expected.Children
+                + " m=" + expected.Meshes + " | actual p=" + actual.Pickables
+                + " c=" + actual.Children + " m=" + actual.Meshes
+                + " | unionError=" + UnionError(expected.Union, actual.Union)
+                + " | typesEqual="
+                + string.Equals(expected.Types, actual.Types, StringComparison.Ordinal));
+        }
+
+        private static bool Near(Rect3D a, Rect3D b)
+        {
+            if (a.IsEmpty || b.IsEmpty) return a.IsEmpty && b.IsEmpty;
+            return UnionError(a, b) < 1e-9;
+        }
+
+        private static double UnionError(Rect3D a, Rect3D b)
+        {
+            if (a.IsEmpty || b.IsEmpty) return a.IsEmpty == b.IsEmpty ? 0 : double.PositiveInfinity;
+            return Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Z - b.Z)
+                + Math.Abs(a.SizeX - b.SizeX) + Math.Abs(a.SizeY - b.SizeY)
+                + Math.Abs(a.SizeZ - b.SizeZ);
+        }
+
+        /// <summary>Structural fingerprint of a FLAT scene: child count,
+        /// pickable identity count, child type sequence and the union of
+        /// every mesh's (transform-free, baked) bounds. Two rebuilds of
+        /// the same document must agree on all of it.</summary>
+        private static SceneSnapshot Snapshot(LabScene3D scene)
+        {
+            var types = new System.Text.StringBuilder();
+            var union = Rect3D.Empty;
+            int meshes = 0;
+            Walk(scene.Scene.Children, types, ref union, ref meshes);
+            return new SceneSnapshot(scene.PickableCount, scene.Scene.Children.Count,
+                meshes, types.ToString(), union);
+        }
+
+        private static void Walk(Model3DCollection children, System.Text.StringBuilder types,
+            ref Rect3D union, ref int meshes)
+        {
+            for (int i = 0; i < children.Count; i++)
+            {
+                Model3D model = children[i];
+                if (model is Model3DGroup group)
+                {
+                    types.Append('(');
+                    Walk(group.Children, types, ref union, ref meshes);
+                    types.Append(')');
+                }
+                else if (model is GeometryModel3D mesh)
+                {
+                    types.Append('M');
+                    meshes++;
+                    if (mesh.Geometry is MeshGeometry3D geometry && geometry.Bounds.IsEmpty == false)
+                    {
+                        var bounds = geometry.Bounds;
+                        if (union.IsEmpty) union = bounds;
+                        else union.Union(bounds);
+                    }
+                }
+                else types.Append('?');
+            }
+        }
+
+        private readonly struct SceneSnapshot
+        {
+            internal readonly int Pickables;
+            internal readonly int Children;
+            internal readonly int Meshes;
+            internal readonly string Types;
+            internal readonly Rect3D Union;
+            internal SceneSnapshot(int pickables, int children, int meshes, string types, Rect3D union)
+            {
+                Pickables = pickables;
+                Children = children;
+                Meshes = meshes;
+                Types = types;
+                Union = union;
+            }
+        }
+    }
+}
