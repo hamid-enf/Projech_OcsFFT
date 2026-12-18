@@ -1,4 +1,4 @@
-﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
+﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
 
 محدوده: فقط آزمایشگاه CircuitLab شامل OcsFFT.App/Views/CircuitLabWindow.* (۱۱۳ فایل، ~۱۷٬۲۰۰ خط)، OcsFFT.Core/Lab (۱٬۴۱۸ فایل، ~۱۷۰٬۰۰۰ خط)، OcsFFT.App/Lab/LabScene3D.* و OcsFFT.App/Controls/NativeCircuitCanvas.cs.
 شاخه: arena/9249d755-projech-ocsfft — بدون هیچ تغییر کد (صرفاً خواندن و تحلیل).
@@ -939,4 +939,114 @@ queued topic after the release round per plan.
    (75f6b80+53f8d91) | H-09 gated (section 4) | engine review = next topic
    after the release round. Test phase starts when the user says so: master
    run expected Failed:0 (~590368), save/load smoke, VH-02 scripted controls.
+================================================================================
+
+================================================================================
+CONTINUATION-16 — SIMULATION-ENGINE REVIEW (queued step 1) + current-scope
+review (queued step 2): verdict, findings, rewrite direction
+================================================================================
+FILES READ IN FULL: TransientSession.cs (727), TransientSolver.cs,
+BenchTransientPlan.cs, BenchPlaybackClock.cs (incl. BenchWorkerSlice),
+BenchClockSelection.cs, TransientErrorControl.cs, ScopePhysicalTime.cs,
+ScopeHistoryAcquisition.cs, BenchScopeAcquisition.FromTransient (frame
+builder), CircuitLabWindow.Runtime.cs (249), CircuitLabWindow.Scope.cs (391),
+CircuitLabWindow.ScopeEvents.cs, ScopeAnalysis.cs (raw-analysis readout),
+LabScene3D.Scope.cs (3D screen), ElectricalVisuals.cs (symbolic cycle).
+
+1. VERDICT — THE CORE ENGINE IS DISCIPLINED; the felt problems sit in the
+   PRESENTATION layer, not the integrator. Evidence (file:line):
+   - Atomic commit: a failed/cancelled solve never moves the clock or
+     replaces C/L histories (TransientSession.Advance commit region);
+     adaptive half-step trials publish nothing; 32-retry cap then Fault with
+     rejected state uncommitted (RejectAdaptiveTrial).
+   - No synthetic frames: BenchWorkerSlice "never fills a display frame with
+     synthetic steps"; a pacing request is only a ceiling on work already
+     due — "must not clip an electrical step to a UI/wall-clock instant"
+     (Advance acceptedTimeLimit comment).
+   - Honest refusals at THREE layers (ctor validation, plan creation, frame
+     build): undersampled receiver noise/bandwidth -> explicit frame refusal
+     at 1/(20f); truncated batch -> Ok=false "No truncated record is
+     presented as complete" (BenchTransientPlan.Run); history frames are "a
+     different data product, not a ScopeTrace whose invented sampling
+     interval could silently alias" (ScopeHistoryAcquisition header).
+   - State keyed by component instance, never list index (TransientSolver
+     header, LAB_ARCHITECTURE 4.1). Energy ledger (supplied - dissipated -
+     stored) as the companion-model lie-detector; ValueAt interpolates
+     because "snapping to a step can move a value by 1% and hide a defect".
+   - Human-scale playback is genuinely physical: rate = sim s per wall s,
+     display unit affects LABELS ONLY (explicit comment at playback clock
+     construction), the clock line reports "behind ... physics steps NOT
+     skipped" when the solver cannot keep pace, and the wait branch refuses
+     to solve ahead of the request (Runtime tick).
+
+2. FINDINGS — presentation layer, ordered by value:
+   E2 PUBLISH COPY COST (perf): every runtime tick performs
+     session.Snapshot(), a full copy of ALL retained history arrays (times,
+     per-component records, receiver records, scope store) under
+     _historyGate — O(capacity x elements) per tick at ~30 Hz. capacity is
+     sized to the scope window (10x time/div / step, up to 20001), so a
+     40-element circuit at ~10k samples is ~3 MB copied per tick, ~100 MB/s
+     of Gen0 churn during long runs. Options: (a) minimum publish interval
+     (~100 ms) — 3x fewer copies, negligible latency; (b) delta publish
+     (samples since last publish) — cleanest, touches every consumer;
+     (c) ScopeHistoryStore-style cached arrays invalidated by a Record
+     version — helps idle/paused ticks only. NOT implemented this round:
+     UI cadence change belongs to the test round's watch list.
+   E3 STEP-SECONDS PRESENTATION (honesty/UX): ScopeAcquisitionSettings
+     .StepSeconds is a REQUESTED engine-step seed (it copies into
+     RuntimeEngineStepBox on Acquire); actual samples arrive at accepted-step
+     times and are nonuniform under adaptive control. The truth already
+     exists — ScopeAnalysis.cs:77-79 prints "Accepted spacing min...max s ·
+     uniform within tolerance | nonuniform; no single sample rate" — but the
+     primary panel shows the requested value in a box that reads like a
+     sample-rate knob. Rewrite: promote actual spacing to the primary
+     timebase readout; relabel the box "max engine step".
+   E4 DUAL STEP BOXES (UX): Runtime exposes presentation interval + engine
+     step + pace + display unit. Semantics are correct; the layout invites
+     the "per-second playback feels wrong" complaint. Rewrite: derive the
+     presentation default from the time/div window and keep one visible
+     pace control.
+   E5 SYMBOLIC ELECTRON PHASE (the one genuinely decorative number):
+     electrical-visual marker phase uses period = 2.5 x seconds/div
+     (ElectricalVisuals.cs:158) — documented "purely a visual scale, never
+     source frequency". Marker DIRECTION follows solved currents; SPEED is
+     symbolic, so changing time/div visibly remaps marker phase against the
+     trace. Options in P4 below.
+
+3. SCOPE PANEL REVIEW (queued step 2) — WHAT IS REAL (evidence):
+   - Panel chart draws REAL accepted samples: RenderScopeFrame renders
+     frame.Traces with envelope reduction, V/div-based Y viewport, clipping
+     flags, mean/RMS/Vpp/f_est from the trace itself.
+   - The 3D bench screen draws the REAL frame too: LabScene3D.Scope.cs
+     draws per-column min/max trace segments from frame.Traces, zero/mean
+     reference lines, s/div computed from the ACTUAL span/10, history
+     texture for roll summaries, V/div legend.
+   - Trigger search, roll/auto/single, hold, cursors, raw statistics,
+     exports, event references — all operate on accepted samples.
+   - NON-STANDARD vs hardware scope (honest simplifications, but they read
+     as fake to a scope user): (i) V/div does not set front-end gain/ADC
+     range (separate ADC boxes); (ii) T/div does not set the sample rate
+     (the engine step does); (iii) the requested-step box sits beside
+     time/div implying coupling that does not exist.
+
+4. REWRITE PLAN (queued step 3) — direction; P2/P4 need user decisions:
+   P1 TIMEBASE: primary readout = actual accepted spacing (min/median/max +
+     uniform flag) taken from the frame; time/div becomes quantized 1-2-5
+     window choices validated against retained coverage (existing refusals
+     kept verbatim); engine-step box relabelled "max engine step".
+   P2 VOLTS: keep V/div as viewport — OR wire V/div to AcquireVolts rails so
+     gain sets what the ADC sees (hardware-faithful, changes noise/quantization
+     behavior) — USER DECIDES: display-only (current, honest) vs gain-coupled
+     (standard-scoped).
+   P3 publish cadence (E2 option a) + dual-box consolidation (E4).
+   P4 ELECTRON VISUALS: keep symbolic speed with a persistent legend note,
+     or phase-lock markers to accepted time at fixed visual speed — USER
+     DECIDES (both keep direction = solved current).
+   REWRITE ACCEPTANCE: with a running trajectory every number on the panel
+   (sample count, spacing, window, Vpp, f_est) must be derivable from
+   run.Time/samples alone; no box may display a request as if it were a
+   measurement.
+
+5. static run2 COMPLETED: RESULT 15 of 384 FAILED; FAIL set diffed against
+   the baseline log — IDENTICAL both directions. Suite stable at baseline.
 ================================================================================
