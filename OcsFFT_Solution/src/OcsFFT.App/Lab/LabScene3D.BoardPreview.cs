@@ -348,7 +348,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             if (original == null) return new TranslateTransform3D(dx, dy, dz);
             if (original is TranslateTransform3D translate)
-                return new TranslateTransform3D(translate.X + dx, translate.Y + dy, translate.Z + dz);
+                return new TranslateTransform3D(translate.OffsetX + dx, translate.OffsetY + dy, translate.OffsetZ + dz);
             if (original is MatrixTransform3D matrixTransform)
             {
                 Matrix3D matrix = matrixTransform.Value;
