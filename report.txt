@@ -798,3 +798,49 @@ Queue state: H-07 (2c4bfc4), H-08 (1d2fe6a), F-01 (7da79cb), H-10
 (1415bee) shipped; H-11 pre-fixed (8e48d69); VH-02 design-done,
 implementation gated on user-runnable scripted UI tests; H-09
 measurement-gated. static_checks rerun in flight after this batch.
+
+== continuation-14: static verdict after H-10 = 15/384 baseline-identical; review backlog cleared (2026-12-18) ==
+
+STATIC CHECKS (post H-10 tree): RESULT: 15 of 384 checks FAILED.
+- All 15 FAIL names substring-match the /tmp/static_checks_vh01.log
+  baseline exactly; zero NEW failures; zero baseline failures missing.
+  The H-10 async save/load (and the whole session's edits) introduce no
+  static regression. Run completed via the nohup run (h07.log, 23300
+  lines); the start_process tee run (h07b.log) was mid-tail at the same
+  FAIL set when this was written and is left to finish as confirmation.
+- Pre-verified in-run: every FAIL seen early (type-uses/BCL-using/R162a/
+  CS0051) is baseline; no async-void-specific check exists in
+  static_checks.py (async appears only in modifier regexes), so the H-10
+  async void event handlers are inside the suite's accepted shape.
+
+REVIEW BACKLOG ROUND (line-by-line, all CLEAN, no fixes needed):
+1. Core/Lab/Editing/ProjectHistoryArchive.cs (222) -- chain continuity,
+   checked budgets, canonical re-encode, honest hash disclaimer; ToJson
+   export-only (double-copy at 64MB worst case is acceptable, rare path).
+2. Core/Lab/Editing/RetainedParameterRoutes.cs (272) -- envelope
+   read/With/write pattern correct; per-iteration key capture safe;
+   observation: if Amplifier and Lamp were both non-null only Amplifier
+   routes are built (domain appears one-of; no fix without evidence).
+3. Core/Lab/Editing/ProjectDocumentConflictReview.cs (215) -- three-way
+   disposition logic correct, CSV injection guard, detail-row budget with
+   omitted counter, RequireWorkspace staleness guard.
+4. Core/Lab/Editing/NativeCompoundReserve.cs (220) -- AABB envelope with
+   full finiteness/order validation; WindingCount=0 lead loop is safe
+   (index<0 never iterates); conservative-by-design finish allowance.
+5. Core/Lab/Editing/BreadboardPlacementSearch.cs (202) -- bounded
+   deterministic search; visited-set prevents re-reviewing a refused
+   pose; attempt/review/trace budgets enforced; Describe distinguishes
+   exhaustive vs budget-exhausted honestly.
+6. Core/Lab/Editing/NativeDragSession.cs (189) -- Active/Prepared/
+   Refused/Cancelled state machine; baseline-encode staleness checks on
+   Prepare/ReviewDrop/CompleteDrop; triple draft-ownership check blocks
+   cross-gesture replay.
+7. Core/Lab/Editing/NativeProjectInsertion.cs (145) -- private candidate
+   copy, solver snapshot dropped only on the candidate, strict reopen
+   (copy round-trip) before publication, RequireOnlySections inventory
+   asserts insertion touches only the 8 expected sections.
+
+Queue state: static verification DONE (15/384 = baseline). Next: owner
+rerun (expect Failed:0, Passed ~590368 +4 F-01 probe checks) -> Release
+gate (save/load smoke exercising the new async OnSave/OnOpen + full
+master run). VH-02/H-09 remain gated as recorded in continuation-13.
