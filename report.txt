@@ -1,4 +1,4 @@
-﻿﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
+﻿﻿﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
 
 محدوده: فقط آزمایشگاه CircuitLab شامل OcsFFT.App/Views/CircuitLabWindow.* (۱۱۳ فایل، ~۱۷٬۲۰۰ خط)، OcsFFT.Core/Lab (۱٬۴۱۸ فایل، ~۱۷۰٬۰۰۰ خط)، OcsFFT.App/Lab/LabScene3D.* و OcsFFT.App/Controls/NativeCircuitCanvas.cs.
 شاخه: arena/9249d755-projech-ocsfft — بدون هیچ تغییر کد (صرفاً خواندن و تحلیل).
@@ -1077,4 +1077,61 @@ to the ADC rails) and P4 (symbolic electron phase vs accepted-time phase),
 plus the optional P3 publish cadence. The rewrite acceptance criterion
 stands unchanged: no box may display a request as if it were a measurement —
 currently satisfied; P2 would extend it to gain behavior.
+================================================================================
+
+================================================================================
+CONTINUATION-17 — SCOPE REWRITE LANDED (608638c): user decisions P2/P3/P4
+implemented: V/div as vertical gain, accepted-time marker phase, classic
+panel order + actual sample-rate readout
+================================================================================
+USER DECISIONS (ask_user this round): P2 = gain-coupled V/div (hardware
+faithful); P4 = marker phase locked to accepted time; P3 direction = "like a
+genuine oscilloscope — sample rate, start, time/div etc.; I do not want the
+advanced modes" (plus "the best mode" for the publish-cadence question,
+read as: no cadence change this round — E2 stays on the watch list).
+
+IMPLEMENTED (8 files, +84/-29, tree-sitter + XAML parse + BOM all verified):
+1. P2 GAIN — ScopeChannelSettings.WithVerticalScale derives ADC rails at
+   ±4 divisions from V/div (position stays display-only; inert with ADC
+   off). Call sites: the V/div knob (Scope.cs), ScopeVoltageDisplayRange
+   .Apply (Auto/Follow fits re-range like AutoSet), and ApplyScopeSettings
+   (4*V/div replaces the manual rail box, which is now Visibility=Collapsed
+   and unread). Frame status: "rails follow V/div at ±4 divisions".
+   DESIGN CATCH: ScopeProbeChannel.Configure invalidated the frame on any
+   rails change — with rails following the knob that would blank the chart
+   on every V/div turn and every Follow fit. Rails were moved OUT of the
+   invalidate set (they are a display-group value now) while
+   ScopeReceiver.SameFrontEnd STILL compares them, so the next publication
+   re-derives receiver samples from the raw node voltage under the new
+   gain — no mixed quantization inside one record, no blanked frames.
+   Test added in ScopeReceiverTests: gain sets rails at ±4 div without
+   touching loading/noise/seed; display-only edits keep declared rails.
+2. P4 PHASE — ElectricalVisuals period is now a constant 1.0 accepted
+   second (was 2.5 x seconds/div): one visual cycle per accepted simulation
+   second, time/div can no longer remap marker positions. Frame summary
+   and legend text updated to state the accepted-second cycle and the
+   display-window independence. Core tests pass explicit periods —
+   unaffected.
+3. P3 CLASSIC PANEL — scope tab strip reordered to Channel, Time/trigger,
+   Measure, Receiver first; Conditional decay and Raw analysis moved to the
+   end (mid-move mistake caught and fixed: the first insertion landed the
+   block inside the GENERATOR editor's TabControl; verified restored —
+   generator tabs back to Output/Modulation/Electrical/Clock, scope tabs
+   verified in final order, XML re-parsed). New "Actual sample rate"
+   readout (ScopeSampleRateText) in the Time/trigger tab, computed ONLY
+   from the captured frame's accepted samples: min/max dt, uniform flag,
+   sample count, Hz range for nonuniform records — the classic
+   sample-rate control the user asked for, honest by construction (never
+   the requested step).
+
+STILL OPEN: E2 publish cadence (per-tick full Snapshot — watch list for
+the test round, no behavior change made); P2 legacy projects with custom
+rails migrate to derived rails on the first Apply (one-time, documented);
+the advanced tabs remain functional, only de-emphasized (no feature
+removed — removal would be a scope cut, not a rewrite).
+
+Queue: engine review (cont-16/16a) DONE | scope rewrite P1(verified
+already-honest)+P2+P3+P4 DONE | H-09 gated | next = user test round or
+further classic-panel polish on request. static run2 baseline stands
+(15/384, FAIL set identical).
 ================================================================================
