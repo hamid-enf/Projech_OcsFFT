@@ -45,11 +45,50 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static PhysicalMountResult TrySeat(LabProject source,ComponentInstanceId owner,BoardId board,bool allowCarrier=true,PhysicalMountSearchLimits limits=null)
         {
             if(source==null) throw new ArgumentNullException(nameof(source));
-            var part=source.PhysicalParts.Require(owner);
+            source.PhysicalParts.Require(owner);
             if(!source.Breadboards.TryGet(board,out var actual))
                 throw new ArgumentException("An existing board is required for package insertion.");
             if(source.BreadboardSeats.ContainsOwner(owner))
                 throw new ArgumentException("Detach previous contacts before planning a new mount.");
+            // Orthogonal lattice law (report continuation-20): a legacy
+            // diagonal board squares up as part of this mount so the seated
+            // body lands on the 90° hole lattice — the reported "MOSFET/IGBT
+            // comes onto the board at 45°" defect. Seated terminals keep
+            // their holes; the board transform carries every mounted pose
+            // with it, in the same transaction. A refused square-up keeps
+            // the authored diagonal and never fails the mount itself.
+            string squareNotice="";
+            try
+            {
+                Placement pose=actual.Placement;
+                double squared=Math.Round(pose.RotationRadians/(Math.PI/2),MidpointRounding.AwayFromZero)*(Math.PI/2);
+                if(Math.Abs(PhysicalMountGeometry.AngleDifference(pose.RotationRadians,squared))>1e-9)
+                {
+                    var draft=BoardMotionDraft.Prepare(source,board,new Placement(pose.X,pose.Y,pose.Z,squared));
+                    var plan=draft.Authorize(source);
+                    if(plan.ChangesDocument)
+                    {
+                        source=plan.After();
+                        squareNotice=" Board squared to the 90° hole lattice.";
+                        source.Breadboards.TryGet(board,out actual);
+                    }
+                }
+            }
+            catch(Exception error)
+            {
+                if(!(error is ArgumentException||error is InvalidOperationException)) throw;
+                // Keep the authored diagonal; the mount proceeds exactly as
+                // before this law existed.
+            }
+            var result=TrySeatCore(source,owner,board,allowCarrier,limits);
+            return squareNotice.Length==0?result
+                :new PhysicalMountResult(result.Project,result.Seated,result.UsesCarrier,result.Notice+squareNotice);
+        }
+        private static PhysicalMountResult TrySeatCore(LabProject source,ComponentInstanceId owner,BoardId board,bool allowCarrier,PhysicalMountSearchLimits limits)
+        {
+            var part=source.PhysicalParts.Require(owner);
+            if(!source.Breadboards.TryGet(board,out var actual))
+                throw new ArgumentException("An existing board is required for package insertion.");
             string directFailure="No exact free fixed-lead pattern found.";
             var direct=Find(source,owner,board,out directFailure,limits);
             if(direct!=null)

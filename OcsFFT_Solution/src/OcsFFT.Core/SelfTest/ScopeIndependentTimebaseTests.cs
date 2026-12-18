@@ -186,11 +186,17 @@ namespace Enf.OcsFFT.Core
         }
         private static void PhysicalCompileAcceptsAWiredInstrumentReturn()
         {
-            var floating=CircuitReviewFixture.Create();
-            floating.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
-            var refused=ProjectPhysicalCompiler.Compile(floating);
-            SelfTestHost.Check(!refused.Ok&&refused.Describe().Contains("Exactly one explicit datum net is required"),
-                "timebase: a project with no reference still refuses loudly",refused.Describe());
+            // Source-free documents (no marker, no wired return, no
+            // attached source) compile with independent-island numerical
+            // datums — the legacy BenchReference policy — so a lone
+            // retained part can start Main Play instead of refusing with
+            // "found 0". An ATTACHED source with an unwired return still
+            // refuses (asserted by the next case).
+            var sourceFree=CircuitReviewFixture.Create();
+            sourceFree.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
+            var compiledFree=ProjectPhysicalCompiler.Compile(sourceFree);
+            SelfTestHost.Check(compiledFree.Ok,
+                "timebase: a source-free project compiles with independent-island numerical datums — Main Play can start",compiledFree.Describe());
             var wired=WiredGeneratorProject();
             var compiled=ProjectPhysicalCompiler.Compile(wired);
             SelfTestHost.Check(compiled.Ok,

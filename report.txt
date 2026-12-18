@@ -1318,3 +1318,69 @@ fast path implementation + BUG-10/11 disposition)
    BUG-11 doc-fixed | H-09 gated | E2 on watch | next = user test round
    (master run + save/load smoke = release gate) or further polish.
 ================================================================================
+
+================================================================================
+CONTINUATION-20 - 2026-12-18 - ROUND 20 (user regression round: 45-degree
+parts, source-free Main Play refusal, scope "nothing done")
+================================================================================
+0. IDENTITY QUESTION (user asked which model works on the project): answered
+   in chat - Arena.ai Agent Mode; the specific model is not disclosed.
+1. USER FEEDBACK + LOG ANALYSIS (lab-20261218-141322, dcaae28 binary - the
+   Skipped note at #15 proves the dcaae28 build was the running exe; the
+   later 4893e98 build failed on the TranslateTransform3D typo, so the old
+   binary kept running):
+   a. "MOSFET/IGBT still arrive at 45 degrees" - TRUE defect, root cause
+      found: parts seat RELATIVE TO THE BOARD. A legacy project carries a
+      45-degree breadboard (the old OnRotateBoard stepped pi/4), and the
+      dcaae28 fix only snapped the board back on the NEXT rotate click -
+      the user never clicked rotate, so every seat on that board is world-
+      45 by construction (exact holes force it). Two fixes:
+      1) PhysicalCarrierPlacement.TrySeat now SQUARES a diagonal board
+         inside the same mount transaction (BoardMotionDraft pi/2 snap,
+         seats keep their holes, notice "Board squared to the 90 degree
+         hole lattice"); a refused square-up keeps the authored diagonal
+         rather than failing the mount.
+      2) PhysicalSeatCandidateSearch rejects any candidate whose body
+         heading is off the pi/2 lattice (diagonal anchor pairs), so a
+         diagonal body can never be the chosen default seat.
+   b. "MOSFET still will not start" - TRUE: PlayProjectPhysical refused
+      with "reference: Exactly one explicit datum net is required; found 0"
+      at epochs 4/5/6. The dcaae28 datum fallback only fires for a WIRED
+      supply/generator return; this document is source-free (one retained
+      part, no marker, no attached source), which is exactly the case the
+      fallback deliberately left as a genuine found-0 refusal. Fix: mirror
+      the legacy BenchReference independent-island policy (the same design
+      BenchConnectionInspection already documents: "the compiler may select
+      an instrument return/independent-island numerical datum"):
+      - when references==0 AND no attached source has a missing return net
+        (attached-but-unwired STILL refuses - floating supply rule kept,
+        test kept), ProjectPhysicalCompiler now computes connected islands
+        over active-terminal nets (union-find; the terminals of one
+        component are one island) and maps each island's deterministic
+        anchor (lowest net id) to solver node 0. No element is added, so
+        no conductive bond is inferred; islands share no element, so the
+        shared node 0 only drops each island's redundant common-mode
+        equation - the graph MNA already does exactly this when
+        IndependentIslandDatums is on.
+      - ScopeIndependentTimebaseTests: "a project with no reference still
+        refuses loudly" UPDATED to "a source-free project compiles with
+        independent-island numerical datums - Main Play can start"; the
+        floating-supply refusal case is unchanged.
+   c. "Scope: not even 0.1% done" - the scope work IS in the running
+      binary (it is the dcaae28 build), but Main Play was REFUSED, so no
+      runtime existed: no acquisition, no measured-rate readout, no ACQ
+      suffix, static screen. The Time/div + Sample-rate ladders and the
+      front-panel readout only demonstrate during a running play. After
+      (b) is fixed, run Main Play and open the Time/trigger tab.
+2. VALIDATION (no local dotnet): tree-sitter C# parse OK on all 4 edited
+   files; BOM-vs-HEAD match on all 4; git diff --check clean; symbols
+   verified against definitions (NetId is a readonly struct - no null
+   checks; Graph.Net returns the Net object - null check valid;
+   BoardMotionDraft.Prepare/Authorize/After; PhysicalMountResult internal
+   ctor same assembly; CircuitReviewFixture graph clean - the wired case
+   already asserts Ok on the same graph).
+3. QUEUE: user rebuild + rerun (build was red at 4893e98; 90b4743 fixed
+   the typo; this continuation adds the round-20 fixes) | release gate =
+   master run green + save/load smoke | E2 publish cadence on watch |
+   H-09 gated | BUG-10 OOS-documented, BUG-11 doc-fixed.
+================================================================================

@@ -62,6 +62,64 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     }
     public static class ProjectPhysicalCompiler
     {
+        /// <summary>
+        /// One numerical anchor per connected island of physical terminals,
+        /// deterministically the lowest net id (ordinal) of each island.
+        /// Two terminals of one component belong to the same island: every
+        /// retained model keeps finite inter-terminal paths, so anchoring
+        /// one terminal gives the whole device a structural reference path.
+        /// Used only when the document has no explicit datum and no
+        /// attached bench source — the source-free half of BenchReference's
+        /// independent-domain policy.
+        /// </summary>
+        private static List<NetId> IslandAnchors(LabProject project,IEnumerable<ComponentInstance> active)
+        {
+            var parent=new Dictionary<NetId,NetId>();
+            NetId Find(NetId node)
+            {
+                NetId root=node;
+                while(parent.TryGetValue(root,out NetId up)&&!up.Equals(root)) root=up;
+                while(parent.TryGetValue(node,out NetId up)&&!up.Equals(node))
+                {
+                    NetId next=up;
+                    parent[node]=root;
+                    node=next;
+                }
+                return root;
+            }
+            void Union(NetId first,NetId second)
+            {
+                if(!parent.ContainsKey(first)) parent[first]=first;
+                if(!parent.ContainsKey(second)) parent[second]=second;
+                NetId a=Find(first),b=Find(second);
+                if(a.Equals(b)) return;
+                if(StringComparer.Ordinal.Compare(a.Value,b.Value)<=0) parent[b]=a;
+                else parent[a]=b;
+            }
+            foreach(var part in active)
+            {
+                bool have=false;
+                NetId first=default;
+                foreach(var pin in part.Pins)
+                {
+                    NetId net=project.Graph.NetOf(PinId.Of(part.Id,pin.Name));
+                    if(net.IsEmpty) continue;
+                    if(!have) { first=net; have=true; if(!parent.ContainsKey(net)) parent[net]=net; }
+                    else Union(first,net);
+                }
+            }
+            var anchors=new Dictionary<NetId,NetId>();
+            foreach(var node in parent.Keys)
+            {
+                NetId root=Find(node);
+                if(!anchors.TryGetValue(root,out NetId current)
+                    || StringComparer.Ordinal.Compare(node.Value,current.Value)<0)
+                    anchors[root]=node;
+            }
+            var ordered=new List<NetId>(anchors.Values);
+            ordered.Sort((x,y)=>StringComparer.Ordinal.Compare(x.Value,y.Value));
+            return ordered;
+        }
         public static ProjectPhysicalCompilation Compile(LabProject project)
         {
             if(project==null) throw new ArgumentNullException(nameof(project));
@@ -114,11 +172,48 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         var candidate=GeneratorNetwork.Terminal(channel.Number,false);
                         if(project.Graph.Net(candidate)!=null) { references.Add(candidate); break; }
                     }
-            if(references.Count!=1) Problem("reference","Exactly one explicit datum net is required; found "+references.Count+".","Choose one reference node. A visual board or floating supply is not a hidden electrical reference.");
-            var netToSolver=new Dictionary<NetId,string>();
-            if(references.Count==1)
+            // Source-free documents (no marker/ground, no wired instrument
+            // return, no attached bench source) mirror the legacy
+            // BenchReference independent-island policy so Main Play can
+            // start: every connected island of physical terminals receives
+            // ONE numerical anchor mapped to solver node 0. No element is
+            // added, so no conductive bond is inferred — this is the same
+            // anchor-per-island semantics the graph solver applies when
+            // IndependentIslandDatums is on. An ATTACHED bench source whose
+            // return net is absent stays a refusal above: a floating supply
+            // is never a hidden reference.
+            bool autoDatum=false;
+            if(references.Count==0)
             {
-                netToSolver.Add(references[0],"0");
+                bool floatingSource=false;
+                if(project.DcSupply!=null)
+                    foreach(var channel in project.DcSupply.Channels)
+                        if(channel.Connected&&project.Graph.Net(DcSupplyNetwork.Terminal(channel.Number,false))==null)
+                            floatingSource=true;
+                if(project.Generator!=null)
+                    foreach(var channel in project.Generator.Channels)
+                        if(channel.Connected&&project.Graph.Net(GeneratorNetwork.Terminal(channel.Number,false))==null)
+                            floatingSource=true;
+                if(!floatingSource)
+                {
+                    foreach(NetId anchor in IslandAnchors(project,active))
+                        if(!references.Contains(anchor)) references.Add(anchor);
+                    autoDatum=references.Count>0;
+                }
+            }
+            bool datumReady=autoDatum||references.Count==1;
+            if(!datumReady) Problem("reference","Exactly one explicit datum net is required; found "+references.Count+".","Choose one reference node. A visual board or floating supply is not a hidden electrical reference.");
+            var netToSolver=new Dictionary<NetId,string>();
+            if(datumReady)
+            {
+                // One explicit datum maps a single net; the source-free
+                // policy maps each island's deterministic anchor (lowest
+                // net id of the island) to the same solver node 0. Islands
+                // share no element, so mapping them together never joins
+                // them conductively — it only drops each island's redundant
+                // common-mode equation, exactly as IndependentIslandDatums
+                // does in the graph MNA.
+                foreach(var anchor in references) netToSolver[anchor]="0";
                 nodes.Add("0",references[0]);
             }
             foreach(var part in active)
@@ -134,7 +229,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     }
                 }
             ProjectPhysicalInfrastructure infrastructure=null;
-            if(references.Count==1&&ProjectPhysicalInfrastructure.Needed(project))
+            if(datumReady&&ProjectPhysicalInfrastructure.Needed(project))
             {
                 try
                 {

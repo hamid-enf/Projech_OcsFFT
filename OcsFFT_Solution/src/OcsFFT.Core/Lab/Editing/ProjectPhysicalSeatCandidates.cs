@@ -134,6 +134,13 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     if(Math.Abs(Math.Sqrt(dx*dx+dy*dy)-length)>ProjectPhysicalSeating.PositionTolerance) continue;
                     tested++;
                     double angle=Math.Atan2(dy,dx)-localAngle;
+                    // Orthogonal lattice law: a seated body heading is a
+                    // multiple of 90° only — the reported "parts arrive at
+                    // 45°" defect. Diagonal anchor pairs are skipped here so
+                    // the axis-aligned seat (nearest current pose first)
+                    // wins instead of a diagonal body on the hole grid.
+                    double lattice=Math.Round(angle/(Math.PI/2))*(Math.PI/2);
+                    if(Math.Abs(PhysicalMountGeometry.AngleDifference(angle,lattice))>1e-6) continue;
                     double co=Math.Cos(angle),si=Math.Sin(angle);
                     double px=first.X-co*points[anchor].X+si*points[anchor].Y;
                     double py=first.Y-si*points[anchor].X-co*points[anchor].Y;
