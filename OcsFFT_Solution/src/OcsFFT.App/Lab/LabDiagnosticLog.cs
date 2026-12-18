@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.App.Lab
             lock(_gate)
             {
                 var text=new StringBuilder();
-                text.AppendLine("Circuit Laboratory diagnostics · session "+SessionId);
+                text.AppendLine("Circuit Lab 3D diagnostics · session "+SessionId);
                 text.AppendLine("UTC timestamps; local diagnostics, not measurement/calibration evidence.");
                 text.AppendLine("File: "+FilePath); text.AppendLine(_fileStatus);
                 text.AppendLine("Memory holds newest 1500 entries / 512 Ki characters; exports may omit earlier events.");

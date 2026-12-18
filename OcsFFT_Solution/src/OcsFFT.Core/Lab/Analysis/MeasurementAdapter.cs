@@ -136,7 +136,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 Samples = samples,
                 SampleRateHz = sampleRateHz,
                 Oversampled = oversampled,
-                Description = "simulated " + source + " from the Circuit Laboratory"
+                Description = "simulated " + source + " from the Circuit Lab 3D"
             };
         }
 

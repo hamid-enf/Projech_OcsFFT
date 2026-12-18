@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public sealed class TransientScheduleDocument
     {
         public const int MaximumUtf8Bytes=4*1024*1024;
-        public const string Format="Circuit Laboratory finite-law schedule";
+        public const string Format="Circuit Lab 3D finite-law schedule";
         public IReadOnlyList<TransientScheduleEntry> Entries { get; }
 
         public TransientScheduleDocument(IEnumerable<TransientScheduleEntry> entries)

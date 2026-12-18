@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(query==null) throw new ArgumentNullException(nameof(query));
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory original accepted thermal history query",
+                format="Circuit Lab 3D original accepted thermal history query",
                 formatVersion=1,
                 simulated=true,
                 query.RequestedStartSeconds,

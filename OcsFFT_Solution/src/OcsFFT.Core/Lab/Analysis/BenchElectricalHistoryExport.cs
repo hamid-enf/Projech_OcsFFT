@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             return JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory selected target original display publications",
+                format="Circuit Lab 3D selected target original display publications",
                 version=1,
                 simulated=true,
                 sourceKind="accepted transient publications, not every solver step",

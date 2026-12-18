@@ -1,7 +1,7 @@
 // =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / Ids.cs
 // ---------------------------------------------------------------------
-// Stable identity for the Circuit Laboratory.
+// Stable identity for the Circuit Lab 3D.
 //
 // Architecture Law 1: there is exactly ONE CircuitGraph, and no view may
 // invent an edge. That law is only real if identity is real, so every

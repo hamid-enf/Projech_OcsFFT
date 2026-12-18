@@ -11,7 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ComponentInstanceId SourceOwner(int number) { return new ComponentInstanceId("$generator."+number); }
         private static ParameterSpec P(string name,string unit,double value,bool estimated=false)
         { return ParameterSpec.Exact(name,unit,value,new Provenance(estimated?SourceKind.Estimated:SourceKind.UserDefined,
-            "Circuit Laboratory waveform generator","ideal source with explicit finite impedance; not vendor calibration",estimated?100:0)); }
+            "Circuit Lab 3D waveform generator","ideal source with explicit finite impedance; not vendor calibration",estimated?100:0)); }
         public static void AddElements(CircuitGraph graph,List<LabElement> elements,SignalGenerator generator)
         {
             foreach(var c in generator.Channels)

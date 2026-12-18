@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             ValidateSnapshot(run);
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory accepted split resistor thermal evidence",
+                format="Circuit Lab 3D accepted split resistor thermal evidence",
                 formatVersion=1,
                 simulated=true,
                 run.Ok,

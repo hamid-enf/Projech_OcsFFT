@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / CircuitGraph.cs
 // ---------------------------------------------------------------------
-// THE single source of connectivity for the Circuit Laboratory.
+// THE single source of connectivity for the Circuit Lab 3D.
 //
 // Architecture Law 1, restated as code: this class is the only place in
 // the laboratory that may say two pins are connected. The 3D workbench

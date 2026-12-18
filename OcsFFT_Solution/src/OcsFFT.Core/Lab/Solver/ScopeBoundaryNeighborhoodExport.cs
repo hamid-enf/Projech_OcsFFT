@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(report==null) throw new ArgumentNullException(nameof(report));
             var metadata=new
             {
-                format="Circuit Laboratory captured raw receiver boundary neighborhood",
+                format="Circuit Lab 3D captured raw receiver boundary neighborhood",
                 formatVersion=1,
                 report.Request,
                 status=report.Status.ToString(),

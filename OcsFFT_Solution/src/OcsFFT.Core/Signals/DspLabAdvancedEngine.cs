@@ -613,7 +613,7 @@ namespace Enf.OcsFFT.Core.Signals
             sb.AppendLine("<div class=\"sub\">Generated " + WebUtility.HtmlEncode(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)) + "</div>");
             sb.AppendLine("<div class=\"grid\">");
 
-            AppendCard(sb, "1. Analog Circuit Lab (RC / RL / RLC Sim & HIL)", circuitMetricsText, componentFitText);
+            AppendCard(sb, "1. Analog Circuit Lab 3D (RC / RL / RLC Sim & HIL)", circuitMetricsText, componentFitText);
             AppendCard(sb, "2. Digital Filter Design & Hardware Bit-Growth", filterSummaryText, filterHwText);
             AppendCard(sb, "3. Vivado Filter Round-Trip Verification", verifyReportText, null);
             AppendCard(sb, "4. Vivado XFFT, SCALE_SCH & Goertzel", xfftReportText, scaleSchSummaryText);

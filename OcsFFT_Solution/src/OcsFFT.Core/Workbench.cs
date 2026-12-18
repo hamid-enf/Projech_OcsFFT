@@ -105,7 +105,7 @@ namespace Enf.OcsFFT.Core
         /// BOARD (control protocol, stream format, rate and all).</summary>
         public const string Simulator = "board-simulator";
 
-        /// <summary>R297: the Circuit Laboratory. A real connectivity graph, a
+        /// <summary>R297: the Circuit Lab 3D. A real connectivity graph, a
         /// real MNA solver and one fully-3D scene in metres — it is the
         /// instrument the handbook's circuit chapters are taught in, and it is
         /// NOT a second scope (the Scope reads what the Lab's runs produce).</summary>
@@ -171,7 +171,7 @@ namespace Enf.OcsFFT.Core
             // this one standing in for the board and its Ethernet so the scope
             // can be run above 10 MS/s where the bench has no hardware.
             new Instrument(Simulator, "ENF Simulated Board"),
-            new Instrument(CircuitLab, "Circuit Laboratory"),
+            new Instrument(CircuitLab, "Circuit Lab 3D"),
         };
 
         public static bool IsKnown(string id)

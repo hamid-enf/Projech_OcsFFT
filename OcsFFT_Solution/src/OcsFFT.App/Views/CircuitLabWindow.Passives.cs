@@ -114,7 +114,7 @@ namespace Enf.OcsFFT.App.Views
                 return magnetic.ShowDialog()==true?magnetic.ConfiguredValue:null;
             }
             var selected=template; bool firstLoad=true;
-            var dialog=new Window {Owner=this,Title="Configure "+template.LibraryName+" · Circuit Laboratory",Width=650,Height=760,
+            var dialog=new Window {Owner=this,Title="Configure "+template.LibraryName+" · Circuit Lab 3D",Width=650,Height=760,
                 MinWidth=560,MinHeight=600,WindowStartupLocation=WindowStartupLocation.CenterOwner,
                 Background=new SolidColorBrush(Color.FromRgb(23,33,44)),Foreground=Brushes.Gainsboro};
             var root=new DockPanel {Margin=new Thickness(18)}; dialog.Content=root;
@@ -255,7 +255,7 @@ namespace Enf.OcsFFT.App.Views
                         // Keep estimate attribution when unchanged. Editing a number is
                         // a user-supplied parameter, never a datasheet calibration.
                         parameters.Add(key,number==coefficient.Typ?coefficient:ParameterSpec.Exact(key,coefficient.Unit,number,
-                            new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor")));
+                            new Provenance(SourceKind.UserDefined,"Configured in Circuit Lab 3D passive editor")));
                     }
                     ResistorThermalModel thermal=null;
                     if(selected.Kind==ElementKind.Resistor&&thermalEnabled.IsChecked==true&&ideal.IsChecked!=true)
@@ -280,7 +280,7 @@ namespace Enf.OcsFFT.App.Views
                     var storage=selected.Kind!=ElementKind.Resistor&&storageEnabled.IsChecked==true&&ideal.IsChecked!=true?readStorage():null;
                     var model=new PassiveModel(selected.Kind,ideal.IsChecked==true?"Explicit ideal":displayedModel.Technology,ideal.IsChecked==true,parameters,thermal,temperature,storage,ideal.IsChecked!=true&&displayedModel.LeakageAcrossPrimary);
                     var primary=value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
-                        new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
+                        new Provenance(SourceKind.UserDefined,"Configured in Circuit Lab 3D passive editor"));
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)
                         throw new ArgumentException("TCR produces nonpositive resistance at the current ambient temperature.");
                     if(temperature!=null) temperature.AtAmbient(primary,_ambientCelsius); // Refuse invalid ambient before accepting editor.

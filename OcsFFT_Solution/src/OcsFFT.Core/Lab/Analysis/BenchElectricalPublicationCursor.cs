@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             return JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory explicit original publication cursors",version=1,
+                format="Circuit Lab 3D explicit original publication cursors",version=1,
                 targetKind=History.Kind.ToString(),targetId=History.Id,
                 firstPublication=First.Publication,secondPublication=Second.Publication,
                 firstPhysicalSeconds=First.PhysicalSeconds,secondPhysicalSeconds=Second.PhysicalSeconds,

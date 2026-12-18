@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private LabStarterProject _starterOrigin;
-        private string _documentTitle="Circuit Laboratory";
+        private string _documentTitle="Circuit Lab 3D";
 
         private LabProject SnapshotBenchDocument()
         {

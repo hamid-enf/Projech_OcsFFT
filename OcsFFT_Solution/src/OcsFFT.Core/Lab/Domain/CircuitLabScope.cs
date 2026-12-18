@@ -6,7 +6,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public static class CircuitLabScope
     {
         public static bool AnalogOnly => true;
-        public const string DeferredReason = "Deferred by owner: analog-only Circuit Lab scope; retained code is not validated by this run.";
+        public const string DeferredReason = "Deferred by owner: analog-only Circuit Lab 3D scope; retained code is not validated by this run.";
 
         public static bool Includes(FunctionalCircuitKind kind)
         {

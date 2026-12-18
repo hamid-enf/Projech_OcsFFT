@@ -116,7 +116,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     .Append(',').Append(row.IsInPrimaryDomain?"true":"false").Append(',').Append(Cell(row.Status)).Append('\n');
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory static local reference report",formatVersion=1,simulated=true,
+                format="Circuit Lab 3D static local reference report",formatVersion=1,simulated=true,
                 DomainCount,Iterations,
                 matrixResidual=double.IsFinite(MatrixResidual)?MatrixResidual:(double?)null,
                 ContainsIdealShortSubstitute,Interpretation,

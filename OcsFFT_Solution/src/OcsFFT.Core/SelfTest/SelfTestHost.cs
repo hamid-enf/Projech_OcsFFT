@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core
             "Audio & acoustics", "RF, modulation & FRA", "Automation",
             "Console & serial", "Capture & session", "Platform & system",
             "Sequencer",
-            // R297: the Circuit Laboratory. Its subject is the ONE circuit graph
+            // R297: the Circuit Lab 3D. Its subject is the ONE circuit graph
             // and the solver built on it -- a domain, not an instrument -- so it
             // sits with the domains, before the R286 instrument section that has
             // to stay last on purpose.
@@ -82,10 +82,10 @@ namespace Enf.OcsFFT.Core
             SimulatedBoardSection
         };
 
-        /// <summary>R297: the Circuit Laboratory section. Named in one place so
+        /// <summary>R297: the Circuit Lab 3D section. Named in one place so
         /// the runner's filter, the window's combo and this array cannot drift
         /// apart -- the R286 section had exactly that defect once.</summary>
-        public const string CircuitLabSection = "Circuit Laboratory";
+        public const string CircuitLabSection = "Circuit Lab 3D";
 
         /// <summary>The R286 section's name, in one place: the App registers
         /// its battery with it, the window's combo lists it, and a static

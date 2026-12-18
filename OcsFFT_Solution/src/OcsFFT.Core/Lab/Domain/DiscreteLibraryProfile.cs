@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(IsDiode) throw new ArgumentException("Forward-junction profiles are not R/C/L equivalents.");
             var parameters=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);
             var provenance=new Provenance(SourceKind.Estimated,
-                "Circuit Laboratory generic "+Technology+" equivalent; not a manufacturer model or a tolerance guarantee",
+                "Circuit Lab 3D generic "+Technology+" equivalent; not a manufacturer model or a tolerance guarantee",
                 "Explicit educational series R/L, terminal shunt C/R and dielectric-absorption topology",100);
             for(int i=0;i<PassiveModel.Keys.Count;i++)
             {
@@ -93,7 +93,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         internal PartTemplate CreateTemplate()
         {
-            var provenance=new Provenance(SourceKind.Estimated,"Circuit Laboratory "+Technology+" educational starting value; not a manufacturer ordering code",null,100);
+            var provenance=new Provenance(SourceKind.Estimated,"Circuit Lab 3D "+Technology+" educational starting value; not a manufacturer ordering code",null,100);
             string symbol=Family==DiscreteFamily.Resistor?"R":Family==DiscreteFamily.Capacitor?"C":Family==DiscreteFamily.Inductor?"L":"D";
             string unit=IsDiode?"A":Family==DiscreteFamily.Resistor?"ohm":Family==DiscreteFamily.Capacitor?"F":"H";
             bool symmetric=DefinitionId=="diode.tvs.bidirectional.educational";

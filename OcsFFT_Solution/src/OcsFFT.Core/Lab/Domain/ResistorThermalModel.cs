@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public static ResistorThermalModel Estimate()
         {
-            var provenance=new Provenance(SourceKind.Estimated,"Circuit Laboratory single-pole resistor thermal example; mounting-dependent, not manufacturer-calibrated",uncertaintyPct:100);
+            var provenance=new Provenance(SourceKind.Estimated,"Circuit Lab 3D single-pole resistor thermal example; mounting-dependent, not manufacturer-calibrated",uncertaintyPct:100);
             return new ResistorThermalModel(ParameterSpec.Exact("Rtheta","K/W",200,provenance),
                 ParameterSpec.Exact("Ctheta","J/K",.02,provenance),ParameterSpec.Exact("TmodelMax","degC",155,provenance));
         }

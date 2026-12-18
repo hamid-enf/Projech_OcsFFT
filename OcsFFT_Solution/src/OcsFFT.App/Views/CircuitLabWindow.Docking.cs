@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
                     _floatingWorkspaceDock.Width=Math.Max(720,_floatingWorkspaceDock.Width);
             }
             RightDockHost.Visibility=_floatingWorkspaceDock==null?Visibility.Visible:Visibility.Collapsed;
-            if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Title=title+" · Circuit Laboratory"; _floatingWorkspaceDock.Show(); _floatingWorkspaceDock.Activate(); }
+            if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Title=title+" · Circuit Lab 3D"; _floatingWorkspaceDock.Show(); _floatingWorkspaceDock.Activate(); }
         }
         private void OnOpenWorkspaceDock(object sender,RoutedEventArgs e)
         { LabLogOperation();
@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation();
             if(_floatingWorkspaceDock!=null) { _floatingWorkspaceDock.Close(); return; }
             RightDockHost.Child=null; RightDockHost.Visibility=Visibility.Collapsed;
-            var window=new Window {Owner=this,Title=WorkspaceDockTitle.Text+" · Circuit Laboratory",Width=WorkspaceDockContent.Content==ScopePanel||WorkspaceDockContent.Content==GeneratorEditorPanel?760:540,Height=800,
+            var window=new Window {Owner=this,Title=WorkspaceDockTitle.Text+" · Circuit Lab 3D",Width=WorkspaceDockContent.Content==ScopePanel||WorkspaceDockContent.Content==GeneratorEditorPanel?760:540,Height=800,
                 MinWidth=400,MinHeight=340,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=WorkspaceDockFrame};
             _floatingWorkspaceDock=window;
             window.Closed+=(s,args)=>

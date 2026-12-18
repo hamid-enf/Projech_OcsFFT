@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory retained scope history",
+                format="Circuit Lab 3D retained scope history",
                 formatVersion=1,
                 simulated=true,
                 dataKind="complete-bucket receiver summaries, NOT raw acquired waveform",

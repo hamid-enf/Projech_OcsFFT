@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var fit=capture.Fit;
             var metadata=new
             {
-                format="Circuit Laboratory conditional original receiver exponential decay",
+                format="Circuit Lab 3D conditional original receiver exponential decay",
                 formatVersion=1,
                 simulated=capture.IsSimulated,
                 capture.CapturedStatus,

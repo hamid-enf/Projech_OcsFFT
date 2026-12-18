@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if (filterDescription == null || filterDescription.Length > 1000)
                 throw new ArgumentException("A bounded description of the exported selection is required.");
             var text = new StringBuilder();
-            text.AppendLine("Circuit Lab · saved-document inspection");
+            text.AppendLine("Circuit Lab 3D · saved-document inspection");
             text.AppendLine(CircuitReviewSnapshot.Disclaimer);
             text.AppendLine(snapshot.Counts.Summary);
             text.AppendLine("Exported selection: " + filterDescription);

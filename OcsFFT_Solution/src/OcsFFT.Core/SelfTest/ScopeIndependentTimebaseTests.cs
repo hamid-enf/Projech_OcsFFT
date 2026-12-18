@@ -6,7 +6,7 @@ using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core
 {
-    /// <summary>The Circuit Laboratory scope's standard instrument
+    /// <summary>The Circuit Lab 3D scope's standard instrument
     /// timebase: an independent sample-rate axis and an independent
     /// time/div window (rewrite acceptance — the scope must behave like a
     /// real front panel, not like a viewer for the solver's adaptive

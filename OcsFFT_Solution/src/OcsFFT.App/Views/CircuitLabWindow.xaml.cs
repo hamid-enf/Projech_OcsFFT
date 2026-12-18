@@ -977,7 +977,7 @@ namespace Enf.OcsFFT.App.Views
 
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json",
+                Filter = "Circuit Lab 3D project (*.ocslab)|*.ocslab|JSON (*.json)|*.json",
                 DefaultExt = ".ocslab",
                 FileName = "circuit"
             };
@@ -1088,7 +1088,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json"
+                Filter = "Circuit Lab 3D project (*.ocslab)|*.ocslab|JSON (*.json)|*.json"
             };
             if (dialog.ShowDialog(this) != true) return;
             _loadInFlight = true;
@@ -1950,7 +1950,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             var provenance = new Provenance(SourceKind.UserDefined,
-                "entered in the Circuit Laboratory at "
+                "entered in the Circuit Lab 3D at "
                 + DateTime.UtcNow.ToString("u", CultureInfo.InvariantCulture));
             try
             {

@@ -795,7 +795,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if (!string.Equals(kind, DocumentKind, StringComparison.Ordinal))
                 {
                     result.Outcome = ProjectLoadOutcome.ForeignProduct;
-                    result.Detail = "this is not a Circuit Laboratory project"
+                    result.Detail = "this is not a Circuit Lab 3D project"
                         + (string.IsNullOrEmpty(kind) ? " (no 'kind' field)." : " (kind '" + kind + "').");
                     return result;
                 }

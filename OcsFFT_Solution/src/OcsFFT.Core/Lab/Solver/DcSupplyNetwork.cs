@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private static ParameterSpec Parameter(string name,string unit,double value,bool modelAssumption=false)
         {
             return ParameterSpec.Exact(name,unit,value,new Provenance(modelAssumption?SourceKind.Estimated:SourceKind.UserDefined,
-                "Circuit Laboratory four-channel DC supply","idealized static regulator settings; not hardware accuracy",modelAssumption?100:0));
+                "Circuit Lab 3D four-channel DC supply","idealized static regulator settings; not hardware accuracy",modelAssumption?100:0));
         }
         public static bool HasAttachedTips(DcPowerSupply supply)
         {

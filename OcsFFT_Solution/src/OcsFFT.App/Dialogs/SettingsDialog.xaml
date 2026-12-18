@@ -149,7 +149,7 @@
             <TabItem x:Name="LabGraphicsTab" Header="Lab graphics">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16" MaxWidth="640" HorizontalAlignment="Left">
-                        <TextBlock Text="Circuit Laboratory · global electrical graphics" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="Circuit Lab 3D · global electrical graphics" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <CheckBox x:Name="LabElectricalGraphicsCheck" Content="Enable voltage / current overlays globally" Margin="0,14,0,6" />
                         <CheckBox x:Name="LabElectricalMotionCheck" Content="Move arrows with accepted physical time" Margin="0,4" />
                         <CheckBox x:Name="LabElectricalCurrentCheck" Content="Show conventional-current direction arrows" Margin="0,4" />

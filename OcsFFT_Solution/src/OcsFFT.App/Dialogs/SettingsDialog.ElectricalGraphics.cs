@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Dialogs
             LabElectricalVoltageCheck.IsChecked=settings.ElectricalVoltageVisible;
             LabElectricalVoltageBox.Text=settings.ElectricalVoltageReference.ToString("G9",CultureInfo.InvariantCulture);
             LabElectricalCurrentBox.Text=settings.ElectricalCurrentReference.ToString("G9",CultureInfo.InvariantCulture);
-            LabElectricalSettingsHint.Text="Application-wide Circuit Laboratory preference, not a field saved into a circuit. Off removes overlay geometry; stationary mode retains signs without moving arrows. Neither changes solver step, source frequency or electrical loading.";
+            LabElectricalSettingsHint.Text="Application-wide Circuit Lab 3D preference, not a field saved into a circuit. Off removes overlay geometry; stationary mode retains signs without moving arrows. Neither changes solver step, source frequency or electrical loading.";
         }
         private bool ValidateElectricalGraphicsPreferences()
         {

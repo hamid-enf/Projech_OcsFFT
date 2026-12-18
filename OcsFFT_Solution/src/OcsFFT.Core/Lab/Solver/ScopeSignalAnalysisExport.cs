@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {"accepted-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(frame.GeneratorBoundaries)},
                 {"raw-analysis.json",Serialize(new
                     {
-                        format="Circuit Laboratory raw receiver analysis",
+                        format="Circuit Lab 3D raw receiver analysis",
                         formatVersion=1,
                         simulated=true,
                         frame.IsStatic,

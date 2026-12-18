@@ -228,7 +228,7 @@ namespace Enf.OcsFFT.Core
 
             // Append into the REAL capture buffer type the scope reads.
             var buffer = new CaptureBuffer(16384, CaptureOverflowPolicy.DropOldest,
-                                           rate, "Circuit Lab", null);
+                                           rate, "Circuit Lab 3D", null);
             MeasurementAdapter.AppendTo(buffer, trace, run, new NetId("mid"),
                                         ProbeLoadingMode.Realistic);
 
@@ -264,7 +264,7 @@ namespace Enf.OcsFFT.Core
             SimulatedTrace trace = MeasurementAdapter.ToTrace(run,
                 new ComponentInstanceId("c1"), 2e5, "trace");
             var buffer = new CaptureBuffer(1024, CaptureOverflowPolicy.DropOldest,
-                                           1e5, "Circuit Lab", null);
+                                           1e5, "Circuit Lab 3D", null);
 
             bool refused = false;
             string msg = "";

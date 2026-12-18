@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory retained history interval query",
+                format="Circuit Lab 3D retained history interval query",
                 formatVersion=1,
                 simulated=true,
                 query.RequestedStartSeconds,
@@ -117,7 +117,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var entry in QueryFiles(query)) files.Add(entry.Key,entry.Value);
             files.Add("history-query-capture.json",JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory history query capture provenance",
+                format="Circuit Lab 3D history query capture provenance",
                 formatVersion=1,
                 simulated=true,
                 frame.Status,

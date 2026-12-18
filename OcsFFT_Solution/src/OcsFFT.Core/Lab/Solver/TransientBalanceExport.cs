@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory instantaneous accepted balance",
+                format="Circuit Lab 3D instantaneous accepted balance",
                 formatVersion=1,
                 simulated=true,
                 run.Ok,

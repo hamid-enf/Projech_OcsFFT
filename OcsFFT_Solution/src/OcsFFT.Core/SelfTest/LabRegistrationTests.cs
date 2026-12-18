@@ -58,16 +58,16 @@ namespace Enf.OcsFFT.Core
                 if (instrument.Id == WorkbenchInstruments.CircuitLab) seen++;
             }
             SelfTestHost.CheckEqual(1, seen,
-                "the Circuit Laboratory appears in the instrument rail exactly once");
+                "the Circuit Lab 3D appears in the instrument rail exactly once");
 
             SelfTestHost.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.CircuitLab),
-                "the Circuit Laboratory's id is a known instrument");
-            SelfTestHost.CheckEqual("Circuit Laboratory",
+                "the Circuit Lab 3D's id is a known instrument");
+            SelfTestHost.CheckEqual("Circuit Lab 3D",
                 WorkbenchInstruments.LabelOf(WorkbenchInstruments.CircuitLab),
-                "the Circuit Laboratory has a readable label");
+                "the Circuit Lab 3D has a readable label");
             SelfTestHost.Check(WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.CircuitLab)
                 == WorkbenchInstruments.CircuitLab,
-                "the Circuit Laboratory is not an alias of some other instrument");
+                "the Circuit Lab 3D is not an alias of some other instrument");
 
             // The taxonomy rule: the name must not say "analog". This circuit
             // is a resistor and a capacitor; calling that "analog" would put a
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core
                 WorkbenchInstruments.CircuitLab.IndexOf("analog", StringComparison.OrdinalIgnoreCase) < 0
                 && WorkbenchInstruments.LabelOf(WorkbenchInstruments.CircuitLab)
                     .IndexOf("analog", StringComparison.OrdinalIgnoreCase) < 0,
-                "the Circuit Laboratory is not named after a signal domain");
+                "the Circuit Lab 3D is not named after a signal domain");
         }
 
         /// <summary>
@@ -89,13 +89,13 @@ namespace Enf.OcsFFT.Core
         {
             SelfTestHost.CheckEqual(WorkbenchInstrumentTier.DevelopmentLab,
                 WorkbenchInstruments.TierOf(WorkbenchInstruments.CircuitLab),
-                "the Circuit Laboratory has laboratory provenance");
+                "the Circuit Lab 3D has laboratory provenance");
             SelfTestHost.CheckEqual("LAB",
                 WorkbenchInstruments.BadgeOf(WorkbenchInstruments.CircuitLab),
-                "the Circuit Laboratory wears the LAB badge");
+                "the Circuit Lab 3D wears the LAB badge");
             SelfTestHost.Check(!WorkbenchInstruments.IsSimulationOnly(
                     WorkbenchInstruments.CircuitLab),
-                "the Circuit Laboratory is not quarantined as a synthetic demo");
+                "the Circuit Lab 3D is not quarantined as a synthetic demo");
 
             // The tier the laboratory joined must have grown by exactly one,
             // and it must still contain the three laboratories that were
@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.CheckEqual(4,
                 WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab),
                 "the laboratory tier holds four entries: Robotics, Chart, the "
-                + "simulated board, and the Circuit Laboratory");
+                + "simulated board, and the Circuit Lab 3D");
         }
 
         /// <summary>

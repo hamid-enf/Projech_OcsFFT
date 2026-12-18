@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             text.AppendLine();
             text.AppendLine("REPRODUCTION");
-            text.AppendLine("1. Preserve the failing workspace before replacing it. Open current-bench.ocslab explicitly in Circuit Laboratory.");
+            text.AppendLine("1. Preserve the failing workspace before replacing it. Open current-bench.ocslab explicitly in Circuit Lab 3D.");
             text.AppendLine("2. Restore the desired transport text fields from transport-ui.txt. Play/record/time display/source frequency are independent settings.");
             text.AppendLine("3. Inspect tip positions, shared/isolated returns, source enables and the first reported compile/solve/acquisition refusal.");
             text.AppendLine("4. Run the intended owner action sequence. Pause/resume tests require one trajectory; reopening creates a different initial-state experiment.");

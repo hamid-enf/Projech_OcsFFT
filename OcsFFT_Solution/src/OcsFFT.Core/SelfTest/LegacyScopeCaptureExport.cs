@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core
                 foreach(var values in data) csv.Append(',').Append(N(values[i]));
                 csv.Append('\n');
             }
-            string metadata=JsonSerializer.Serialize(new {format="Circuit Laboratory scope capture",formatVersion=1,simulated=true,
+            string metadata=JsonSerializer.Serialize(new {format="Circuit Lab 3D scope capture",formatVersion=1,simulated=true,
                 frame.Status,frame.Triggered,frame.IsStatic,frame.TriggerAbsoluteSeconds,sampleCount=time.Length,
                 acquisition=frame.Acquisition,channelSettings=frame.ChannelSettings,cursors=new {aSeconds=cursorA,bSeconds=cursorB},
                 measurementMethod="Time-weighted exact integrals of piecewise-linear captured receiver samples; reciprocal cursor interval is NOT a measured signal frequency. Window integral uses ascending time even if cursors are reversed.",

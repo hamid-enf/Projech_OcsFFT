@@ -100,7 +100,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var p=new Dictionary<string,ParameterSpec>();
             bool r=template.Kind==ElementKind.Resistor,c=template.Kind==ElementKind.Capacitor;
             bool electrolytic=template.Definition.Value.Contains("electrolytic");
-            var provenance=new Provenance(SourceKind.Estimated,"Circuit Laboratory educational lumped equivalent; NOT a measured or manufacturer-calibrated part",
+            var provenance=new Provenance(SourceKind.Estimated,"Circuit Lab 3D educational lumped equivalent; NOT a measured or manufacturer-calibrated part",
                 "Topology guidance: Vishay resistor basics 28771; Murata MLCC measurement conditions; Coilcraft simulation-model considerations. Coefficients are editable estimates.",100);
             double[] values=ideal?new double[Keys.Count]:new[]{r?0:c?(electrolytic?1:.03):2, r?8e-9:c?5e-9:0,
                 r?.3e-12:c?0:8e-12,r?0:c?(electrolytic?1e7:1e10):1e5,

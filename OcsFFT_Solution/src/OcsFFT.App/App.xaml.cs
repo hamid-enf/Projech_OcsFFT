@@ -225,54 +225,54 @@ namespace Enf.OcsFFT.App
             // registration hook was MISSING; it has existed since R213 —
             // this line is the proof.
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Lab diagnostics bounded session log", "Circuit Laboratory",
+                "Lab diagnostics bounded session log", "Circuit Lab 3D",
                 LabDiagnosticLogTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Unfiltered retained native and carrier exterior eight-heading meshes", "Circuit Laboratory",
+                "Unfiltered retained native and carrier exterior eight-heading meshes", "Circuit Lab 3D",
                 AllRetainedExteriorHeadingTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Actual production native retained datum and overlay geometry at eight headings", "Circuit Laboratory",
+                "Actual production native retained datum and overlay geometry at eight headings", "Circuit Lab 3D",
                 ActualPackageRenderHeadingTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Actual bench instrument body knob display and socket geometry at eight headings", "Circuit Laboratory",
+                "Actual bench instrument body knob display and socket geometry at eight headings", "Circuit Lab 3D",
                 ActualInstrumentHeadingTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Adversarial per-mesh heading evidence comparator", "Circuit Laboratory",
+                "Adversarial per-mesh heading evidence comparator", "Circuit Lab 3D",
                 PackageHeadingComparisonTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Actual exterior material label and finish evidence signatures", "Circuit Laboratory",
+                "Actual exterior material label and finish evidence signatures", "Circuit Lab 3D",
                 PackageMaterialSignatureTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Actual triangle surface bounded heading evidence queries", "Circuit Laboratory",
+                "Actual triangle surface bounded heading evidence queries", "Circuit Lab 3D",
                 PackageTriangleSurfaceTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Per-pose image and authored assertion evidence isolation", "Circuit Laboratory",
+                "Per-pose image and authored assertion evidence isolation", "Circuit Lab 3D",
                 PackagePoseChecksTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Reported Windows winding placeholders and exposed terminal regressions", "Circuit Laboratory",
+                "Reported Windows winding placeholders and exposed terminal regressions", "Circuit Lab 3D",
                 ReportedPackageRegressionTests.Run);
             foreach(string family in LibraryFamilyPackageTests.Families)
             {
                 string captured=family;
                 Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                    "Per-entry package and placement contracts / "+captured,"Circuit Laboratory",
+                    "Per-entry package and placement contracts / "+captured,"Circuit Lab 3D",
                     ()=>LibraryFamilyPackageTests.Run(captured));
             }
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Embedded body-only CAD envelopes and terminal identity", "Circuit Laboratory",
+                "Embedded body-only CAD envelopes and terminal identity", "Circuit Lab 3D",
                 PackageAssetVisualTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Bench instrument palette and exact-value sliders", "Circuit Laboratory",
+                "Bench instrument palette and exact-value sliders", "Circuit Lab 3D",
                 BenchInstrumentUiTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Lab primitive mesh optimization parity", "Circuit Laboratory",
+                "Lab primitive mesh optimization parity", "Circuit Lab 3D",
                 Enf.OcsFFT.App.Lab.LabScene3D.CheckPrimitiveOptimizationParity);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 NativeChartingTests.CaseName, NativeChartingTests.Section,
                 NativeChartingTests.Run);
-            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal("Discrete box-package mutable rotation regression", "Circuit Laboratory", DiscretePackageGeometryTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal("Discrete box-package mutable rotation regression", "Circuit Lab 3D", DiscretePackageGeometryTests.Run);
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "VH-02 stratified transform-only drag preview equivalence", "Circuit Laboratory",
+                "VH-02 stratified transform-only drag preview equivalence", "Circuit Lab 3D",
                 SceneTransformPreviewTests.Run);
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build

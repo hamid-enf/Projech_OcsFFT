@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Lab / LabScene3D.cs
 // ---------------------------------------------------------------------
-// R297 Phase 1: the Circuit Laboratory's 3D scene, on the ONE graph.
+// R297 Phase 1: the Circuit Lab 3D's 3D scene, on the ONE graph.
 //
 // This file replaces nothing and draws nothing of its own: it is the renderer
 // for the `CircuitGraph` that already exists. That separation is Law 1 — the

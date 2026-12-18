@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             return JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory exact display checkpoint comparison",
+                format="Circuit Lab 3D exact display checkpoint comparison",
                 version=1,
                 relation=comparison.Relation.ToString(),
                 before=Pin(comparison.Before),

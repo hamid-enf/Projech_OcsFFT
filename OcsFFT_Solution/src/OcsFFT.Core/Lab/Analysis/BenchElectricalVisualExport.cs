@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             }
             return JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory accepted electrical graphics",
+                format="Circuit Lab 3D accepted electrical graphics",
                 version=1,
                 simulated=true,
                 presentationOnly=true,

@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var clock=new GeneratorBoundaryClockPlan(run.SourceTimeline,now,now+lookAheadSeconds,run.MaximumStepSeconds,run.GeneratorOutputsOff);
             string metadata=JsonSerializer.Serialize(new
             {
-                format="Circuit Laboratory finite source boundary evidence",
+                format="Circuit Lab 3D finite source boundary evidence",
                 formatVersion=1,
                 simulated=true,
                 snapshotPhysicalSeconds=now,

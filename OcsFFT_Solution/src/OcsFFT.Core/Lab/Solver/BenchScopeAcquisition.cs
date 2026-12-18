@@ -122,7 +122,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             ?new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.input."+c.Number):Terminal(c.Number,true); }
         public static ComponentInstanceId ReadOwner(int number) { return new ComponentInstanceId("$benchscope.read."+number); }
         private static ParameterSpec P(string name,string unit,double value,bool userDefined=false)
-        { return ParameterSpec.Exact(name,unit,value,new Provenance(userDefined?SourceKind.UserDefined:SourceKind.Estimated,"Circuit Laboratory passive scope front end",
+        { return ParameterSpec.Exact(name,unit,value,new Provenance(userDefined?SourceKind.UserDefined:SourceKind.Estimated,"Circuit Lab 3D passive scope front end",
             "generic input-referred equivalent; custom settings are user-defined, not calibrated manufacturer bandwidth",userDefined?0:100)).ValidWithinFrequency(.001,100000); }
         public static void AddElements(CircuitGraph graph,List<LabElement> elements,BenchOscilloscope scope)
         {

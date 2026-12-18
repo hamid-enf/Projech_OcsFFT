@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var trace in traces) csv.Append(',').Append(N(trace.SampleSpan[i]));
                 csv.Append('\n');
             }
-            string metadata=JsonSerializer.Serialize(new {format="Circuit Laboratory scope capture",formatVersion=1,simulated=true,
+            string metadata=JsonSerializer.Serialize(new {format="Circuit Lab 3D scope capture",formatVersion=1,simulated=true,
                 frame.Status,frame.Triggered,frame.IsStatic,frame.TriggerAbsoluteSeconds,triggerCrossing=frame.TriggerCrossing,sampleCount=time.Length,
                 timeAnchor=rolling?"newest accepted physical sample":"trigger or untriggered display anchor",sourceTimeline=frame.SourceTimeline,internalStepSeconds=frame.IntegrationStepSeconds,currentMaximumIntegrationStepSeconds=frame.MaximumIntegrationStepSeconds,
                 generatorBoundaryEvidence=GeneratorBoundaryReport.ReceiptMetadata(frame.GeneratorBoundaries),

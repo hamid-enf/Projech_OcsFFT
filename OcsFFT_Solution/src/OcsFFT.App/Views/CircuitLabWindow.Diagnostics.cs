@@ -82,7 +82,7 @@ namespace Enf.OcsFFT.App.Views
                 LabLog(LabLogLevel.Info,"diagnostics.export","Recent diagnostic snapshot exported");
             }
             catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException||ex is ArgumentException)
-            { LabLogException(ex); MessageBox.Show(this,"Cannot export diagnostics: "+ex.Message,"Circuit Laboratory",MessageBoxButton.OK,MessageBoxImage.Warning); }
+            { LabLogException(ex); MessageBox.Show(this,"Cannot export diagnostics: "+ex.Message,"Circuit Lab 3D",MessageBoxButton.OK,MessageBoxImage.Warning); }
             RefreshLabDiagnostics();
         }
         private void OnLabDiagnosticClosed(object sender,EventArgs e)

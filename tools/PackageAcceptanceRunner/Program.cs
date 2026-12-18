@@ -15,7 +15,7 @@ internal static class PackageAcceptanceRunner
     {
         if(args.Length!=0)
         {
-            Console.Error.WriteLine("No arguments accepted: this runner always exercises the whole Circuit Laboratory section plus all requested App package contracts.");
+            Console.Error.WriteLine("No arguments accepted: this runner always exercises the whole Circuit Lab 3D section plus all requested App package contracts.");
             return 2;
         }
         var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
@@ -39,18 +39,18 @@ internal static class PackageAcceptanceRunner
             {
                 string captured=family;
                 string name="Per-entry package and placement contracts / "+captured;
-                SelfTestHost.RegisterExternal(name,"Circuit Laboratory",()=>Invoke(families,"Run",captured));
+                SelfTestHost.RegisterExternal(name,"Circuit Lab 3D",()=>Invoke(families,"Run",captured));
                 registered.Add(name);
             }
             foreach(string typeName in new[] {"PackageAssetVisualTests","DiscretePackageGeometryTests","BenchInstrumentUiTests","AllRetainedExteriorHeadingTests","ActualPackageRenderHeadingTests","ActualInstrumentHeadingTests","PackageHeadingComparisonTests","PackageMaterialSignatureTests","PackageTriangleSurfaceTests","PackagePoseChecksTests","ReportedPackageRegressionTests"})
             {
                 Type type=assembly.GetType("Enf.OcsFFT.App."+typeName,true);
                 string captured=typeName;
-                SelfTestHost.RegisterExternal(captured,"Circuit Laboratory",()=>Invoke(type,"Run"));
+                SelfTestHost.RegisterExternal(captured,"Circuit Lab 3D",()=>Invoke(type,"Run"));
                 registered.Add(captured);
             }
             Console.WriteLine("WINDOWS WPF/GEOMETRY CONTRACT RUN — not manual visual or hardware acceptance");
-            var result=SelfTestHost.RunAll(Console.WriteLine,"Circuit Laboratory");
+            var result=SelfTestHost.RunAll(Console.WriteLine,"Circuit Lab 3D");
             Invoke(evidence,"Complete");
             var summary=new {
                 verdict=result.Failed==0?"AUTOMATED_CONTRACTS_PASSED_VISUAL_ACCEPTANCE_PENDING":"AUTOMATED_CONTRACTS_FAILED",
