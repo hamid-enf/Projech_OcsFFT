@@ -239,7 +239,7 @@ namespace Enf.OcsFFT.App.Lab
                 ? (Transform3D)new TranslateTransform3D(delta.OffsetX, delta.OffsetY, delta.OffsetZ)
                 : new MatrixTransform3D(delta);
 
-            RefreshCircuitWires(previewPlacements);
+            RefreshCircuitWires(previewPlacements, _activeWireRoutes);
             _electricalPlacements = previewPlacements;
             RebuildElectricalGlyphs();
             return true;

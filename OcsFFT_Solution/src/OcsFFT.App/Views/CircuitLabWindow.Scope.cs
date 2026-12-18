@@ -267,7 +267,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateScopeSampleRateReadout(ScopeFrame frame)
         {
             if(ScopeSampleRateText==null) return;
-            if(frame==null||!frame.Ok||frame.IsHistorySummary||frame.TimeSpan==null||frame.TimeSpan.Length<2)
+            if(frame==null||!frame.Ok||frame.IsHistorySummary||frame.TimeSpan.IsEmpty||frame.TimeSpan.Length<2)
             {
                 ScopeSampleRateText.Text="Actual sample rate: no raw capture yet.";
                 return;

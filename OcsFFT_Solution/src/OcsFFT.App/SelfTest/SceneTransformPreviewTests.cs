@@ -202,7 +202,7 @@ namespace Enf.OcsFFT.App
                 "centre=" + centre);
 
             // The exact wire path editor's routes-only preview path.
-            WireRoutesPreview(scene, graph, placements, a, b);
+            WireRoutesPreview(scene, graph, moved, a, b);
 
             SelfTestHost.Check(true, "VH-02 scene transform preview: stratified drag, wire group and delta matrix");
         }
