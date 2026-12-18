@@ -192,6 +192,60 @@ namespace Enf.OcsFFT.App
                 && Math.Abs(centre.Z - .01) < 1e-12,
                 "VH-02: rotation about a fixed centre never drifts the part",
                 "centre=" + centre);
+
+            // The exact wire path editor's routes-only preview path.
+            WireRoutesPreview(scene, graph, placements, a, b);
+
+            SelfTestHost.Check(true, "VH-02 scene transform preview: stratified drag, wire group and delta matrix");
+        }
+
+        /// <summary>The path editor moves control points only: an authored
+        /// route must be accepted and refresh just the wire group; drifted
+        /// placements and a live component transform preview must refuse.</summary>
+        private static void WireRoutesPreview(Scene scene, CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> placements,
+            ComponentInstanceId a, ComponentInstanceId b)
+        {
+            // The previous section left this scene built at the moved
+            // placements; rebuild at exactly the poses under test so the
+            // routes-only equality belt sees a matching build.
+            scene.Rebuild(graph, placements);
+            var routes = new WireRouteMap();
+            routes.Add(new WireRoute(new WireRouteId("preview.route"), PinId.Of(a, "1"),
+                PinId.Of(b, "1"), new[] { new Vector3(0, 0, 0.004) },
+                WireRoutingMode.Pcb45, 0xFFCC4444, 0.0004));
+            int before = scene.WireGroupChildCount;
+            bool accepted = scene.TryPreviewWireRoutes(routes, placements);
+            SelfTestHost.Check(accepted && scene.WireGroupChildCount > 0,
+                "VH-02: wire-route preview is accepted and rebuilds the wire group",
+                "accepted=" + accepted + " before=" + before
+                + " after=" + scene.WireGroupChildCount);
+
+            // A candidate that also moved a part is not routes-only.
+            var drifted = new Dictionary<ComponentInstanceId, Placement>(placements);
+            drifted[a] = new Placement(.09, .04, .01, 0.0);
+            SelfTestHost.Check(!scene.TryPreviewWireRoutes(new WireRouteMap(), drifted),
+                "VH-02: wire-route preview refuses candidate placements that moved");
+
+            // While a component transform preview owns the stratification,
+            // the routes-only path refuses instead of interleaving.
+            var movedPlacements = MoveOwner(placements, a, .11, .03);
+            scene.TryPreviewComponentPose(a, new Placement(.11, .03, .01, 0.0), movedPlacements);
+            SelfTestHost.Check(!scene.TransformPreviewActive
+                    || !scene.TryPreviewWireRoutes(routes, placements),
+                "VH-02: wire-route preview refuses while a component transform preview is active");
+            scene.EndTransformPreview();
+            scene.Rebuild(graph, placements);
+        }
+
+        private static IDictionary<ComponentInstanceId, Placement> MoveOwner(
+            IDictionary<ComponentInstanceId, Placement> placements,
+            ComponentInstanceId owner, double x, double y)
+        {
+            var copy = new Dictionary<ComponentInstanceId, Placement>(placements);
+            Placement pose = copy[owner];
+            copy[owner] = new Placement(x, y, pose.Z, pose.RotationRadians);
+            return copy;
         }
 
         private static void CheckDeltaMatrix(Placement from, Placement to, string what)

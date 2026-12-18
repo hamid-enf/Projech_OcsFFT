@@ -18,7 +18,12 @@ namespace Enf.OcsFFT.App.Views
                     var placements=new System.Collections.Generic.Dictionary<ComponentInstanceId,Placement>();
                     foreach(var id in candidate.Placements.Ids)
                         if(candidate.Placements.TryGet(id,out var pose)) placements.Add(id,pose);
-                    _scene.RebuildPlacementPreview(candidate.Graph,placements,candidate.BreadboardSeats,candidate.Breadboards,candidate.WireRoutes);
+                    // Fast path: the path editor moves control points only —
+                    // rebuild the wire group from the candidate routes instead
+                    // of re-baking the whole scene; any pose difference falls
+                    // back verbatim to the full preview rebuild.
+                    if(!_scene.TryPreviewWireRoutes(candidate.WireRoutes,placements))
+                        _scene.RebuildPlacementPreview(candidate.Graph,placements,candidate.BreadboardSeats,candidate.Breadboards,candidate.WireRoutes);
                 }) {Owner=this};
                 if(editor.ShowDialog()==true)
                 {

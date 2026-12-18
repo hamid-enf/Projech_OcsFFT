@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.App.Lab
             // the flattened scene equals the pre-gesture one exactly.
             if (_buildPlacements != null && _activeGraph != null)
             {
-                RefreshCircuitWires(_buildPlacements);
+                RefreshCircuitWires(_buildPlacements, _activeWireRoutes);
                 _electricalPlacements = _buildPlacements;
                 RebuildElectricalGlyphs();
             }
@@ -271,16 +271,57 @@ namespace Enf.OcsFFT.App.Lab
                 tx, ty, tz, 1);
         }
 
+        /// <summary>
+        /// Routes-only preview for the exact wire path editor: the dialog
+        /// moves control points without touching components, so only the
+        /// wire group is rebuilt from the candidate routes. Any placement
+        /// difference from the build pose returns false — the editor never
+        /// moves parts, but a candidate project is opaque here, so the
+        /// belt falls back to the full rebuild instead of trusting the
+        /// assumption. A live component transform preview also refuses
+        /// (it owns the scene's stratification).
+        /// </summary>
+        public bool TryPreviewWireRoutes(WireRouteMap routes,
+            IDictionary<ComponentInstanceId, Placement> previewPlacements)
+        {
+            if (routes == null || previewPlacements == null) return false;
+            if (_physicalPublication != null) return false;
+            if (_activeGraph == null || _buildPlacements == null) return false;
+            if (_previewRoot != null) return false;
+            if (!SamePoses(previewPlacements, _buildPlacements)) return false;
+            RefreshCircuitWires(previewPlacements, routes);
+            return true;
+        }
+
+        /// <summary>Exact value equality: candidate placements come from the
+        /// same document snapshot, so bit-identical doubles are expected and
+        /// any arithmetic difference is a real pose change.</summary>
+        private static bool SamePoses(IDictionary<ComponentInstanceId, Placement> left,
+            IDictionary<ComponentInstanceId, Placement> right)
+        {
+            if (left.Count != right.Count) return false;
+            foreach (var pair in left)
+            {
+                if (!right.TryGetValue(pair.Key, out Placement other)) return false;
+                if (pair.Value.X != other.X || pair.Value.Y != other.Y
+                    || pair.Value.Z != other.Z
+                    || pair.Value.RotationRadians != other.RotationRadians)
+                    return false;
+            }
+            return true;
+        }
+
         /// <summary>Rebuild every circuit wire into _wireGroup from the given
-        /// placements. The group is already attached to the scene (Rebuild
-        /// attached it after the component loop); the Contains belt covers a
-        /// preview that somehow runs against a detached group.</summary>
-        private void RefreshCircuitWires(IDictionary<ComponentInstanceId, Placement> placements)
+        /// placements and routes. The group is already attached to the scene
+        /// (Rebuild attached it after the component loop); the Contains belt
+        /// covers a preview that somehow runs against a detached group.</summary>
+        private void RefreshCircuitWires(IDictionary<ComponentInstanceId, Placement> placements,
+            WireRouteMap routes)
         {
             if (_activeGraph == null || placements == null) return;
             _wireGroup.Children.Clear();
             if (!_scene.Children.Contains(_wireGroup)) _scene.Children.Add(_wireGroup);
-            AddCircuitWires(_activeGraph, placements, _activeWireRoutes ?? new WireRouteMap());
+            AddCircuitWires(_activeGraph, placements, routes ?? new WireRouteMap());
         }
 
         private static bool FinitePose(Placement place)
