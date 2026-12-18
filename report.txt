@@ -1,4 +1,4 @@
-﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
+﻿﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
 
 محدوده: فقط آزمایشگاه CircuitLab شامل OcsFFT.App/Views/CircuitLabWindow.* (۱۱۳ فایل، ~۱۷٬۲۰۰ خط)، OcsFFT.Core/Lab (۱٬۴۱۸ فایل، ~۱۷۰٬۰۰۰ خط)، OcsFFT.App/Lab/LabScene3D.* و OcsFFT.App/Controls/NativeCircuitCanvas.cs.
 شاخه: arena/9249d755-projech-ocsfft — بدون هیچ تغییر کد (صرفاً خواندن و تحلیل).
@@ -1049,4 +1049,32 @@ LabScene3D.Scope.cs (3D screen), ElectricalVisuals.cs (symbolic cycle).
 
 5. static run2 COMPLETED: RESULT 15 of 384 FAILED; FAIL set diffed against
    the baseline log — IDENTICAL both directions. Suite stable at baseline.
+================================================================================
+
+================================================================================
+CONTINUATION-16a — XAML VERIFICATION CORRECTION to E3/E4 (same review, the
+controls read before the verdict stands)
+================================================================================
+Verified against Views/CircuitLabWindow.xaml:
+- ScopeStepBox is labelled "Acquire maximum step (s)" (xaml:1051) — an
+  honest label, not a sample-rate knob. ScopeTimeBox = "Time / division (s)".
+- RuntimeEngineStepBox tooltip: "Independent internal integration ceiling.
+  1 ns does not imply real-time execution or calibrated GHz circuit physics."
+- RuntimeRateBox tooltip: "Explicit playback speed in physical seconds per
+  wall second. Time display units do not change this rate. Slower CPUs never
+  skip physics."
+- RuntimeStepBox (presentation time display) is Visibility=Collapsed — the
+  dual-box complaint is stale; only the engine step box is visible.
+- Actual accepted spacing is already printed on every valid frame by
+  RenderScopeRawAnalysis (ScopeAnalysis.cs:77-79: "Accepted spacing min...max
+  s | nonuniform; no single sample rate").
+
+CORRECTION: E3 and E4 are DOWNGRADED — the labels/tooltips and the spacing
+readout are already honest; nothing to relabel (P1's relabel clause is
+withdrawn as already-present). The remaining real gaps versus a hardware
+scope are exactly the two decisions P2 (V/div display-only vs gain-coupled
+to the ADC rails) and P4 (symbolic electron phase vs accepted-time phase),
+plus the optional P3 publish cadence. The rewrite acceptance criterion
+stands unchanged: no box may display a request as if it were a measurement —
+currently satisfied; P2 would extend it to gain behavior.
 ================================================================================
