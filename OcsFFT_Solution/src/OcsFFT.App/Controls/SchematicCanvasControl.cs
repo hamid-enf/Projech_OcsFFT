@@ -372,7 +372,7 @@ namespace Enf.OcsFFT.App.Controls
                 // An unknown part is drawn as a crossed box, not skipped —
                 // a missing catalog entry must be visible, not invisible.
                 Point c = CellToScreen(comp.X, comp.Y);
-                var bad = new Pen(Colors.OrangeRed, 1.6);
+                var bad = new Pen(Brushes.OrangeRed, 1.6);
                 bad.Freeze();
                 dc.DrawRectangle(null, bad, new Rect(c.X - 10, c.Y - 10, 20, 20));
                 dc.DrawLine(bad, new Point(c.X - 10, c.Y - 10), new Point(c.X + 10, c.Y + 10));

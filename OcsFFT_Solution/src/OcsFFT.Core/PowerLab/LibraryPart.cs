@@ -162,18 +162,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         public void GetLocalBounds(out double minX, out double minY,
             out double maxX, out double maxY)
         {
-            minX = double.MaxValue;
-            minY = double.MaxValue;
-            maxX = double.MinValue;
-            maxY = double.MinValue;
-
-            Action<double, double> include = delegate(double x, double y)
-            {
-                if (x < minX) minX = x;
-                if (y < minY) minY = y;
-                if (x > maxX) maxX = x;
-                if (y > maxY) maxY = y;
-            };
+            // The accumulator runs over REF LOCALS, never over a closure:
+            // CS1628 forbids touching an out parameter from inside an
+            // anonymous method, and the helper below takes ref instead.
+            double loX = double.MaxValue;
+            double loY = double.MaxValue;
+            double hiX = double.MinValue;
+            double hiY = double.MinValue;
 
             if (Symbol != null)
             {
@@ -183,22 +178,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                     switch (p.Kind)
                     {
                         case SymbolPrimitiveKind.Line:
-                            include(p.X1, p.Y1);
-                            include(p.X2, p.Y2);
-                            break;
                         case SymbolPrimitiveKind.Rectangle:
-                            include(p.X1, p.Y1);
-                            include(p.X2, p.Y2);
+                            Include(ref loX, ref loY, ref hiX, ref hiY, p.X1, p.Y1);
+                            Include(ref loX, ref loY, ref hiX, ref hiY, p.X2, p.Y2);
                             break;
                         case SymbolPrimitiveKind.Circle:
-                            include(p.X1 - p.X2, p.Y1 - p.X2);
-                            include(p.X1 + p.X2, p.Y1 + p.X2);
+                            Include(ref loX, ref loY, ref hiX, ref hiY,
+                                p.X1 - p.X2, p.Y1 - p.X2);
+                            Include(ref loX, ref loY, ref hiX, ref hiY,
+                                p.X1 + p.X2, p.Y1 + p.X2);
                             break;
                         case SymbolPrimitiveKind.Polyline:
                             if (p.Points != null)
                             {
                                 for (int j = 0; j + 1 < p.Points.Length; j += 2)
-                                    include(p.Points[j], p.Points[j + 1]);
+                                    Include(ref loX, ref loY, ref hiX, ref hiY,
+                                        p.Points[j], p.Points[j + 1]);
                             }
                             break;
                     }
@@ -208,13 +203,28 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (Pins != null)
             {
                 for (int i = 0; i < Pins.Length; i++)
-                    include(Pins[i].Dx, Pins[i].Dy);
+                    Include(ref loX, ref loY, ref hiX, ref hiY,
+                        Pins[i].Dx, Pins[i].Dy);
             }
 
-            if (minX > maxX)
+            if (loX > hiX)
             {
-                minX = -1.0; minY = -1.0; maxX = 1.0; maxY = 1.0;
+                loX = -1.0; loY = -1.0; hiX = 1.0; hiY = 1.0;
             }
+
+            minX = loX;
+            minY = loY;
+            maxX = hiX;
+            maxY = hiY;
+        }
+
+        private static void Include(ref double loX, ref double loY,
+            ref double hiX, ref double hiY, double x, double y)
+        {
+            if (x < loX) loX = x;
+            if (y < loY) loY = y;
+            if (x > hiX) hiX = x;
+            if (y > hiY) hiY = y;
         }
     }
 }

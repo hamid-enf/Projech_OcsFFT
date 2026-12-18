@@ -797,7 +797,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalysisKindChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!IsLoaded || _doc == null) return;
+            // Guard only against the pre-_doc window of InitializeComponent:
+            // IsLoaded is still false during the constructor, and the panel
+            // visibility must be applied there (a guard on IsLoaded would
+            // leave the WRONG analysis panel showing until the user retypes
+            // the combo).
+            if (_doc == null) return;
             int index = AnalysisKindBox.SelectedIndex;
             if (index < 0) return;
             _doc.ActiveProfile.Kind = (PowerLabAnalysisKind)index;
