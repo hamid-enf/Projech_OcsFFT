@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.App.Views
             LabLogOperation();
             var settings=_scope.Settings;
             _scope.Configure(new ScopeAcquisitionSettings(settings.SecondsPerDivision,settings.StepSeconds,settings.TriggerChannel,
-                settings.TriggerLevelVolts,settings.Slope,ScopeTriggerMode.Roll,settings.PretriggerFraction,settings.BondCommonToGround));
+                settings.TriggerLevelVolts,settings.Slope,ScopeTriggerMode.Roll,settings.PretriggerFraction,settings.BondCommonToGround,settings.SampleRateHz));
             ShowScopeSettings();
             ScopeStatusText.Text="ROLL · no edge trigger; next accepted samples update the display. Circuit clock and generator phase unchanged.";
             _scene.RefreshScopeDisplay();
@@ -62,10 +62,74 @@ namespace Enf.OcsFFT.App.Views
             RenderScopeFrame();
             if(_scene!=null) _scene.RefreshScopeDisplay();
         }
+        /// <summary>The standard horizontal ladder: 1-2-5 decades, 1 ps..1
+        /// s/div — the same rung law as the main ENF Instrument Studio
+        /// scope's s/div knob (explicit literals: no Math.Pow drift can ever
+        /// push a rung past the 1 ps..1 s validation bound).</summary>
+        private static readonly double[] ScopeTimeLadder={
+            1e-12,2e-12,5e-12,1e-11,2e-11,5e-11,1e-10,2e-10,5e-10,
+            1e-9,2e-9,5e-9,1e-8,2e-8,5e-8,1e-7,2e-7,5e-7,
+            1e-6,2e-6,5e-6,1e-5,2e-5,5e-5,1e-4,2e-4,5e-4,
+            1e-3,2e-3,5e-3,1e-2,2e-2,5e-2,0.1,0.2,0.5,1.0};
+        /// <summary>The instrument's own sample-rate axis: index 0 = AUTO
+        /// (solver stream, legacy raw capture), then 1-2-5 decades from
+        /// 10 S/s to 1 GS/s. Independent of the solver step.</summary>
+        private static readonly double[] ScopeRateLadder={
+            0,
+            10,20,50,100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,
+            1e5,2e5,5e5,1e6,2e6,5e6,1e7,2e7,5e7,1e8,2e8,5e8,1e9};
+        private static string ScopeTimeLabel(double seconds)
+        {
+            if(seconds>=1) return "1 s";
+            if(seconds>=1e-3) return (seconds*1e3).ToString("G4",CultureInfo.InvariantCulture)+" ms";
+            if(seconds>=1e-6) return (seconds*1e6).ToString("G4",CultureInfo.InvariantCulture)+" µs";
+            if(seconds>=1e-9) return (seconds*1e9).ToString("G4",CultureInfo.InvariantCulture)+" ns";
+            return (seconds*1e12).ToString("G4",CultureInfo.InvariantCulture)+" ps";
+        }
+        private static string ScopeRateLabel(double hz)
+        {
+            if(hz<=0) return "AUTO · solver stream";
+            if(hz>=1e6) return (hz/1e6).ToString("G4",CultureInfo.InvariantCulture)+" MS/s";
+            if(hz>=1e3) return (hz/1e3).ToString("G4",CultureInfo.InvariantCulture)+" kS/s";
+            return hz.ToString("G4",CultureInfo.InvariantCulture)+" S/s";
+        }
+        private void EnsureScopeTimebaseControls()
+        {
+            if(ScopeTimeCombo.Items.Count==0)
+                foreach(double value in ScopeTimeLadder) ScopeTimeCombo.Items.Add(ScopeTimeLabel(value));
+            if(ScopeSampleRateCombo.Items.Count==0)
+                foreach(double value in ScopeRateLadder) ScopeSampleRateCombo.Items.Add(ScopeRateLabel(value));
+        }
+        private static int NearestScopeIndex(double[] ladder,double value)
+        {
+            if(value<=0) { for(int i=0;i<ladder.Length;i++) if(ladder[i]==0) return i; return 0; }
+            int best=0; bool found=false; double bestScore=double.MaxValue;
+            for(int i=0;i<ladder.Length;i++)
+            {
+                if(ladder[i]<=0) continue;
+                double score=Math.Abs(Math.Log(ladder[i]/value));
+                if(!found||score<bestScore) { bestScore=score; best=i; found=true; }
+            }
+            return best;
+        }
+        private double ScopeTimeAt()
+        {
+            int index=ScopeTimeCombo.SelectedIndex;
+            return index>=0&&index<ScopeTimeLadder.Length?ScopeTimeLadder[index]:_scope.Settings.SecondsPerDivision;
+        }
+        private double ScopeRateAt()
+        {
+            int index=ScopeSampleRateCombo.SelectedIndex;
+            return index>=0&&index<ScopeRateLadder.Length?ScopeRateLadder[index]:_scope.Settings.SampleRateHz;
+        }
         private void ShowScopeSettings()
         {
             if(ScopePositionBox==null) return;
-            var s=_scope.Settings; ScopeTimeBox.Text=G(s.SecondsPerDivision); ScopeStepBox.Text=G(s.StepSeconds);
+            EnsureScopeTimebaseControls();
+            var s=_scope.Settings;
+            ScopeTimeCombo.SelectedIndex=NearestScopeIndex(ScopeTimeLadder,s.SecondsPerDivision);
+            ScopeSampleRateCombo.SelectedIndex=NearestScopeIndex(ScopeRateLadder,s.SampleRateHz);
+            ScopeStepBox.Text=G(s.StepSeconds);
             ScopeTriggerChannelCombo.SelectedIndex=s.TriggerChannel-1; ScopeTriggerModeCombo.SelectedIndex=(int)s.Mode;
             ScopeSlopeCombo.SelectedIndex=(int)s.Slope; ScopeLevelBox.Text=G(s.TriggerLevelVolts); ScopePreBox.Text=G(100*s.PretriggerFraction);
             ScopeTopologyCombo.SelectedIndex=(int)_scope.InputTopology;
@@ -102,9 +166,9 @@ namespace Enf.OcsFFT.App.Views
                     ScopeProbeCombo.SelectedIndex==1?10:1,SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopePositionBox.Text),
                     SupplyNumber(ScopeInputResistanceBox.Text),SupplyNumber(ScopeInputCapacitanceBox.Text),SupplyNumber(ScopeReceiverNoiseBox.Text),
                     SupplyNumber(ScopeReceiverRateBox.Text),noiseSeed,adcBits,4*SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopeBandwidthBox.Text));
-                var acquisition=new ScopeAcquisitionSettings(SupplyNumber(ScopeTimeBox.Text),SupplyNumber(ScopeStepBox.Text),
+                var acquisition=new ScopeAcquisitionSettings(ScopeTimeAt(),SupplyNumber(ScopeStepBox.Text),
                     ScopeTriggerChannelCombo.SelectedIndex+1,SupplyNumber(ScopeLevelBox.Text),(ScopeTriggerSlope)ScopeSlopeCombo.SelectedIndex,
-                    (ScopeTriggerMode)ScopeTriggerModeCombo.SelectedIndex,SupplyNumber(ScopePreBox.Text)/100,ScopeBondCheck.IsChecked==true);
+                    (ScopeTriggerMode)ScopeTriggerModeCombo.SelectedIndex,SupplyNumber(ScopePreBox.Text)/100,ScopeBondCheck.IsChecked==true,ScopeRateAt());
                 if(acquisition.BondCommonToGround&&_graph.Ground==null) throw new ArgumentException("Create a circuit reference before bonding scope common.");
                 if(acquisition.BondCommonToGround&&!_scope.Settings.BondCommonToGround&&_scope.HasTips
                     &&MessageBox.Show(this,"Bonding scope common connects every attached ground clip to the circuit reference through a finite low resistance. This can short circuit nodes. Apply this bond?",
@@ -281,11 +345,27 @@ namespace Enf.OcsFFT.App.Views
                 if(delta>maximum) maximum=delta;
             }
             bool uniform=maximum<=minimum*(1+1e-9)&&minimum>0;
-            ScopeSampleRateText.Text="Actual sample rate: "
+            string text="Actual sample rate: "
                 +(uniform
-                    ?G(1/maximum)+" Hz (Δt "+G(minimum)+" s)"
-                    :"Δt "+G(minimum)+"…"+G(maximum)+" s → "+G(1/maximum)+"…"+G(1/minimum)+" Hz · nonuniform; no single sample rate")
+                    ?G(1/maximum)+" Hz uniform acquisition grid (Δt "+G(minimum)+" s)"
+                    :"Δt "+G(minimum)+"…"+G(maximum)+" s → "+G(1/maximum)+"…"+G(1/minimum)+" Hz · nonuniform solver stream; no single sample rate")
                 +" · "+time.Length+" accepted samples";
+            // Everything above is measured from the captured time axis —
+            // never the requested knob. The solver's actual max step is a
+            // captured frame fact, disclosed beside the grid rate so an
+            // interpolated grid can never pose as solver information
+            // (rewrite acceptance P1/P3: a request is not a measurement).
+            if(frame.MaximumIntegrationStepSeconds.HasValue&&frame.MaximumIntegrationStepSeconds.Value>0)
+            {
+                double solverRate=1/frame.MaximumIntegrationStepSeconds.Value;
+                text+=" · solver max Δt "+G(frame.MaximumIntegrationStepSeconds.Value)+" s ("+G(solverRate)+" Hz)";
+                bool independentGrid=frame.Acquisition!=null&&frame.Acquisition.SampleRateHz>0;
+                if(independentGrid&&uniform)
+                    text+=1/maximum>solverRate*(1+1e-9)
+                        ?" · grid above solver rate: linear reconstruction of the receiver stream"
+                        :" · decimated from the solver stream";
+            }
+            ScopeSampleRateText.Text=text;
         }
         private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { LabLogOperation(); RefreshScopeCursors(); }
         private void OnScopeCursorSpan(object sender,RoutedEventArgs e)

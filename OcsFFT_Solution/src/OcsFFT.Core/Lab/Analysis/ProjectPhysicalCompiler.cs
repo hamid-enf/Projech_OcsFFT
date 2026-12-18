@@ -92,6 +92,28 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 if(id.IsEmpty) Problem(marker.Id.Value,"Reference marker is unconnected.","Wire its actual ref pin to the intended datum node.");
                 else if(!references.Contains(id)) references.Add(id);
             }
+            // Mirror BenchReference's legacy rule so a wired bench circuit
+            // can start: an instrument return that is actually present as a
+            // graph net is an EXPLICIT datum — the operator connected it —
+            // not a hidden reference. A floating supply (no wired return net)
+            // still counts as nothing, and an explicit marker/ground always
+            // wins because this fallback only runs when nothing else
+            // qualifies. Supply CH1 return beats a generator return, the
+            // same priority the legacy bench reference uses.
+            if(references.Count==0&&project.DcSupply!=null)
+                foreach(var channel in project.DcSupply.Channels)
+                    if(channel.Connected)
+                    {
+                        var candidate=DcSupplyNetwork.Terminal(channel.Number,false);
+                        if(project.Graph.Net(candidate)!=null) { references.Add(candidate); break; }
+                    }
+            if(references.Count==0&&project.Generator!=null)
+                foreach(var channel in project.Generator.Channels)
+                    if(channel.Connected)
+                    {
+                        var candidate=GeneratorNetwork.Terminal(channel.Number,false);
+                        if(project.Graph.Net(candidate)!=null) { references.Add(candidate); break; }
+                    }
             if(references.Count!=1) Problem("reference","Exactly one explicit datum net is required; found "+references.Count+".","Choose one reference node. A visual board or floating supply is not a hidden electrical reference.");
             var netToSolver=new Dictionary<NetId,string>();
             if(references.Count==1)

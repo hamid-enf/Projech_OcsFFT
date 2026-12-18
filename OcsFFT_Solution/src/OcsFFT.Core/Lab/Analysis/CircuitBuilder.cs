@@ -92,7 +92,22 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             for (int i = 0; i < graph.Components.Count; i++)
             {
                 ComponentInstance part = graph.Components[i];
-                if(ProjectPhysicalPart.IsDefinition(part.Definition)) throw new InvalidOperationException("Retained physical part requires the shared main-graph nodal/state solver, not a legacy two-terminal equivalent: "+part.Id);
+                if(ProjectPhysicalPart.IsDefinition(part.Definition))
+                {
+                    // Retained physical parts are solved by the shared
+                    // main-graph nodal/state solver on Main Play; the legacy
+                    // two-terminal builder must neither invent an equivalent
+                    // for them (a part the solver cannot model must not
+                    // quietly become a 1 kΩ resistor) nor abort the whole
+                    // compile — every other part, the copper and the probe
+                    // network still compile for the static bench view. The
+                    // old throw surfaced as a red "Network model
+                    // compilation refused" on every rebuild after seating a
+                    // transistor/IGBT/MOSFET.
+                    report.Skipped.Add(part.Id
+                        +" is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder");
+                    continue;
+                }
 
                 // A one-pin voltage-datum marker has no constitutive element;
                 // its seated physical contact joins its explicit reference net.

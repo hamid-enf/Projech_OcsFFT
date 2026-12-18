@@ -871,8 +871,8 @@
                             <Button Content="↓" Width="25" Margin="0,0,2,0"
                                     ToolTip="Move selected board 10 mm down"
                                     Click="OnMoveBoardDown" />
-                            <Button Content="↻" Width="27" Margin="0,0,6,0"
-                                    ToolTip="Rotate selected board 45 degrees; seated parts follow"
+                                    <Button Content="↻" Width="27" Margin="0,0,6,0"
+                                    ToolTip="Rotate selected board 90 degrees (quarter turn, orthogonal lattice only); seated parts follow"
                                     Click="OnRotateBoard" />
                             <Button x:Name="WireToolButton" Content="⌁" MinWidth="52"
                                     Margin="0,0,5,0" ToolTip="Jumper tool: click two free breadboard holes, or connect component terminals. Esc cancels."
@@ -1044,11 +1044,12 @@
 
                                     </StackPanel></TabItem>
                                     <TabItem Header="Time / trigger"><StackPanel Margin="10">
-                                        <TextBlock Text="ACQUISITION" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
-                                        <TextBlock Text="Numerical timebase: 1 ps..1 s/div. Fast display settings do NOT extend probe/front-end component validity, remove input loading, or imply hardware bandwidth. Source/model sampling guards remain enforced." Style="{StaticResource LabHint}" Margin="0,0,0,8" />
+                                        <TextBlock Text="HORIZONTAL · TRIGGER" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
+                                        <TextBlock Text="Standard 10-division instrument timebase: Time/div sets the display window (10 × time/div around the trigger), Sample rate is the scope's own uniform acquisition grid — both independent of the Solver step that drives the simulation. 1 ps..1 s/div; sample rate 10 S/s..1 GS/s; the record is bounded at 1,000,000 points. Fast display settings do NOT extend probe/front-end component validity, remove input loading, or imply hardware bandwidth. Source/model sampling guards remain enforced." Style="{StaticResource LabHint}" Margin="0,0,0,8" />
                                         <UniformGrid Columns="2">
-                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Time / division (s)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeTimeBox" Text="0.0005" Margin="0,0,8,0"  Minimum="1e-12" Maximum="1" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
-                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Acquire maximum step (s)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeStepBox" Text="0.00001"  Minimum="1e-15" Maximum="0.1" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Time / division" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeTimeCombo" Margin="5,0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Sample rate (scope acquisition)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeSampleRateCombo" Margin="5,0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,10"><TextBlock Text="Solver step (run, s)" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><controls:InstrumentValueEditor x:Name="ScopeStepBox" Text="0.00001"  Minimum="1e-15" Maximum="0.1" Unit="s" IsLogarithmic="True" AllowZero="False" IsInteger="False" /></StackPanel>
                                             <StackPanel Margin="0,0,8,10"><TextBlock Text="Acquisition mode" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeTriggerModeCombo" SelectedIndex="3" Margin="5,0"><ComboBoxItem Content="Auto" /><ComboBoxItem Content="Normal" /><ComboBoxItem Content="Single" /><ComboBoxItem Content="Roll" /></ComboBox></StackPanel>
                                             <StackPanel Margin="0,0,8,10"><TextBlock Text="Trigger channel · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeTriggerChannelCombo" SelectedIndex="0"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox></StackPanel>
                                             <StackPanel Margin="0,0,8,10"><TextBlock Text="Trigger slope · ignored in Roll" Style="{StaticResource LabHint}" Margin="0,0,0,4" /><ComboBox x:Name="ScopeSlopeCombo" SelectedIndex="0"><ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" /></ComboBox></StackPanel>

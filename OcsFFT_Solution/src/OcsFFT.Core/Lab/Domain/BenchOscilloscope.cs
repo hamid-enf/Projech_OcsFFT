@@ -74,6 +74,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     }
     public sealed class ScopeAcquisitionSettings
     {
+        /// <summary>Bound on one acquisition record: the 10-division window
+        /// sampled at SampleRateHz may not exceed this many points.</summary>
+        public const int MaximumRecordPoints=1000000;
         public double SecondsPerDivision { get; }
         public double StepSeconds { get; }
         public int TriggerChannel { get; }
@@ -82,9 +85,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ScopeTriggerMode Mode { get; }
         public double PretriggerFraction { get; }
         public bool BondCommonToGround { get; }
+        /// <summary>The scope's own acquisition grid in Hz — an instrument
+        /// control independent of the solver step (a standard sample-rate
+        /// axis). 0 = legacy solver-stream capture (raw accepted samples,
+        /// no resampling); documents saved before this control read back 0.</summary>
+        public double SampleRateHz { get; }
         [JsonConstructor]
         public ScopeAcquisitionSettings(double secondsPerDivision,double stepSeconds,int triggerChannel,double triggerLevelVolts,
-            ScopeTriggerSlope slope,ScopeTriggerMode mode,double pretriggerFraction,bool bondCommonToGround)
+            ScopeTriggerSlope slope,ScopeTriggerMode mode,double pretriggerFraction,bool bondCommonToGround,double sampleRateHz=0)
         {
             foreach(double v in new[]{secondsPerDivision,stepSeconds,triggerLevelVolts,pretriggerFraction})
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Scope settings must be finite.");
@@ -92,9 +100,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 ||triggerChannel<1||triggerChannel>4||Math.Abs(triggerLevelVolts)>1000||pretriggerFraction<0||pretriggerFraction>.9
                 ||!Enum.IsDefined(typeof(ScopeTriggerSlope),slope)||!Enum.IsDefined(typeof(ScopeTriggerMode),mode))
                 throw new ArgumentException("Scope: numerical timebase 1 ps..1 s/div (not a bandwidth specification); at least 10 samples/div; trigger CH1–4, level ±1000 V and pretrigger 0..90%.");
+            if(sampleRateHz!=0&&(double.IsNaN(sampleRateHz)||double.IsInfinity(sampleRateHz)||sampleRateHz<1||sampleRateHz>1e9))
+                throw new ArgumentException("Scope: sample rate must be 0 (solver stream) or a finite 1..1,000,000,000 Hz acquisition grid.");
+            if(sampleRateHz>0&&10*secondsPerDivision*sampleRateHz>MaximumRecordPoints)
+                throw new ArgumentException("Scope: time/div × sample rate exceeds the "+MaximumRecordPoints
+                    +"-point acquisition record; reduce time/div or the sample rate.");
             SecondsPerDivision=secondsPerDivision; StepSeconds=stepSeconds; TriggerChannel=triggerChannel; TriggerLevelVolts=triggerLevelVolts;
-            Slope=slope; Mode=mode; PretriggerFraction=pretriggerFraction; BondCommonToGround=bondCommonToGround;
+            Slope=slope; Mode=mode; PretriggerFraction=pretriggerFraction; BondCommonToGround=bondCommonToGround; SampleRateHz=sampleRateHz;
         }
+        /// <summary>Copy with a new acquisition grid (the horizontal control
+        /// never touches the solver step or the trigger).</summary>
+        public ScopeAcquisitionSettings WithSampleRate(double sampleRateHz)
+        { return new ScopeAcquisitionSettings(SecondsPerDivision,StepSeconds,TriggerChannel,TriggerLevelVolts,Slope,Mode,PretriggerFraction,BondCommonToGround,sampleRateHz); }
     }
     public sealed class ScopeProbeChannel
     {

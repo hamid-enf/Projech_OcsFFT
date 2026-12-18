@@ -565,6 +565,7 @@ namespace Enf.OcsFFT.Core
             RunCase("resistor thermal mass, feedback and shared-clock state", ResistorThermalTests.Run);
             RunCase("bench scope loading, common returns and triggered frames", BenchScopeInstrumentTests.Run);
             RunCase("scope physical loading, receiver noise and ADC trigger path", ScopeReceiverTests.Run);
+            RunCase("scope independent sample rate and time/div instrument timebase", ScopeIndependentTimebaseTests.Run);
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("accepted electrical graphics, passive currents and bounded visual publications", BenchElectricalVisualTests.Run);

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Windows.Controls;
 using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
@@ -21,6 +23,27 @@ namespace Enf.OcsFFT.App
     internal static class SceneTransformPreviewTests
     {
         public static void Run()
+        {
+            // The self-test host runs cases on a worker (MTA) thread, but every
+            // WPF FrameworkElement — starting with Viewport3D — requires an STA
+            // thread (CS-verified: "The calling thread must be STA"). Run the
+            // whole case on a dedicated STA thread and rethrow any failure on
+            // the caller so RunExternal reports it exactly as before; Join
+            // orders all SelfTestHost.Check traffic before the host continues.
+            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            {
+                RunCore();
+                return;
+            }
+            Exception failure = null;
+            var sta = new Thread(() => { try { RunCore(); } catch (Exception ex) { failure = ex; } });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.IsBackground = true;
+            sta.Start();
+            sta.Join();
+            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+        private static void RunCore()
         {
             var template = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
             SelfTestHost.Check(template != null && template.Pins != null && template.Pins.Count >= 2,

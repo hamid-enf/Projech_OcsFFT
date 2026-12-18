@@ -1047,7 +1047,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRotateBoard(object sender, RoutedEventArgs e)
         { LabLogOperation();
-            MoveActiveBreadboard(0.0, 0.0, Math.PI / 4.0);
+            // A breadboard is a rectangular hole lattice: its orientation is
+            // a multiple of 90° only. The old 45° step put the whole board
+            // diagonal, and every part seated afterwards necessarily landed
+            // at 45° (leads must meet their holes) — the reported "IGBTs
+            // come onto the board at 45°" defect. One click = one quarter
+            // turn; MoveActiveBreadboard also snaps legacy diagonal boards
+            // back onto the orthogonal lattice.
+            MoveActiveBreadboard(0.0, 0.0, Math.PI / 2.0);
         }
 
         /// <summary>
@@ -1068,7 +1075,16 @@ namespace Enf.OcsFFT.App.Views
                     throw new ArgumentException("Finite board transform required.");
                 var source=SnapshotBenchDocument();
                 var pose=board.Placement;
-                var requested=new Placement(pose.X+dx,pose.Y+dy,pose.Z,pose.RotationRadians+rotationDelta);
+                double rotation=pose.RotationRadians+rotationDelta;
+                if(rotationDelta!=0)
+                {
+                    // Quarter-turn law: the requested heading snaps to the
+                    // nearest 90° multiple. A legacy 45° board recovers to
+                    // the orthogonal lattice on the next rotate click
+                    // (45+90=135 -> 180); translation never re-snaps.
+                    rotation=Math.Round(rotation/(Math.PI/2),MidpointRounding.AwayFromZero)*(Math.PI/2);
+                }
+                var requested=new Placement(pose.X+dx,pose.Y+dy,pose.Z,rotation);
                 var draft=BoardMotionDraft.Prepare(source,board.Id,requested);
                 var plan=draft.Authorize(SnapshotBenchDocument());
                 if(plan.ChangesDocument)

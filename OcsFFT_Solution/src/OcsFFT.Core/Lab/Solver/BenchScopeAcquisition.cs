@@ -197,8 +197,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             try { NonlinearStorageSolver.Validate(op.System,op.X,elements,storage); }
             catch(InvalidOperationException ex) { return new ScopeFrame("DC MODEL LIMIT: "+ex.Message); }
             if(scope.Settings.Mode!=ScopeTriggerMode.Auto&&scope.Settings.Mode!=ScopeTriggerMode.Roll) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
-            var time=new double[101]; var traces=new List<ScopeTrace>();
-            for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);
+            int points=101;
+            if(scope.Settings.SampleRateHz>0)
+            {
+                points=(int)Math.Round(window*scope.Settings.SampleRateHz,MidpointRounding.AwayFromZero)+1;
+                if(points<2) points=2;
+                if(points>ScopeAcquisitionSettings.MaximumRecordPoints)
+                    return new ScopeFrame("RECORD TOO LARGE: time/div × sample rate exceeds "
+                        +ScopeAcquisitionSettings.MaximumRecordPoints+" points; reduce time/div or the sample rate.");
+            }
+            var time=new double[points]; var traces=new List<ScopeTrace>();
+            for(int i=0;i<time.Length;i++) time[i]=window*(i/(double)(points-1)-scope.Settings.PretriggerFraction);
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
                 double v=c.Settings.AcquireVolts(op.VoltageBetween(BenchScopeNetwork.Input(scope,c),BenchScopeNetwork.Return(scope,c)),0);
@@ -210,6 +219,29 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private static Dictionary<int,ScopeChannelSettings> CaptureSettings(BenchOscilloscope scope)
         {
             var settings=new Dictionary<int,ScopeChannelSettings>(); foreach(var c in scope.Channels) settings.Add(c.Number,c.Settings); return settings;
+        }
+        /// <summary>Linear reconstruction of the receiver stream at the
+        /// instrument's uniform grid (times relative to the trigger). Clamped
+        /// at the record ends; the bracket pointer only moves forward because
+        /// the grid is strictly increasing.</summary>
+        private static void InterpolateUniform(ReadOnlySpan<double> sourceTime,ReadOnlySpan<double> sourceValues,
+            double trigger,ReadOnlySpan<double> relativeTime,Span<double> destination)
+        {
+            if(sourceTime.Length!=sourceValues.Length||sourceTime.Length<2)
+                throw new ArgumentException("Interpolation needs paired source samples with at least two points.");
+            if(relativeTime.Length!=destination.Length) throw new ArgumentException("Grid and destination lengths must match.");
+            int last=sourceTime.Length-1;
+            int bracket=0;
+            for(int i=0;i<relativeTime.Length;i++)
+            {
+                double absolute=trigger+relativeTime[i];
+                if(absolute<=sourceTime[0]) { destination[i]=sourceValues[0]; continue; }
+                if(absolute>=sourceTime[last]) { destination[i]=sourceValues[last]; continue; }
+                while(bracket+1<last&&sourceTime[bracket+1]<=absolute) bracket++;
+                double t0=sourceTime[bracket],t1=sourceTime[bracket+1];
+                double f=(absolute-t0)/(t1-t0);
+                destination[i]=sourceValues[bracket]+(sourceValues[bracket+1]-sourceValues[bracket])*f;
+            }
         }
         private static double[] ReceiverSamples(ScopeProbeChannel channel,TransientResult run)
         {
@@ -294,13 +326,42 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int first=ScopeSampleKernels.LowerBound(run.Time,ScopePhysicalTime.LowerSearchBoundary(left));
             int last=ScopeSampleKernels.UpperBound(run.Time,ScopePhysicalTime.UpperSearchBoundary(right))-1;
             if(last-first<1) return new ScopeFrame("NO DATA: timestep is too coarse for the display window.");
-            var time=new double[last-first+1];
-            ScopeSampleKernels.CopyRelativeTimes(run.Time.AsSpan(first,time.Length),time,trigger);
+            double sampleRate=scope.Settings.SampleRateHz;
+            double[] time;
+            if(sampleRate>0)
+            {
+                // The instrument's own horizontal axis: a uniform acquisition
+                // grid of the whole 10-division window at the requested
+                // sample rate, independent of the solver's adaptive steps.
+                // Each grid point is the linear reconstruction of the
+                // receiver stream at that instant (the bandwidth/noise guards
+                // above keep that stream oversampled), so a decimated grid
+                // selects real samples and a finer grid re-samples a
+                // reconstructed smooth signal — the status and the front-
+                // panel readout always name the solver's actual max step
+                // beside the grid rate, so a request is never shown as a
+                // measurement.
+                long points=(long)Math.Round(window*sampleRate,MidpointRounding.AwayFromZero)+1;
+                if(points<2) points=2;
+                if(points>ScopeAcquisitionSettings.MaximumRecordPoints)
+                    return new ScopeFrame("RECORD TOO LARGE: time/div × sample rate exceeds "
+                        +ScopeAcquisitionSettings.MaximumRecordPoints+" points; reduce time/div or the sample rate.");
+                time=new double[points];
+                double gridStep=window/(points-1);
+                for(int i=0;i<points;i++) time[i]=-pre+i*gridStep;
+            }
+            else
+            {
+                time=new double[last-first+1];
+                ScopeSampleKernels.CopyRelativeTimes(run.Time.AsSpan(first,time.Length),time,trigger);
+            }
             var traces=new List<ScopeTrace>();
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
                 var input=received[c.Number];
-                var values=new double[time.Length]; Array.Copy(input,first,values,0,values.Length);
+                var values=new double[time.Length];
+                if(sampleRate>0) InterpolateUniform(run.Time.AsSpan(),input.AsSpan(),trigger,time.AsSpan(),values.AsSpan());
+                else Array.Copy(input,first,values,0,values.Length);
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
             string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":rollMode?"SIMULATED · ROLL · newest sample at 0 s":triggered
@@ -314,6 +375,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.ReceiverBandwidthHz>0) status+=" · CH"+c.Number+" one-pole BW "+c.Settings.ReceiverBandwidthHz.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" Hz";
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (rails follow V/div at ±4 divisions)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
+            }
+            if(sampleRate>0)
+            {
+                status+=" · ACQ "+time.Length+" pts @ "+sampleRate.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)
+                    +" Hz uniform grid (instrument timebase, independent of the solver step)";
+                if(maximumStep>0)
+                    status+=sampleRate>1/maximumStep*(1+1e-9)
+                        ?" · grid above solver rate: linear reconstruction of the receiver stream (solver max Δt "+maximumStep.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" s)"
+                        :" · decimated from the solver stream (max Δt "+maximumStep.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" s)";
             }
             return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity,scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,triggerCrossing:triggerCrossing,
                 maximumIntegrationStepSeconds:double.IsFinite(run.MaximumStepSeconds)&&run.MaximumStepSeconds>0?run.MaximumStepSeconds:(double?)null,
