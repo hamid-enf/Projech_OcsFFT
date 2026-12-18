@@ -227,6 +227,11 @@ namespace Enf.OcsFFT.App
             // The exact wire path editor's routes-only preview path.
             WireRoutesPreview(scene, graph, moved, a, b);
 
+            // The board-drag fast path: rigid translation with the
+            // hole-riding overlay span re-drawn, refusal of non-rigid
+            // candidates, and no reservation/child accumulation.
+            BoardMovePreview(scene, graph, original, a, b);
+
             SelfTestHost.Check(true, "VH-02 scene transform preview: stratified drag, wire group and delta matrix");
         }
 
@@ -276,6 +281,155 @@ namespace Enf.OcsFFT.App
             var copy = new Dictionary<ComponentInstanceId, Placement>(placements);
             Placement pose = copy[owner];
             copy[owner] = new Placement(x, y, pose.Z, pose.RotationRadians);
+            return copy;
+        }
+
+        /// <summary>Board-drag fast path control test: the rigid law
+        /// (same pure translation everywhere, rotation refuses), the
+        /// overlay span re-draw (children/pickables stable across moves,
+        /// cable reservations recaptured not accumulated), picking at the
+        /// moved pose, refusal while a component/routes preview owns the
+        /// scene, the belt restore, and a jumper-carrying board whose
+        /// overlays are re-drawn instead of translated.</summary>
+        private static void BoardMovePreview(LabScene3D scene, CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> original,
+            ComponentInstanceId a, ComponentInstanceId b)
+        {
+            scene.Rebuild(graph, original);
+            var baseline = Snapshot(scene);
+            SelfTestHost.Check(scene.ComponentRangeCount == 2 && baseline.Children > 0,
+                "VH-02 board: fixture rebuilt with component ranges over the default board",
+                "ranges=" + scene.ComponentRangeCount + " children=" + baseline.Children);
+
+            const double dx = .012, dy = .005;
+            var buildBoards = BreadboardWorkspace.CreateDefault(
+                BreadboardElectricalProfile.CreateGenericEstimate());
+            Placement boardBuild = buildBoards.Boards[0].Placement;
+            var candidateBoards = buildBoards.Clone();
+            candidateBoards.Boards[0].SetPlacement(new Placement(
+                boardBuild.X + dx, boardBuild.Y + dy, boardBuild.Z, boardBuild.RotationRadians));
+            var translated = TranslatePlacements(original, dx, dy);
+
+            // ---- refusals: none may mutate the scene ----
+            var rotated = new Dictionary<ComponentInstanceId, Placement>(translated);
+            rotated[a] = new Placement(translated[a].X, translated[a].Y, translated[a].Z, 0.5);
+            var oneOnly = new Dictionary<ComponentInstanceId, Placement> { [a] = translated[a] };
+            var unmoved = new Dictionary<ComponentInstanceId, Placement>(original);
+            SelfTestHost.Check(!scene.TryPreviewBoardMove(candidateBoards, rotated),
+                "VH-02 board: a rotated part refuses the rigid law instead of guessing");
+            SelfTestHost.Check(!scene.TryPreviewBoardMove(candidateBoards, oneOnly),
+                "VH-02 board: a candidate that dropped a placement refuses");
+            SelfTestHost.Check(!scene.TryPreviewBoardMove(buildBoards, unmoved),
+                "VH-02 board: a candidate with nothing to move refuses");
+            SameSnapshot(baseline, Snapshot(scene),
+                "VH-02 board: refused board previews leave the scene structurally identical");
+
+            // ---- accept: rigid translate, span re-draw, picking follows ----
+            SelfTestHost.Check(scene.TryPreviewBoardMove(candidateBoards, translated),
+                "VH-02 board: a rigid board+parts translation is accepted");
+            SelfTestHost.Check(scene.BoardTransformPreviewActive
+                    && scene.BoardPreviewMutatedChildCount > 0,
+                "VH-02 board: the preview reports the component children it holds by transform",
+                "mutated=" + scene.BoardPreviewMutatedChildCount);
+            int serialFirst = scene.CableClearanceRouteCount;
+            SelfTestHost.Check(serialFirst > 0,
+                "VH-02 board: the overlay re-draw recaptured the cable workspace",
+                "serial=" + serialFirst);
+            var during = Snapshot(scene);
+            SelfTestHost.Check(during.Pickables == baseline.Pickables
+                    && during.Children == baseline.Children,
+                "VH-02 board: span re-draw keeps child and pickable counts (no accumulation)",
+                "baseline p=" + baseline.Pickables + " c=" + baseline.Children
+                + " | during p=" + during.Pickables + " c=" + during.Children);
+            var hitNew = scene.Pick(new RayHitTestParameters(
+                new Point3D(original[a].X + dx, original[a].Y + dy, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(hitNew.Hit && hitNew.Component == a,
+                "VH-02 board: a ray at the translated position picks the moved part",
+                "hit=" + hitNew.Hit + " component=" + hitNew.Component);
+            var hitOld = scene.Pick(new RayHitTestParameters(
+                new Point3D(original[a].X, original[a].Y, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(!hitOld.Hit || hitOld.Component != a,
+                "VH-02 board: the vacated position no longer picks the moved part",
+                "component=" + hitOld.Component);
+
+            // ---- second move: recomposed from the original, still stable ----
+            const double dx2 = .02, dy2 = .01;
+            var candidate2 = buildBoards.Clone();
+            candidate2.Boards[0].SetPlacement(new Placement(
+                boardBuild.X + dx2, boardBuild.Y + dy2, boardBuild.Z, boardBuild.RotationRadians));
+            var translated2 = TranslatePlacements(original, dx2, dy2);
+            SelfTestHost.Check(scene.TryPreviewBoardMove(candidate2, translated2),
+                "VH-02 board: a second move of the same rigid set is accepted");
+            int serialSecond = scene.CableClearanceRouteCount;
+            SelfTestHost.Check(serialSecond == serialFirst,
+                "VH-02 board: successive moves recapture cable reservations instead of accumulating",
+                "first=" + serialFirst + " second=" + serialSecond);
+            var during2 = Snapshot(scene);
+            SelfTestHost.Check(during2.Pickables == during.Pickables
+                    && during2.Children == during.Children,
+                "VH-02 board: the second move neither adds nor drops scene objects",
+                "first p=" + during.Pickables + " c=" + during.Children
+                + " | second p=" + during2.Pickables + " c=" + during2.Children);
+            var hitSecond = scene.Pick(new RayHitTestParameters(
+                new Point3D(original[a].X + dx2, original[a].Y + dy2, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(hitSecond.Hit && hitSecond.Component == a,
+                "VH-02 board: the delta is recomposed from the build pose, never accumulated",
+                "hit=" + hitSecond.Hit + " component=" + hitSecond.Component);
+
+            // ---- other previews refuse while the board preview owns the scene ----
+            SelfTestHost.Check(!scene.TryPreviewComponentPose(a, translated[a], translated),
+                "VH-02 board: a component preview refuses while a board preview is active");
+            SelfTestHost.Check(!scene.TryPreviewWireRoutes(new WireRouteMap(), original),
+                "VH-02 board: a routes-only preview refuses while a board preview is active");
+
+            // ---- belt restore without a rebuild ----
+            scene.EndBoardTransformPreview();
+            SelfTestHost.Check(!scene.BoardTransformPreviewActive,
+                "VH-02 board: ending the preview clears the board state");
+            var restored = scene.Pick(new RayHitTestParameters(
+                new Point3D(original[a].X, original[a].Y, .5), new Vector3D(0, 0, -1)));
+            SelfTestHost.Check(restored.Hit && restored.Component == a,
+                "VH-02 board: the belt restore returns held children to the build pose",
+                "hit=" + restored.Hit + " component=" + restored.Component);
+
+            // ---- a jumper rides the board: its overlays are RE-DRAWN ----
+            var jumperBoards = BreadboardWorkspace.CreateDefault(
+                BreadboardElectricalProfile.CreateGenericEstimate());
+            jumperBoards.AddJumper(BreadboardJumper.Estimated("vh02boardj",
+                new BreadboardContactLocation(new NetId("bb.tl.00"), 0, BreadboardContactKind.TerminalStrip),
+                new BreadboardContactLocation(new NetId("bb.tl.01"), 0, BreadboardContactKind.TerminalStrip),
+                JumperRole.Signal, "#3366CC"));
+            scene.Rebuild(graph, original, null, jumperBoards);
+            var jumperBaseline = Snapshot(scene);
+            SelfTestHost.Check(jumperBaseline.Pickables > baseline.Pickables,
+                "VH-02 board: the jumper fixture drew its tube and boots",
+                "jumper p=" + jumperBaseline.Pickables + " plain p=" + baseline.Pickables);
+            var jumperCandidate = jumperBoards.Clone();
+            Placement jumpBuild = jumperCandidate.Boards[0].Placement;
+            jumperCandidate.Boards[0].SetPlacement(new Placement(
+                jumpBuild.X + dx, jumpBuild.Y + dy, jumpBuild.Z, jumpBuild.RotationRadians));
+            SelfTestHost.Check(scene.TryPreviewBoardMove(jumperCandidate, translated),
+                "VH-02 board: a board carrying a jumper is accepted (the jumper is re-drawn, not translated)");
+            var jumperDuring = Snapshot(scene);
+            SelfTestHost.Check(jumperDuring.Pickables == jumperBaseline.Pickables
+                    && jumperDuring.Children == jumperBaseline.Children,
+                "VH-02 board: the jumper overlay re-draw does not accumulate children or picks",
+                "baseline p=" + jumperBaseline.Pickables + " c=" + jumperBaseline.Children
+                + " | during p=" + jumperDuring.Pickables + " c=" + jumperDuring.Children);
+            SelfTestHost.Check(scene.CableClearanceRouteCount > 0,
+                "VH-02 board: jumper and wire reservations were recaptured for the moved board",
+                "serial=" + scene.CableClearanceRouteCount);
+            scene.EndBoardTransformPreview();
+            scene.Rebuild(graph, original);
+        }
+
+        private static Dictionary<ComponentInstanceId, Placement> TranslatePlacements(
+            IDictionary<ComponentInstanceId, Placement> source, double dx, double dy)
+        {
+            var copy = new Dictionary<ComponentInstanceId, Placement>();
+            foreach (var pair in source)
+                copy[pair.Key] = new Placement(pair.Value.X + dx, pair.Value.Y + dy,
+                    pair.Value.Z, pair.Value.RotationRadians);
             return copy;
         }
 

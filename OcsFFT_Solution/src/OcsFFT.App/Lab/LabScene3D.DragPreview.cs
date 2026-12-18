@@ -182,6 +182,10 @@ namespace Enf.OcsFFT.App.Lab
         {
             if (owner.IsEmpty || previewPlacements == null) return false;
             if (!FinitePose(renderPose)) return false;
+            // A live board-move preview owns the overlay span and the
+            // component transforms; a component preview on top of it would
+            // double-move ranges. Refuse — the caller keeps the full path.
+            if (_boardPreview != null) return false;
             // Pinned physical publication sample overlays are suppressed by
             // RebuildPlacementPreview's try/finally; a transform-only move
             // cannot suppress them, so that mode keeps the full path.
@@ -288,6 +292,7 @@ namespace Enf.OcsFFT.App.Lab
             if (_physicalPublication != null) return false;
             if (_activeGraph == null || _buildPlacements == null) return false;
             if (_previewRoot != null) return false;
+            if (_boardPreview != null) return false;
             if (!SamePoses(previewPlacements, _buildPlacements)) return false;
             RefreshCircuitWires(previewPlacements, routes);
             return true;
@@ -316,7 +321,7 @@ namespace Enf.OcsFFT.App.Lab
         /// (Rebuild attached it after the component loop); the Contains belt
         /// covers a preview that somehow runs against a detached group.</summary>
         private void RefreshCircuitWires(IDictionary<ComponentInstanceId, Placement> placements,
-            WireRouteMap routes)
+            WireRouteMap routes, BreadboardWorkspace boards = null)
         {
             if (_activeGraph == null || placements == null) return;
             if (routes != null) _activeWireRoutes = routes;
@@ -329,8 +334,19 @@ namespace Enf.OcsFFT.App.Lab
             // fresh capture per refresh costs what the pre-VH-02 per-move
             // rebuild cost for routing while still skipping every component
             // mesh bake; the gesture-end Rebuild records the authoritative
-            // set.
-            BeginCableRouting(placements);
+            // set. The board-move path begins the router itself BEFORE the
+            // overlay span (so jumper/lead reservations reach the wire
+            // pass, exactly as in Rebuild) and then calls the core only.
+            BeginCableRouting(placements, boards);
+            RefreshCircuitWiresCore(placements);
+        }
+
+        /// <summary>Wire-group rebuild against the router the caller has
+        /// already begun — the second half of RefreshCircuitWires, shared
+        /// with the board-move preview's begin-once ordering.</summary>
+        private void RefreshCircuitWiresCore(IDictionary<ComponentInstanceId, Placement> placements)
+        {
+            if (_activeGraph == null || placements == null) return;
             _wireGroup.Children.Clear();
             if (!_scene.Children.Contains(_wireGroup)) _scene.Children.Add(_wireGroup);
             AddCircuitWires(_activeGraph, placements, _activeWireRoutes);

@@ -250,6 +250,10 @@ namespace Enf.OcsFFT.App.Lab
             // was just detached with _scene.Children.Clear() — and every
             // component range must be re-recorded against the new children.
             DiscardTransformPreview();
+            // VH-02 board path: the board preview's mutated transforms and
+            // span bookkeeping die with the cleared children too; the span
+            // markers below are re-recorded for the next preview.
+            DiscardBoardPreview();
             _componentRanges.Clear();
             _activeGraph = graph;
             // VH-02: the pose source this rebuild bakes geometry from; a
@@ -265,12 +269,21 @@ namespace Enf.OcsFFT.App.Lab
             // The physical bench and instruments are cached. Breadboards are
             // document instances, so their transforms are applied independently.
             AddStaticEnvironment();
+            // VH-02 board path: the phase below draws everything whose
+            // geometry rides BOARD HOLES (instances, jumpers, instrument
+            // bodies and leads). A board-move preview re-runs exactly this
+            // span from the candidate workspace, so record where it begins
+            // and ends — children and pickables alike.
+            _spanFirst = _scene.Children.Count;
+            _spanPickFirst = _pickables.Count;
             AddBreadboardInstances(_activeBreadboards);
             BeginCableRouting(placements);
             AddBreadboardJumpers(_activeBreadboards);
             AddDcSupply(_activeBreadboards);
             AddSignalGenerator(_activeBreadboards);
             AddBenchScope(_activeBreadboards);
+            _spanEnd = _scene.Children.Count;
+            _spanPickEnd = _pickables.Count;
 
             for (int i = 0; i < graph.Components.Count; i++)
             {

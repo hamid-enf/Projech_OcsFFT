@@ -25,8 +25,10 @@ namespace Enf.OcsFFT.App.Lab
         public WireRoutingMode AutomaticCableMode { get; set; }=WireRoutingMode.SmoothCurve;
         public event Action<int> CableRoutesUpdated;
         public int ElevatedCableFallbacks { get; private set; }
-        private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements)
+        private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements,
+            BreadboardWorkspace boards = null)
         {
+            BreadboardWorkspace workspace = boards ?? _activeBreadboards;
             CheckProjectPhysicalPublication(placements);
             _preparedWirePaths.Clear(); _clearanceRouteSerial=0; _clearanceFailure="";
             ResetCableGeometryCapture();
@@ -37,7 +39,7 @@ namespace Enf.OcsFFT.App.Lab
                 obstacles.Add(new BenchCableObstacle {Left=x-InstrumentLayout.HalfX(id),Right=x+InstrumentLayout.HalfX(id),
                     Bottom=y-InstrumentLayout.HalfY(id),Top=y+InstrumentLayout.HalfY(id),Height=.085,Block=true});
             }
-            foreach(var board in _activeBreadboards.Boards)
+            foreach(var board in workspace.Boards)
             {
                 double a=board.Placement.RotationRadians,c=Math.Abs(Math.Cos(a)),s=Math.Abs(Math.Sin(a));
                 double w=(board.Definition.WidthM*c+board.Definition.DepthM*s)/2,h=(board.Definition.WidthM*s+board.Definition.DepthM*c)/2;

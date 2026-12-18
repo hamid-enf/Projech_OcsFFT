@@ -46,8 +46,12 @@ namespace Enf.OcsFFT.App.Views
                 var placements=new Dictionary<ComponentInstanceId,Placement>();
                 foreach(var id in candidate.Placements.Ids)
                     if(candidate.Placements.TryGet(id,out var pose)) placements.Add(id,pose);
-                _scene.RebuildPlacementPreview(candidate.Graph,placements,candidate.BreadboardSeats,
-                    candidate.Breadboards,candidate.WireRoutes);
+                // VH-02 board path: translate the rigid set and re-draw only
+                // the hole-riding overlays; any non-rigid candidate refuses
+                // and this stays on the verbatim full-preview rebuild.
+                if(!_scene.TryPreviewBoardMove(candidate.Breadboards,placements))
+                    _scene.RebuildPlacementPreview(candidate.Graph,placements,candidate.BreadboardSeats,
+                        candidate.Breadboards,candidate.WireRoutes);
                 var review=_boardDrag.Review();
                 SelectionLine.Text=review.Inventory.Describe()+" Release for one Undo step."
                     +(review.BodyCoverageComplete?"":" Body coverage incomplete for "+review.UnresolvedBodies.Count+" owner(s).");

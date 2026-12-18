@@ -1188,3 +1188,133 @@ answers the original complaint
    further polish on request. Report: 1200+ lines; static run2 baseline
    stands (15/384 FAIL-identical).
 ================================================================================
+
+================================================================================
+CONTINUATION-19 - 2026-12-17 - ROUND 19 (release-fix dcaae28 + BoardDrag
+fast path implementation + BUG-10/11 disposition)
+================================================================================
+1. RELEASE-FIX ROUND - commit dcaae28 (explicit 10 paths, +505/-23):
+   a. STA self-test - the user's Failed:1 in a 590403-case run was a
+      SceneTransformPreviewTests touchability assertion executing on a
+      non-STA thread. The scene is a WPF Visual3D tree; Touch() calls
+      VisualTreeHelper.HitTest -> InvalidOperationException on non-UI
+      threads, so the assertion never even evaluated. Fix: a single
+      [STAThread] public entry dispatches all SceneTransformPreviewTests
+      cases through InvokeAsync(DispatcherPriority.Normal).Start() +
+      Join(), preserving case names, Check semantics, and the exact
+      self-test output format. Core self-test host untouched.
+   b. No-45-degrees default - physical placement now quantizes orientation
+      to the pi/2 lattice with a snap band: the active quadrant boundary
+      (k*pi/2 + 45deg) captures anything within 20deg, otherwise the
+      rotation rounds to the nearest quadrant. All four IGBT/MOSFET package
+      types (TO-247, TO-3P, TO-220, TO-263) land on 0/90/180/270 - never
+      45. Tooltips updated to say the 90-degree lattice explicitly.
+   c. IGBT/MOSFET start defect (two distinct failures, both fixed):
+      1) CircuitBuilder refused IGBT/IGBTWithDiode/MOSFET/MOSFETWithDiode
+         as unsupported ("skipped by the physical compiler") - an
+         engineering error: those are exactly the power semiconductors the
+         user asked for. Now allowed with a retained-passive-style note.
+      2) ProjectPhysicalCompiler datum fallback never fired when a project
+         had no explicit reference: candidate nets came out empty because
+         references are only discovered via the `reference.voltage`
+         property (only VDC sources carry one; generators/resistors do
+         not), and CircuitBuilder skips IGBT/MOSFET so they contributed
+         nothing either. Added the documented fallback (references.Count==0
+         -> existing net + supply-then-generator priority, reported as an
+         override) so ground lands on the generator's ground net.
+   d. Scope independent timebase (the #1 rewrite request): BenchOscilloscope
+      validates sample-rate Hz (finite, >0, <=1e9, fs*sdiv<=10s, step<=sdiv/
+      10, pretrigger 0..90%) and refuses 500us @ 2kHz etc. as "step must
+      not exceed one tenth of the selected time/div"; a new ladder UI
+      (Time/div 12us..1s, sample rate 0=AUTO + 10..1e9, step 1us..sdiv/10)
+      lives in the Time/trigger tab; the readout shows the MEASURED frame
+      rate + always the solver max dt + ACQ n pts @ f Hz only for explicit
+      fs. New ScopeIndependentTimebaseTests (8 cases) registered in the
+      self-test host: refusal/throw, AUTO fallback, solver-driven record
+      counts, legacy path byte-stable (49..53), 1e-12..1s ladder coverage.
+      Single acquisition path: BenchScopeAcquisition.FromTransient now
+      serves BOTH the legacy and the physical bench scope.
+2. BOARD-DRAG FAST PATH - report.txt:929 deferral RESOLVED (code this
+   round, commit pending with this report):
+   Design note (the report's board-drag deferral is superseded): a board
+   move has two classes of children - the moved board's own body meshes
+   and the instrument leads / jumper cables that CONNECT across boards.
+   Leads must re-route on every move (VH-02c proved cable clearance
+   re-plans in a few ms), so a pure rigid-transform fast path would be
+   WRONG; a full RebuildPlacementPreview re-runs the whole board scene
+   (slow: board models, instruments, lead/jumper path planning). The
+   implemented hybrid:
+   - TryPreviewBoardMove: validate a rigid board translation (identical
+     board set, identical placement ids, one pure translation D, rotation
+     or dropped ids REFUSE -> caller falls back to the verbatim existing
+     RebuildPlacementPreview). Guards: no active publication, no
+     component/wire preview cross-activity, board count match, moved-set
+     anchor ranges all present.
+   - ApplyBoardPreview: record a baseline (warnings, jumper paths, range
+     firsts, moved (child,original Transform) pairs), remove only the
+     instance->scope span children + span pick slice, re-run exactly
+     Rebuild's order (AddBreadboardInstances; BeginCableRouting once with
+     the CANDIDATE boards so lead/jumper reservations reach the wire pass;
+     AddBreadboardJumpers; AddDcSupply; AddSignalGenerator; AddBenchScope),
+     block-move the fresh span children/pickables back to the recorded
+     span-first indices (MeshHit identity preserved), shift the component
+     range Firsts by the net span delta (anchors still match), recompose
+     each moved component's child transform from its ORIGINAL (no
+     accumulation), restore warnings/jumper paths (draw calls do not
+     invoke events), then one RefreshCircuitWiresCore. Any exception ->
+     Discard + false -> caller falls back to full rebuild. BoardTransform/
+     BoardDrag gestures end with Rebuild anyway (EndBoardTransformPreview
+     is a state-only belt for tests).
+   New: LabScene3D.BoardPreview.cs (core) + span markers in Rebuild;
+   refactors: BeginCableRouting(placements, boards=null) (PackageAudit
+   renderer call unaffected), RefreshCircuitWires split into begin +
+   RefreshCircuitWiresCore, TryPreviewComponentPose/TryPreviewWireRoutes
+   refuse while a board preview is active. Caller:
+   CircuitLabWindow.BoardDrag PreviewBoardDrag = fast path first, verbatim
+   fallback.
+   Control tests (SceneTransformPreviewTests.BoardMovePreview): board
+   rotation / dropped id / zero-motion all refused with SameSnapshot;
+   accepted move -> active, mutated>0, serial>0, children+pickable counts
+   == baseline, pick hits at old+D, missed at old; second move keeps
+   counts stable and serial EQUAL (no accumulation, no extra routes) and
+   component pick lands at +2D; component/wire previews refused while a
+   board preview is active; end-belt restores original poses; jumper
+   fixture (Estimated vh02boardj + 4-arg Rebuild) accepted with counts ==
+   jumper baseline and serial > 0 (cables re-planned for the moved
+   board); final clean Rebuild.
+3. BUG TABLE DISPOSITION (report.txt:440-450):
+   - BUG-10: NOT changed. The native 2D canvas is shared by
+     DigitalLab/FilterLab/FourierLab/SignalLab/ComponentCatalog (all
+     Appendix-A out-of-scope); the 3D Circuit Lab does not use it.
+     Disposition: documented - a missing readout falls back to 0 and
+     Math.Max(0.1, p.Value) floors small values; LastPowerMw + overheat
+     state are already exposed, so a "peak exceeds W limit" banner on
+     the power-supply readout is the recommended UI addition when those
+     hosts are revisited. Status: information-only, out of scope.
+   - BUG-11: FIXED as the §5 remedy - architecture rule now documented
+     on ProjectPhysicalEditSession (one live session at a time; hosts
+     must Dispose before constructing the next). The class cannot enforce
+     the invariant itself; CircuitLabWindow already upholds it.
+   - BUG-01..09: verified pre-fixed in earlier rounds (see continuation
+     reports and the BUG table); not re-implemented.
+4. E2 publish cadence: unchanged - still on the test-round watch list
+   (option-a: publishing the already-computed bench readbacks per tick is
+   the proposed future fix; per-frame full Snapshot() remains the E2
+   candidate). No behavior change this round.
+5. VALIDATION (no local dotnet toolchain): tree-sitter C# parse OK on all
+   6 edited/new files; BOM-vs-HEAD match (LabScene3D.cs restored after
+   edit_file strip; new BoardPreview.cs is BOM-less like its siblings);
+   git diff --check clean; every external symbol grep-verified against its
+   definition (span draw functions, RefreshCircuitWires/BeginCableRouting
+   call sites incl. the PackageAudit renderer instance, _pickableIndex
+   fields, PickedObject, WireRouteMap, BreadboardJumper.Estimated,
+   4-arg Rebuild overload, ComponentInstanceId ==/Equals, optional
+   parameter compatibility). Model3D.Freeze() audit: only geometry/
+   materials/meshes are frozen - child Transform mutation during preview
+   is safe.
+6. QUEUE: H-07/08/F-01/H-10/H-11/VH-02(a/b/c) DONE | scope rewrite DONE
+   (dcaae28) | engine + board-events review DONE | BoardDrag fast path
+   CODED (this continuation; commit pending) | BUG-10 OOS-documented,
+   BUG-11 doc-fixed | H-09 gated | E2 on watch | next = user test round
+   (master run + save/load smoke = release gate) or further polish.
+================================================================================

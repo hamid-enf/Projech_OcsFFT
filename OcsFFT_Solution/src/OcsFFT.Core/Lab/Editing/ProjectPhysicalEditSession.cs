@@ -4,6 +4,13 @@ using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.Core.Lab.Editing
 {
+    /// <summary>
+    /// BUG-11 architecture rule (report.txt §5): exactly ONE
+    /// <see cref="ProjectPhysicalEditSession"/> may be live at a time.
+    /// CircuitLabWindow always <c>Dispose()</c>s its session before constructing
+    /// the next one, so undo history never leaks across edit contexts. Any new
+    /// host must uphold that invariant - this type does not enforce it itself.
+    /// </summary>
     public sealed class ProjectPhysicalEditSession
     {
         private sealed class Receipt
