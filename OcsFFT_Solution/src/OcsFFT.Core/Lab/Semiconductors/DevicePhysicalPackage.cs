@@ -127,7 +127,14 @@ namespace Enf.OcsFFT.Core.Lab.Semiconductors
             double width=style==DeviceBodyStyle.PowerTab?.012:style==DeviceBodyStyle.SurfaceMount?.006:.005;
             double depth=style==DeviceBodyStyle.PowerTab?.004:style==DeviceBodyStyle.SurfaceMount?.003:.004;
             double height=style==DeviceBodyStyle.PowerTab?.009:style==DeviceBodyStyle.SurfaceMount?.0015:.005;
-            double pitch=width*.3;
+            // Grid-aligned leads: the educational through-hole pin pitch is
+            // the breadboard's own 2.54 mm lattice, so a 3-pin package spans
+            // exactly two hole pitches and seats directly in axis-aligned
+            // holes. (The reported "MOSFET arrives at 45 degrees / gets a
+            // DIP carrier" defect: the old width*.3 pitch — 3.6 mm for a
+            // power tab — matched only a diagonal hole pair, which the
+            // lattice filter then refused, forcing the breakout fallback.)
+            double pitch=.00254;
             var pins=new List<DevicePhysicalPin>();
             for(int i=0;i<3;i++)
             {

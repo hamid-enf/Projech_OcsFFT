@@ -1384,3 +1384,94 @@ parts, source-free Main Play refusal, scope "nothing done")
    master run green + save/load smoke | E2 publish cadence on watch |
    H-09 gated | BUG-10 OOS-documented, BUG-11 doc-fixed.
 ================================================================================
+
+================================================================================
+CONTINUATION-21 — ROUND-21 CLOSURES: DIP POLICY ROOT CAUSE (PIN PITCH),
+CIRCUIT-DEAD ROOT CAUSE (FLOATING-SOURCE GUARD), AND THE TWO RUN FAILURES
+================================================================================
+USER LOG ROUND-21: Passed:590435 Failed:2 (Circuit Laboratory 528 of 821);
+slowest = native heading geometry 139229 ms. Complaints: (1) "DIP only for
+parts that genuinely cannot sit; anything whose pin span fits the board must
+never get a DIP carrier" + a MOSFET shown on a DIP BREAKOUT carrier; (2) an
+N-channel MOSFET circuit with AC+DC supply "did nothing" — Main Play would
+not start; (3) wiring reported locked; (4) Report3.txt linked (grepped: no
+dip/breakout content — it predates this work).
+
+--- ROOT CAUSE 1: WHY THE MOSFET ENDED UP ON A DIP CARRIER -------------------
+DevicePhysicalPackage.Educational set the 3-pin pitch to width*.3 — 3.6 mm
+for a power-tab body. A 7.2 mm lead span matches NO axis-aligned hole pair
+on the 2.54 mm lattice (5.08/7.62/10.16); it matches ONLY the (2,2) DIAGONAL
+(7.184 mm) and the (3,3) diagonal (10.73). Before round-20 that seated at a
+45-degree pose (the original complaint). Round-20's lattice filter then
+(correctly) refused the diagonal-only candidate, and the direct-only search
+found nothing, so the seat fell through to the carrier → the DIP BREAKOUT
+the user saw. The pin span is also physically wrong (real TO-220 pitch is
+2.54 mm; 3.6 mm is not a standard pitch).
+FIX: pitch = .00254 → 3-pin span = 5.08 mm = exactly two lattice pitches →
+axis-aligned direct seat at pose 0/180; no 45-degree pose, no carrier. Body-
+containment checks pass for every style (power tab half-width 6 mm, rounded
+5.2 mm, SMD 3.5 mm — all ≥ 2.54). Verified strip orientation from
+BreadboardDefinition: terminal strips step (0, Pitch) — holes along Y,
+columns along X — so a row of X-stepped pins lands in distinct strips (the
+independent-strip requirement). ICs keep their off-grid inline spans and
+still take the DIP carrier — which is exactly the user's policy ("DIP for
+ICs"). The lattice filter from round-20 stays as a belt: it still guarantees
+that any REMAINING off-grid geometry can never seat at 45 degrees.
+
+--- ROOT CAUSE 2: WHY THE USER'S CIRCUIT DID NOTHING -------------------------
+Round-20's floating-source guard refused any project whose attached source
+had no Terminal net in the authored graph. In real documents the App NEVER
+adds Terminal nets (grep: no Terminal( call sites anywhere in the App), so
+EVERY attached-source project — including the user's — hit
+found0 = "Exactly one explicit datum" → REFUSED MAIN PHYSICAL → Play never
+ran → "no reaction". The two round-20 self-tests had masked this by adding a
+$pbb Terminal net by hand.
+FIX: the guard is deleted. Island numerical anchors now apply to EVERY
+document without an explicit datum (source-free or attached-source): each
+connected island of physical terminals gets one anchor mapped to solver
+node 0, no element is added (no hidden earth bond), and the supply/generator
+enters the node system through the infrastructure's own tip branches once
+datumReady is true. The legacy BenchReference policy (ground marker / old
+wired instrument return) is untouched and still wins when present.
+
+--- THE TWO RUN FAILURES -----------------------------------------------------
+FAIL 1 "a wired instrument return is an explicit datum" (my own round-20
+test): it wired GeneratorNetwork.Terminal(1,false) into the authored graph —
+a reserved $pbb.copper identity — which ProjectPhysicalInfrastructure:51
+refuses by design (real play never does this). Rewritten as
+PhysicalCompileStartsWithIslandDatums: (a) source-free fixture compiles Ok
+(island datums, no infrastructure since there are no tips); (b) an attached
+source never produces the datum message (any remaining refusal in the
+board-less minimal fixture must name infrastructure/geometry instead).
+The old "floating supply refuses" assertion is gone — it encoded the guard
+the user just overruled; its intent (no hidden reference ELEMENT) survives
+as the fact that the compiler adds no element at all.
+FAIL 2 UNCAUGHT VH-02 "placement x is not a finite number" at
+SceneTransformPreviewTests: the test constructed new Placement(NaN, …)
+expecting the SCENE to refuse, but the Placement constructor itself has
+always thrown ArgumentException (RequireFinite, Placement.cs:63) — the
+scene-side FinitePose guard is unreachable through this path. The assertion
+now proves the contract: constructing a non-finite Placement throws.
+
+--- VALIDATION ---------------------------------------------------------------
+tree-sitter parse OK x4 (DevicePhysicalPackage, SceneTransformPreviewTests,
+ProjectPhysicalCompiler, ScopeIndependentTimebaseTests); BOM vs HEAD MATCH x4;
+git diff --check clean; no references remain to the deleted test helpers.
+Line count: 4 files, +46/-65 — a small diff by design: these are the two
+user-blocking regressions plus their tests, and every line was traced to a
+repro before editing (the previous round's failures came from shipping
+changes that had never been built).
+
+--- OPEN / NEXT RUN ----------------------------------------------------------
+* Wiring "locked" is NOT explained by any of the above (refused play does
+  not disable the wire tool; BoardDrag gestures end in Rebuild). If it
+  persists after this rebuild, a precise repro is needed: which control
+  refuses, cursor state, and the console tail.
+* Infrastructure behaviour on the user's real document (board + seats +
+  attached tips) is unverified here — no local dotnet. The historical path
+  (explicit ground marker) ran infrastructure fine; this run will confirm
+  the island-datum path on a real doc.
+* Parts placed BEFORE this fix keep their saved 3.6 mm geometry (diagonal
+  only → carrier). Re-place them from the catalogue to get the new 2.54 mm
+  direct seat.
+================================================================================

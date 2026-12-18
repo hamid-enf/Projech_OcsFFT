@@ -172,34 +172,23 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                         var candidate=GeneratorNetwork.Terminal(channel.Number,false);
                         if(project.Graph.Net(candidate)!=null) { references.Add(candidate); break; }
                     }
-            // Source-free documents (no marker/ground, no wired instrument
-            // return, no attached bench source) mirror the legacy
-            // BenchReference independent-island policy so Main Play can
-            // start: every connected island of physical terminals receives
-            // ONE numerical anchor mapped to solver node 0. No element is
-            // added, so no conductive bond is inferred — this is the same
-            // anchor-per-island semantics the graph solver applies when
-            // IndependentIslandDatums is on. An ATTACHED bench source whose
-            // return net is absent stays a refusal above: a floating supply
-            // is never a hidden reference.
+            // Source-free documents (no marker/old wired instrument return,
+            // no attached bench source) mirror the legacy BenchReference
+            // independent-island policy so Main Play can start: every
+            // connected island of physical terminals receives ONE numerical
+            // anchor mapped to solver node 0. No element is added, so no
+            // conductive bond is inferred — this is the same anchor-per-
+            // island semantics the graph solver applies when
+            // IndependentIslandDatums is on. The rule applies to EVERY
+            // document without an explicit datum — an attached source whose
+            // return was never wired simply hangs off its own island (a
+            // real project reaches Main Play on its component terminals).
             bool autoDatum=false;
             if(references.Count==0)
             {
-                bool floatingSource=false;
-                if(project.DcSupply!=null)
-                    foreach(var channel in project.DcSupply.Channels)
-                        if(channel.Connected&&project.Graph.Net(DcSupplyNetwork.Terminal(channel.Number,false))==null)
-                            floatingSource=true;
-                if(project.Generator!=null)
-                    foreach(var channel in project.Generator.Channels)
-                        if(channel.Connected&&project.Graph.Net(GeneratorNetwork.Terminal(channel.Number,false))==null)
-                            floatingSource=true;
-                if(!floatingSource)
-                {
-                    foreach(NetId anchor in IslandAnchors(project,active))
-                        if(!references.Contains(anchor)) references.Add(anchor);
-                    autoDatum=references.Count>0;
-                }
+                foreach(NetId anchor in IslandAnchors(project,active))
+                    if(!references.Contains(anchor)) references.Add(anchor);
+                autoDatum=references.Count>0;
             }
             bool datumReady=autoDatum||references.Count==1;
             if(!datumReady) Problem("reference","Exactly one explicit datum net is required; found "+references.Count+".","Choose one reference node. A visual board or floating supply is not a hidden electrical reference.");

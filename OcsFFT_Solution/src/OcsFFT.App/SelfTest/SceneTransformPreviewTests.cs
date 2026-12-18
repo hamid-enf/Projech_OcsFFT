@@ -96,9 +96,11 @@ namespace Enf.OcsFFT.App
             moved[a] = new Placement(.09, .04, .01, 0.0);
             SelfTestHost.Check(!scene.TryPreviewComponentPose(default(ComponentInstanceId), moved[a], moved),
                 "VH-02: an empty owner refuses the fast path instead of guessing");
-            SelfTestHost.Check(!scene.TryPreviewComponentPose(a,
-                    new Placement(double.NaN, .04, .01, 0.0), moved),
-                "VH-02: a non-finite render pose refuses the fast path");
+            bool nonFiniteRefused=false;
+            try { _ = new Placement(double.NaN, .04, .01, 0.0); }
+            catch(ArgumentException) { nonFiniteRefused=true; }
+            SelfTestHost.Check(nonFiniteRefused,
+                "VH-02: a non-finite pose is refused at the Placement contract, so no preview can ever receive one");
             var stranger = new LabScene3D(new Viewport3D());
             SelfTestHost.Check(!stranger.TryPreviewComponentPose(a, moved[a], moved),
                 "VH-02: a renderer that never rebuilt has no ranges and refuses the fast path");

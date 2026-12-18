@@ -12,9 +12,9 @@ namespace Enf.OcsFFT.Core
     /// real front panel, not like a viewer for the solver's adaptive
     /// steps). Pins: the settings contract, the uniform acquisition grid
     /// produced by BenchScopeAcquisition.FromTransient, the legacy
-    /// solver-stream path staying byte-identical, and the two release
-    /// fixes riding the same round — the physical datum fallback and the
-    /// retained-part skip in the legacy builder.</summary>
+    /// solver-stream path staying byte-identical, and the release fixes
+    /// riding the same rounds — the independent-island datum policy and
+    /// the retained-part skip in the legacy builder.</summary>
     internal static class ScopeIndependentTimebaseTests
     {
         internal static void Run()
@@ -24,8 +24,7 @@ namespace Enf.OcsFFT.Core
             RampReconstructionIsExactOnTheGrid();
             LegacySolverStreamPathIsUnchanged();
             RecordPointBoundIsEnforced();
-            PhysicalCompileAcceptsAWiredInstrumentReturn();
-            PhysicalCompileStillRefusesAFloatingSupply();
+            PhysicalCompileStartsWithIslandDatums();
             LegacyBuilderSkipsRetainedPhysicalParts();
         }
         private static BenchOscilloscope Scope(double sampleRateHz)
@@ -172,47 +171,31 @@ namespace Enf.OcsFFT.Core
         }
         private static BreadboardContactLocation BenchHole(int strip,int position)
         { return new BreadboardContactLocation(new NetId("bb.tl."+strip.ToString("00",System.Globalization.CultureInfo.InvariantCulture)),position,BreadboardContactKind.TerminalStrip); }
-        private static LabProject WiredGeneratorProject()
-        {
-            var project=CircuitReviewFixture.Create();
-            // The fixture wires First.N but leaves Second.N open; the
-            // physical compiler (rightly) refuses unconnected terminals, so
-            // complete the authored circuit before testing the datum rule.
-            project.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
-            project.Generator.Channel(1).Attach(true,BenchHole(0,2));
-            project.Generator.Channel(1).Attach(false,BenchHole(1,2));
-            project.Graph.AddNet(GeneratorNetwork.Terminal(1,false),false);
-            return project;
-        }
-        private static void PhysicalCompileAcceptsAWiredInstrumentReturn()
+        private static void PhysicalCompileStartsWithIslandDatums()
         {
             // Source-free documents (no marker, no wired return, no
             // attached source) compile with independent-island numerical
             // datums — the legacy BenchReference policy — so a lone
             // retained part can start Main Play instead of refusing with
-            // "found 0". An ATTACHED source with an unwired return still
-            // refuses (asserted by the next case).
+            // "found 0".
             var sourceFree=CircuitReviewFixture.Create();
             sourceFree.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
             var compiledFree=ProjectPhysicalCompiler.Compile(sourceFree);
             SelfTestHost.Check(compiledFree.Ok,
                 "timebase: a source-free project compiles with independent-island numerical datums — Main Play can start",compiledFree.Describe());
-            var wired=WiredGeneratorProject();
-            var compiled=ProjectPhysicalCompiler.Compile(wired);
-            SelfTestHost.Check(compiled.Ok,
-                "timebase: a wired instrument return is an explicit datum — Main Play can start",compiled.Describe());
-        }
-        private static void PhysicalCompileStillRefusesAFloatingSupply()
-        {
-            // Connected leads but no graph net at the return: nothing was
-            // wired into the circuit, so it cannot silently become ground.
-            var project=CircuitReviewFixture.Create();
-            project.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
-            project.Generator.Channel(1).Attach(true,BenchHole(2,2));
-            project.Generator.Channel(1).Attach(false,BenchHole(3,2));
-            var compiled=ProjectPhysicalCompiler.Compile(project);
-            SelfTestHost.Check(!compiled.Ok&&compiled.Describe().Contains("Exactly one explicit datum net is required"),
-                "timebase: an unwired supply return never counts as a hidden reference",compiled.Describe());
+            // An attached-but-unwired source never re-blocks on the datum
+            // rule either: island anchors apply to every document without an
+            // explicit marker. Any refusal left in this minimal fixture (no
+            // board) must name infrastructure/geometry, not the datum — the
+            // legacy "unwired return never becomes ground" behaviour is now
+            // expressed by the fact that no reference ELEMENT is added.
+            var attached=CircuitReviewFixture.Create();
+            attached.Graph.Connect(CircuitReviewFixture.Pin(CircuitReviewFixture.Second,"N"),CircuitReviewFixture.Return);
+            attached.Generator.Channel(1).Attach(true,BenchHole(2,2));
+            attached.Generator.Channel(1).Attach(false,BenchHole(3,2));
+            var compiledAttached=ProjectPhysicalCompiler.Compile(attached);
+            SelfTestHost.Check(!compiledAttached.Describe().Contains("Exactly one explicit datum net is required"),
+                "timebase: an attached source never blocks on the datum rule — island numerical datums apply",compiledAttached.Describe());
         }
         private static void LegacyBuilderSkipsRetainedPhysicalParts()
         {
