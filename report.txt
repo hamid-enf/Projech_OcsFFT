@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
+﻿﻿﻿﻿﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
 
 محدوده: فقط آزمایشگاه CircuitLab شامل OcsFFT.App/Views/CircuitLabWindow.* (۱۱۳ فایل، ~۱۷٬۲۰۰ خط)، OcsFFT.Core/Lab (۱٬۴۱۸ فایل، ~۱۷۰٬۰۰۰ خط)، OcsFFT.App/Lab/LabScene3D.* و OcsFFT.App/Controls/NativeCircuitCanvas.cs.
 شاخه: arena/9249d755-projech-ocsfft — بدون هیچ تغییر کد (صرفاً خواندن و تحلیل).
@@ -1134,4 +1134,57 @@ Queue: engine review (cont-16/16a) DONE | scope rewrite P1(verified
 already-honest)+P2+P3+P4 DONE | H-09 gated | next = user test round or
 further classic-panel polish on request. static run2 baseline stands
 (15/384, FAIL set identical).
+================================================================================
+
+================================================================================
+CONTINUATION-18 — VH-02c (3471e8f): preview wire refresh recaptures the cable
+workspace (ghost-reservation bug found in my own VH-02); board-events review
+answers the original complaint
+================================================================================
+1. THE BUG (in shipped VH-02, found while reviewing board events):
+   BenchCableRouter.Route() reserves every path it returns (Route -> Reserve
+   on the return path), and RouteCable -> RecordCableClearance appends a
+   fresh route-part serial into the cable geometry workspace AND the
+   clearance audit. Pre-VH-02 this was harmless: every pointer move ran a
+   full Rebuild, and Rebuild's BeginCableRouting rebuilt the router,
+   workspace and audit from scratch. The fast path skipped BeginCableRouting
+   while still re-routing, so each preview move (a) stacked another copy of
+   every wire's reservation — the next move routed around its own ghost
+   paths and the bench progressively closed itself off; (b) grew captures
+   until the reservation work budget (200000) could REFUSE the route — on a
+   long drag the preview would throw and cancel the gesture; (c) left the
+   cable-shape editor workspace and clearance audit holding N copies of
+   intermediate routes until the gesture-end rebuild. The control tests
+   could not have caught it: they never ran (user-run suite) and used
+   1-2 move sequences, and the end-of-preview == baseline snapshot could
+   itself have failed by routing End's wires around accumulated ghosts.
+2. THE FIX: RefreshCircuitWires now mirrors Rebuild's wiring prologue
+   exactly — BeginCableRouting(previewPlacements) first (fresh obstacles
+   from the preview poses, fresh router/workspace/audit, serial reset),
+   then the wire-group rebuild; the routes argument syncs _activeWireRoutes
+   first so the wire-path editor's candidate routes are the pre-cached and
+   drawn set. Cost = the pre-VH-02 per-move routing cost (~0.85 MB router
+   grids per refresh, same as every old per-move rebuild); the component
+   mesh bakes that dominated the old path remain skipped.
+   New hook CableClearanceRouteCount; control test asserts it is >0 after
+   the first preview (recapture happened) and IDENTICAL after a second
+   sample (no accumulation) — red against the previous behavior.
+3. BOARD EVENTS PER REAL PHYSICAL STANDARDS — review answer (no gap needing
+   code): the event layer is already prescribed and honest. Transient
+   schedule (Pulses/Ramp) = bounded, overlap-checked, drift-free law
+   replacements that never idealize switch impedance (pattern header) and
+   never synthesize missed solves; the physical/assembly layer carries
+   SwitchActuationPlan with PRESCRIBED BOUNCE (edge.IsBounce, "full
+   prescribed switch actuation/bounce plan"), explicit contact routes,
+   finite open leakage, connector ramps and PWM boundaries from the
+   retained main document, with explicit disclaimers for what is NOT
+   modeled (arc, contact welding, wear, operating force —
+   AssemblyAnalogOperatingReview:96). Adding arc/welding would be NEW
+   features, out of the stabilize-for-release scope. Verdict: standards
+   are met by prescription + disclosure; nothing to change.
+4. QUEUE: VH-02 a/b/c DONE | scope rewrite P1-P4 DONE | engine review DONE |
+   board-events review DONE (this section) | H-09 gated | E2 publish
+   cadence on the test-round watch list | next = user test round, or
+   further polish on request. Report: 1200+ lines; static run2 baseline
+   stands (15/384 FAIL-identical).
 ================================================================================
