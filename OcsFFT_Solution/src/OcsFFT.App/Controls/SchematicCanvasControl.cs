@@ -55,9 +55,17 @@ namespace Enf.OcsFFT.App.Controls
 
         /// <summary>Catalog id being placed (Place tool), null otherwise.</summary>
         public string PendingPartId { get; set; }
+        /// <summary>Rotation (0/90/180/270) the NEXT placed part gets —
+        /// Space turns the ghost before it lands, Altium-style.</summary>
+        public int PendingRotation { get; set; }
 
         /// <summary>Wire-tool origin (first pin), null when no wire is open.</summary>
         public string WireStartComponentId { get; set; }
+        /// <summary>Corner cells the user clicked while routing the
+        /// current wire. The window mutates this list; the preview
+        /// flattens it through Route45Chain — exactly what the committed
+        /// wire will store. Cleared together with the start.</summary>
+        public List<GridPoint> WireCorners { get; private set; } = new List<GridPoint>();
         public string WireStartPinId { get; set; }
 
         public string SelectedComponentId { get; set; }
@@ -80,6 +88,7 @@ namespace Enf.OcsFFT.App.Controls
         private Point _dragStartScreen;
 
         private bool _spaceDown;
+        private bool _spaceRotatePending;
         private GridPoint _hoverCell;
         private bool _hoverKnown;
 
@@ -537,12 +546,38 @@ namespace Enf.OcsFFT.App.Controls
             double wx, wy;
             if (!startComp.TryPinWorld(part, WireStartPinId, out wx, out wy)) return;
 
-            Point from = WorldToScreen(wx, wy);
-            Point to = CellToScreen(_hoverCell.X, _hoverCell.Y);
+            // The preview IS the future wire: start -> user corners ->
+            // cursor, every leg angle-legal (Route45Chain — the same
+            // flatten the committed wire stores in Points).
+            var anchors = new List<GridPoint>();
+            anchors.Add(PowerLabGeometry.Snap(wx, wy));
+            for (int i = 0; i < WireCorners.Count; i++)
+                anchors.Add(WireCorners[i]);
+            anchors.Add(_hoverCell);
+            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+
             var pen = new Pen(AccentBrush(), 1.6);
             pen.DashStyle = DashStyles.Dash;
             pen.Freeze();
-            dc.DrawLine(pen, from, to);
+            for (int i = 0; i + 1 < path.Count; i++)
+            {
+                dc.DrawLine(pen,
+                    CellToScreen(path[i].X, path[i].Y),
+                    CellToScreen(path[i + 1].X, path[i + 1].Y));
+            }
+
+            // Each corner click leaves a hollow dot: the shape reads as
+            // chosen, not guessed.
+            var cornerPen = new Pen(AccentBrush(), 1.4);
+            cornerPen.Freeze();
+            for (int i = 0; i < WireCorners.Count; i++)
+            {
+                dc.DrawEllipse(null, cornerPen,
+                    CellToScreen(WireCorners[i].X, WireCorners[i].Y),
+                    3.5, 3.5);
+            }
+
+            Point from = CellToScreen(path[0].X, path[0].Y);
             dc.DrawEllipse(null, pen, from, 6, 6);
         }
 
@@ -561,7 +596,7 @@ namespace Enf.OcsFFT.App.Controls
                 Value = part.DefaultValue,
                 X = _hoverCell.X,
                 Y = _hoverCell.Y,
-                Rotation = 0,
+                Rotation = PendingRotation,
                 Mirrored = false
             };
             DrawComponent(dc, ghost, false, true, 0.45);
@@ -670,6 +705,8 @@ namespace Enf.OcsFFT.App.Controls
         private void StartPan(Point screen)
         {
             _isPanning = true;
+            // A Space held long enough to drag is a pan, not a rotate.
+            _spaceRotatePending = false;
             _panAnchorScreen = screen;
             _panAnchorX = _panX;
             _panAnchorY = _panY;
@@ -830,6 +867,9 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             if (e.Key == Key.Space)
             {
+                // The FIRST press arms tap-to-rotate; auto-repeat while
+                // held must not re-arm it once a drag has consumed it.
+                if (!_spaceDown) _spaceRotatePending = true;
                 _spaceDown = true;
                 e.Handled = true;
                 return;
@@ -869,7 +909,14 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             if (e.Key == Key.Space)
             {
+                // A Space TAP (held, never dragged) rotates — Altium's
+                // gesture. Space+drag already panned; StartPan cleared
+                // the pending flag, so this stays quiet.
+                bool rotate = _spaceDown && _spaceRotatePending;
                 _spaceDown = false;
+                _spaceRotatePending = false;
+                if (rotate && ShortcutInvoked != null)
+                    ShortcutInvoked("rotate");
                 e.Handled = true;
             }
         }

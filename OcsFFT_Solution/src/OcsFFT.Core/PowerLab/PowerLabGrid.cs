@@ -20,6 +20,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Enf.OcsFFT.Core.PowerLab
@@ -136,6 +137,58 @@ namespace Enf.OcsFFT.Core.PowerLab
             double ax, double ay, double bx, double by, double tolerance)
         {
             return DistanceToSegment(px, py, ax, ay, bx, by) <= tolerance;
+        }
+
+        /// <summary>The angle-legal path between two cells: only 45° and
+        /// 90° segments, diagonal FIRST toward the target and the straight
+        /// remainder after it (the classic 45° router). Both endpoints are
+        /// included; a straight or pure-diagonal leg is just two points,
+        /// and a same-cell hop is one. Wire drawing runs EVERY leg through
+        /// this — the user's clicks choose the shape, this guarantees the
+        /// angles.</summary>
+        public static List<GridPoint> Route45(GridPoint from, GridPoint to)
+        {
+            var path = new List<GridPoint>();
+            path.Add(from);
+            if (from == to) return path;
+
+            int dx = to.X - from.X;
+            int dy = to.Y - from.Y;
+            int sx = dx > 0 ? 1 : -1;
+            int sy = dy > 0 ? 1 : -1;
+            int ax = dx < 0 ? -dx : dx;
+            int ay = dy < 0 ? -dy : dy;
+            int diagonal = ax < ay ? ax : ay;
+
+            if (diagonal > 0)
+            {
+                var bend = new GridPoint(from.X + sx * diagonal,
+                    from.Y + sy * diagonal);
+                if (bend != to) path.Add(bend);
+            }
+            path.Add(to);
+            return path;
+        }
+
+        /// <summary>Flatten a chain of anchor cells (start, the user's
+        /// corners, end) into one angle-legal point list: every leg is a
+        /// Route45 and duplicated join points collapse. This is exactly
+        /// what a wire stores in SchematicWire.Points and what the
+        /// preview draws while routing.</summary>
+        public static List<GridPoint> Route45Chain(IList<GridPoint> anchors)
+        {
+            var flat = new List<GridPoint>();
+            if (anchors == null || anchors.Count == 0) return flat;
+            flat.Add(anchors[0]);
+            for (int i = 1; i < anchors.Count; i++)
+            {
+                List<GridPoint> leg = Route45(anchors[i - 1], anchors[i]);
+                for (int j = 0; j < leg.Count; j++)
+                {
+                    if (flat[flat.Count - 1] != leg[j]) flat.Add(leg[j]);
+                }
+            }
+            return flat;
         }
 
         /// <summary>SPICE accepts plain decimal and E-notation; it does NOT

@@ -13,7 +13,11 @@
 // two drifted apart; this type cannot let them.
 //
 // SpiceTemplate placeholders:
-//   {ref}   designator (R1, U3, ...)
+//   {ref}   the instance NUMBER behind the designator — the template
+//           already carries the SPICE type letter, so "R{ref}" with id
+//           R1 emits R1. Ids whose letters differ keep them (op-amp U1
+//           → XU1 on the X-line, switch S1 → RS1 on the R-line), so the
+//           line is always valid SPICE and always unique.
 //   {n1}..{n6}  node names in Pins[] order
 //   {value} the instance Value (falls back to DefaultValue)
 // A null template with EmitsNothing=false means the part is recognized

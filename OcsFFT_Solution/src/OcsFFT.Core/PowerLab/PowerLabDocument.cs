@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core.PowerLab
     /// <summary>One Power Lab document. Phase 1: a single sheet.</summary>
     public sealed class PowerLabDocument
     {
-        public const int CurrentSchemaVersion = 1;
+        public const int CurrentSchemaVersion = 2;
         public const string ProductId = "power-lab";
         public const string FileExtension = "pslab";
 
@@ -51,6 +51,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         public string Title { get; set; }
         public SchematicSheet Sheet { get; set; }
         public List<AnalysisProfile> Profiles { get; set; }
+        /// <summary>Project-wide ambient conditions (temperature +
+        /// humidity) — ONE instance for the whole document. Every placed
+        /// part lives AT these conditions and the simulation engine must
+        /// run at them; there is deliberately no per-part temperature to
+        /// disagree. Missing in legacy (schema-1) files → the standard
+        /// datasheet point, applied on load.</summary>
+        public AmbientConditions Ambient { get; set; }
 
         public PowerLabDocument()
         {
@@ -59,6 +66,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Title = "Untitled";
             Sheet = new SchematicSheet();
             Profiles = new List<AnalysisProfile>();
+            Ambient = AmbientConditions.CreateStandard();
         }
 
         /// <summary>The document's active analysis profile (created with
@@ -197,6 +205,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (doc.Sheet.Wires == null) doc.Sheet.Wires = new List<SchematicWire>();
             if (doc.Sheet.Labels == null) doc.Sheet.Labels = new List<NetLabel>();
             if (doc.Profiles == null) doc.Profiles = new List<AnalysisProfile>();
+            // Legacy documents predate the ambient: they load at the
+            // standard datasheet point instead of failing or silently
+            // running at "whatever the engine felt like".
+            if (doc.Ambient == null) doc.Ambient = AmbientConditions.CreateStandard();
 
             // Structural sanity: every wire end that claims attachment must
             // name a component that EXISTS in this document — otherwise the

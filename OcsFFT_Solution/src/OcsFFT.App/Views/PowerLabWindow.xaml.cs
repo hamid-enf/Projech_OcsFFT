@@ -76,6 +76,7 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.Tool = SchematicTool.Select;
 
             LoadProfileToUi();
+            LoadAmbientToUi();
             UpdateTitle();
             UpdateCounts();
             UpdateUndoRedoButtons();
@@ -218,8 +219,24 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_wireStartComponentId != null)
                 {
-                    ClearWireStart();
-                    SetStatus("Wire cancelled — click a pin to start a new one.");
+                    // A mid-route click is a CORNER, not a cancellation:
+                    // the wire keeps going until a pin ends it (Esc is
+                    // the cancel). The 45° algorithm turns any clicked
+                    // cell into an angle-legal shape point — this used
+                    // to be the "first click kills the wire" bug.
+                    List<GridPoint> corners = SheetCanvas.WireCorners;
+                    if (corners.Count == 0 || corners[corners.Count - 1] != cell)
+                    {
+                        corners.Add(cell);
+                        SetStatus("Corner at ("
+                            + cell.X.ToString(CultureInfo.InvariantCulture)
+                            + ", "
+                            + cell.Y.ToString(CultureInfo.InvariantCulture)
+                            + ") — click the next point or the target pin "
+                            + "(Esc cancels).");
+                        SheetCanvas.Refresh();
+                    }
+                    return;
                 }
                 return;
             }
@@ -244,7 +261,8 @@ namespace Enf.OcsFFT.App.Views
                 SheetCanvas.WireStartPinId = pinId;
                 SchematicComponent comp = _doc.Sheet.FindComponent(componentId);
                 SetStatus("Wire from " + (comp != null ? comp.Designator : componentId)
-                    + "." + pinId + " — click the second pin (Esc cancels).");
+                    + "." + pinId + " — click the target pin, or click empty "
+                    + "cells for corners (Esc cancels).");
                 SheetCanvas.Refresh();
                 return;
             }
@@ -259,7 +277,8 @@ namespace Enf.OcsFFT.App.Views
             PushUndo();
             SchematicWire wire = _doc.Sheet.AddWire(
                 WireEndpoint.OnPin(_wireStartComponentId, _wireStartPinId),
-                WireEndpoint.OnPin(componentId, pinId));
+                WireEndpoint.OnPin(componentId, pinId),
+                SheetCanvas.WireCorners);
             ClearWireStart();
 
             if (wire == null)
@@ -355,6 +374,12 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // The ghost's rotation lands WITH the part, then resets —
+            // the next part starts upright, like Altium's.
+            placed.Rotation = PowerLabGeometry.NormalizeRotation(
+                SheetCanvas.PendingRotation);
+            SheetCanvas.PendingRotation = 0;
+
             MarkDirty();
             _selectedComponentId = placed.Id;
             _selectedWireId = null;
@@ -371,6 +396,7 @@ namespace Enf.OcsFFT.App.Views
             _wireStartPinId = null;
             SheetCanvas.WireStartComponentId = null;
             SheetCanvas.WireStartPinId = null;
+            SheetCanvas.WireCorners.Clear();
             SheetCanvas.Refresh();
         }
 
@@ -383,6 +409,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _pendingPartId = null;
                 SheetCanvas.PendingPartId = null;
+                SheetCanvas.PendingRotation = 0;
             }
             if (tool != SchematicTool.Wire) ClearWireStart();
             UpdateToolButtons();
@@ -394,7 +421,7 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 case SchematicTool.Wire:
                     ModeText.Text = "WIRE";
-                    SetStatus("Wire tool — click a pin to start, click another pin to connect.");
+                    SetStatus("Wire tool — click a pin to start, empty cells add corners, click the target pin to finish (Esc cancels).");
                     break;
                 default:
                     ModeText.Text = "SELECT";
@@ -499,6 +526,18 @@ namespace Enf.OcsFFT.App.Views
 
         private void RotateSelection()
         {
+            // While a part rides the cursor, Space (or R) turns the
+            // GHOST — Altium's pre-placement rotation.
+            if (_pendingPartId != null)
+            {
+                SheetCanvas.PendingRotation = PowerLabGeometry.NormalizeRotation(
+                    SheetCanvas.PendingRotation + 90);
+                SheetCanvas.Refresh();
+                SetStatus("Placement rotation "
+                    + SheetCanvas.PendingRotation.ToString(CultureInfo.InvariantCulture)
+                    + "°.");
+                return;
+            }
             if (string.IsNullOrEmpty(_selectedComponentId)) return;
             PushUndo();
             if (!_doc.Sheet.RotateComponent(_selectedComponentId))
@@ -662,6 +701,7 @@ namespace Enf.OcsFFT.App.Views
             }
             ClearWireStart();
             LoadProfileToUi();
+            LoadAmbientToUi();
             RefreshSheet();
             UpdateTitle();
             UpdateUndoRedoButtons();
@@ -817,6 +857,60 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        private void LoadAmbientToUi()
+        {
+            _syncingPanel = true;
+            TemperatureBox.Text = PowerLabGeometry.FormatSpice(
+                _doc.Ambient.TemperatureC);
+            HumidityBox.Text = PowerLabGeometry.FormatSpice(
+                _doc.Ambient.HumidityPercent);
+            _syncingPanel = false;
+        }
+
+        private void OnAmbientChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _doc == null) return;
+
+            double temperature;
+            if (!double.TryParse(TemperatureBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out temperature))
+            {
+                SetStatus("Temperature must be a number in °C.");
+                return;
+            }
+            double humidity;
+            if (!double.TryParse(HumidityBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out humidity))
+            {
+                SetStatus("Humidity must be a number in %RH (0..100).");
+                return;
+            }
+            if (!AmbientConditions.IsValidTemperature(temperature))
+            {
+                SetStatus("Temperature "
+                    + PowerLabGeometry.FormatSpice(temperature)
+                    + " °C is outside the model-supported "
+                    + PowerLabGeometry.FormatSpice(AmbientConditions.MinTemperatureC)
+                    + ".."
+                    + PowerLabGeometry.FormatSpice(AmbientConditions.MaxTemperatureC)
+                    + " °C — not written.");
+                return;
+            }
+            if (!AmbientConditions.IsValidHumidity(humidity))
+            {
+                SetStatus("Humidity must be 0..100 %RH — not written.");
+                return;
+            }
+
+            _doc.Ambient.TemperatureC = temperature;
+            _doc.Ambient.HumidityPercent = humidity;
+            MarkDirty();
+            SetStatus("Ambient: "
+                + PowerLabGeometry.FormatSpice(temperature) + " °C, "
+                + PowerLabGeometry.FormatSpice(humidity)
+                + " %RH — every part and the engine follow it.");
+        }
+
         private void LoadProfileToUi()
         {
             AnalysisProfile profile = _doc.ActiveProfile;
@@ -951,7 +1045,7 @@ namespace Enf.OcsFFT.App.Views
 
             RefreshDcSources();
             NetlistResult result = NetlistBuilder.Build(
-                _doc.Sheet, _doc.ActiveProfile, _doc.Title);
+                _doc.Sheet, _doc.ActiveProfile, _doc.Title, _doc.Ambient);
 
             NetlistBox.Text = result.ComposeText();
 

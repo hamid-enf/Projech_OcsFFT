@@ -262,17 +262,47 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// interactive routing — see the requirements roadmap).</summary>
         public SchematicWire AddWire(WireEndpoint start, WireEndpoint end)
         {
+            return AddWire(start, end, null);
+        }
+
+        /// <summary>A wire from start to end through the user's corner
+        /// cells. Every leg is routed by PowerLabGeometry.Route45, so the
+        /// corners choose the SHAPE of the path while the algorithm
+        /// guarantees the ANGLES — a click on an arbitrary cell can never
+        /// produce a slanted segment. No corners = the direct angle-legal
+        /// path (which is what the pin-to-pin click produces).</summary>
+        public SchematicWire AddWire(WireEndpoint start, WireEndpoint end,
+            IList<GridPoint> corners)
+        {
             double sx, sy, ex, ey;
             if (!TryResolveEndpoint(start, out sx, out sy)) return null;
             if (!TryResolveEndpoint(end, out ex, out ey)) return null;
+
+            var anchors = new List<GridPoint>();
+            anchors.Add(PowerLabGeometry.Snap(sx, sy));
+            if (corners != null)
+            {
+                for (int i = 0; i < corners.Count; i++) anchors.Add(corners[i]);
+            }
+            anchors.Add(PowerLabGeometry.Snap(ex, ey));
+
             var wire = new SchematicWire
             {
                 Id = NextWireId(),
                 Start = start,
                 End = end
             };
-            wire.Points.Add(PowerLabGeometry.Snap(sx, sy));
-            wire.Points.Add(PowerLabGeometry.Snap(ex, ey));
+            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+            for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);
+            // Two pins on the SAME cell (abutting parts) collapse the
+            // path to one point — store it twice so the document stays
+            // loadable (the loader requires at least two points).
+            if (wire.Points.Count < 2)
+            {
+                GridPoint only = wire.Points.Count == 1
+                    ? wire.Points[0] : anchors[0];
+                while (wire.Points.Count < 2) wire.Points.Add(only);
+            }
             Wires.Add(wire);
             return wire;
         }
@@ -354,8 +384,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             end.X = cell.X;
             end.Y = cell.Y;
             if (wire.Points == null || wire.Points.Count < 2) return;
-            if (isFirst) wire.Points[0] = cell;
-            else wire.Points[wire.Points.Count - 1] = cell;
+
+            // Re-route ONLY the leg this endpoint owns: a moved pin keeps
+            // the wire's angle discipline without erasing the corners the
+            // user chose along the way. Each stored leg IS a Route45
+            // output, so re-running it for an unmoved end reproduces the
+            // very same points (this method runs for every attached end
+            // on the sheet, moved or not).
+            if (isFirst)
+            {
+                List<GridPoint> rest = wire.Points.GetRange(1, wire.Points.Count - 1);
+                List<GridPoint> leg = PowerLabGeometry.Route45(cell, rest[0]);
+                wire.Points = new List<GridPoint>();
+                for (int i = 0; i + 1 < leg.Count; i++) wire.Points.Add(leg[i]);
+                wire.Points.AddRange(rest);
+            }
+            else
+            {
+                List<GridPoint> head = wire.Points.GetRange(0, wire.Points.Count - 1);
+                List<GridPoint> leg = PowerLabGeometry.Route45(
+                    head[head.Count - 1], cell);
+                wire.Points = new List<GridPoint>(head);
+                for (int i = 1; i < leg.Count; i++) wire.Points.Add(leg[i]);
+            }
+
+            // Same-cell safety as AddWire: never hand a 1-point wire to
+            // the loader.
+            if (wire.Points.Count < 2)
+            {
+                GridPoint only = wire.Points.Count == 1 ? wire.Points[0] : cell;
+                while (wire.Points.Count < 2) wire.Points.Add(only);
+            }
         }
     }
 }

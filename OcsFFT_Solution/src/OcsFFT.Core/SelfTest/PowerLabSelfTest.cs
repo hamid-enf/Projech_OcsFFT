@@ -30,6 +30,8 @@ namespace Enf.OcsFFT.Core
             UnsupportedPartsWarnInsteadOfSilence();
             DocumentRoundTripsAsJson();
             AnalysisDirectivesAreExact();
+            WiresRouteAtFortyFiveDegrees();
+            AmbientIsProjectWideAndPersisted();
         }
 
         // -------------------------------------------------------------- 1
@@ -311,6 +313,23 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal)) skipLine = true;
             }
 
+            bool opampLine = false, switchLine = false;
+            for (int i = 0; i < result.ElementLines.Count; i++)
+            {
+                // The {ref} rule in both directions: an id whose letters
+                // differ from the template's letter is kept whole (U1 →
+                // XU1, S1 → RS1) — only same-letter ids strip to digits
+                // (R1 → R1, never RR1).
+                if (result.ElementLines[i].StartsWith("X" + u.Id + " ",
+                    StringComparison.Ordinal)) opampLine = true;
+                if (result.ElementLines[i].StartsWith("R" + s.Id + " ",
+                    StringComparison.Ordinal)) switchLine = true;
+            }
+            SelfTestHost.Check(opampLine,
+                "the op-amp's X-line keeps the U designator behind the X");
+            SelfTestHost.Check(switchLine,
+                "the switch's resistor line keeps its S designator unique");
+
             SelfTestHost.Check(transformerWarned,
                 "the transformer's missing model surfaces as a warning");
             SelfTestHost.Check(skipLine,
@@ -426,6 +445,141 @@ namespace Enf.OcsFFT.Core
         }
 
         // -------------------------------------------------------------- helpers
+
+        // -------------------------------------------------------------- 9
+
+        private static void WiresRouteAtFortyFiveDegrees()
+        {
+            List<GridPoint> direct = PowerLabGeometry.Route45(
+                new GridPoint(0, 0), new GridPoint(5, 3));
+            SelfTestHost.CheckEqual(3, direct.Count,
+                "a 5x3 hop bends exactly once");
+            SelfTestHost.CheckEqual(new GridPoint(3, 3), direct[1],
+                "the bend is diagonal-first toward the target");
+            SelfTestHost.CheckEqual(new GridPoint(5, 3), direct[2],
+                "the path ends on the target cell");
+
+            List<GridPoint> straight = PowerLabGeometry.Route45(
+                new GridPoint(0, 0), new GridPoint(4, 0));
+            SelfTestHost.CheckEqual(2, straight.Count,
+                "a same-row hop stays one straight segment");
+
+            List<GridPoint> pure = PowerLabGeometry.Route45(
+                new GridPoint(0, 0), new GridPoint(3, 3));
+            SelfTestHost.CheckEqual(2, pure.Count,
+                "a perfect diagonal needs no bend");
+
+            List<GridPoint> negative = PowerLabGeometry.Route45(
+                new GridPoint(0, 0), new GridPoint(-2, -5));
+            SelfTestHost.CheckEqual(3, negative.Count,
+                "negative directions bend too");
+            SelfTestHost.CheckEqual(new GridPoint(-2, -2), negative[1],
+                "the negative bend keeps 45 degrees");
+
+            List<GridPoint> degenerate = PowerLabGeometry.Route45(
+                new GridPoint(7, 7), new GridPoint(7, 7));
+            SelfTestHost.CheckEqual(1, degenerate.Count,
+                "a same-cell hop is one point, not a loop");
+
+            // The full wire: a user corner picks the SHAPE, every segment
+            // must still be horizontal, vertical or exactly 45 degrees.
+            var sheet = new SchematicSheet();
+            SchematicComponent r = sheet.AddComponent("resistor", 0, 0);
+            SchematicWire wire = sheet.AddWire(
+                WireEndpoint.OnPin(r.Id, "1"),
+                WireEndpoint.OnCell(10, 7),
+                new List<GridPoint> { new GridPoint(4, 1) });
+            SelfTestHost.Check(wire != null && wire.Points.Count >= 3,
+                "a cornered wire keeps its corner");
+            bool allLegal = wire != null;
+            for (int i = 0; wire != null && i + 1 < wire.Points.Count; i++)
+            {
+                int dx = wire.Points[i + 1].X - wire.Points[i].X;
+                int dy = wire.Points[i + 1].Y - wire.Points[i].Y;
+                bool horizontal = dy == 0;
+                bool vertical = dx == 0;
+                bool diagonal = (dx < 0 ? -dx : dx) == (dy < 0 ? -dy : dy);
+                if (!horizontal && !vertical && !diagonal) allLegal = false;
+            }
+            SelfTestHost.Check(allLegal,
+                "every segment is horizontal, vertical or exactly 45 degrees");
+        }
+
+        // ------------------------------------------------------------- 10
+
+        private static void AmbientIsProjectWideAndPersisted()
+        {
+            PowerLabDocument doc = PowerLabDocument.CreateNew("ambient");
+            SelfTestHost.CheckEqual(25.0, doc.Ambient.TemperatureC,
+                "the default temperature is the datasheet standard point");
+            SelfTestHost.CheckEqual(50.0, doc.Ambient.HumidityPercent,
+                "the default humidity is the standard reference average");
+            SelfTestHost.CheckEqual(0, doc.Ambient.Validate().Count,
+                "the standard ambient validates clean");
+
+            doc.Ambient.TemperatureC = 85.0;
+            doc.Ambient.HumidityPercent = 85.0;
+            PowerLabLoadResult loaded =
+                PowerLabDocument.LoadFromJson(doc.ToJson());
+            SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok,
+                "the ambient document round trips");
+            SelfTestHost.CheckEqual(85.0, loaded.Document.Ambient.TemperatureC,
+                "temperature survives the round trip");
+            SelfTestHost.CheckEqual(85.0, loaded.Document.Ambient.HumidityPercent,
+                "humidity survives the round trip");
+
+            // Out-of-range conditions are refused by the builder: a
+            // warning, never a deck that quietly claims standard numbers.
+            doc.Ambient.TemperatureC = 9999.0;
+            SelfTestHost.Check(doc.Ambient.Validate().Count == 1,
+                "an absurd temperature is one honest error");
+            SchematicSheet sheet = BuildRcDivider();
+            NetlistResult bad = NetlistBuilder.Build(sheet,
+                AnalysisProfile.CreateDefault(), "bad ambient", doc.Ambient);
+            bool ambientWarned = false;
+            for (int i = 0; i < bad.Warnings.Count; i++)
+            {
+                if (bad.Warnings[i].StartsWith("ambient: ",
+                    StringComparison.Ordinal)) ambientWarned = true;
+            }
+            SelfTestHost.Check(ambientWarned,
+                "the builder warns instead of echoing a broken ambient");
+            SelfTestHost.Check(bad.TemperatureDirective == null,
+                "and emits no .temp for conditions it refuses");
+
+            // The real contract: a VALID ambient rides into the deck for
+            // the engine to obey — temperature as a directive, humidity
+            // as an honest comment until the engine models it.
+            doc.Ambient.TemperatureC = 37.5;
+            doc.Ambient.HumidityPercent = 60.0;
+            NetlistResult good = NetlistBuilder.Build(sheet,
+                AnalysisProfile.CreateDefault(), "hot ambient", doc.Ambient);
+            string deck = good.ComposeText();
+            SelfTestHost.Check(deck.Contains(".temp 37.5",
+                StringComparison.Ordinal),
+                "the deck carries the project temperature for the engine");
+            SelfTestHost.Check(deck.Contains("%RH",
+                StringComparison.Ordinal),
+                "the deck records humidity honestly for the engine");
+            SelfTestHost.Check(deck.Contains("37.5 C, 60 %RH",
+                StringComparison.Ordinal),
+                "the ambient comment states both values");
+
+            // A document from before the ambient exists still loads at
+            // the standard point — schema 1 gets defaults, not a crash.
+            PowerLabDocument legacy = PowerLabDocument.LoadFromJson(
+                "{\"Product\":\"power-lab\",\"SchemaVersion\":1,"
+                + "\"Title\":\"old\",\"Sheet\":{\"Components\":[],"
+                + "\"Wires\":[],\"Labels\":[]}}");
+            SelfTestHost.Check(legacy.Outcome == PowerLabLoadOutcome.Ok,
+                "a legacy schema-1 document still loads");
+            SelfTestHost.CheckEqual(25.0,
+                legacy.Document.Ambient.TemperatureC,
+                "and inherits the standard temperature");
+            SelfTestHost.CheckEqual(50.0,
+                legacy.Document.Ambient.HumidityPercent,
+                "and the standard humidity");
+        }
 
         private static SchematicSheet BuildRcDivider()
         {

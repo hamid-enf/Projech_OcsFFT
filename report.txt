@@ -1680,3 +1680,99 @@ gate is PARKED by this pivot.
    pack, wire bends/interactive routing, and the first4 canonical
    supply circuits as acceptance fixtures (requirements §8.4).
 ================================================================================
+
+================================================================================
+POWER LAB — ROUND 2 (continuation-23): first Windows run, the {ref} bug,
+45° corner routing, Space-to-rotate, project-wide temperature & humidity
+================================================================================
+1) FIRST OWNER RUN — 3 self-test failures, root-caused and fixed:
+   - Owner's filtered run: Passed 76 / Failed 3 — ONLY the three RC value
+     checks ("R1 ... 1k", "V1 ... DC 12", "C1 ... 100n"). Nodes, warnings,
+     directive and JSON checks were all green.
+   - Root cause (reproduced by a faithful Python port of the builder):
+     every SpiceTemplate carries the SPICE type letter ("R{ref}") AND
+     {ref} was substituted with the FULL designator, so lines came out
+     "RR1 n1 n2 1k" and FindLine("R1 ") never matched. The op-amp showed
+     the same class of bug — "XU1" only looked right because U != X.
+   - Fix: NetlistBuilder.InstanceRef — an id that STARTS with the
+     template's letter drops it (R1 -> "1" -> emits R1); any other id
+     keeps every character (U1 -> XU1 on the X-line, S1 -> RS1 on the
+     R-line — the switch IS netlisted as a resistor). Designators are
+     unique, so every emitted line stays unique; LibraryPart's {ref}
+     contract comment now documents the rule. Regression guards added to
+     the unsupported-parts test (XU1 / RS1 line prefixes). Emulation
+     after the fix: ALL checks pass, no doubled-letter line possible.
+2) BUILD FIXES from the owner's compile loop (pushed earlier this round):
+   - CS1628 x8: GetLocalBounds used an Action closure over out params —
+     rewritten over ref locals + a static Include(ref...) helper.
+   - CS0115 + CS0103: WPF exposes NO middle-button virtual AND no
+     MouseMiddleButtonDown event — pan now subscribes to the generic
+     MouseDown/Up pair filtered by ChangedButton. While fixing it: the
+     pan flag was NEVER cleared (the sheet froze in pan mode after the
+     first pan) — pan now ends on middle-up, on left-up (the Space+LMB
+     gesture) and on lost capture. Also pre-empted new Pen(Colors...)
+     (Pen takes a Brush) and an IsLoaded guard that hid the wrong
+     Analysis panel when the window opened.
+3) WIRE ALGORITHM — "the first click kills the wire" is gone:
+   - Mid-route clicks now ADD CORNERS (the old code cancelled on any
+     empty-cell click). A wire ends only on the target pin or Esc.
+   - PowerLabGeometry.Route45 / Route45Chain: every leg is diagonal-
+     first then straight — only 45°/90° segments, whatever cell was
+     clicked. The dashed preview draws the REAL future path (start ->
+     corners -> cursor) with a hollow dot on every chosen corner.
+   - SchematicSheet.AddWire(start, end, corners) stores the flattened
+     path; RebindEnd re-routes ONLY the leg a moved pin owns (the user's
+     corners survive a drag); same-cell endpoints (abutting parts) store
+     two points so the loader never sees a 1-point wire.
+   - Self-test WiresRouteAtFortyFiveDegrees: bend math, straight /
+     diagonal / negative / degenerate cases, plus a full cornered wire
+     whose every segment must be H, V or exactly 45°.
+4) SPACE ROTATES PARTS (the Altium gesture):
+   - Space TAP (held, never dragged) -> rotate; Space+drag still pans
+     (StartPan consumes the pending tap; auto-repeat cannot re-arm it).
+   - While a part rides the cursor, Space/R rotates the GHOST
+     (PendingRotation); the placement lands with that rotation and the
+     ghost resets for the next part.
+5) PROJECT-WIDE TEMPERATURE & HUMIDITY (this round's heavy item):
+   - New AmbientConditions (PowerLab/AmbientConditions.cs): ONE instance
+     per document — deliberately NO per-part temperature to disagree
+     with. Defaults: 25 °C (the datasheet standard reference point) and
+     50 %RH (the ISO/ISA standard reference atmosphere average). Ranges
+     -55..150 °C and 0..100 %RH; out of range = honest Validate() errors.
+   - PowerLabDocument.Ambient; schema 1 -> 2; legacy schema-1 files load
+     at the standard point (the loader fills defaults — never fails,
+     never silently runs at "whatever the engine felt like").
+   - UI: third right-dock tab "Environment" (next to Properties and
+     Analysis) with the two fields, range-checked on every keystroke
+     (invalid input is NOT written; the status bar says why).
+   - Engine contract, effective now: NetlistBuilder.Build(sheet, profile,
+     title, ambient) echoes a VALID ambient into the deck — ".temp <T>"
+     plus an honest comment "* ambient: T C, H %RH — project-wide;
+     every part and the engine follow it" (humidity has no standard
+     SPICE directive until the engine models it — recorded, never
+     dropped). An INVALID ambient becomes warnings and no .temp. The
+     window passes _doc.Ambient on every Build.
+   - Self-test AmbientIsProjectWideAndPersisted: defaults, JSON round
+     trip at 85/85, invalid -> warning + no directive, valid ->
+     .temp 37.5 + comment carrying both values, legacy schema-1 ->
+     standard defaults.
+6) VALIDATION (static; the Windows build/self-test stays the owner's):
+   - tree-sitter syntax 0 across all 10 touched files; XAML wellformed;
+     no duplicate x:Name; every XAML handler exists; git diff --check 0.
+   - Python emulation proofs: RC deck lines (V1/R1/C1 exact), XU1/RS1
+     prefixes, all Route45 cases — PASS.
+   - Gates re-run repo-wide: cs0841 (69 findings, MINE=0),
+     inconsistent-accessibility (6, MINE=0), bcl_type_usings (5, MINE=0),
+     type_usings (16, MINE=0); PASS: cs0136, bare-key-focus, cs0219,
+     members-outside-type, duplicate-fields, duplicate-signatures,
+     string-literals, selftest-registration, xaml wellformed /
+     single-child / grid-mixed / window-style, namespace-root,
+     catalogue-pin-sync, control-chars, hollow-sources, fixture-helpers,
+     test-class-helpers. BOM+LF verified on every touched file.
+7) NOT VERIFIED (owner's Windows box): solution build, self-test run
+   (section filter "Power Lab" — the RC value checks must now be green),
+   window smoke: corner routing, Space rotate, Environment tab.
+8) NEXT: owner feedback -> engine decision (ngspice subprocess vs
+   in-house), vendor model pack driven by the ambient contract, the
+   first canonical supply circuits as acceptance fixtures (§8.4).
+================================================================================
