@@ -210,7 +210,7 @@ namespace Enf.OcsFFT.App
         /// <summary>The path editor moves control points only: an authored
         /// route must be accepted and refresh just the wire group; drifted
         /// placements and a live component transform preview must refuse.</summary>
-        private static void WireRoutesPreview(Scene scene, CircuitGraph graph,
+        private static void WireRoutesPreview(LabScene3D scene, CircuitGraph graph,
             IDictionary<ComponentInstanceId, Placement> placements,
             ComponentInstanceId a, ComponentInstanceId b)
         {
@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.App
             scene.Rebuild(graph, placements);
             var routes = new WireRouteMap();
             routes.Add(new WireRoute(new WireRouteId("preview.route"), PinId.Of(a, "1"),
-                PinId.Of(b, "1"), new[] { new Vector3(0, 0, 0.004) },
+                PinId.Of(b, "1"), new[] { new WireRoutePoint(0, 0, 0.004) },
                 WireRoutingMode.Pcb45, 0xFFCC4444, 0.0004));
             int before = scene.WireGroupChildCount;
             bool accepted = scene.TryPreviewWireRoutes(routes, placements);
