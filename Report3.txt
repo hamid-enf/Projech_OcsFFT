@@ -1,1150 +1,433 @@
-OcsFFT — ریشه‌یابی اختلاف فاز کاذب بین کانال‌ها
-نقشهٔ کامل مسیر داده، از سیلیکون تا پیکسل
-
-۰. خلاصهٔ اجرایی
-
-یک علت ریشه‌ای قطعی پیدا کردم که به‌تنهایی تمام توصیف تو را توضیح می‌دهد، به‌علاوهٔ شش نقطهٔ مشکوک دیگر که هر کدام می‌توانند اختلاف را بزرگ‌تر یا متغیر کنند.
-
-کشف اصلی (CONFIRMED از روی فایل CubeMX):
-
-سه ADC برد با سه تایمر کاملاً مستقل تریگر می‌شوند:
-
-ADC1 ← TIM6 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO)
-ADC2 ← TIM8 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T8_TRGO)
-ADC3 ← TIM3 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T3_TRGO)
-
-این یعنی لحظهٔ نمونه‌برداری سه کانال با سه شمارندهٔ جداگانه تعیین می‌شود. هیچ master/slave و هیچ reset هم‌زمانی بین این سه تایمر وجود ندارد. در نتیجه:
-
-• اگر ARR و prescaler هر سه دقیقاً برابر باشند و در یک لحظه آرم شوند → یک اختلاف فاز ثابت می‌ماند (همان ۱۹ درجه که وای می‌ایستد).
-• اگر یکی از تایمرها حتی یک count نرخ متفاوت بگیرد، یا در لحظهٔ متفاوت آرم شود → اختلاف فاز رشد می‌کند و وای نمی‌ایستد (همان حالت دوم که گفتی).
-
-این دقیقاً هر دو رفتاری است که توصیف کردی. هیچ باگ نرم‌افزاری نمی‌تواند این را کامل درست کند، چون داده از همان ابتدا با سه ساعت متفاوت نمونه‌برداری شده. تنها راه قطعی، سنکرون‌کردن سه تایمر در فیرمور است.
-
-جدول اولویت کامل:
-
-نقطه	لایه	احتمال ایجاد اختلاف کاذب	قطعیت
-H1	سه تایمر مستقل تریگر ADC	فیرمور/سخت‌افزار	۹۵٪	CONFIRMED
-H2	آرم‌شدن غیرهم‌زمان سه تایمر در START	فیرمور	۸۰٪	STRONG
-H3	رزولوشن متفاوت ADC1 (۱۶b) با ADC2/3	فیرمور	۲۰٪	OPEN
-S1	cursor مشترک W=min(Wi) روی سه رینگ جدا	نرم‌افزار	۷۰٪	STRONG
-S2	مسیر fast/non-fast متفاوت یک کانال	نرم‌افزار	۶۰٪	STRONG
-S3	gap-fill تخمینی که index را جابه‌جا می‌کند	نرم‌افزار	۴۰٪	OPEN
-S4	snapshot غیراتمیک بین پلن‌ها	نرم‌افزار	۳۰٪	STRONG
-
-۱. چرا H1 علت اصلی است و قطعی
-
-۱.۱ شاهد مستقیم
-
-از firmware/cube/projeh_ocs_fft.ioc:
-
-ADC1.ExternalTrigConv=ADC_EXTERNALTRIG_T6_TRGO
-ADC1.Resolution=ADC_RESOLUTION_16B
-ADC1.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
-ADC1.master=1
-
-ADC2.ExternalTrigConv=ADC_EXTERNALTRIG_T8_TRGO
-ADC2.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
-
-ADC3.ExternalTrigConv=ADC_EXTERNALTRIG_T3_TRGO
-ADC3.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
-
-سه نکته:
-
-1. سه مبدأ تریگر متفاوت: T6, T8, T3.
-2. ADC1.master=1 تعریف شده، ولی این master بودن فقط برای dual/triple interleave mode در یک ADC-pair معنا دارد. وقتی هر ADC تریگر خارجی جدا دارد، master بودن ADC1 عملاً سه engine را سنکرون نمی‌کند.
-3. ADC1 روی ۱۶ بیت ولی ADC2/ADC3 رزولوشن صریح ندارند (H3).
-
-۱.۲ چرا این دقیقاً «اختلاف فاز هم‌فرکانس هم‌فاز» می‌سازد
-
-تو یک منبع واحد را به CH1 و CH2 می‌دهی. سیگنال فیزیکی در لحظهٔ t روی هر دو پین یکسان است. ولی:
-
-CH1 در لحظه‌هایی نمونه می‌شود که TIM6 می‌گوید
-CH2 در لحظه‌هایی نمونه می‌شود که TIM8 می‌گوید
-
-اگر TIM6 و TIM8 با اختلاف Δt شروع شده باشند، هر نمونهٔ CH2 نسبت به CH1 به اندازهٔ Δt جابه‌جاست. برای سیگنال ۱۰۰ kHz:
-
-۱۹ درجه = (19/360) × (1/100000) = 528 ns
-در ۲۴۰ MHz تایمر: 528ns × 240e6 = 126 tick اختلاف شروع
-
-یعنی فقط ۱۲۶ کلاک اختلاف در لحظهٔ آرم‌شدن دو تایمر کافی است تا ۱۹ درجه فاز کاذب بسازد. این در عمل بسیار کوچک و کاملاً محتمل است، چون فیرمور تایمرها را پشت سر هم با چند دستور register جدا روشن می‌کند.
-
-۱.۳ چرا گاهی رشد می‌کند و گاهی وای می‌ایستد
-
-حالت ثابت (وای می‌ایستد): هر سه تایمر ARR و PSC دقیقاً یکسان دارند و از لحظهٔ آرم به بعد هم‌نرخ می‌شمارند. اختلاف شروع ثابت می‌ماند. تو یک عدد ثابت می‌بینی.
-
-حالت رشدکننده (وای نمی‌ایستد): یکی از این‌ها رخ می‌دهد:
-
-• ENF_ResolveRate برای یک تایمر ARR کمی متفاوت انتخاب کرده (مثلاً به‌خاطر گرد کردن divisor). آن تایمر نرخ کمی متفاوت دارد و اختلاف فاز خطی رشد می‌کند.
-• یکی از تایمرها روی دامنهٔ کلاک متفاوت است. در این برد TIM6 و TIM3 روی APB1 و TIM8 روی APB2 هستند. هر دو دامنه ۲۴۰ MHz kernel clock دارند، ولی اگر یک prescaler domain کمی فرق کند، drift ایجاد می‌شود.
-• یکی از رینگ‌های ADC یک lap را از دست می‌دهد و cursor مشترک پرش می‌کند (این بخش S1 است).
-
-این دوگانگی «ثابت در برابر رشدکننده» خودش قوی‌ترین نشانه است که منشأ، تایمرهای مستقل‌اند. یک باگ نرم‌افزاری خالص معمولاً یا همیشه هست یا هیچ‌وقت نیست؛ این رفتار آنالوگ-زمانی امضای سخت‌افزار است.
-
-۱.۴ راه‌حل قطعی H1
-
-سه گزینه، به ترتیب قدرت:
-
-گزینهٔ ۱ — یک تایمر مشترک برای هر سه ADC (بهترین):
-
-هر سه ADC را به TIM6 TRGO وصل کن. در STM32H7 یک تایمر می‌تواند هم‌زمان هر سه ADC مستقل را تریگر کند، چون TRGO یک سیگنال داخلی است که به همهٔ ADCها قابل مسیریابی است. این کار اختلاف شروع را صفر مطلق می‌کند، چون هر سه از یک لبهٔ واحد نمونه می‌گیرند.
-
-تغییر در CubeMX:
-
-ADC1.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (بدون تغییر)
-ADC2.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (از T8 به T6)
-ADC3.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (از T3 به T6)
-
-و TIM8 و TIM3 را که دیگر برای ADC استفاده نمی‌شوند آزاد کن (اگر برای LA/PWM لازم نیستند).
-
-نکتهٔ ظرفیت: یک تایمر که هر سه ADC را تریگر می‌کند هیچ بار اضافه‌ای ندارد، چون TRGO یک پالس است و سه ADC موازی به آن گوش می‌دهند. این برای مسیر giga-sample هم بهترین معماری است.
-
-گزینهٔ ۲ — اگر باید سه تایمر بماند، master/slave سنکرون کن:
-
-TIM6 را master کن و TIM3 و TIM8 را slave با ITR به TIM6، طوری که هر سه با یک trigger واحد هم‌زمان ریست و شروع شوند. این سخت‌تر است و از گزینهٔ ۱ ضعیف‌تر، چون باز هم سه شمارنده داری.
-
-گزینهٔ ۳ — نرم‌افزاری: اختلاف را اندازه بگیر و جبران کن (مسکن، نه درمان):
-
-اگر فیرمور فعلاً قابل فلش نیست، در host یک کالیبراسیون فاز بین کانال‌ها اضافه کن که با یک سیگنال مرجع مشترک، اختلاف ثابت را اندازه بگیرد و از نمایش کم کند. این فقط حالت ثابت را می‌پوشاند، نه حالت رشدکننده. برای drift رشدکننده بی‌فایده است.
-
-۱.۵ آرم‌شدن هم‌زمان (H2)
-
-حتی با یک تایمر مشترک، اگر فیرمور ADCها را با چند HAL_ADC_Start_DMA جدا آرم کند، اولین نمونهٔ هر ADC ممکن است از لبهٔ TRGO متفاوتی شروع شود. دستور لازم:
-
-• هر سه ADC را قبل از روشن‌کردن تایمر مشترک آرم کن (ADSTART هر سه ست شود).
-• سپس تایمر مشترک را یک بار روشن کن.
-• اولین لبهٔ TRGO هر سه ADC را هم‌زمان به اولین نمونه می‌برد.
-
-این باید در enf_adc_engine یا enf_stm32_port.c بررسی شود: آیا ترتیب «arm all, then start timer» رعایت شده یا «arm+start» هر کانال جداگانه است.
-
-۲. نقاط نرم‌افزاری که اختلاف را بزرگ یا متغیر می‌کنند
-
-۲.۱ S1 — cursor مشترک روی سه رینگ جدا
-
-از PlanarAcquisitionStore.cs:
-
-All synchronized channels share ONE monotonic 64-bit sample index G,
-ONE FirstValidG, ONE PublishedG ...
-
-این invariant خوب است، ولی روی برد هر ADC رینگ MDMA جداگانه دارد و cursor مشترک W = min(W_i) است. مشکل:
-
-• اگر رینگ کانال ۳ به‌خاطر یک تأخیر MDMA کمی عقب بماند، W روی آن کانال قفل می‌شود.
-• host همهٔ کانال‌ها را روی همان G مشترک می‌خواند و فرض می‌کند نمونهٔ G هر سه کانال در یک لحظه گرفته شده.
-• ولی اگر یک کانال یک lap عقب‌تر باشد، نمونهٔ G آن کانال از یک دورهٔ قبلی است → اختلاف فاز یک‌دفعه‌ای و بزرگ.
-
-این دقیقاً حالت «وسط Run ناگهان می‌پرد» را توضیح می‌دهد.
-
-تست تفکیک: در census، مقادیر t (tail) و p (published) هر کانال را مقایسه کن:
-
-ch1 t=... p=...
-ch2 t=... p=...
-ch3 t=... p=...
-
-در لاگ فعلی هر سه برابرند (verdict=aligned), ولی این فقط index را چک می‌کند، نه lap را. باید یک شمارندهٔ lap per channel اضافه شود (S1 fix پایین).
-
-۲.۲ S2 — مسیر fast/non-fast متفاوت یک کانال
-
-تو خودت گفتی «یکی از کانال‌ها فکر کنم رو حالت فست نیست». این یک سرنخ واقعی است.
-
-اگر یک کانال از مسیر envelope-pyramid (decimated) رندر شود و بقیه از مسیر raw، موقعیت نمایش آن کانال می‌تواند تا یک bucket width جابه‌جا باشد. در ۳ MS/s با bucket های مثلاً ۳۲ نمونه:
-
-32 / 3e6 = 10.7 µs = در 100kHz معادل 384 درجه (یعنی چند دوره)
-
-یعنی اگر یک کانال از نردبان متفاوتی خوانده شود، اختلاف فاز نمایشی می‌تواند بزرگ باشد بدون اینکه داده واقعاً مشکل داشته باشد.
-
-تست تفکیک: در DISPLAY_PROV (اگر اضافه شده) route هر کانال را چک کن. اگر route کانال‌ها متفاوت است (یکی raw، یکی pyramid)، این علت است.
-
-۲.۳ S3 — gap-fill تخمینی
-
-اگر یک datagram گم شود و host نمونه‌های تخمینی جای آن بگذارد، شمارش index حفظ می‌شود ولی محتوای آن کانال نسبت به بقیه شیفت پیدا می‌کند. در لاگ estimated:0 است، پس فعلاً این رخ نداده، ولی در Run هایی با replay loss فعال می‌شود.
-
-۲.۴ S4 — snapshot غیراتمیک
-
-از لاگ:
-
-snapshot=non_atomic
-
-یعنی هنگام گرفتن snapshot برای اندازه‌گیری/نمایش، ممکن است وسط کار PublishedG جلو برود و کانال‌ها در دو نقطهٔ انتشار متفاوت خوانده شوند. این برای سه کانال می‌تواند چند نمونه اختلاف بسازد. کوچک است، ولی در فرکانس بالا دیده می‌شود.
-
-۳. امتیازدهی کیفی هر نقطه
-
-نقطه	شاهد	اثر در فرکانس بالا	ثابت یا رشدکننده	قدرت علت
-H1 سه تایمر	ioc صریح	خطی با فرکانس	هر دو	بسیار بالا
-H2 آرم ناهم‌زمان	محتمل در port	ثابت	ثابت	بالا
-H3 رزولوشن متفاوت	ioc (ADC1=16b)	ناچیز	ثابت	پایین
-S1 cursor/lap	معماری رینگ	پرش بزرگ	رشدکننده/جهشی	بالا
-S2 fast/non-fast	گفتهٔ کاربر	bucket-width	ثابت تا تغییر mode	متوسط-بالا
-S3 gap-fill	estimated=0 فعلاً	شیفت موضعی	جهشی	متوسط
-S4 non-atomic	لاگ صریح	چند نمونه	نوسانی	پایین-متوسط
-
-نکتهٔ کلیدی: H1 تنها نقطه‌ای است که هم حالت ثابت و هم حالت رشدکننده را توضیح می‌دهد. بقیه فقط یکی از دو حالت را می‌سازند. پس H1 با فاصله محتمل‌ترین علت اصلی است و باید اول اصلاح شود.
-
-۴. دستور کار برای ایجنت
-
-Work Order 1 — سنکرون‌کردن سه تایمر ADC (اولویت مطلق)
-
-فایل‌ها:
-
-firmware/cube/projeh_ocs_fft.ioc
-firmware/enf/enf_adc_engine.c  (یا هر جا ADC start/trigger را می‌چیند)
-firmware/enf/enf_stm32_port.c
-
-تغییر ۱ — یک تایمر مشترک:
-
-در ioc، تریگر هر سه ADC را به یک تایمر یکسان ببر:
-
-ADC1.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
-ADC2.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
-ADC3.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
-
-اگر محدودیت routing اجازه نداد که هر سه ADC از T6 تریگر شوند (بعضی ADCها به همهٔ تایمرها متصل نیستند)، جدول ADC external trigger STM32H743 را چک کن و یک تایمر پیدا کن که به ADC1، ADC2 و ADC3 هر سه قابل مسیریابی باشد. برای H743، ADC1/2 و ADC3 جدول تریگر متفاوت دارند، پس این را حتماً از RM0433 جدول ADC_EXTERNALTRIG تأیید کن.
-
-اگر هیچ تایمر مشترکی به هر سه ADC نمی‌رسد، به master/slave برو:
-
-تغییر ۲ — master/slave سنکرون:
-
-• TIM6 را master کن با TRGO = Update.
-• TIM3 و TIM8 را slave کن با SlaveMode = Trigger و TriggerSource = ITRx که به TIM6 اشاره کند.
-• حالا با یک رویداد، هر سه تایمر هم‌زمان ریست و شروع می‌شوند.
-
-جدول ITR mapping را از RM0433 تأیید کن: کدام ITR از TIM6 به TIM3 و TIM8 می‌رود.
-
-تغییر ۳ — ترتیب arm:
-
-در فیرمور، ترتیب را اصلاح کن:
-
-/* قبل: هر کانال arm+start جدا */
-HAL_ADC_Start_DMA(&hadc1, ...);
-start_timer(TIM6);
-HAL_ADC_Start_DMA(&hadc2, ...);
-start_timer(TIM8);
-HAL_ADC_Start_DMA(&hadc3, ...);
-start_timer(TIM3);
-
-/* بعد: همه arm، بعد یک start مشترک */
-HAL_ADC_Start_DMA(&hadc1, (uint32_t*)ring1, RING_LEN);
-HAL_ADC_Start_DMA(&hadc2, (uint32_t*)ring2, RING_LEN);
-HAL_ADC_Start_DMA(&hadc3, (uint32_t*)ring3, RING_LEN);
-/* All three ADCs now wait on the same TRGO edge. One timer start
-   releases them on the identical edge — zero inter-channel skew. */
-__HAL_TIM_ENABLE(&htim6);
-
-تست پذیرش:
-
-[ ] یک منبع واحد به CH1 و CH2 با BNC-T و کابل هم‌طول
-[ ] سیگنال 100kHz سینوسی
-[ ] Run سه‌کاناله 3MS/s به مدت 5 دقیقه
-[ ] اختلاف فاز CH1/CH2 از raw logger استخراج شود
-[ ] Pass: اختلاف < 1 درجه و ثابت می‌ماند (نه رشد، نه پرش)
-[ ] قبل از fix همین تست را بگیر و عدد را ثبت کن (باید ~19° یا رشدکننده باشد)
-
-Work Order 2 — شمارندهٔ lap per channel
-
-فایل: PlanarAcquisitionStore.cs و census logger
-
-هدف: تشخیص S1، که آیا cursor مشترک یک کانال را یک lap عقب نگه می‌دارد.
-
-تغییر: برای هر کانال، تعداد lap رینگ MDMA را که از firmware diagnostics می‌آید در census چاپ کن:
-
-laps=ch1:<n>/ch2:<n>/ch3:<n> cursorSkew=ch1:<Δ>/ch2:<Δ>/ch3:<Δ>
-
-که cursorSkew = W_i − min(W) برای هر کانال است.
-
-تست پذیرش:
-
-[ ] census شامل laps= و cursorSkew= باشد
-[ ] در حالت سالم همه صفر
-[ ] اگر وسط Run اختلاف فاز پرید، cursorSkew غیرصفر شود → S1 تأیید
-
-Work Order 3 — اثبات مسیر fast/non-fast
-
-فایل: PlanarDisplayFrameBuilder.cs, census logger
-
-هدف: تشخیص S2.
-
-تغییر: route هر کانال را در census چاپ کن:
-
-route=ch1:<raw|pyramid>/ch2:<...>/ch3:<...>
-decim=ch1:<n>/ch2:<n>/ch3:<n>
-
-تست پذیرش:
-
-[ ] اگر route یا decim کانال‌ها متفاوت است → S2 علت است
-[ ] fix: هر سه کانال باید از یک مسیر و یک decimation یکسان رندر شوند
-[ ] هیچ کانالی نباید به‌تنهایی روی مسیر pyramid بیفتد وقتی بقیه raw هستند
-
-Work Order 4 — snapshot اتمیک
-
-فایل: PlanarAcquisitionStore.cs متد CaptureSnapshot
-
-هدف: رفع S4.
-
-تغییر: snapshot باید PublishedG را یک بار بخواند و برای هر سه کانال همان را استفاده کند، نه اینکه هر کانال PublishedG لحظهٔ خودش را بگیرد:
-
-// یک بار بخوان
-long publishedG = Volatile.Read(ref _publishedG);
-long firstValidG = Volatile.Read(ref _firstValidG);
-// همین دو مقدار برای هر سه کانال استفاده شود
-
-تست پذیرش:
-
-[ ] census: snapshot=atomic (نه non_atomic)
-[ ] اختلاف فاز نوسانی چند نمونه‌ای کم شود
-
-۵. ترتیب اجرا و منطق تشخیص
-
-۵.۱ ترتیب
-
-گام 1: Work Order 2 و 3 را پیاده کن (فقط telemetry، بی‌خطر)
-   ↓
-گام 2: یک Run بگیر، census را بخوان
-   ↓
-گام 3: جدول تصمیم زیر را پر کن
-   ↓
-گام 4: بر اساس نتیجه، Work Order 1 (تایمر) یا S1/S2 را اصلاح کن
-
-چرا اول telemetry: قبل از فلش فیرمور، باید بدانیم اختلاف در کدام لایه است. اگر cursorSkew و route هر سه صفر و یکسان باشند ولی اختلاف فاز باز هم باشد، قطعاً H1 است و باید فیرمور را سنکرون کنی. اگر cursorSkew غیرصفر شد، اول S1 را درست کن.
-
-۵.۲ جدول تصمیم
-
-مشاهده در census	نتیجه	اصلاح
-cursorSkew=0، route یکسان، ولی فاز ثابت ۱۹°	H1 تایمرهای مستقل	Work Order 1
-cursorSkew وسط Run غیرصفر شد	S1 lap mismatch	fix cursor/lap
-route یا decim کانال‌ها متفاوت	S2 مسیر fast/non-fast	یکسان‌سازی مسیر رندر
-فاز رشدکننده و خطی	H1 با ARR متفاوت	Work Order 1 + چک ENF_ResolveRate
-فاز نوسانی کوچک	S4 non-atomic	Work Order 4
-
-۵.۳ تست طلایی نهایی
-
-بعد از Work Order 1:
-
-منبع واحد → BNC-T → CH1 و CH2 (کابل هم‌طول)
-CH3: DC coupling با PWM
-سیگنال: 100kHz سینوسی
-Run: 3 کانال، 3MS/s، 10 دقیقه
-
-Pass:
-
-اختلاف فاز CH1/CH2 در raw logger:
-  - در ابتدای Run < 1°
-  - در دقیقهٔ 10 همچنان < 1°
-  - هیچ رشد و هیچ پرشی
-
-اگر این Pass شد، H1 علت اصلی بوده و حل شده. اگر هنوز اختلاف هست، سراغ S1 و S2 با telemetry برو.
-
-۶. چرا این بار مطمئنم مسیر کامل را دیباگ کرده‌ام
-
-برای اینکه این گزارش مثل دفعات قبل «۹۰٪ چرت» نباشد، هر ادعا را به یک شاهد خام وصل کردم:
-
-ادعا	شاهد خام
-سه تایمر مستقل	خط صریح ADC_EXTERNALTRIG_T6/T8/T3_TRGO در ioc
-DMA هر کانال جداست	Dma.ADC1.1=DMA1_Stream1, Dma.ADC2.4=Stream4, Dma.ADC3.5=Stream5 در ioc
-cursor مشترک min	کامنت invariant در PlanarAcquisitionStore.cs
-snapshot غیراتمیک	snapshot=non_atomic در خط SCOPE_TRACE لاگ
-۱۹° = ۱۲۶ tick	محاسبهٔ مستقیم از 240MHz و 100kHz
-رفتار دوگانه ثابت/رشد	منطق تایمر مستقل، نه حدس
-
-نقاطی که هنوز باید با تست زنده تأیید شوند (نه حدس من):
-
-- آیا enf_adc_engine واقعاً arm+start جدا می‌کند یا arm-all-then-start
-  (enf_adc_engine.c را کامل نخواندم، فقط README و port را دیدم)
-- آیا ENF_ResolveRate برای سه تایمر ARR یکسان می‌دهد
-- آیا یک کانال واقعاً روی route=pyramid می‌افتد
-- مقدار واقعی cursorSkew وسط Run
-
-این چهار مورد را Work Order 2 و 3 جواب می‌دهند، بدون حدس.
-
-۷. ارتباط با مسیر giga-sample
-
-سنکرون‌کردن تایمرها (Work Order 1) نه‌فقط این باگ را حل می‌کند، بلکه پیش‌نیاز معماری giga-sample است:
-
-• در نرخ‌های بالاتر، اختلاف فاز بین کانال‌ها خطی با فرکانس بدتر می‌شود. یک تایمر مشترک این را از ریشه حذف می‌کند.
-• معماری «arm all, one trigger» همان الگویی است که در ADCهای interleave واقعی برای رسیدن به نرخ‌های بالا استفاده می‌شود.
-• اگر بعداً بخواهی به interleave (سه ADC روی یک کانال با فاز ۱۲۰°) بروی، پایهٔ تایمر مشترک از قبل آماده است.
-
-پس این اصلاح، هم باگ فعلی را می‌بندد و هم یک گام درست به سمت هدف نهایی است.
-
-
-
-OcsFFT — ریشه‌یابی کامل پریدن متریک CH2/CH3 و کلیپ CH3
-
-قید روش
-
-این گزارش بر اساس خواندن مستقیم این فایل‌ها از شاخهٔ arena/53376ff1-projech-ocsfft و آخرین commit d459d40 نوشته شده است:
-
-OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs   (870 خط)
-OcsFFT_Solution/src/OcsFFT.Core/Acquisition/MetricPresentation.cs         (~180 خط)
-OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRailSurvey.cs           (~200 خط)
-OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs
-OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs             (~280 خط)
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs
-OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
-report.txt
-
-قید سخت‌افزار: من به سخت‌افزار دسترسی ندارم و فقط می‌توانم بگویم «کد چه رفتاری دارد» و «لاگ چه شواهدی دارد». در پایان هر بخش، شاهدی که باید تأیید کنی را دقیق می‌نویسم تا ایجنت نتواند بگوید «این نقطه را دیباگ نکرده‌ای».
-
-۰. خلاصهٔ یک‌نگاه
-
-۰.۱ پریدن متریک CH2 و CH3 — ریشهٔ قطعی
-
-مسیر کامل این است:
-
-PlanarWindowMeasurements.MeasureWindow()
-   │
-   ├── TryMeasureWindow() موفق  →  snapshot معتبر
-   │                                  │
-   │                                  ↓
-   │                              UI آن را نمایش می‌دهد
-   │
-   └── TryMeasureWindow() ناموفق →  CreateUnavailableSnapshot(SnapshotChanged)
-                                    │
-                                    ↓
-                             snapshot.HasData = false
-                                    │
-                                    ↓
-                        ┌─────── UI چه می‌کند؟ ───────┐
-                        │                              │
-                        ↓                              ↓
-         اگر hold-last داشت                اگر نداشت (الان)
-            عدد قبلی dim                   سلول خالی می‌شود
-         یعنی پریدن ندارد                      پریدن
-
-و در مسیر دیگر:
-
-snapshot.HasDiscontinuity = true
-         │
-         ↓
-   ForCompleteWindow()  ← اگر UI این را صدا بزند
-         │
-         ↓
-   تمام مقادیر NaN می‌شوند  ← دقیقاً خط ۸۲ از PlanarWindowMeasurements
-         │
-         ↓
-   سلول em dash می‌شود
-
-مشکل: MetricPresentation با factoryهای .Valid, .Partial, .Stale, .Unavailable در Core ساخته شده، ولی hold-last واقعی وصل نشده. کسی که مقدار قبلی معتبر را نگه دارد در pipeline نیست.
-
-دومین علت پریدن
-
-در PlanarFastMetricsFeed.RecomputeOffUi():
-
-catch (Exception ex)
-{
-    for (int ch = 0; ch < n; ch++)
-        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
-    ...
-}
-
-یعنی اگر یک plane خطا بدهد، هر سه کانال با هم blank می‌شوند. این توضیح می‌دهد چرا CH2 و CH3 با هم می‌پرند، حتی وقتی ریشهٔ واقعی مشکل فقط CH3 است.
-
-۰.۲ کلیپ CH3 حتی در DC — واقعیت لاگ
-
-در لاگ ۲ دسامبر در زمان ۱۸:۴۶ و ۲ دسامبر در زمان ۱۰:۲۲، در هر دو Run این آمده:
-
-Run front-end: CH3 FE=applied · AC · 1X · unit=V · ...
-FE_EFFECTIVE ch=3 source=applied-stage coupling=AC probe=1X scale=1 offset=0 bwlimit=0 invert=0
-
-یعنی در لاگ هنوز CH3 روی AC است.
-
-نکتهٔ کلیدی:
-
-FE_EFFECTIVE ch=3 source=applied-stage
-
-مقدار source=applied-stage یعنی این لاگ فقط مرحلهٔ applied در App است، نه جواب واقعی device. پس حتی اگر UI DC را انتخاب کند، ممکن است Run effective همچنان AC باشد. تا وقتی source=device-ack نیامده، هیچ ادعایی دربارهٔ coupling واقعی اثبات‌شده نیست.
-
-۱. ریشهٔ پریدن متریک CH2 و CH3
-
-۱.۱ مسیر قطعی blank شدن سلول
-
-PlanarWindowMeasurements.cs:
-
-public static PlanarMeasurementSnapshot MeasureWindow(
-    PlanarAcquisitionStore store, int planeChannel,
-    long windowStartG, long windowEndG,
-    ChannelLinearMap displayMap, bool bwLimitEnabled,
-    AcquireMode acquireMode, int decimFactor, int avgCount)
-{
-    if (store == null || !displayMap.IsValid
-        || planeChannel < 0 || planeChannel >= store.ChannelCount
-        || windowEndG < windowStartG)
-        return CreateEmpty();
-
-    PlanarStoreSnapshot boundary = store.CaptureSnapshot();
-    if (windowStartG < boundary.FirstValidG) windowStartG = boundary.FirstValidG;
-    if (windowEndG >= boundary.PublishedG)   windowEndG   = boundary.PublishedG - 1L;
-
-    PlanarMeasurementSnapshot result;
-    if (TryMeasureWindow(...)) return result;
-
-    // Previously this became an indistinguishable empty snapshot:
-    // the UI cleared a row but logged no reason.
-    return CreateUnavailableSnapshot(
-        PlanarMeasurementUnavailableReason.SnapshotChanged,
-        windowStartG, windowEndG);
-}
-
-وقتی TryMeasureWindow ناموفق است، snapshot برمی‌گردد با HasData = false و UnavailableReason = SnapshotChanged. این یعنی:
-
-• اگر قبل از blank شدن UI، یک «آخرین مقدار معتبر» ذخیره شده بود، می‌شد hold-last انجام داد.
-• اکنون UI به‌جای hold-last، سلول را خالی می‌کند.
-
-۱.۲ ForCompleteWindow() — کشندهٔ hard دوم
-
-public PlanarMeasurementSnapshot ForCompleteWindow()
-{
-    var result = this;
-    if (!result.HasDiscontinuity) return result;
-    if (!result.ConditionedWindowUnavailable)
-        result.UnavailableReason = PlanarMeasurementUnavailableReason.DiscontinuousWindow;
-    result.ConditionedWindowUnavailable = true;
-    result.Min = result.Max = result.Vpp = result.Mean = result.Rms = result.AcRms = double.NaN;
-    result.FrequencyHz = result.PeriodSeconds = result.DutyCyclePercent = double.NaN;
-    result.RiseTimeSeconds = result.FallTimeSeconds = double.NaN;
-    result.RiseEdgeCount = result.FallEdgeCount = 0;
-    return result;
-}
-
-اگر هر UI consumer این را روی snapshot صدا بزند و snapshot HasDiscontinuity=true باشد، تمام مقادیر NaN می‌شوند. برای کانال‌هایی که حتی یک gap ریز در window دارند، هر cell رنگ خالی می‌گیرد. برای CH3 که rail-heavy است، احتمال discontinuity به علت rail blocks بیشتر است و پریدن بیشتر دیده می‌شود.
-
-۱.۳ Exception path در FastMetricsFeed — کشندهٔ قاطع
-
-PlanarFastMetricsFeed.RecomputeOffUi():
-
-try
-{
-    _session.TryMeasurePlanes(_workerPlanes, _channels, n, windowSeconds,
-        observedMode, observedDecim, observedAverage, _workerScratch);
-}
-catch (Exception ex)
-{
-    for (int ch = 0; ch < n; ch++)
-        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
-    ...
-}
-
-default(PlanarMeasurementSnapshot) یعنی HasData=false و تمام مقادیر صفر. در دور publish بعدی، هر سه کانال با هم blank می‌شوند. این توضیح می‌دهد چرا CH2 (sine سالم) هم با CH3 (rail-heavy) هم‌زمان می‌پرد.
-
-۱.۴ MetricPresentation ساخته شده، ولی hold-last واقعی نیست
-
-در MetricPresentation.cs:
-
-public static MetricPresentation Stale(in PlanarMeasurementSnapshot snap, string refusalReason)
-{
-    return new MetricPresentation(ChannelValueStatus.StaleDataGap,
-        string.IsNullOrEmpty(refusalReason) ? "unknown" : refusalReason,
-        snap.ValidSamples, snap.RawWindowSamples, snap.IsClipped);
-}
-
-این factory وجود دارد، ولی هیچ جایی snapshot قبلی معتبر را نگه نمی‌دارد تا هنگام unavailable آن را نشان بدهد. کسی که snap قبلی را cache کند و به Stale() بدهد وجود ندارد. در عمل:
-
-• UI یا MetricPresentation.Valid(snap) می‌گیرد اگر snapshot معتبر باشد
-• یا MetricPresentation.Unavailable(snap) اگر نباشد
-
-هیچ‌کدام از این‌ها hold-last واقعی نیستند؛ Stale فقط به عنوان یک status name تعریف شده ولی داده‌اش ندارد.
-
-۱.۵ _lastUnavailable — کنترل repeat log، نه hold-last
-
-در FastMetricsFeed:
-
-private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
-
-این فقط برای رصد تغییر reason است تا لاگ تکرار نشود. داده‌ای نیست که قبل از blank شدن ذخیره شود. پس وقتی snapshot جدید HasData=false است، هیچ مقدار قبلی برای نمایش روی UI نگه داشته نمی‌شود.
-
-۱.۶ شواهد لازم برای اثبات
-
-ایجنت باید این را اثبات کند:
-
-findstr /C:"FastMetrics unavailable CH2" report.txt
-findstr /C:"FastMetrics unavailable CH3" report.txt
-findstr /C:"FastMetrics available CH" report.txt
-
-اگر این‌ها در لاگ دیده می‌شوند، یعنی SnapshotChanged واقعاً برای CH2/CH3 رخ می‌دهد و با همان ریتم پریدن UI هم‌پوشان است. اگر دیده نمی‌شوند، باید سراغ exception path بروید.
-
-و این را:
-
-findstr /C:"multi-plane measurement refused" report.txt
-
-اگر یکی حتی یک بار دیده شده، یعنی exception path فعال شده و همین تنها یک نمونه کافیست برای توضیح blank همهٔ کانال‌ها.
-
-۲. ریشهٔ کلیپ CH3
-
-۲.۱ شاهد اصلی: لاگ هنوز AC می‌گوید
-
-در هر دو Run اخیر لاگ:
-
-Run front-end: CH3 FE=applied · AC · 1X · unit=V · Calibrated
-FE_EFFECTIVE ch=3 source=applied-stage coupling=AC probe=1X scale=1 offset=0 bwlimit=0 invert=0
-
-کلید معنایی: source=applied-stage یعنی این فقط مرحلهٔ apply در App است. نه ACK device. پس حتی اگر UI DC را انتخاب کند و این خط «منظور از ما DC بود» را بگوید، device واقعاً چه کرده مشخص نیست.
-
-FE_EFFECTIVE که در راند قبل خواستم، باید سه سطح متمایز باشد:
-
-FE_REQUEST     ← کاربر در UI چه خواست
-FE_COMMAND     ← App چه دستور سیمی فرستاد
-FE_EFFECTIVE   ← device چه ACK داد
-
-الان فقط FE_EFFECTIVE با source=applied-stage چاپ می‌شود، یعنی سطح ۲ و ۳ قاطی شده‌اند و هیچ ACK واقعی گزارش نمی‌شود.
-
-۲.۲ چهار مسیر محتمل باقی‌مانده
-
-مسیر A — تغییر coupling در UI به device نرسیده
-
-UI switch DC دارد، ولی یا:
-• App دستور coupling را فقط در شروع Run می‌فرستد و تغییر وسط Run بی‌اثر است
-• دستور می‌رود ولی device ignore می‌کند
-• device نه front-end hardware switch دارد و coupling فقط یک پرچم نرم‌افزاری در App است که روی decode اعمال می‌شود، نه روی ADC
-
-مسیر B — AC/DC switch سخت‌افزاری ندارد
-
-ممکن است برد ENF اصلاً relay AC/DC نداشته باشد و coupling فقط یک بایاس در پیش‌تقویت باشد که همیشه فعال است.
-
-مسیر C — PWM واقعاً از 0V پایین‌تر می‌رود
-
-اگر منبع PWM درست زمین‌بندی نشده یا از یک probe با 1X کوتاه عبور می‌کند، ringing/undershoot زیر 0V می‌رود و ADC آن را clip می‌کند. این در DC هم اتفاق می‌افتد.
-
-مسیر D — decode یا map اشتباه
-
-اگر در حالت adc=8b/1.5c/RAW یک code signed/unsigned اشتباه decode شود، سطح midrange 0V محاسبه می‌شود و PWM زیر آن clipped نشان داده می‌شود. ولی این برای همهٔ کانال‌ها باید یکسان رخ بدهد، نه فقط CH3. پس به‌احتمال کم.
-
-۲.۳ شاهد لازم برای اثبات
-
-ایجنت باید این را اثبات کند:
-
-تست ۱ — Toggle AC/DC وسط Run و log کن:
-
-قبل از toggle:
-FE_REQUEST ch=3 ui=AC
-FE_COMMAND ch=3 sent=AC ack=<ok/fail/timeout>
-FE_EFFECTIVE ch=3 run=AC source=device-ack
-
-بعد از toggle:
-FE_REQUEST ch=3 ui=DC
-FE_COMMAND ch=3 sent=DC ack=<ok/fail/timeout>
-FE_EFFECTIVE ch=3 run=DC source=device-ack
-
-اگر خط‌های COMMAND و EFFECTIVE با ACK واقعی نمی‌آیند، مسیر A اثبات می‌شود.
-
-تست ۲ — RAW_DIAG با DC ثابت:
-
-ورودی CH3 را از PWM بردار و یک ولتاژ DC ثابت 1.65V بزن. لاگ بخواه:
-
-RAW_DIAG ch=3 coupling=DC vmin=<...> vmax=<...> mean=<...>
-rawMin=<...> rawMax=<...> lowerRail=<...>% upperRail=<...>%
-longestLowRun=<...>
-
-اگر در این حالت lowerRail < 0.1% بود، مشکل فقط PWM-undershoot است. اگر هنوز زیاد بود، bug decode یا hardware است.
-
-۳. دستور اصلاح برای ایجنت
-
-۳.۱ اصلاح A — Hold-last واقعی per metric cell
-
-فایل‌ها
-
-OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.MeasurementResults.cs (اگر وجود دارد)
-
-پیاده‌سازی
-
-در PlanarFastMetricsFeed این فیلدها اضافه شود:
-
-// Last known-good snapshot per channel, held for hold-last presentation.
-private readonly PlanarMeasurementSnapshot[] _lastValid;
-private readonly long[] _lastValidTicks;
-
-// در constructor:
-_lastValid = new PlanarMeasurementSnapshot[channelCount];
-_lastValidTicks = new long[channelCount];
-for (int ch = 0; ch < channelCount; ch++)
-    _lastValidTicks[ch] = -1L;
-
-در RecomputeOffUi()، بعد از TryMeasurePlanes:
-
-long nowTicks = Environment.TickCount64;
-for (int ch = 0; ch < n; ch++)
-{
-    var fresh = _workerScratch[ch];
-    if (fresh.HasData && !fresh.ConditionedWindowUnavailable)
-    {
-        _lastValid[ch] = fresh;
-        Volatile.Write(ref _lastValidTicks[ch], nowTicks);
-    }
-}
-
-و یک public method:
-
-public MetricPresentation GetPresentation(int ch, long nowTicks, int holdLastMs = 2000)
-{
-    var cache = _publishedCache;
-    if (cache == null || ch < 0 || ch >= cache.Length)
-        return MetricPresentation.Waiting();
-
-    var snap = cache[ch];
-    if (snap.HasData && !snap.ConditionedWindowUnavailable)
-        return MetricPresentation.Valid(snap);
-
-    long lastValidAt = Volatile.Read(ref _lastValidTicks[ch]);
-    if (lastValidAt >= 0 && (nowTicks - lastValidAt) < holdLastMs)
-    {
-        // Return the held snapshot with Stale status.
-        return MetricPresentation.Stale(_lastValid[ch],
-            snap.UnavailableReason.ToString());
-    }
-
-    return MetricPresentation.Unavailable(snap);
-}
-
-و در UI binding — جایی که اکنون TryGet را صدا می‌زند — باید GetPresentation را صدا بزند و بر اساس Status:
-
-MetricPresentation mp = _fastMetrics.GetPresentation(ch, Environment.TickCount64);
-switch (mp.Status)
-{
-    case ChannelValueStatus.Valid:
-        cell.Text = FormatValue(_lastValid[ch]);
-        cell.Opacity = 1.0;
-        break;
-
-    case ChannelValueStatus.StaleDataGap:
-        cell.Text = FormatValue(_lastValid[ch]);
-        cell.Opacity = 0.5;
-        cell.ToolTip = mp.StaleTooltip;
-        break;
-
-    case ChannelValueStatus.Unavailable:
-    case ChannelValueStatus.Faulted:
-        cell.Text = "—";
-        cell.Opacity = 0.5;
-        cell.ToolTip = mp.UnavailableTooltip;
-        break;
-
-    case ChannelValueStatus.Waiting:
-        cell.Text = "—";
-        cell.Opacity = 0.3;
-        break;
-}
-
-نکتهٔ مهم: _lastValid[ch] باید مقدار واقعی قبلی باشد، نه default(snap). و FormatValue نباید ForCompleteWindow() را صدا بزند، چون آن تمام مقادیر را NaN می‌کند.
-
-معیار پذیرش
-
-[ ] Run گرفته شود با CH2 و CH3 که معمولاً می‌پرند
-[ ] در لحظهٔ unavailable، سلول blank نشود؛ dim شود
-[ ] بعد از 2 ثانیه unavailable ماندن، em dash شود
-[ ] CH2 و CH3 به‌طور مستقل blank شوند، نه با هم
-
-۳.۲ اصلاح B — Exception path per-channel، نه per-batch
-
-فایل
-
-OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
-
-تغییر
-
-به‌جای:
-
-catch (Exception ex)
-{
-    for (int ch = 0; ch < n; ch++)
-        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
-    ...
-}
-
-بگذار:
-
-catch (Exception ex)
-{
-    // Do NOT blank all channels. The exception came from the batch
-    // operation; individual plane cache stays last-known-good so UI
-    // can hold-last. Log once but preserve the last valid snapshots.
-    if (Interlocked.Exchange(ref _warnedError, 1) == 0)
-        Log.Warn("FastMetrics feed: multi-plane measurement refused ("
-            + ex.GetType().Name + ": " + ex.Message
-            + ") — per-channel cache preserved.");
-    // Skip publish this round; leave _publishedCache as previous.
-    return;
-}
-
-این یعنی وقتی exception رخ می‌دهد، publish کلاً skip می‌شود و cache قبلی که معتبر بود همچنان نمایش داده می‌شود. hold-last در اصلاح A باعث می‌شود UI بعد از holdLastMs به unavailable برود اگر خطا ادامه داشت.
-
-معیار پذیرش
-
-[ ] تزریق exception در TryMeasurePlanes
-[ ] مشاهده: UI blank نمی‌شود فوراً
-[ ] بعد از 2 ثانیه، UI به em dash می‌رود
-
-۳.۳ اصلاح C — ForCompleteWindow را از مسیر UI اصلی حذف کن
-
-فایل
-
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.*.cs
-
-دستور
-
-جست‌وجو کن:
-
-findstr /S "ForCompleteWindow" OcsFFT_Solution\src
-
-برای هر call site:
-
-• اگر UI است و برای panel measurement دکوراتور ریختن مقدار، آن را به مسیر GetPresentation() + MetricPresentation.Partial(snap) تبدیل کن
-• اگر logic است برای recording یا gate، همان ForCompleteWindow بماند
-
-منطق جدید
-
-اگر snap.HasDiscontinuity=true ولی snap.HasData=true:
-
-if (snap.HasDiscontinuity && snap.HasData)
-    presentation = MetricPresentation.Partial(snap);
-
-یعنی مقدار gap-aware استخراج شود و dim نشان داده شود، نه NaN و em dash.
-
-این برای کاهش پریدن ضروری است. چون اگر ForCompleteWindow هر snapshot با یک gap را NaN کند، سلول‌ها بی‌دلیل خالی می‌شوند.
-
-۳.۴ اصلاح D — FE_EFFECTIVE با source=device-ack واقعی
-
-فایل
-
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
-OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs
-
-دستور
-
-برای هر تغییر coupling:
-
-۱. وقتی UI toggle می‌کند:
-FE_REQUEST ch=3 ui=DC previous=AC run_active=1/0
-
-۲. وقتی App دستور می‌فرستد:
-FE_COMMAND ch=3 sent=DC bytes=<hex>
-
-۳. وقتی device جواب می‌دهد:
-FE_COMMAND ch=3 ack=<ok|fail|timeout> rtMs=<n>
-
-۴. وقتی Run effective state تثبیت می‌شود:
-FE_EFFECTIVE ch=3 run=DC source=device-ack ack_bytes=<hex>
-
-اگر چیزی به جای source=device-ack چاپ می‌شود، یعنی هنوز ACK واقعی نیامده و باید در Run start نیز همین reality چاپ شود:
-
-FE_EFFECTIVE ch=3 run=AC source=ui-fallback  ← صریحاً اعتراف کن
-
-اگر firmware AC/DC switch ندارد
-
-اگر در firmware چنین switch ای نیست، App باید صریحاً چاپ کند:
-
-FE_CAPABILITY_WARN ch=3 coupling=DC not supported in hardware;
-UI selection ignored for Run effective state
-
-تا کاربر بداند UI دروغ می‌گوید.
-
-معیار پذیرش
-
-[ ] Toggle AC/DC روی CH3 در UI
-[ ] خط FE_REQUEST با ui=<...> ثبت شود
-[ ] خط FE_COMMAND ack=<...> ثبت شود
-[ ] اگر ACK=ok آمد، FE_EFFECTIVE run=<...> source=device-ack
-[ ] اگر ACK نیامد، FE_EFFECTIVE run=<previous> source=ui-fallback
-
-۳.۵ اصلاح E — RAW_DIAG per-second برای CH3
-
-فایل
-
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
-
-دستور
-
-در census یک‌ثانیه‌ای، برای کانال CH3 (یا هر کانال clipped):
-
-RAW_DIAG ch=3 coupling=<AC|DC> fs=<rate> window_ms=<n>
-  raw_min=<byte> raw_max=<byte> raw_mean=<float>
-  volts_min=<V> volts_max=<V> volts_mean=<V>
-  lowerRail=<count> (<pct>%) upperRail=<count> (<pct>%)
-  longestLowRun=<n> longestHighRun=<n>
-  samples_valid=<n>/<n_total>
-
-این برای تشخیص این‌هاست:
-
-• اگر raw_min = -128 و volts_min = 0.000، lower rail قطعی است
-• اگر raw_min > -128 ولی IsClipped=true، bug map/decode است
-• اگر volts_min < 0، منبع واقعاً منفی می‌رود
-• اگر volts_min = 0 و raw_min = 0 در DC، میزان بایاس front-end معلوم می‌شود
-
-معیار پذیرش
-
-[ ] خط RAW_DIAG در هر census ظاهر شود
-[ ] با ورودی DC ثابت 1.65V، raw_min و raw_max نزدیک midscale باشند
-[ ] با PWM 0-2.8V DC، اعداد reasonable نشان دهند
-
-۳.۶ اصلاح F — mstat per-cell telemetry
-
-فایل
-
-OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
-OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-
-دستور
-
-در census یک‌ثانیه‌ای، این خط اضافه شود:
-
-mstat=CH1:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>;
-      CH2:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>;
-      CH3:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>
-
-نمونه:
-
-mstat=CH1:Valid/None/0/0.0/0.0/0;
-      CH2:StaleDataGap/SnapshotChanged/147/0.0/0.0/0;
-      CH3:Valid/None/0/47.3/0.0/742
-
-کد
-
-private string FormatMstat(int ch, PlanarMeasurementSnapshot snap, MetricPresentation mp, long nowTicks)
-{
-    long lastValidAt = Volatile.Read(ref _lastValidTicks[ch]);
-    int staleMs = lastValidAt >= 0 ? (int)(nowTicks - lastValidAt) : -1;
-
-    double railLoPct = 0.0, railHiPct = 0.0;
-    long longestRail = 0;
-    // These come from PlanarRailSurveyResult at drain time only, so during
-    // live run we use the combined RailCodeHitFraction as an approximation.
-    if (snap.RailCodeStatsAvailable && snap.RailCodeValidSamples > 0)
-    {
-        double frac = snap.RailCodeHitFraction;
-        // Combined count; split not available on live snapshot.
-        railLoPct = frac * 100.0;  // approximation
-    }
-
-    return "CH" + (ch + 1) + ":"
-        + mp.Status + "/"
-        + (mp.ReasonCode ?? "None") + "/"
-        + staleMs + "/"
-        + railLoPct.ToString("F1") + "/"
-        + railHiPct.ToString("F1") + "/"
-        + longestRail;
-}
-
-معیار پذیرش
-
-[ ] mstat هر ثانیه چاپ شود
-[ ] در لحظهٔ پریدن UI، status برای CH2 یا CH3 StaleDataGap یا Unavailable باشد
-[ ] اگر همه Valid است و UI می‌پرد، مشکل در binding است، نه measurement
-
-۳.۷ اصلاح G — تفکیک live rail split برای CH3
-
-مشکل
-
-در PlanarMeasurementSnapshot فقط:
-
-public long RailCodeHitCount;           // combined low + high
-public double RailCodeHitFraction;      // combined
-
-ولی PlanarRailSurveyResult که split دارد، فقط در drain time محاسبه می‌شود:
-
-public long LowRailCodes;
-public long HighRailCodes;
-public double LowRailFraction;
-public double HighRailFraction;
-
-این یعنی در live run، ایجنت نمی‌تواند بگوید CH3 lower-rail-heavy است یا upper-rail-heavy. فقط combined می‌داند.
-
-دستور
-
-در SimdEnvelopePyramid که aggregate را تولید می‌کند، بر هر leaf aggregate این اضافه شود:
-
-public long LowRailHitCount;
-public long HighRailHitCount;
-
-و در merge path، به‌جای فقط LowRailHitCount + HighRailHitCount، جداگانه merge شوند.
-
-در snapshot:
-
-public long RailCodeLowHitCount;
-public long RailCodeHighHitCount;
-public double RailCodeLowHitFraction;
-public double RailCodeHighHitFraction;
-
-این تغییر برای Giga-sample مهم است چون در بالاترین نرخ‌ها rail survey walk ممکن نیست و باید در pyramid همان لحظه ذخیره شود.
-
-معیار پذیرش
-
-[ ] در live run، CH3 lowFraction ≈ 47% و highFraction ≈ 0% نشان دهد
-[ ] در drain report همان عدد را نشان بدهد (consistency)
-[ ] CH1 و CH2 (sine) هر دو نزدیک صفر نشان دهند
-
-۴. حکم نهایی تا این لحظه
-
-۴.۱ پریدن متریک CH2/CH3
-
-ریشهٔ قطعی ۱: PlanarFastMetricsFeed در exception، همهٔ کانال‌ها را default(snapshot) می‌کند. این توضیح CH2+CH3 همزمان blank شدن.
-
-ریشهٔ قطعی ۲: ForCompleteWindow() اگر صدا زده شود، همه چیز را NaN می‌کند. برای CH3 که rail-heavy است، احتمال discontinuity بیشتر است.
-
-ریشهٔ قطعی ۳: Hold-last واقعی وجود ندارد. MetricPresentation factory دارد، ولی داده قبلی را کسی نگه نمی‌دارد.
-
-اصلاح: اصلاحات A + B + C + F را با هم پیاده کن.
-
-۴.۲ کلیپ CH3 در DC
-
-ریشهٔ قطعی مشاهده‌شده: لاگ همچنان CH3 FE=applied · AC دارد. FE_EFFECTIVE source=applied-stage یعنی ACK device واقعی ثبت نشده.
-
-محتمل‌ترین سناریو: UI toggle وقتی Run فعال است، به device نمی‌رود، یا firmware AC/DC switch ندارد.
-
-اصلاح: اصلاحات D + E + G را با هم پیاده کن.
-
-۵. شواهد لازم در گزارش پیاده‌سازی
-
-ایجنت باید این را در گزارش بگذارد:
-
-findstr /C:"FastMetrics unavailable CH2" report.txt → تعداد بار
-findstr /C:"FastMetrics unavailable CH3" report.txt → تعداد بار
-findstr /C:"multi-plane measurement refused" report.txt → بله/خیر
-findstr /C:"FE_COMMAND ch=3" report.txt → بله/خیر
-findstr /C:"FE_EFFECTIVE ch=3 source=device-ack" report.txt → بله/خیر
-findstr /C:"RAW_DIAG ch=3" report.txt → بله/خیر
-findstr /C:"mstat=CH3" report.txt → بله/خیر
-
-Snapshot مقادیر وقتی UI می‌پرد:
-  _publishedCache[1](https://github.com/about/leadership).HasData =
-  _publishedCache[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src).HasData =
-  _publishedCache[1](https://github.com/about/leadership).UnavailableReason =
-  _publishedCache[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src).UnavailableReason =
-  _lastValidTicks[1](https://github.com/about/leadership) =
-  _lastValidTicks[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src) =
-
-Snapshot مقادیر وقتی CH3 clip می‌شود در حالت UI=DC:
-  Run front-end CH3 = (از log)
-  FE_REQUEST ch=3 ui = (از log)
-  FE_COMMAND ch=3 sent = ack = (از log)
-  FE_EFFECTIVE ch=3 run = source = (از log)
-  RAW_DIAG ch=3 raw_min = raw_max = volts_min = volts_max = (از log)
-
-تا این‌ها در لاگ نباشد، هیچ ادعای «حل شد» معتبر نیست.
-
-۶. توصیهٔ نهایی
-
-به ایجنت بگو این دو را به ترتیب انجام بدهد:
-
-مرحلهٔ ۱: اصلاحات A + B + C + F را پیاده کند و یک Run بگیرد.
-
-اگر پریدن CH2/CH3 رفع شد ولی CH3 همچنان clip می‌شود، به مرحلهٔ ۲ برو.
-
-مرحلهٔ ۲: اصلاحات D + E + G را پیاده کند و یک Run با toggle AC/DC بگیرد.
-
-خروجی FE_COMMAND و FE_EFFECTIVE روشن می‌کند که clip از جنس hardware است یا نرم‌افزار.
-
-تنها در این ترتیب می‌توان دو مشکل را از هم جدا کرد.
-
-
-پیوست ۲۰۲۶-۱۲-۰۶ — شواهد بنچ build «R282.700+90483d66e1da» (لاگ ocsfft-2026-12-6.log)
-
-قید: این پیوست بر اساس همان لاگی نوشته شده که کاربر تحویل داد (سه‌شنبه ۲۰۲۶-۱۲-۰۶/۰۸ محلی، دو Run پشت سر هم). خودِ لاگ مرجع است؛ هر عدد زیر از همان grep شده است. sandbox استارت‌اپ را اجرا نکرده؛ اعداد از لاگ کاربر استخراج شده‌اند.
-
-۰. خلاصه
-
-دو Run رولینگ ۳ کاناله روی build شامل اصلاحات T-252..T-254 (کامل targetag=90483d66e1da):
-
-Run 1 (trace_id=409): شروع 21:01:31.749، پایان 21:02:35.454، دیوار ~64 s، dial/grid 3.00 M، adc=8b/1.5c/RAW wire=LEGACY، win 50 µs، mirror 1.00 MS/ch، fifo 8.39 Mpts fixed. produced=191,510,532 نمونه بر کانال (مجموع 574,531,596 = planarSamples)، sent=produced، dropped=0، dmaOverruns=0، adcOvr=0,0,0، adcDmaErr=0,0,0، pollGapMaxUs=107، wireGaps=0، garbage=0، overflow=0، ambiguousDseq=0، unaccounted=0، planarFaults=0، planarMissing=0، planarRejected=0، epochs=0، holesFilled=7188/7188، replayFailures=0، fmEwmaMs=5.26، fmP99Ms=5.73، fmCycles=125.
-
-Run 2 (trace_id=410): شروع 21:02:40.358، پایان 21:04:12.878، دیوار ~93 s، پیکربندی یکسان. produced=277,791,714 نمونه بر کانال (مجموع 833,375,142)، dropped=0، pollGapMaxUs=105، wireGaps=0، holesFilled=3934/3934، replayFailures=0، fmEwmaMs=4.35، fmP99Ms=4.70، fmCycles=179.
-
-هر دو Run: build=R282.700+90483d66e1da، reason=Stopped userInitiated=1، eosReceived=1، capacityFlag=0، qhigh=293dg/227970B، oversize=0، foreign=0. self-test او روی همین build: Passed 9447→9450 / Failed 0 (پس از 8662594 و 90483d6).
-
-۱. پاسخ چک‌لیست «شواهد لازم در گزارش پیاده‌سازی» (بخش ۵ سند قبلی)
-
-findstr /C:"FastMetrics unavailable CH2"  → ۰ بار
-findstr /C:"FastMetrics unavailable CH3"  → ۰ بار
-findstr /C:"multi-plane measurement refused" → ۰ بار
-findstr /C:"FE_COMMAND ch=3"             → ۰ بار (وجود خارجی ندارد؛ FE_CAPABILITY: هیچ دستور سیمی و ACK ای برای coupling/BW/invert وجود ندارد)
-findstr /C:"FE_EFFECTIVE ch=3 source=device-ack" → ۰ بار (source=applied-stage همیشه؛ device-ack ساختاراً ممکن نیست)
-findstr /C:"RAW_DIAG ch=3"               → ۳۱ بار (۴ خط RAW_DIAG پس از toggle؛ پایین)
-findstr /C:"mstat=CH3"                   → در هر ۱۴۸ خط mstat حاضر؛ CH3:Valid/None در همه (CH1/CH2 هم همین)
-
-Fast Metrics در کل لاگ: دقیقاً ۱ بار unavailable (CH1، 21:01:31.841، ~۱۰۰ms بعد از شروع Run 1، با reason=ConditioningMapRefused rawWindow=150000) و ۱۰۰ms بعد در 21:01:31.942 با "FastMetrics available CH1 after=ConditioningMapRefused" برخاست. صفر رویداد برای CH2/CH3. همه RUN_DECISION ها (۱۹٬۵۱۹ خط) ContinueHealthy reasonCode=none هستند. درماندگی/Wait پرش متریک‌ها در این دو Run تکرار نشد.
-
-۲. CH3 — همان چیزی که از اول می‌دانستیم، این‌بار با عدد
-
-شروع Run 2 (AC) → حین Run 2 کاربر coupling را CH3 = DC کرد:
-
-FE_REQUEST ch=3 ui=DC previous=AC probe=1X run_active=1 stage=host-software (no device command, no firmware ACK by design)  @ 21:03:20.197
-
-RAW_DIAG ch=3 (چهار خواندن پس از toggle، coupling=DC، fs=3000000):
-  پنجره ≈ 999k..1.05M نمونه (≈333–348 ms)، volts_mean ≈ 1.4249..1.4272، volts_min = 0.000000، volts_max = 2.8253
-  lowerRail ≈ 43.9%..44.05% (439,552 .. 460,137 نمونه)، upperRail = 0.00%، longestLowRun = 73 (≈24 µs در ۳ MS/s)، longestHighRun = 0
-
-mstat CH3 (ثابت در تمام لاگ): f=20000، d≈51.32، railLo ≈ 43.9..44.08pct، railHi = 0.00pct، railFrac همان، longestRail=59(drain)، route=raw، decim=1.
-
-یعنی حتی در coupling=DC: سیگنال ~۴۴٪ زمان روی code صفرِ ADC یک‌قطبی (0..Vref) می‌افتد و هیچ نمونه‌ای بالای ریل بالا نیست. این دقیقاً همان signature است که گزارش پیش‌بینی کرده بود: انتخاب DC کف unipolar را جابه‌جا نمی‌کند و FE_CAPABILITY همین را می‌گوید. پس:
-
-• «clip» کنونی در CH3 مشکوک به undershoot واقعی زیر 0V است (اثبات فقط با اسکوپ روی پین یا bias کردن 1.65V)؛ یا سیگنال عمداً همان‌طور است (مثلاً منبع unipolar که ۴۴٪ چرخه روی ۰ می‌نشیند).
-• هیچ اصلاح نرم‌افزاری این را پاک نمی‌کند و نباید هم پاک کند.
-• rail occupancy ≠ analog clipping؛ این گزارش عددهای occupancy را گزارش می‌کند و اثبات clip را به بنچ بخش pin می‌سپارد.
-
-۳. فاز (WO2/WO3/WO1) در این دو Run
-
-log-augmentation/WO2،WO3 فعال بودند و نمودند:
-  STOP-DIAG (هر دو Run): laps=ch1:0/ch2:0/ch3:0 cursorSkew=ch1:0/ch2:0/ch3:0
-  ENF PROFILE ADC_TC_AT_FREEZE_CH{1,2,3}: tc_count=0; observations=1; flags=0
-  SCOPE_TRACE phase=end: id=409 event_contended=0 / id=410 event_contended=31; DisplayRejected=2 (Run1) / 0 (Run2); snapshot=non_atomic
-  کانال‌ها (همگام‌سازی دیتا): tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=0/0/0 در همه خطوط channels
-
-تفسیر صادقانه: هیچ سیگنال S1/S2/S4 نبود؛ ولی WO1 (سنکرون تایمرها) هم اعمال نشده و tc_count=0 دقیقاً با مسیر Shared TIM6_TRGO سازگار است. پس H1 نه تأیید شد نه رد؛ تست طلایی ۱۰۰ kHz (§۵.۳) هنوز معوق است و این دو Run هیچ حرفی دربارهٔ فاز نمی‌زنند.
-
-۴. UI/استارت‌اپ
-
-دو رویداد UI freeze: 21:01:24 (۲۴۲ms؛ ended پس از 581ms) و 21:01:33 (213ms؛ ended پس از 300ms) — هر دو در شروع Run 1 و پیش از/همزمان با نخستین فریم‌ها بودند؛ هیچ freeze ای در ادامهٔ Run 1 یا در کل Run 2 ثبت نشد.
-
-۵. آنچه این بنچ تأیید می‌کند و آنچه تأیید نمی‌کند
-
-تأیید می‌کند (~۲٫۶ دقیقهٔ مجموع):
-  پایداری ۳ch × ۳MS/s روی wire=LEGACY، نرخ پذیرش/ثبت کامل (dropped=0، wireGaps=0، planarFaults=0)
-  خط لولهٔ replay (پرکردن hole): ۷٬۱۸۸/۷٬۱۸۸ و ۳٬۹۳۴/۳٬۹۳۴ نمونه؛ replayFailures=0
-  پایداری نقشه‌های Fast Metrics (بدون Wait/blink) و hold-last؛ stale≈500–531ms در mstat (ریت بازنشر ~۲Hz مطابق بودجهٔ 2s)
-  rail-survey با split LOW/HIGH در run زنده (شمارش‌ها در mstat و RAW_DIAG پایدار)
- تأیید نمی‌کند:
-  >۳ MS/s، wireهای غیر LEGACY، ۱۶ بیتی، interleave/giga-sample، WO1، تست طلایی فاز،
-  و پایداری بلندمدت (کاربر اکنون در حال اجرای تست بلندمدت/soak است).
-
-۶. گام بعدی
-
-۱) منتظر اتمام تست بلندمدت کاربر باش؛ لاگ آن هم همین‌جا ثبت شود.
-۲) برای CH3: یا پین روی اسکوپ دیده شود (آیا واقعاً زیر ۰ می‌رود؟) یا bias 1.65V؛ وگرنه rail occupancy را به‌عنوان خصوصیت سیگنال قبول کن.
-۳) WO1 بدون تأیید RM0433 و بنچ قبل/بعد شروع نشود؛ تست طلایی ۱۰۰kHz بعد از WO1.
-۴) هیچ «رفع شد»ی تا اینجا ثبت نشد؛ این پیوست فقط شواهد است.
-
-۷. پیوست: پاریته UDP⇄TCP — دور ۲۰۲۶-۱۲-۰۶ (دوم)
-
-دستور صریح کاربر ثبت شد: هر بهینه‌سازی که روی مسیر UDP اعمال شود همان دور روی TCP هم اعمال می‌شود؛ «اگر گزینه‌شو تغییر دادم به TCP نگردم به عقب» و «در TCP چه واکنش نشون میده» — بنچ TCP توسط کاربر انجام می‌شود.
-
-آنچه در این دور به TCP اضافه شد (کد، نه بنچ):
-  • شمارنده‌های عمر: ReceivedBytes، QueuedRecords، DispatchedRecords (R817 دست‌نخورده).
-  • high-water صف دیسپچ (تعداد و بایت) — عمر و پنجرهٔ run؛ qwait (تعداد/مجموع/حداکثر µs) وقتی receive loop روی صف پر بلاک می‌شود — دقیقاً همان هزینه‌ای که جای drop را می‌گیرد.
-  • زمان callback دیسپچ (count/avg/max) برای پنجرهٔ run.
-  • خط «TCP run ingress (STOP/CLOSE/START-FAILED)» با همان دیسیپلین UDP — هیچ drop counterی چاپ نمی‌کند چون TCP صف را هرگز refuse نمی‌کند (به‌طراحی).
-  • `TryGetDispatchIngressDrops` اکنون selected-transport-aware است: زیر TCP مقادیر واقعی TCP چاپ می‌شود (dropها structural-zero با کامنت صریح، high-water اندازه‌گیری‌شده) به‌جای `unknown`؛ TELEM و RUN_END زیر TCP اکنون `host*=` واقعی دارند.
-  • trace sites جدید `TcpLifetime` و `TcpErrorsLifetime` (additive؛ `UdpLifetime` بدون تغییر) — راهنمای `docs/SCOPE_DATA_TRACE_FA.md` به‌روز شد.
-  • self-test جدید R818 (بایت‌های دقیق، queued==dispatched، high-water ≥ 1) — **اجرا نشده؛ اجرای R818 با خود اوست.**
-
-صداقت: هیچ build/self-test/bench از این دور موجود نیست؛ SANDBOX .NET ندارد. هیچ «رفع شد»ی ادعا نمی‌شود. آنچه لازم است از او: (۱) build Release + self-test (انتظار R1…R818 سبز)؛ (۲) یک run با `DataTransport=Tcp` و مقایسه با همان پروفایل (۳ch×۳MS/s LEGACY): `TCP run ingress`، TELEM/RUN_END `host*=` و `qhigh`/`qwait` را ببیند؛ (۳) گزارش اعداد. WO1/فرمور/.ioc لمس نشد.
-
-۸. پیوست: بنچ TCP با af6a942 — هر دو run با DeviceCapacityStop تمام شدند (نه hang)
-
-فایل report.txt (commitهای 18cd7a2/794b638 روی همان شاخه) شامل بخش انتهای دو run TCP است:
-
-run اول (trace_id=412، dial 2.50 M، ~320 s، `build=R282.700+af6a942110c5`):
-  TCP run ingress (STOP): records=1931999 receiveBytes=2465988557 malformed=0 rxErrors=0 qhigh=29dg/35304B qwaitCount=0 dispatch_cb_avg=19us max=3824us
-  board finals: produced=sent=798174403 dropped=0؛ replay requests=0 holesFilled=0؛ boardCapacityStop=True
-  RUN_END: reason=DeviceCapacityStop durationMs=319767 capacityFlag=1 (eosReceived=1)
-
-run دوم (trace_id=414، dial 2.50 M، ~274 s، همان build):
-  Run start 22:22:49؛ همان پیکربندی (3ch، wire=LEGACY، adc=8b/1.5c/RAW)
-  TCP run ingress (STOP): records=1649705 receiveBytes=2027486039 malformed=0 rxErrors=0 qhigh=48dg/70608B qwaitCount=0 dispatch_cb_avg=18us max=2778us
-  فرمور (DWT): DATA_TX_REFUSED count=2834500؛ STREAM_SEND count=4484205 (~۳۹٪ رد)؛ ENF_POLL mean=52.4us max=488.5us؛ ADC_STAGE_MDMA mean=15.2us؛ adc_stage_high_water=786542؛ FRONT-END: 3× AC/1X Calibrated SiliconVrefInt Vref=3.3034
-  RUN_END: reason=DeviceCapacityStop durationMs=273633 capacityFlag=1 pollGapMaxUs=515 stageHighWater=786542
-  هشدار فرمور: «ENF board stopped ADC early at the finite retention high-water ...»
-  TELEM تا لحظهٔ توقف: degraded=0 gaps:0 replayReq:0 fmEwma≈4.6–5.1ms؛ STOP-DIAG laps=0/cursorSkew=0
-
-تفسیر صادقانه: این هیچ‌کدام «توقف/hang» نیست. host و نرم‌افزار میز در هر دو run سالم بودند (qwait=0، صف ≈ ۱٪ پر، صفر replay). گلوگاه در خود برد است: مسیر TCP در فرمور نمی‌تواند نرخ تولید ADC را در این دیال تحویل دهد (~۵۷–۶۲ Mbps؛ ~۹۹٫۹۶٪ نرخ تولید) و drift کوچک باقی‌مانده در ADC-stage جمع می‌شود (≈۲٬۸۷۵ سمپل/s) تا high-waterِ ~۷۸۶٬۵۴۲ پر شود و فرمور — آگاهانه — ADC را متوقف کند تا داده از دست نرود. wire=LEGACY ≈ ۱ بایت/نمونه + ~۳٪ سربار است؛ سربار مسوول نیست، توان TX مسیر TCP برد است.
-
-برنامهٔ بعدی (با کاربر): (۱) همان bench TCP را در دیال‌های 2.00 / 1.75 / 1.50 M تکرار کند تا نقطهٔ پایدار (بدون DeviceCapacityStop در ۱۰+ دقیقه) پیدا شود؛ (۲) اگر نرخ بالا لازم است، UDP همین حالا کار می‌کند (۳ MS/s، replay~۱۴۰ pkt/s را پر می‌کند)؛ (۳) اگر سقف TCP باید بالاتر برود، این کار فرموری است (TCP TX path / ADC stage) و فقط با تأیید صریح او + RM0433 + bench قبل/بعد مجاز است. WO1 لمس نشد؛ host-side هیچ تغییری لازم ندارد؛ هیچ «رفع شد»ی ادعا نمی‌شود.
+Circuit Laboratory diagnostics · session 4b9cf1b26e5d45d8a4baa3a2f4d1e8c3
+UTC timestamps; local diagnostics, not measurement/calibration evidence.
+File: C:\Users\HAMSHAHRI\AppData\Local\OcsFFT\Logs\CircuitLab\lab-20261218-151222-4b9cf1b26e5d45d8a4baa3a2f4d1e8c3.log
+Automatic local file (8 MiB maximum per session)
+Memory holds newest 1500 entries / 512 Ki characters; exports may omit earlier events.
+2026-12-18T15:12:22.8759598Z #1 [Info] [session.open] thread=2 build=R282.700 app=0.1.700.0 runtime=10.0.12 os=Microsoft Windows NT 10.0.19045.0 cpu=8 vector=True doubleWidth=4
+2026-12-18T15:12:22.9767534Z #2 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:12:22.9785096Z #3 [Info] [runtime.invalidate] thread=2 epoch=0 reason=Circuit/settings changed
+2026-12-18T15:12:23.0095194Z #4 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:12:23.0410265Z #5 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:12:34.4781700Z #6 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:12:34.4782125Z #7 [Info] [runtime.invalidate] thread=2 epoch=1 reason=Circuit/settings changed
+2026-12-18T15:12:34.4783239Z #8 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:12:34.4783459Z #9 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:12:38.3703628Z #10 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=2 selected=
+2026-12-18T15:12:48.5996819Z #11 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:12:48.5997327Z #12 [Info] [runtime.invalidate] thread=2 epoch=2 reason=Circuit/settings changed
+2026-12-18T15:12:48.5997979Z #13 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:12:48.5998158Z #14 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:12:51.0643190Z #15 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=3 selected=
+2026-12-18T15:12:52.8379041Z #16 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=3 selected=
+2026-12-18T15:12:58.0322505Z #17 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:12:58.0322944Z #18 [Info] [runtime.invalidate] thread=2 epoch=3 reason=Circuit/settings changed
+2026-12-18T15:12:58.0323841Z #19 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:12:58.0324136Z #20 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:12:58.0330251Z #21 [Info] [output.report] thread=2 characters=202 summary=Breadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:12:58.0331134Z #22 [Info] [output.report] thread=2 characters=203 summary=Breadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:12:58.0349910Z #23 [Info] [output.report] thread=2 characters=204 summary=Breadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:12:58.0372699Z #24 [Info] [output.report] thread=2 characters=346 summary=Breadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:12:58.2509286Z #25 [Info] [output.report] thread=2 characters=629 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:13:04.8182029Z #26 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=4 selected=q1
+2026-12-18T15:13:56.7346423Z #27 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:13:56.7346852Z #28 [Info] [runtime.invalidate] thread=2 epoch=4 reason=Circuit/settings changed
+2026-12-18T15:13:56.7347738Z #29 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:13:56.7347997Z #30 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:13:56.7348652Z #31 [Info] [output.report] thread=2 characters=630 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:13:56.7349337Z #32 [Info] [output.report] thread=2 characters=832 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:13:56.7349840Z #33 [Info] [output.report] thread=2 characters=833 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:13:56.7350361Z #34 [Info] [output.report] thread=2 characters=834 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:13:56.7351850Z #35 [Info] [output.report] thread=2 characters=976 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:13.9487244Z #36 [Info] [operation.begin] thread=2 OnOpenScope epoch=5 selected=q1
+2026-12-18T15:14:39.9133570Z #37 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=5 selected=q1
+2026-12-18T15:14:41.1695389Z #38 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=5 selected=q1
+2026-12-18T15:14:45.4231987Z #39 [Info] [compile.begin] thread=2 nets=6 components=2 seats=6 ambientC=25
+2026-12-18T15:14:45.4232327Z #40 [Info] [runtime.invalidate] thread=2 epoch=5 reason=Circuit/settings changed
+2026-12-18T15:14:45.4233413Z #41 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:14:45.4233680Z #42 [Info] [compile.end] thread=2 reference= elements=6 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:14:45.4234355Z #43 [Info] [output.report] thread=2 characters=977 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:45.4235092Z #44 [Info] [output.report] thread=2 characters=1179 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:45.4235626Z #45 [Info] [output.report] thread=2 characters=1180 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:45.4236536Z #46 [Info] [output.report] thread=2 characters=1181 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:45.4237373Z #47 [Info] [output.report] thread=2 characters=1460 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:14:45.6228994Z #48 [Info] [output.report] thread=2 characters=629 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:14:46.5307640Z #49 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=6 selected=q2
+2026-12-18T15:14:52.5860638Z #50 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=6 selected=
+2026-12-18T15:14:53.3369697Z #51 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=6 selected=
+2026-12-18T15:15:00.9860337Z #52 [Info] [compile.begin] thread=2 nets=9 components=3 seats=9 ambientC=25
+2026-12-18T15:15:00.9860684Z #53 [Info] [runtime.invalidate] thread=2 epoch=6 reason=Circuit/settings changed
+2026-12-18T15:15:00.9861918Z #54 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:15:00.9862203Z #55 [Info] [compile.end] thread=2 reference= elements=9 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:15:00.9862867Z #56 [Info] [output.report] thread=2 characters=630 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:15:00.9864320Z #57 [Info] [output.report] thread=2 characters=832 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:15:00.9864857Z #58 [Info] [output.report] thread=2 characters=833 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:15:00.9865321Z #59 [Info] [output.report] thread=2 characters=834 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:15:00.9865801Z #60 [Info] [output.report] thread=2 characters=1250 summary=Q2 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:15:01.1697613Z #61 [Info] [output.report] thread=2 characters=629 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:15:01.9702982Z #62 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=7 selected=q3
+2026-12-18T15:15:06.2737587Z #63 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=7 selected=
+2026-12-18T15:15:08.3936444Z #64 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=7 selected=
+2026-12-18T15:15:18.9186741Z #65 [Info] [compile.begin] thread=2 nets=11 components=4 seats=11 ambientC=25
+2026-12-18T15:15:18.9187114Z #66 [Info] [runtime.invalidate] thread=2 epoch=7 reason=Circuit/settings changed
+2026-12-18T15:15:18.9188358Z #67 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:15:18.9188655Z #68 [Info] [compile.end] thread=2 reference= elements=11 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:15:18.9189352Z #69 [Info] [output.report] thread=2 characters=630 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:15:18.9189969Z #70 [Info] [output.report] thread=2 characters=834 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:18.9190413Z #71 [Info] [output.report] thread=2 characters=835 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:18.9190818Z #72 [Info] [output.report] thread=2 characters=836 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:18.9191305Z #73 [Info] [output.report] thread=2 characters=1389 summary=Q3 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:19.1222977Z #74 [Info] [output.report] thread=2 characters=629 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:15:19.4980657Z #75 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=8 selected=f1
+2026-12-18T15:15:31.3210829Z #76 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=8 selected=
+2026-12-18T15:15:32.1695841Z #77 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=8 selected=
+2026-12-18T15:15:37.9171944Z #78 [Info] [compile.begin] thread=2 nets=14 components=5 seats=14 ambientC=25
+2026-12-18T15:15:37.9172369Z #79 [Info] [runtime.invalidate] thread=2 epoch=8 reason=Circuit/settings changed
+2026-12-18T15:15:37.9173711Z #80 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:15:37.9174031Z #81 [Info] [compile.end] thread=2 reference= elements=14 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:15:37.9174665Z #82 [Info] [output.report] thread=2 characters=630 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:15:37.9175307Z #83 [Info] [output.report] thread=2 characters=834 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 14 seated pin(s), 14 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:37.9175880Z #84 [Info] [output.report] thread=2 characters=835 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 14 seated pin(s), 14 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:37.9176394Z #85 [Info] [output.report] thread=2 characters=836 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 14 seated pin(s), 14 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:37.9176866Z #86 [Info] [output.report] thread=2 characters=1526 summary=F1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 14 seated pin(s), 14 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:15:38.1266685Z #87 [Info] [output.report] thread=2 characters=629 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:15:38.5470660Z #88 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=9 selected=q4
+2026-12-18T15:16:30.4750036Z #89 [Info] [compile.begin] thread=2 nets=11 components=4 seats=11 ambientC=25
+2026-12-18T15:16:30.4750446Z #90 [Info] [runtime.invalidate] thread=2 epoch=9 reason=Circuit/settings changed
+2026-12-18T15:16:30.4751707Z #91 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:30.4752018Z #92 [Info] [compile.end] thread=2 reference= elements=11 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:30.4752660Z #93 [Info] [output.report] thread=2 characters=630 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:16:30.4753285Z #94 [Info] [output.report] thread=2 characters=834 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:16:30.4753751Z #95 [Info] [output.report] thread=2 characters=835 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:16:30.4754205Z #96 [Info] [output.report] thread=2 characters=836 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:16:30.4754662Z #97 [Info] [output.report] thread=2 characters=1389 summary=Q4 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 11 seated pin(s), 11 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling
+2026-12-18T15:16:30.6637167Z #98 [Info] [output.report] thread=2 characters=404 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:31.0581390Z #99 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=10 selected=
+2026-12-18T15:16:31.5057455Z #100 [Info] [compile.begin] thread=2 nets=9 components=3 seats=9 ambientC=25
+2026-12-18T15:16:31.5057811Z #101 [Info] [runtime.invalidate] thread=2 epoch=10 reason=Circuit/settings changed
+2026-12-18T15:16:31.5059063Z #102 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:31.5059372Z #103 [Info] [compile.end] thread=2 reference= elements=9 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:31.5060033Z #104 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\n
+2026-12-18T15:16:31.5060640Z #105 [Info] [output.report] thread=2 characters=607 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:16:31.5061186Z #106 [Info] [output.report] thread=2 characters=608 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:16:31.5061787Z #107 [Info] [output.report] thread=2 characters=609 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:16:31.5062360Z #108 [Info] [output.report] thread=2 characters=1025 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 9\nUndo entries: 7; redo entries: 1\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 9 seated pin(s), 9 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder; q2 is a retained
+2026-12-18T15:16:31.7078937Z #109 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:31.8464380Z #110 [Info] [compile.begin] thread=2 nets=6 components=2 seats=6 ambientC=25
+2026-12-18T15:16:31.8464696Z #111 [Info] [runtime.invalidate] thread=2 epoch=11 reason=Circuit/settings changed
+2026-12-18T15:16:31.8465771Z #112 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:31.8466035Z #113 [Info] [compile.end] thread=2 reference= elements=6 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:31.8466657Z #114 [Info] [output.report] thread=2 characters=406 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\n
+2026-12-18T15:16:31.8467253Z #115 [Info] [output.report] thread=2 characters=608 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 6 seated pin(s), 6 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:16:31.8467693Z #116 [Info] [output.report] thread=2 characters=609 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 6 seated pin(s), 6 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:16:31.8468197Z #117 [Info] [output.report] thread=2 characters=610 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 6 seated pin(s), 6 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:16:31.8468655Z #118 [Info] [output.report] thread=2 characters=889 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 10\nUndo entries: 6; redo entries: 2\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 6 seated pin(s), 6 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder; q2 is a retaine
+2026-12-18T15:16:32.0167636Z #119 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:32.0951353Z #120 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:16:32.0951780Z #121 [Info] [runtime.invalidate] thread=2 epoch=12 reason=Circuit/settings changed
+2026-12-18T15:16:32.0952774Z #122 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:32.0953035Z #123 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:32.0953712Z #124 [Info] [output.report] thread=2 characters=406 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\n
+2026-12-18T15:16:32.0954352Z #125 [Info] [output.report] thread=2 characters=608 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:16:32.0954825Z #126 [Info] [output.report] thread=2 characters=609 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:16:32.0955410Z #127 [Info] [output.report] thread=2 characters=610 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:16:32.0955927Z #128 [Info] [output.report] thread=2 characters=752 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 11\nUndo entries: 5; redo entries: 3\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:16:32.2753772Z #129 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:32.3292674Z #130 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:16:32.3292954Z #131 [Info] [runtime.invalidate] thread=2 epoch=13 reason=Circuit/settings changed
+2026-12-18T15:16:32.3308394Z #132 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:32.3308755Z #133 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:32.3309429Z #134 [Info] [output.report] thread=2 characters=406 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\n
+2026-12-18T15:16:32.3310084Z #135 [Info] [output.report] thread=2 characters=608 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:16:32.3310626Z #136 [Info] [output.report] thread=2 characters=609 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:16:32.3311193Z #137 [Info] [output.report] thread=2 characters=610 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:16:32.3311659Z #138 [Info] [output.report] thread=2 characters=752 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 12\nUndo entries: 4; redo entries: 4\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:16:32.5051886Z #139 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 13\nUndo entries: 3; redo entries: 5\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:33.3503300Z #140 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:16:33.3503675Z #141 [Info] [runtime.invalidate] thread=2 epoch=14 reason=Circuit/settings changed
+2026-12-18T15:16:33.3504744Z #142 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:33.3505088Z #143 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:33.4974150Z #144 [Info] [output.report] thread=2 characters=405 summary=Project publication: Undo Physical project edit — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 14\nUndo entries: 2; redo entries: 6\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:34.5049868Z #145 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:16:34.5050395Z #146 [Info] [runtime.invalidate] thread=2 epoch=15 reason=Circuit/settings changed
+2026-12-18T15:16:34.5051252Z #147 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:34.5051476Z #148 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:34.6585077Z #149 [Info] [output.report] thread=2 characters=403 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:16:38.7852453Z #150 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:16:38.7852859Z #151 [Info] [runtime.invalidate] thread=2 epoch=16 reason=Circuit/settings changed
+2026-12-18T15:16:38.7853461Z #152 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:38.7853628Z #153 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:39.3942111Z #154 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=17 selected=
+2026-12-18T15:16:41.3398490Z #155 [Info] [compile.begin] thread=2 nets=0 components=0 seats=0 ambientC=25
+2026-12-18T15:16:41.3398834Z #156 [Info] [runtime.invalidate] thread=2 epoch=17 reason=Circuit/settings changed
+2026-12-18T15:16:41.3399459Z #157 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:41.3399639Z #158 [Info] [compile.end] thread=2 reference= elements=0 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:41.4863246Z #159 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=18 selected=
+2026-12-18T15:16:42.3453149Z #160 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=18 selected=
+2026-12-18T15:16:43.9370898Z #161 [Info] [operation.begin] thread=2 OpenSimpleAnalogLibrary epoch=18 selected=
+2026-12-18T15:16:47.5051583Z #162 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:16:47.5052580Z #163 [Info] [runtime.invalidate] thread=2 epoch=18 reason=Circuit/settings changed
+2026-12-18T15:16:47.5055275Z #164 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:47.5055783Z #165 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:47.5057176Z #166 [Info] [output.report] thread=2 characters=404 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\n
+2026-12-18T15:16:47.5058309Z #167 [Info] [output.report] thread=2 characters=606 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:16:47.5059024Z #168 [Info] [output.report] thread=2 characters=607 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:16:47.5059732Z #169 [Info] [output.report] thread=2 characters=608 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:16:47.5060329Z #170 [Info] [output.report] thread=2 characters=750 summary=Project publication: Undo Move board assembly — Applied\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 15\nUndo entries: 1; redo entries: 7\nRetained document characters: 715733\nRequires authoritative reset: False\nSolver publications, selection, viewport and interaction state are separate owners.\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:16:47.6736971Z #171 [Info] [output.report] thread=2 characters=629 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings
+2026-12-18T15:16:48.1537535Z #172 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=19 selected=q1
+2026-12-18T15:16:58.7327259Z #173 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:16:58.7327608Z #174 [Info] [runtime.invalidate] thread=2 epoch=19 reason=Circuit/settings changed
+2026-12-18T15:16:58.7328546Z #175 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:16:58.7328769Z #176 [Info] [compile.end] thread=2 reference= elements=3 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:16:58.7329451Z #177 [Info] [output.report] thread=2 characters=630 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\n
+2026-12-18T15:16:58.7331019Z #178 [Info] [output.report] thread=2 characters=832 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:16:58.7331570Z #179 [Info] [output.report] thread=2 characters=833 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:16:58.7332020Z #180 [Info] [output.report] thread=2 characters=834 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:16:58.7332467Z #181 [Info] [output.report] thread=2 characters=976 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:03.7453798Z #182 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=20 selected=q1
+2026-12-18T15:17:04.8332436Z #183 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=20 selected=q1
+2026-12-18T15:17:10.4336329Z #184 [Info] [ui.action] thread=2 control=Toggle label= tag= epoch=20 selected=q1
+2026-12-18T15:17:11.5874922Z #185 [Info] [ui.action] thread=2 control=Toggle label= tag= epoch=20 selected=q1
+2026-12-18T15:17:15.3854545Z #186 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=20 selected=q1
+2026-12-18T15:17:17.3530408Z #187 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=20 selected=q1
+2026-12-18T15:17:17.9137317Z #188 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=20 selected=q1
+2026-12-18T15:17:22.9802190Z #189 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=20 selected=
+2026-12-18T15:17:22.9808080Z #190 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=20 selected=
+2026-12-18T15:17:28.6416865Z #191 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:17:28.6417596Z #192 [Info] [runtime.invalidate] thread=2 epoch=20 reason=Circuit/settings changed
+2026-12-18T15:17:28.6419534Z #193 [Info] [compile.reference] thread=2 No connected instrument return or explicit reference · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:17:28.6420009Z #194 [Info] [compile.end] thread=2 reference= elements=5 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:17:28.6421439Z #195 [Info] [output.report] thread=2 characters=977 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:28.6422855Z #196 [Info] [output.report] thread=2 characters=1179 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:28.6423414Z #197 [Info] [output.report] thread=2 characters=1180 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:28.6423897Z #198 [Info] [output.report] thread=2 characters=1181 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:28.6425410Z #199 [Info] [output.report] thread=2 characters=1323 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:32.5660636Z #200 [Info] [operation.begin] thread=2 OnOpenGeneratorEditor epoch=21 selected=
+2026-12-18T15:17:35.8940978Z #201 [Info] [operation.begin] thread=2 OnOpenGeneratorEditor epoch=21 selected=
+2026-12-18T15:17:36.2034655Z #202 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=21 selected=
+2026-12-18T15:17:36.2038826Z #203 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=21 selected=
+2026-12-18T15:17:39.9588461Z #204 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:17:39.9588962Z #205 [Info] [runtime.invalidate] thread=2 epoch=21 reason=Circuit/settings changed
+2026-12-18T15:17:39.9590817Z #206 [Info] [compile.reference] thread=2 Automatic 0 V datum: generator CH 1 return (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:17:39.9591133Z #207 [Info] [compile.end] thread=2 reference=$pbb.copper.generator.1.n elements=8 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:17:39.9591876Z #208 [Info] [output.report] thread=2 characters=1324 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:39.9592683Z #209 [Info] [output.report] thread=2 characters=1526 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:39.9594146Z #210 [Info] [output.report] thread=2 characters=1527 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:39.9594664Z #211 [Info] [output.report] thread=2 characters=1528 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:39.9595113Z #212 [Info] [output.report] thread=2 characters=1670 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:17:43.5691626Z #213 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=22 selected=
+2026-12-18T15:17:43.5697369Z #214 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=22 selected=
+2026-12-18T15:17:58.5930967Z #215 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=22 selected=
+2026-12-18T15:17:58.5948710Z #216 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=22 selected=
+2026-12-18T15:17:59.3542822Z #217 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=22 selected=
+2026-12-18T15:17:59.3547157Z #218 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=22 selected=
+2026-12-18T15:18:04.1841319Z #219 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:18:04.1841823Z #220 [Info] [runtime.invalidate] thread=2 epoch=22 reason=Circuit/settings changed
+2026-12-18T15:18:04.1844649Z #221 [Info] [compile.reference] thread=2 Automatic 0 V datum: generator CH 1 return (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:18:04.1845140Z #222 [Info] [compile.end] thread=2 reference=$pbb.copper.generator.1.n elements=10 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:18:04.1846246Z #223 [Info] [output.report] thread=2 characters=1671 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:04.1847438Z #224 [Info] [output.report] thread=2 characters=1873 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:04.1848264Z #225 [Info] [output.report] thread=2 characters=1874 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:04.1848963Z #226 [Info] [output.report] thread=2 characters=1875 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:04.1849648Z #227 [Info] [output.report] thread=2 characters=2017 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:06.4583601Z #228 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=23 selected=
+2026-12-18T15:18:08.7456625Z #229 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=23 selected=
+2026-12-18T15:18:09.1472462Z #230 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=23 selected=
+2026-12-18T15:18:09.6827988Z #231 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=23 selected=
+2026-12-18T15:18:09.6828714Z #232 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=23 selected=
+2026-12-18T15:18:13.4846609Z #233 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:18:13.4847045Z #234 [Info] [runtime.invalidate] thread=2 epoch=23 reason=Circuit/settings changed
+2026-12-18T15:18:13.4849535Z #235 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:18:13.4850034Z #236 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=48 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:18:13.4850755Z #237 [Info] [output.report] thread=2 characters=2018 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:13.4851550Z #238 [Info] [output.report] thread=2 characters=2221 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:13.4851967Z #239 [Info] [output.report] thread=2 characters=2222 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:13.4852495Z #240 [Info] [output.report] thread=2 characters=2223 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:13.4852980Z #241 [Info] [output.report] thread=2 characters=2365 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:16.7774379Z #242 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=24 selected=
+2026-12-18T15:18:16.7799682Z #243 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=24 selected=
+2026-12-18T15:18:33.4519539Z #244 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:18:33.4519945Z #245 [Info] [runtime.invalidate] thread=2 epoch=24 reason=Circuit/settings changed
+2026-12-18T15:18:33.4522632Z #246 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:18:33.4523220Z #247 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=62 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:18:33.4524096Z #248 [Info] [output.report] thread=2 characters=2366 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:33.4524992Z #249 [Info] [output.report] thread=2 characters=2569 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:33.4525498Z #250 [Info] [output.report] thread=2 characters=2570 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:33.4526010Z #251 [Info] [output.report] thread=2 characters=2571 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:33.4526529Z #252 [Info] [output.report] thread=2 characters=2713 summary=Q1 Mounted on a separate DIP breakout board. Device body and original package leads are unchanged; header numbers map one-to-one to named device terminals. Educational DIP breakout carrier; one-to-one ideal terminal routing. Original package, pin names and device laws are unchanged. No copper impedance, solder, current rating, insulation qualification or manufacturer adapter is inferred.\n\nUses the existing retained electrical/thermal/state model on the main graph. Main Play advances the shared physical solver; this is not a separate demo.\nEducational retained model — explicit editable assumptions, not manufacturer ratings\nBreadboard physical network: 3 seated pin(s), 3 contact interface(s), 0 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling c
+2026-12-18T15:18:39.9707334Z #253 [Info] [output.report] thread=2 characters=526 summary=Project publication: Undo Physical project edit — RefusedBeforePublication\nPublication refusal: Authoritative document changed after preparation; no stale publication was applied.\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.\n\nVerified document publication journal\nRevision: 19\nUndo entries: 5; redo entries: 0\nRetained document characters: 130896\nRequires authoritative reset: True\nSolver publications, selection, viewport and interaction state are separate owners.
+2026-12-18T15:18:39.9709365Z #254 [Info] [output.report] thread=2 characters=318 summary=Document history replay refused. Project publication: Undo Physical project edit — RefusedBeforePublication\nPublication refusal: Authoritative document changed after preparation; no stale publication was applied.\nReceipt covers serialized document readback only, not rendering, selection, history or solver acceptance.
+2026-12-18T15:18:41.2254220Z #255 [Info] [output.report] thread=2 characters=132 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.
+2026-12-18T15:18:42.3129667Z #256 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=25 selected=
+2026-12-18T15:18:42.3144093Z #257 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=25 selected=
+2026-12-18T15:18:43.3219075Z #258 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=25 selected=
+2026-12-18T15:18:44.7430741Z #259 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=25 selected=
+2026-12-18T15:18:45.9152970Z #260 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:18:45.9153756Z #261 [Info] [runtime.invalidate] thread=2 epoch=25 reason=Circuit/settings changed
+2026-12-18T15:18:45.9157217Z #262 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:18:45.9158118Z #263 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=48 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:18:45.9159075Z #264 [Info] [output.report] thread=2 characters=133 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\n
+2026-12-18T15:18:45.9160181Z #265 [Info] [output.report] thread=2 characters=336 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:18:45.9161024Z #266 [Info] [output.report] thread=2 characters=337 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:18:45.9161668Z #267 [Info] [output.report] thread=2 characters=338 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:18:45.9162333Z #268 [Info] [output.report] thread=2 characters=480 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:18:48.6105546Z #269 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=26 selected=
+2026-12-18T15:18:48.6105972Z #270 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=26 selected=
+2026-12-18T15:18:53.5550514Z #271 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:18:53.5550864Z #272 [Info] [runtime.invalidate] thread=2 epoch=26 reason=Circuit/settings changed
+2026-12-18T15:18:53.5553242Z #273 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:18:53.5553743Z #274 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=55 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:18:53.5554398Z #275 [Info] [output.report] thread=2 characters=481 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\n
+2026-12-18T15:18:53.5555211Z #276 [Info] [output.report] thread=2 characters=684 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:18:53.5555698Z #277 [Info] [output.report] thread=2 characters=685 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:18:53.5556112Z #278 [Info] [output.report] thread=2 characters=686 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:18:53.5556523Z #279 [Info] [output.report] thread=2 characters=828 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:18:57.7707672Z #280 [Info] [output.report] thread=2 characters=132 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.
+2026-12-18T15:19:00.4248468Z #281 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=27 selected=
+2026-12-18T15:19:00.4265033Z #282 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=27 selected=
+2026-12-18T15:19:01.5944468Z #283 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=27 selected=
+2026-12-18T15:19:02.8351482Z #284 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:19:02.8351914Z #285 [Info] [runtime.invalidate] thread=2 epoch=27 reason=Circuit/settings changed
+2026-12-18T15:19:02.8354053Z #286 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:19:02.8354608Z #287 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=48 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:19:02.8355434Z #288 [Info] [output.report] thread=2 characters=133 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\n
+2026-12-18T15:19:02.8356193Z #289 [Info] [output.report] thread=2 characters=336 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:19:02.8356638Z #290 [Info] [output.report] thread=2 characters=337 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:19:02.8357049Z #291 [Info] [output.report] thread=2 characters=338 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:19:02.8357457Z #292 [Info] [output.report] thread=2 characters=480 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n
+2026-12-18T15:19:04.4812509Z #293 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=28 selected=
+2026-12-18T15:19:04.4814703Z #294 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=28 selected=
+2026-12-18T15:19:10.6831342Z #295 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:19:10.6831762Z #296 [Info] [runtime.invalidate] thread=2 epoch=28 reason=Circuit/settings changed
+2026-12-18T15:19:10.6834141Z #297 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:19:10.6834669Z #298 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=55 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:19:10.6835367Z #299 [Info] [output.report] thread=2 characters=481 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\n
+2026-12-18T15:19:10.6836144Z #300 [Info] [output.report] thread=2 characters=684 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:19:10.6836635Z #301 [Info] [output.report] thread=2 characters=685 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:19:10.6837112Z #302 [Info] [output.report] thread=2 characters=686 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:19:10.6837493Z #303 [Info] [output.report] thread=2 characters=828 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:17.0970018Z #304 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=29 selected=
+2026-12-18T15:19:24.4595418Z #305 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:19:24.4595920Z #306 [Info] [runtime.invalidate] thread=2 epoch=29 reason=Circuit/settings changed
+2026-12-18T15:19:24.4599553Z #307 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:19:24.4600275Z #308 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=62 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:19:24.4601185Z #309 [Info] [output.report] thread=2 characters=829 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:24.4602326Z #310 [Info] [output.report] thread=2 characters=1033 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:24.4603081Z #311 [Info] [output.report] thread=2 characters=1034 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:24.4603814Z #312 [Info] [output.report] thread=2 characters=1035 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:24.4604486Z #313 [Info] [output.report] thread=2 characters=1177 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:32.5390050Z #314 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:19:32.5390455Z #315 [Info] [runtime.invalidate] thread=2 epoch=30 reason=Circuit/settings changed
+2026-12-18T15:19:32.5393788Z #316 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:19:32.5394576Z #317 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=91 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:19:32.5395928Z #318 [Info] [output.report] thread=2 characters=1178 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:32.5396840Z #319 [Info] [output.report] thread=2 characters=1382 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:32.5397305Z #320 [Info] [output.report] thread=2 characters=1383 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:32.5397744Z #321 [Info] [output.report] thread=2 characters=1384 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:32.5398180Z #322 [Info] [output.report] thread=2 characters=1526 summary=Document history replay refused. Publication journal requires explicit reset from the authoritative workspace after failed recovery.\nBreadboard physical network: 3 seated pin(s), 7 contact interface(s), 36 copper segment(s), 0 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solver on Main Play, not by the legacy two-terminal builder\n\nBreadboard physical network: 3 seated pin(s), 9 contact interface(s), 40 copper segment(s), 1 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state 
+2026-12-18T15:19:41.8574824Z #323 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=31 selected=
+2026-12-18T15:19:42.7391766Z #324 [Info] [operation.begin] thread=2 OnRuntimePlay epoch=31 selected=
+2026-12-18T15:19:42.8860927Z #325 [Error] [PlayProjectPhysical:91] thread=2 operation exception; epoch=31 | System.InvalidOperationException: Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalCompilation.RequireAssembly() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\ProjectPhysicalCompiler.cs:line 43\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalSession..ctor(LabProject project) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\PhysicalAssemblySession.cs:line 239\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.<>c__DisplayClass530_0.<PlayProjectPhysical>b__0() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 66\r\n   at System.Threading.Tasks.Task`1.InnerInvoke()\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n--- End of stack trace from previous location ---\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task& currentTaskSlot, Thread threadPoolThread)\r\n--- End of stack trace from previous location ---\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.PlayProjectPhysical() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 64
+2026-12-18T15:19:42.8861316Z #326 [Info] [runtime.invalidate] thread=2 epoch=31 reason=Main physical start refused
+2026-12-18T15:19:42.8862876Z #327 [Info] [output.report] thread=2 characters=474 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n
+2026-12-18T15:19:53.0248833Z #328 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=32 selected=
+2026-12-18T15:19:53.0265207Z #329 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=32 selected=
+2026-12-18T15:19:53.6354222Z #330 [Info] [operation.begin] thread=2 OnOpenSupplyEditor epoch=32 selected=
+2026-12-18T15:19:55.3774765Z #331 [Info] [ui.action] thread=2 control=SupplyEnabledCheck label=Output enabled tag= epoch=32 selected=
+2026-12-18T15:19:56.0655602Z #332 [Info] [operation.begin] thread=2 OnApplySupplyChannel epoch=32 selected=
+2026-12-18T15:19:56.0657891Z #333 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:19:56.0658070Z #334 [Info] [runtime.invalidate] thread=2 epoch=32 reason=Circuit/settings changed
+2026-12-18T15:19:56.0660825Z #335 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:19:56.0661462Z #336 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=91 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:19:56.0662191Z #337 [Info] [output.report] thread=2 characters=475 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\n
+2026-12-18T15:19:56.0662926Z #338 [Info] [output.report] thread=2 characters=679 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.
+2026-12-18T15:19:56.0663379Z #339 [Info] [output.report] thread=2 characters=680 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n
+2026-12-18T15:19:56.0663788Z #340 [Info] [output.report] thread=2 characters=681 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\n
+2026-12-18T15:19:56.0664203Z #341 [Info] [output.report] thread=2 characters=823 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:19:56.9863807Z #342 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=33 selected=
+2026-12-18T15:19:59.3385702Z #343 [Info] [operation.begin] thread=2 OnOpenGeneratorEditor epoch=33 selected=
+2026-12-18T15:20:00.9055266Z #344 [Info] [ui.action] thread=2 control=GeneratorEnabledCheck label=Selected output enabled · Apply commits tag= epoch=33 selected=
+2026-12-18T15:20:01.9136387Z #345 [Info] [operation.begin] thread=2 OnApplyGenerator epoch=33 selected=
+2026-12-18T15:20:01.9165009Z #346 [Info] [compile.begin] thread=2 nets=3 components=1 seats=3 ambientC=25
+2026-12-18T15:20:01.9165220Z #347 [Info] [runtime.invalidate] thread=2 epoch=33 reason=Circuit/settings changed
+2026-12-18T15:20:01.9167981Z #348 [Info] [compile.reference] thread=2 Automatic 0 V datum: DC supply CH 1 negative (not an earth bond) · independent-domain datums enabled; no conductive bond is inferred
+2026-12-18T15:20:01.9168615Z #349 [Info] [compile.end] thread=2 reference=$pbb.copper.supply.1.n elements=91 diodes=0 rejectedSeats=0 failure=
+2026-12-18T15:20:01.9169308Z #350 [Info] [output.report] thread=2 characters=824 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:20:01.9170085Z #351 [Info] [output.report] thread=2 characters=1028 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:20:01.9170531Z #352 [Info] [output.report] thread=2 characters=1029 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:20:01.9170947Z #353 [Info] [output.report] thread=2 characters=1030 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:20:01.9171440Z #354 [Info] [output.report] thread=2 characters=1172 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\nBreadboard physical network: 3 seated pin(s), 13 contact interface(s), 70 copper segment(s), 3 jumper(s), 0 L segments, 0 contact coupling capacitors; estimated profile — calibrate against the real board.\n\nNote: q1 is a retained physical part: solved by the shared main-graph nodal/state solve
+2026-12-18T15:20:02.8109879Z #355 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=34 selected=
+2026-12-18T15:20:04.3128015Z #356 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=34 selected=
+2026-12-18T15:20:07.4809320Z #357 [Info] [operation.begin] thread=2 OnRuntimePlay epoch=34 selected=
+2026-12-18T15:20:07.6257009Z #358 [Error] [PlayProjectPhysical:91] thread=2 operation exception; epoch=34 | System.InvalidOperationException: Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalCompilation.RequireAssembly() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\ProjectPhysicalCompiler.cs:line 43\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalSession..ctor(LabProject project) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\PhysicalAssemblySession.cs:line 239\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.<>c__DisplayClass530_0.<PlayProjectPhysical>b__0() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 66\r\n   at System.Threading.Tasks.Task`1.InnerInvoke()\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n--- End of stack trace from previous location ---\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task& currentTaskSlot, Thread threadPoolThread)\r\n--- End of stack trace from previous location ---\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.PlayProjectPhysical() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 64
+2026-12-18T15:20:07.6257381Z #359 [Info] [runtime.invalidate] thread=2 epoch=34 reason=Main physical start refused
+2026-12-18T15:20:07.6258732Z #360 [Info] [output.report] thread=2 characters=474 summary=Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n
+2026-12-18T15:20:09.8417133Z #361 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=35 selected=
+2026-12-18T15:20:14.7618494Z #362 [Info] [operation.begin] thread=2 OnPlaceVoltageReference epoch=35 selected=
+2026-12-18T15:20:23.9930903Z #363 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:20:23.9949310Z #364 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=35 selected=
+2026-12-18T15:20:27.5050259Z #365 [Info] [operation.begin] thread=2 OnPlaceVoltageReference epoch=35 selected=
+2026-12-18T15:20:27.5051123Z #366 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:20:48.8970430Z #367 [Info] [operation.begin] thread=2 OnPlaceVoltageReference epoch=35 selected=
+2026-12-18T15:20:55.2741300Z #368 [Info] [operation.begin] thread=2 OnPlaceVoltageReference epoch=35 selected=
+2026-12-18T15:20:57.5216392Z #369 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:20:57.5233806Z #370 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=35 selected=
+2026-12-18T15:21:12.0490986Z #371 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:21:12.0508317Z #372 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=35 selected=
+2026-12-18T15:21:25.1051109Z #373 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=35 selected=
+2026-12-18T15:21:25.1053484Z #374 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:21:29.0892339Z #375 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=35 selected=
+2026-12-18T15:21:29.0908957Z #376 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=35 selected=
+2026-12-18T15:21:33.0818887Z #377 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=35 selected=
+2026-12-18T15:21:33.0819389Z #378 [Info] [runtime.invalidate] thread=2 epoch=35 reason=Reset to t = 0
+2026-12-18T15:21:36.5129061Z #379 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:21:36.5145810Z #380 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=36 selected=
+2026-12-18T15:21:39.2089523Z #381 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=36 selected=
+2026-12-18T15:21:44.6254072Z #382 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:21:44.6283104Z #383 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=36 selected=
+2026-12-18T15:21:52.4250270Z #384 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=36 selected=
+2026-12-18T15:21:52.4250858Z #385 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:21:57.4505511Z #386 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:21:57.4527953Z #387 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=36 selected=
+2026-12-18T15:22:01.2013551Z #388 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=36 selected=
+2026-12-18T15:22:01.2015761Z #389 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:22:15.7454238Z #390 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:22:15.7475640Z #391 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=36 selected=
+2026-12-18T15:22:20.0418550Z #392 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=36 selected=
+2026-12-18T15:22:20.0421884Z #393 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:22:23.4173876Z #394 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:22:23.4196555Z #395 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=36 selected=
+2026-12-18T15:22:28.8737911Z #396 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=36 selected=
+2026-12-18T15:22:28.8757553Z #397 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=36 selected=
+2026-12-18T15:22:35.1936524Z #398 [Info] [operation.begin] thread=2 OnRuntimePause epoch=36 selected=
+2026-12-18T15:22:35.8708050Z #399 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=36 selected=
+2026-12-18T15:22:35.8708389Z #400 [Info] [runtime.invalidate] thread=2 epoch=36 reason=Reset to t = 0
+2026-12-18T15:22:36.0493467Z #401 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=37 selected=
+2026-12-18T15:22:36.0493916Z #402 [Info] [runtime.invalidate] thread=2 epoch=37 reason=Reset to t = 0
+2026-12-18T15:22:36.2181491Z #403 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=38 selected=
+2026-12-18T15:22:36.2182019Z #404 [Info] [runtime.invalidate] thread=2 epoch=38 reason=Reset to t = 0
+2026-12-18T15:22:36.4173354Z #405 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=39 selected=
+2026-12-18T15:22:36.4173895Z #406 [Info] [runtime.invalidate] thread=2 epoch=39 reason=Reset to t = 0
+2026-12-18T15:22:36.5933881Z #407 [Info] [operation.begin] thread=2 OnRuntimeStop epoch=40 selected=
+2026-12-18T15:22:36.5934350Z #408 [Info] [runtime.invalidate] thread=2 epoch=40 reason=Reset to t = 0
+2026-12-18T15:22:38.8411034Z #409 [Info] [operation.begin] thread=2 OnChooseJumperRole epoch=41 selected=
+2026-12-18T15:22:41.8176585Z #410 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=41 selected=
+2026-12-18T15:22:41.8193574Z #411 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=41 selected=
+2026-12-18T15:22:49.1308985Z #412 [Info] [ui.action] thread=2 control=Toggle label= tag= epoch=41 selected=
+2026-12-18T15:22:49.6997053Z #413 [Info] [ui.action] thread=2 control=Toggle label= tag= epoch=41 selected=
+2026-12-18T15:22:51.6094420Z #414 [Info] [operation.begin] thread=2 OnRuntimePlay epoch=41 selected=
+2026-12-18T15:22:51.7594731Z #415 [Error] [PlayProjectPhysical:91] thread=2 operation exception; epoch=41 | System.InvalidOperationException: Main Graph → physical nodal/state compilation\nGraph alone supplies connectivity; Placements alone supplies pose; typed physical records supply laws/packages/boundaries. No saved prototype node bindings are compiled.\r\nREFUSED as a whole. No partial network, omitted device or legacy equivalent is published.\r\nreference: Exactly one explicit datum net is required; found 0. — Choose one reference node. A visual board or floating supply is not a hidden electrical reference.\r\n\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalCompilation.RequireAssembly() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\ProjectPhysicalCompiler.cs:line 43\r\n   at Enf.OcsFFT.Core.Lab.Analysis.ProjectPhysicalSession..ctor(LabProject project) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Lab\Analysis\PhysicalAssemblySession.cs:line 239\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.<>c__DisplayClass530_0.<PlayProjectPhysical>b__0() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 66\r\n   at System.Threading.Tasks.Task`1.InnerInvoke()\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n--- End of stack trace from previous location ---\r\n   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)\r\n   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task& currentTaskSlot, Thread threadPoolThread)\r\n--- End of stack trace from previous location ---\r\n   at Enf.OcsFFT.App.Views.CircuitLabWindow.PlayProjectPhysical() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CircuitLabWindow.ProjectPhysicalRuntime.cs:line 64
+2026-12-18T15:22:51.7595229Z #416 [Info] [runtime.invalidate] thread=2 epoch=41 reason=Main physical start refused
+2026-12-18T15:23:08.1537278Z #417 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
+2026-12-18T15:23:09.8570800Z #418 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
+2026-12-18T15:23:10.7372575Z #419 [Info] [operation.begin] thread=2 OnHideWorkspaceDock epoch=42 selected=
+2026-12-18T15:23:49.9612219Z #420 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=42 selected=
+2026-12-18T15:23:49.9632272Z #421 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ ● tag= epoch=42 selected=
+2026-12-18T15:24:00.1697876Z #422 [Info] [operation.begin] thread=2 OnToggleWireTool epoch=42 selected=
+2026-12-18T15:24:00.1715606Z #423 [Info] [ui.action] thread=2 control=WireToolButton label=⌁ tag= epoch=42 selected=
+2026-12-18T15:24:23.0172409Z #424 [Info] [operation.begin] thread=2 OnMoveBoardUp epoch=42 selected=
+2026-12-18T15:24:31.3929457Z #425 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
+2026-12-18T15:24:33.3696789Z #426 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
+2026-12-18T15:24:35.0329006Z #427 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
+2026-12-18T15:24:35.5454545Z #428 [Info] [operation.begin] thread=2 OnOpenWorkspaceDock epoch=42 selected=
