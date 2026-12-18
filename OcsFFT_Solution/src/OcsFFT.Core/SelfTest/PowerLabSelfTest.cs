@@ -567,7 +567,7 @@ namespace Enf.OcsFFT.Core
 
             // A document from before the ambient exists still loads at
             // the standard point — schema 1 gets defaults, not a crash.
-            PowerLabDocument legacy = PowerLabDocument.LoadFromJson(
+            PowerLabLoadResult legacy = PowerLabDocument.LoadFromJson(
                 "{\"Product\":\"power-lab\",\"SchemaVersion\":1,"
                 + "\"Title\":\"old\",\"Sheet\":{\"Components\":[],"
                 + "\"Wires\":[],\"Labels\":[]}}");
