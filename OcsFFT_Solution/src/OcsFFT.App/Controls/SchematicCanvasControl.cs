@@ -111,11 +111,12 @@ namespace Enf.OcsFFT.App.Controls
             ClipToBounds = true;
             Tool = SchematicTool.Select;
 
-            // Middle-button panning rides the CLR events: WPF exposes no
-            // OnMouseMiddleButtonDown/Up virtuals to override (CS0115 —
-            // only the left and right buttons get protected methods).
-            MouseMiddleButtonDown += OnCanvasMiddleButtonDown;
-            MouseMiddleButtonUp += OnCanvasMiddleButtonUp;
+            // WPF has neither OnMouseMiddleButtonDown virtuals (CS0115)
+            // nor MouseMiddleButtonDown events (CS0103): the middle button
+            // only rides the generic MouseDown/MouseUp pair, filtered by
+            // ChangedButton. Left/right keep their own overrides below.
+            MouseDown += OnCanvasMouseDown;
+            MouseUp += OnCanvasMouseUp;
         }
 
         /// <summary>Redraw after the window mutated the sheet.</summary>
@@ -762,16 +763,18 @@ namespace Enf.OcsFFT.App.Controls
             e.Handled = true;
         }
 
-        private void OnCanvasMiddleButtonDown(object sender, MouseButtonEventArgs e)
+        private void OnCanvasMouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (e.ChangedButton != MouseButton.Middle) return;
             Focus();
             StartPan(e.GetPosition(this));
             CaptureMouse();
             e.Handled = true;
         }
 
-        private void OnCanvasMiddleButtonUp(object sender, MouseButtonEventArgs e)
+        private void OnCanvasMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (e.ChangedButton != MouseButton.Middle) return;
             _isPanning = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
             e.Handled = true;
