@@ -1,4 +1,4 @@
-﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
+﻿﻿گزارش تحلیل فنی، معماری و عملکردی — آزمایشگاه CircuitLab
 
 محدوده: فقط آزمایشگاه CircuitLab شامل OcsFFT.App/Views/CircuitLabWindow.* (۱۱۳ فایل، ~۱۷٬۲۰۰ خط)، OcsFFT.Core/Lab (۱٬۴۱۸ فایل، ~۱۷۰٬۰۰۰ خط)، OcsFFT.App/Lab/LabScene3D.* و OcsFFT.App/Controls/NativeCircuitCanvas.cs.
 شاخه: arena/9249d755-projech-ocsfft — بدون هیچ تغییر کد (صرفاً خواندن و تحلیل).
@@ -844,3 +844,99 @@ Queue state: static verification DONE (15/384 = baseline). Next: owner
 rerun (expect Failed:0, Passed ~590368 +4 F-01 probe checks) -> Release
 gate (save/load smoke exercising the new async OnSave/OnOpen + full
 master run). VH-02/H-09 remain gated as recorded in continuation-13.
+
+================================================================================
+CONTINUATION-15 — VH-02 landed (75f6b80 + 53f8d91): stratified scene,
+transform-only drag preview, wire-group refresh, routes-only path; H-09
+disposition deepened to final (still gated, now with the CheckPair anatomy)
+================================================================================
+STATUS — the code queue for the test round is COMPLETE. The next phase is the
+user-run test round (master run + save/load smoke + scripted control tests
+including the new VH-02 suite); H-09 stays gated (reasons below, none
+reversible by more reading) and the simulation-engine review remains the
+queued topic after the release round per plan.
+
+1. VH-02 SCENE STRATIFICATION — landed in 75f6b80 (6 files, +663/-5).
+   Rebuild now records, per component, the contiguous child range its meshes
+   occupy plus both end anchors and the pose the geometry was baked at
+   (ComponentSceneRange). TryPreviewComponentPose moves that slice into a
+   private Model3DGroup (identity transform, image unchanged) and per pointer
+   move rewrites only the group's transform: the rigid delta build-pose ->
+   render-pose, built from the SAME cos/sin convention the geometry builders
+   bake in, pure-translate branch for every current drag path. Anchors make a
+   shifted range detectable: any mismatch, missing range, non-finite pose,
+   pinned physical publication or absent graph returns false and the caller
+   keeps the exact full-rebuild path it replaces (fallback by construction).
+   Wires follow placements by construction: AddCircuitWires runs with
+   _wireTarget set so AddDynamicMesh diverts wire tubes into a persistent
+   _wireGroup attached after the component loop (recorded range indices
+   untouched); a preview clears and rebuilds only that group, and
+   EndTransformPreview rewinds wires and electrical glyph paths from the
+   stored build placements, so a flattened scene equals the pre-gesture one
+   exactly. Picking is unaffected: _pickables is a manual MeshHit list keyed
+   by mesh reference and WPF hit-testing walks the Model3D tree either way.
+   Window: all three preview paths in CircuitLabWindow.Insertion.cs try the
+   fast path first, fall back verbatim; gesture-end paths untouched (every
+   one of them Rebuilds, which discards preview bookkeeping). Deliberate
+   mid-gesture differences, all self-correcting at gesture end, are in the
+   new file's header: seated-lead style rides the transform, cable routing
+   keeps the build-time obstacle workspace, publication overlays keep the
+   suppression rebuild (that mode refuses the fast path).
+
+2. VH-02b ROUTES-ONLY PATH — landed in 53f8d91 (+107/-7). The exact wire
+   path editor's dialog preview used to full-rebuild per control-point
+   change. TryPreviewWireRoutes rebuilds only the wire group from the
+   candidate routes and refuses (caller falls back verbatim) on: pinned
+   publication, no graph, no recorded build placements, a live component
+   transform preview owning the stratification, or candidate placements not
+   bit-identical to the build pose — the editor never moves parts, but the
+   candidate project is opaque to the scene, so the assumption is checked,
+   not trusted. RefreshCircuitWires now takes routes explicitly (component
+   preview passes the scene's routes; the routes preview never mutates the
+   field).
+
+3. CONTROL TESTS — App/SelfTest/SceneTransformPreviewTests.cs (372 lines,
+   BOM-less, registered "VH-02 stratified transform-only drag preview
+   equivalence", Circuit Laboratory). Fixture = 2 metal-film resistors +
+   signal/gnd nets (wire group asserted populated). Coverage: refusal
+   contracts (empty owner, NaN pose, stranger renderer) leave the scene
+   structurally identical; stratified preview keeps the pickable count; ray
+   pick resolves the moved part at the NEW position and vacates the OLD one;
+   same-owner update path; EndTransformPreview == baseline snapshot
+   (children, pickables, meshes, type nesting, bounds union <1e-9);
+   preview-then-commit == direct rebuild of the same placements (same
+   fingerprint); ranges re-record on every rebuild and a fresh gesture works
+   on the rebuilt scene; delta matrix exact-carry (translate, Z-lift,
+   rotate+translate, identity) with unit determinant and a spin about the
+   baked centre that never drifts (<1e-12); wire-route preview accepted and
+   repopulating the wire group, refusing drifted placements and refusing
+   while a component preview is active. Bench claims (p95 <16 ms, -80%
+   allocations) are deliberately NOT asserted: they are measurement, not
+   self-test, and belong to the user's run.
+
+4. H-09 — DISPOSITION FINAL (still: needs measurement + design, not
+   implementable blind). New this round, from reading JumperClearanceAudit
+   in full: (a) every pair must leave a JumperClearancePeer row and
+   peers.Count == ExpectedPeerPairs is itself an acceptance condition, so a
+   broad-phase skip must still record an honest zero-comparison row; (b) the
+   peer's SELF-audit runs inside CheckPair (pair.Add(peer) before the
+   candidate is added, feeding the initial<256 poison guard) and appears
+   NOWHERE else for captured entries — skipping pairs silently drops the only
+   self-clearance evidence for entries; (c) the poison guard means a
+   garbage peer must refuse inference in every pair it touches, which a
+   distance skip would bypass. Any conservative-skip design must preserve
+   all three; that is a design task with the author's intent, not a local
+   optimization. Board-drag fast path likewise NOT taken this round: board
+   moves would also require re-running AddBreadboardJumpers per move, and
+   ReserveCable's workspace capture would duplicate entries without a reset
+   (cable-editor Entry indexing depends on it) — a coupling that needs its
+   own design note before code.
+
+5. static run2 (/tmp/static_checks_h07b.log) still running at 23,300 lines
+   when this was written; run1's verdict stands (15/384 baseline-identical).
+
+6. QUEUE: H-07 ok | H-08 ok | F-01 ok | H-11 ok | H-10 ok | VH-02 ok
+   (75f6b80+53f8d91) | H-09 gated (section 4) | engine review = next topic
+   after the release round. Test phase starts when the user says so: master
+   run expected Failed:0 (~590368), save/load smoke, VH-02 scripted controls.
+================================================================================
