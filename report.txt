@@ -1533,3 +1533,150 @@ SOURCE: Report3.txt (user-pushed commit 1bd4ddd) — CircuitLab session
   constructed Placement(NaN) which the Placement contract itself has always
   refused (ArgumentException, Placement.cs:63).
 ================================================================================
+
+================================================================================
+CONTINUATION-22 (2026-12-17) — THE PIVOT: rename, research, requirements,
+and the first scaffold of the NEW instrument "Power Lab"
+================================================================================
+THE OWNER REDIRECTED THE COURSE (his words): circuits designed in
+Altium/KiCad-style tools must be designed AND simulated HERE at ~99.99%
+accuracy with all real parameters, so the real-PCB behaviour can be
+previewed before it exists. Phase focus: power supplies — linear,
+switching, transformer; analog only. Deliverables in order: (1) rename the
+old "Circuit Laboratory" (name delegated to me, clearly distinct), (2)
+research the top-20 circuit-simulation products with Altium as the
+criterion and extract each one's details as the feature source, (3) build
+the new instrument from scratch: 2D schematic only (Altium-style sheet),
+NO breadboard/3D/PCB modes, phase 1 = base only (modern UI, initial
+placement, initial settings, initial capabilities). The old-lab release
+gate is PARKED by this pivot.
+
+1) RENAME — COMMIT bc3ef52 (= origin):
+   "Circuit Laboratory" -> "Circuit Lab 3D" across49 tracked source files
+   (86/86 display lines; byte-replace on git-grep'd .cs/.xaml only).
+   Untouched on purpose: id "circuit-lab", "*.ocslab", all class/namespace
+   names, every historical md/txt log. Self-consistent chain verified:
+   rail label == CheckEqual == section const == RegisterExternal args ==
+   runner filter == window title. USER IMPACT: the self-test SECTION
+   FILTER argument is now "Circuit Lab 3D" — a run with the old
+   "Circuit Laboratory" reports "Unknown section filter". Build/test
+   verification on the user's Windows box: PENDING.
+
+2) RESEARCH — research/POWER_SCHEMATIC_LAB_TOP20_RESEARCH.md (commit
+   9ce7c36):20 products extracted with citations (LTspice, PSpice,
+   SIMetrix, TINA-TI, Multisim, QSPICE, SIMPLIS, Proteus, Altium, KiCad,
+   Qucs-S, EasyEDA, Micro-Cap, Falstad, EveryCircuit, CircuitLab,
+   Simscape, HSPICE, ngspice, Xyce) +12 derived principles. Headlines:
+   accuracy = model quality + parasitics + stated assumptions (nobody
+   ships a blanket %;5% is "excellent" for a design tool); switching
+   supplies need POP/PSS + real MOSFET/diode models + FRA; the market
+   splits into reference-accuracy / interactive / physics tiers; UX to
+   copy = Altium's Simulation Dashboard flow, EveryCircuit's liveliness,
+   Multisim's virtual instruments, KiCad's pin-assignment model mapping.
+
+3) REQUIREMENTS V1 — research/POWER_SCHEMATIC_LAB_REQUIREMENTS_V1.md
+   (commit9ce7c36, §11 updated with the owner's answers): goal;
+   out-of-scope (3D/breadboard/PCB/MCU = NO); Altium parity checklist;
+   engine decision table (recommended: ngspice as a SEPARATE PROCESS
+   behind a swappable ISimulationEngine + keep the in-house MNA for live
+   preview; QSPICE/Micro-Cap are not open, GPL needs a distribution
+   review before any public release); accuracy turned into FOUR
+   measurable clauses (vendor-model compatibility, assumption reporting,
+   tolerance/temperature coverage, cross-tool equivalence on4 canonical
+   supplies); DoD; roadmap phases0..4. Owner's decisions recorded:
+   NAME = "Power Lab" (approved), extension = ".pslab", Altium file
+   exchange = a FUTURE infrastructure requirement (not a phase-1
+   criterion), engine = pending until the engine phase.
+
+4) POWER LAB SCAFFOLD — THIS COMMIT (~4,900 new lines +108 edited):
+   REGISTRATION (all pins moved in ONE change, static check #56 law):
+   Workbench.cs: const PowerLab="power-lab", rail entry "Power Lab",
+   TierOf -> DevelopmentLab; SelfTestCases catalogue pin30 ->31;
+   LabRegistrationTests: DevelopmentLab tier pin4 ->5 + a new
+   ThePowerLabIsRegisteredHonestly (once, label, LAB badge, no-"analog"
+   taxonomy); MainWindow factory arm -> PowerLabWindow; SelfTestWindow
+   section map arm -> PowerLabSection; SelfTestHost: PowerLabSection
+   const ("Power Lab"), Sections[] entry after CircuitLabSection (the
+   R286 section stays last), Area+RunCase before the externals so the
+   section-map meta case sees the order.
+   CORE — OcsFFT.Core/PowerLab/ (namespace Enf.OcsFFT.Core.PowerLab):
+   PowerLabGrid.cs      integer cell grid, mirror->rotate transform (y
+                        down,90deg CW), snapping, segment math, SPICE
+                        number formatting (invariant, fixed-point) and
+                        net-name sanitisation;
+   LibraryPart.cs       pins (Id/Name/offsets/electrical kind, SPICE node
+                        ORDER), symbol primitives (line/rect/circle/
+                        polyline), SpiceTemplate contract ({ref}/{n1}..
+                        {value}), EmitsNothing / UnsupportedReason /
+                        ModelNote (accuracy clause2: no silent
+                        idealisation);
+   PowerLabLibrary.cs   the initial16-part catalog: R, C, polarised C, L,
+                        V, I, GND, diode, LED, NPN, PNP, NMOS, PMOS,
+                        op-amp, transformer, SPST switch — real symbols,
+                        whole-cell pins, five palette categories;
+   SchematicElements.cs component (Id unique, Designator human-readable —
+                        GND instances share "GND"), wire (polyline +
+                        EXPLICIT endpoint attachments), net label;
+   SchematicSheet.cs    placement with designator counters derived from
+                        the sheet (deleted ids are never reissued),
+                        move/rotate/mirror re-bind attached wire ends in
+                        the SAME call, pin/body/wire hit queries;
+   AnalysisProfile.cs   OP/Tran/AC/DC with documented defaults (10 ms @
+                       1us,1Hz..1MHz dec10,0..10V/0.1), validation as
+                        human messages, directive emitters;
+   NetlistBuilder.cs    union-find over pin/cell keys: wire attachments +
+                        coincident endpoints + labels on segments; ALL
+                        ground symbols merge into ONE node0 (no ground =>
+                        warning, never an invented datum); floating pins,
+                        conflicting labels, unsupported parts and model
+                        placeholders all become WARNINGS + comment lines
+                        (never silence); NodeByPin map = the testable
+                        surface;
+   PowerLabDocument.cs  ".pslab" JSON, schemaVersion/product markers,
+                        NewerThanCode refuses the WHOLE file, structural
+                        sanity (dangling wire refs = InvalidContent).
+   SELFTEST — SelfTest/PowerLabSelfTest.cs (section "Power Lab",8 groups,
+   ~90 assertions): catalog invariants (incl. every pin on a whole cell),
+   designator law, mirror+rotate arithmetic, the RC-divider netlist (3
+   nets, node0 on V1.neg/C1.2/GND1.g, .tran directive, ZERO warnings on a
+   clean sheet), label naming + floating-pin honesty, unsupported-part
+   warnings (transformer/OPAMP_IDEAL/switch), JSON round-trip incl.
+   counter continuity + refusal paths, exact directive strings.
+   APP — Views/PowerLabWindow.xaml(.cs) + Controls/SchematicCanvasControl.cs:
+   Altium-shaped workspace: header (New/Open/Save, Undo/Redo, Select/
+   Wire, Rotate/Mirror/Delete), left searchable palette by category,
+   centre code-drawn sheet (grid, symbols, pin dots, junction dots,
+   captions, selection, placement ghost, wire preview), right Properties
+   + Analysis tabs (kind panels, SPICE-suffix number parsing with
+   validation messages, Build netlist -> deck + warnings), status bar
+   (mode/cell/counts). Gestures: click-place (repeat until Esc), wire
+   pin-to-pin, drag-move with pre-drag undo snapshot, wheel zoom about
+   the cursor, middle/space pan, R/M/Del/Ctrl+Z/Y/W. Undo = bounded JSON
+   snapshots (60). "Build netlist" is honest: the status says the ENGINE
+   runs the deck in the NEXT phase — there is no fake Run button.
+   VALIDATION (no local dotnet — every gate the sandbox can pull):
+   tree-sitter0.27 syntax parse:0 errors on all12 new +6 edited .cs;
+   XAML XML well-formed (after removing illegal "--" comment rules);
+   BOM-vs-HEAD restored on every edit_file-touched file (new files get
+   BOM too; LabRegistrationTests correctly stays BOM-less like its HEAD);
+   git diff --check:0; cs_type_exists, cs_member_model,
+   cs_definite_assignment, cs_value_null, cs_void_in_value,
+   cs_literal_terminators, cs_namespace_root, bcl_usings_gate: all green;
+   static_checks (long run): the ONLY findings naming this round's files
+   were R181 (bare-key focus guard — FIXED: OnKeyDown/OnKeyUp now check
+   Keyboard.FocusedElement) and E-3b (field named Button — FIXED:
+   PartButton); both re-verified standalone =0 problems. One remaining
+   additive note: PowerLabDocument.cs:61 uses System.Text.Json's
+   JsonSerializer.Serialize, which R193a cannot resolve — the SAME shape
+   as dozens of pre-existing sites (AssemblyAnalogJson etc.); the check
+   already fails at baseline without this round. All other FAIL blocks in
+   the run name files this round never touched.
+   NOT VERIFIED YET (needs the owner's Windows box): solution build,
+   window launch from the rail, and a self-test run — expected green:
+   catalogue31, tier5, the "Power Lab" section battery; section filter
+   for THIS window = "Power Lab".
+5) NEXT (phase1 continuation): owner build/test feedback -> then the
+   engine decision (ngspice subprocess vs in-house), the vendor model
+   pack, wire bends/interactive routing, and the first4 canonical
+   supply circuits as acceptance fixtures (requirements §8.4).
+================================================================================
