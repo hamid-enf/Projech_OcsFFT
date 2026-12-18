@@ -83,9 +83,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         public WireEndpoint End { get; set; }
         public List<GridPoint> Points { get; set; }
 
+        /// <summary>The USER's corner anchors, in order — not the routed
+        /// path. Points is always re-derived from (start, Corners, end)
+        /// by Route45Chain, so a rebind can never mistake an old routed
+        /// bend for a chosen corner (that confusion made drags GROW the
+        /// wire: the "paint" bug). Empty for a direct pin-to-pin wire.</summary>
+        public List<GridPoint> Corners { get; set; }
+
         public SchematicWire()
         {
             Points = new List<GridPoint>();
+            Corners = new List<GridPoint>();
         }
     }
 

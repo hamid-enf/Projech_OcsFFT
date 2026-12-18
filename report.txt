@@ -1776,3 +1776,76 @@ POWER LAB — ROUND 2 (continuation-23): first Windows run, the {ref} bug,
    in-house), vendor model pack driven by the ambient contract, the
    first canonical supply circuits as acceptance fixtures (§8.4).
 ================================================================================
+================================================================================
+POWER LAB ROUND 3 — OWNER'S SIX ITEMS (A-D + research F) [continuation-24]
+================================================================================
+A) WIRE "PAINT" BUG — ROOT-CAUSED AND FIXED (not patched over)
+   - Root cause: SchematicSheet.RebindEnd leg surgery kept the OLD
+     routed bend as if it were a user anchor (rest = Points[1..]), so
+     every MoveComponent -> RebindWiresOf -> RebindEnd inserted a NEW
+     45-degree zigzag before the old ones: one more segment per
+     mousemove (the owner's screenshot scribble).
+   - Fix: SchematicWire.Corners (user anchors only, STJ-initialized,
+     schema unchanged); RebuildWire() re-derives the ENTIRE path via
+     Route45Chain([start, ...corners, end]) — deterministic and
+     idempotent; AddWire stores the corners; loader guards a literal
+     JSON null.
+   - Regression: self-test method 11 WireCornersSurviveRebinding
+     (bounded path after wandering moves, same-position idempotence,
+     corner survival, 45-degree legality, JSON round trip).
+     PowerLab Run() methods 10 -> 11.
+B) WIRE DRAG (shape and angles preserved)
+   - Select a wire and drag: the whole polyline translates by whole
+     cells, so the angle-legal shape survives intact; free ends
+     follow; attached ends that leave their pins are DETACHED
+     honestly (open-dot semantics, netlist agrees). Canvas events
+     WireDragStarted (window pushes undo pre-change) / WireDragEnded
+     (int = detached ends).
+C) ZOOM RANGE + SHEET FRAME
+   - Zoom clamp 0.35..4 -> 0.08..32 (wheel factor 1.15 unchanged):
+     one sheet now fits a whole supply design, both ways out and in.
+   - Altium-style render-only sheet frame: outer border + inner
+     margin line + corner ticks (+-56 x +-40 cells), ready for the
+     future multi-sheet world. Interactive graphics (Line / hollow
+     Rectangle tools) and free-text notes = NEXT round (owner items
+     4/5 remainder, deliberately not in this batch).
+D) MARQUEE + GROUP SELECT/MOVE (left click)
+   - Empty-cell drag in the Select tool = rubber-band marquee; all
+     component origins inside are selected (canvas SelectedIds +
+     SelectOnly/SelectMany/IsSelected; every window selection site
+     converted to the helpers).
+   - Clicking a group member keeps the group; dragging moves EVERY
+     member by one shared cell delta computed from a press-point
+     snapshot (no drift); group R / Space rotate, M mirror, Del
+     delete; Properties shows the "N components selected" hint
+     (default hint text restored on hide).
+F) RESEARCH — simulation time, phase 1 up to 100 MHz
+   - research/POWER_LAB_SIMULATION_TIME_RESEARCH.md (296 lines,
+     cited): two-clock design (sim clock = rate x wall clock +
+     pause offset) so viewer seconds are real seconds while the
+     engine keeps physical time; the 10^9-10^10 steps/second
+     arithmetic proving naive real-time looping is structurally
+     impossible at 100 MHz; scope-honest display (full record kept,
+     min-max decimation per pixel column, redraw on zoom — Tek /
+     Keysight / NI practice); ngspice .tran tmax = T/100 discipline
+     with linearize for the uniform grid; recommended split:
+     ngspice subprocess = ground truth, playback kernel = clock
+     mapping first, native kernel later; 5 spike-first milestones;
+     risks incl. the fixed CKTdelmin = 1e-11 x maxStep floor.
+VALIDATION: tree-sitter 0 on all six code files; BOM+LF match HEAD
+   on all six; research doc LF/no-BOM like its siblings;
+   git diff --check clean; targeted gates MINE=0: cs0841 (69 repo
+   findings), cs0136, cs0219, inconsistent-accessibility (6),
+   members-outside-type, duplicate-fields, duplicate-signatures,
+   type-usings (16), bcl-type-usings (5), string-literals,
+   selftest-registration, fixture-helpers, test-class-helpers,
+   control-chars, hollow-sources, bare-key-focus, catalogue-pin-sync.
+NOT VERIFIED (owner's Windows box): solution build, self-test run
+   (Power Lab section: methods 10 -> 11, expect all green), smoke:
+   drag a component -> wire stops growing; drag a wire -> angles
+   held; zoom out to the frame; marquee group drag / rotate /
+   delete; 100 MHz placement zoom-in.
+NEXT: sheet graphics (Line + hollow Rectangle tools) and free-text
+   notes (owner items 4/5 remainder); then the engine round on the
+   research M1 spike (ngspice subprocess end-to-end).
+================================================================================

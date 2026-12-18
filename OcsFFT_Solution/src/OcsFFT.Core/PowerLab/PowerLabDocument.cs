@@ -231,6 +231,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 if (wire.Points == null || wire.Points.Count < 2)
                     return Invalid("a wire has fewer than two points");
+                // A literal JSON null in Corners must not poison the
+                // rebind path (RebuildWire would NRE on the next move).
+                if (wire.Corners == null) wire.Corners = new List<GridPoint>();
             }
 
             return new PowerLabLoadResult

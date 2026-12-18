@@ -292,6 +292,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Start = start,
                 End = end
             };
+            if (corners != null)
+            {
+                for (int i = 0; i < corners.Count; i++)
+                    wire.Corners.Add(corners[i]);
+            }
             List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
             for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);
             // Two pins on the SAME cell (abutting parts) collapse the
@@ -383,36 +388,40 @@ namespace Enf.OcsFFT.Core.PowerLab
             GridPoint cell = PowerLabGeometry.Snap(wx, wy);
             end.X = cell.X;
             end.Y = cell.Y;
-            if (wire.Points == null || wire.Points.Count < 2) return;
+            RebuildWire(wire);
+        }
 
-            // Re-route ONLY the leg this endpoint owns: a moved pin keeps
-            // the wire's angle discipline without erasing the corners the
-            // user chose along the way. Each stored leg IS a Route45
-            // output, so re-running it for an unmoved end reproduces the
-            // very same points (this method runs for every attached end
-            // on the sheet, moved or not).
-            if (isFirst)
-            {
-                List<GridPoint> rest = wire.Points.GetRange(1, wire.Points.Count - 1);
-                List<GridPoint> leg = PowerLabGeometry.Route45(cell, rest[0]);
-                wire.Points = new List<GridPoint>();
-                for (int i = 0; i + 1 < leg.Count; i++) wire.Points.Add(leg[i]);
-                wire.Points.AddRange(rest);
-            }
-            else
-            {
-                List<GridPoint> head = wire.Points.GetRange(0, wire.Points.Count - 1);
-                List<GridPoint> leg = PowerLabGeometry.Route45(
-                    head[head.Count - 1], cell);
-                wire.Points = new List<GridPoint>(head);
-                for (int i = 1; i < leg.Count; i++) wire.Points.Add(leg[i]);
-            }
+        /// <summary>Re-derive the whole path from the two endpoints and
+        /// the user's stored CORNERS. Rebuilding instead of patching one
+        /// leg is what stops a drag from growing the wire: the old
+        /// leg-patch kept the previous routed bend as if the user had
+        /// chosen it, so every mouse move inserted another zigzag — the
+        /// "paint" bug from the owner's screenshot. Route45Chain is
+        /// deterministic and translation-equivariant, so an unmoved wire
+        /// rebuilds to the exact same points (this runs for every
+        /// attached end on every move).</summary>
+        private void RebuildWire(SchematicWire wire)
+        {
+            if (wire.Points == null) wire.Points = new List<GridPoint>();
+            double sx, sy, ex, ey;
+            if (!TryResolveEndpoint(wire.Start, out sx, out sy)) return;
+            if (!TryResolveEndpoint(wire.End, out ex, out ey)) return;
 
-            // Same-cell safety as AddWire: never hand a 1-point wire to
-            // the loader.
+            var anchors = new List<GridPoint>();
+            anchors.Add(PowerLabGeometry.Snap(sx, sy));
+            if (wire.Corners != null)
+            {
+                for (int i = 0; i < wire.Corners.Count; i++)
+                    anchors.Add(wire.Corners[i]);
+            }
+            anchors.Add(PowerLabGeometry.Snap(ex, ey));
+
+            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+            wire.Points.Clear();
+            for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);
             if (wire.Points.Count < 2)
             {
-                GridPoint only = wire.Points.Count == 1 ? wire.Points[0] : cell;
+                GridPoint only = anchors[0];
                 while (wire.Points.Count < 2) wire.Points.Add(only);
             }
         }

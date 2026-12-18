@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Core
             AnalysisDirectivesAreExact();
             WiresRouteAtFortyFiveDegrees();
             AmbientIsProjectWideAndPersisted();
+            WireCornersSurviveRebinding();
         }
 
         // -------------------------------------------------------------- 1
@@ -579,6 +580,72 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.CheckEqual(50.0,
                 legacy.Document.Ambient.HumidityPercent,
                 "and the standard humidity");
+        }
+
+        // ------------------------------------------------------------- 11
+
+        private static void WireCornersSurviveRebinding()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent r1 = sheet.AddComponent("resistor", 0, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 20, 10);
+            var corner = new GridPoint(10, 0);
+            SchematicWire wire = sheet.AddWire(
+                WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"),
+                new List<GridPoint> { corner });
+            SelfTestHost.Check(wire != null, "the cornered wire is created");
+            SelfTestHost.CheckEqual(1, wire.Corners.Count,
+                "the user's corner is stored as an anchor, not a routed point");
+            SelfTestHost.Check(wire.Points.Count >= 3,
+                "a cornered path has at least three points");
+
+            // THE PAINT-BUG REGRESSION: moving an end used to keep the
+            // previous routed bend as if the user had chosen it, so every
+            // mouse move appended another zigzag. Rebuilds must be
+            // deterministic — bounded by the anchors, and idempotent
+            // when the position does not change.
+            for (int i = 1; i <= 5; i++) sheet.MoveComponent(r1.Id, i, i);
+            SelfTestHost.Check(wire.Points.Count <= 5,
+                "wandering moves keep the path bounded by its anchors "
+                + "(the paint bug is dead: got "
+                + wire.Points.Count.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " points)");
+
+            sheet.MoveComponent(r1.Id, 3, 3);
+            int settled = wire.Points.Count;
+            for (int i = 0; i < 5; i++) sheet.MoveComponent(r1.Id, 3, 3);
+            SelfTestHost.CheckEqual(settled, wire.Points.Count,
+                "rebinding the same position never grows the path");
+
+            SelfTestHost.Check(wire.Points.Contains(corner),
+                "the chosen corner survives every move");
+
+            bool allLegal = true;
+            for (int i = 0; i + 1 < wire.Points.Count; i++)
+            {
+                int dx = wire.Points[i + 1].X - wire.Points[i].X;
+                int dy = wire.Points[i + 1].Y - wire.Points[i].Y;
+                bool horizontal = dy == 0;
+                bool vertical = dx == 0;
+                bool diagonal = (dx < 0 ? -dx : dx) == (dy < 0 ? -dy : dy);
+                if (!horizontal && !vertical && !diagonal) allLegal = false;
+            }
+            SelfTestHost.Check(allLegal,
+                "every segment is still horizontal, vertical or 45 degrees");
+
+            // Corners ride through the document JSON like every field.
+            var doc = new PowerLabDocument();
+            doc.Sheet.AddWire(
+                WireEndpoint.OnCell(0, 0), WireEndpoint.OnCell(8, 4),
+                new List<GridPoint> { new GridPoint(4, 0) });
+            PowerLabLoadResult loaded =
+                PowerLabDocument.LoadFromJson(doc.ToJson());
+            SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok
+                && loaded.Document.Sheet.Wires.Count == 1
+                && loaded.Document.Sheet.Wires[0].Corners.Count == 1,
+                "corners survive the JSON round trip");
         }
 
         private static SchematicSheet BuildRcDivider()

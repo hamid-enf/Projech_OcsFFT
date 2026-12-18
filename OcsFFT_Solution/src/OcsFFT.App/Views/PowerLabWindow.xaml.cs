@@ -37,6 +37,9 @@ namespace Enf.OcsFFT.App.Views
 
         private string _pendingPartId;
         private string _wireStartComponentId;
+        /// <summary>The SelectionHint text as XAML wrote it — restored
+        /// whenever the hint comes back (multi-select overwrites it).</summary>
+        private string _selectionHintDefault;
         private string _wireStartPinId;
         private string _selectedComponentId;
         private string _selectedWireId;
@@ -65,6 +68,7 @@ namespace Enf.OcsFFT.App.Views
         public PowerLabWindow()
         {
             InitializeComponent();
+            _selectionHintDefault = SelectionHint.Text;
 
             _doc = PowerLabDocument.CreateNew("Untitled");
 
@@ -190,13 +194,26 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.ComponentDragEnded += OnCanvasDragEnded;
             SheetCanvas.CursorCellChanged += OnCanvasCursorCell;
             SheetCanvas.ShortcutInvoked += OnCanvasShortcut;
+            SheetCanvas.WireDragStarted += OnCanvasWireDragStarted;
+            SheetCanvas.WireDragEnded += OnCanvasWireDragEnded;
+            SheetCanvas.MarqueeCompleted += OnCanvasMarqueeCompleted;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
         {
             _selectedComponentId = component.Id;
             _selectedWireId = null;
-            ShowSelection(component);
+            if (SheetCanvas.SelectedIds.Count > 1)
+            {
+                ShowMultiSelection(SheetCanvas.SelectedIds.Count);
+                SetStatus(SheetCanvas.SelectedIds.Count.ToString(
+                    CultureInfo.InvariantCulture)
+                    + " components selected — drag to move the group.");
+            }
+            else
+            {
+                ShowSelection(component);
+            }
         }
 
         private void OnCanvasWireSelected(string wireId)
@@ -205,6 +222,89 @@ namespace Enf.OcsFFT.App.Views
             _selectedComponentId = null;
             HideSelection();
             SetStatus("Wire " + wireId + " selected — Del removes it.");
+        }
+
+        // ---------------------------------------------------- wire drag
+
+        private void OnCanvasWireDragStarted()
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasWireDragEnded(int detached)
+        {
+            MarkDirty();
+            UpdateCounts();
+            if (detached > 0)
+            {
+                SetStatus("Wire moved — "
+                    + detached.ToString(CultureInfo.InvariantCulture)
+                    + " end(s) left their pins (open dots). Draw over a "
+                    + "pin to reconnect.");
+            }
+            else
+            {
+                SetStatus("Wire moved — shape and 45° angles preserved.");
+            }
+            RefreshSheet();
+        }
+
+        // ------------------------------------------------------ marquee
+
+        private void OnCanvasMarqueeCompleted(GridPoint a, GridPoint b)
+        {
+            int minX = Math.Min(a.X, b.X);
+            int maxX = Math.Max(a.X, b.X);
+            int minY = Math.Min(a.Y, b.Y);
+            int maxY = Math.Max(a.Y, b.Y);
+
+            var ids = new List<string>();
+            for (int i = 0; i < _doc.Sheet.Components.Count; i++)
+            {
+                SchematicComponent comp = _doc.Sheet.Components[i];
+                if (comp.X >= minX && comp.X <= maxX
+                    && comp.Y >= minY && comp.Y <= maxY)
+                {
+                    ids.Add(comp.Id);
+                }
+            }
+
+            SheetCanvas.SelectMany(ids);
+            _selectedWireId = null;
+            SheetCanvas.SelectedWireId = null;
+
+            if (ids.Count == 0)
+            {
+                _selectedComponentId = null;
+                HideSelection();
+                SetStatus("Selection box empty — nothing to move.");
+            }
+            else if (ids.Count == 1)
+            {
+                _selectedComponentId = ids[0];
+                SchematicComponent only = _doc.Sheet.FindComponent(ids[0]);
+                if (only != null) ShowSelection(only);
+                SetStatus("1 component selected — drag it to move.");
+            }
+            else
+            {
+                _selectedComponentId = ids[0];
+                ShowMultiSelection(ids.Count);
+                SetStatus(ids.Count.ToString(CultureInfo.InvariantCulture)
+                    + " components selected — drag any of them to move "
+                    + "the group.");
+            }
+            RefreshSheet();
+        }
+
+        private void ShowMultiSelection(int count)
+        {
+            SelectionPanel.Visibility = Visibility.Collapsed;
+            SelectionHint.Visibility = Visibility.Visible;
+            SelectionHint.Text = count.ToString(CultureInfo.InvariantCulture)
+                + " components selected — drag to move them together; "
+                + "R rotates, Space rotates, Del deletes. Click one part "
+                + "for its properties.";
         }
 
         private void OnCanvasEmptyActivated(GridPoint cell)
@@ -243,7 +343,7 @@ namespace Enf.OcsFFT.App.Views
 
             _selectedComponentId = null;
             _selectedWireId = null;
-            SheetCanvas.SelectedComponentId = null;
+            SheetCanvas.SelectOnly(null);
             SheetCanvas.SelectedWireId = null;
             HideSelection();
             SheetCanvas.Refresh();
@@ -303,9 +403,20 @@ namespace Enf.OcsFFT.App.Views
         {
             MarkDirty();
             UpdateCounts();
-            if (_selectedComponentId == component.Id) ShowSelection(component);
-            SetStatus("Moved " + component.Designator + " to (" + component.X + ", "
-                + component.Y + ").");
+            if (SheetCanvas.SelectedIds.Count > 1
+                && SheetCanvas.IsSelected(component.Id))
+            {
+                SetStatus("Moved "
+                    + SheetCanvas.SelectedIds.Count.ToString(CultureInfo.InvariantCulture)
+                    + " components together.");
+            }
+            else
+            {
+                if (_selectedComponentId == component.Id) ShowSelection(component);
+                SetStatus("Moved " + component.Designator + " to ("
+                    + component.X.ToString(CultureInfo.InvariantCulture) + ", "
+                    + component.Y.ToString(CultureInfo.InvariantCulture) + ").");
+            }
         }
 
         private void OnCanvasCursorCell(GridPoint cell)
@@ -339,7 +450,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _selectedComponentId = null;
                         _selectedWireId = null;
-                        SheetCanvas.SelectedComponentId = null;
+                        SheetCanvas.SelectOnly(null);
                         SheetCanvas.SelectedWireId = null;
                         HideSelection();
                         SetTool(SchematicTool.Select);
@@ -383,7 +494,7 @@ namespace Enf.OcsFFT.App.Views
             MarkDirty();
             _selectedComponentId = placed.Id;
             _selectedWireId = null;
-            SheetCanvas.SelectedComponentId = placed.Id;
+            SheetCanvas.SelectOnly(placed.Id);
             SheetCanvas.SelectedWireId = null;
             ShowSelection(placed);
             RefreshSheet();
@@ -495,6 +606,7 @@ namespace Enf.OcsFFT.App.Views
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
+            if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
         }
 
         private void OnValueChanged(object sender, TextChangedEventArgs e)
@@ -538,6 +650,28 @@ namespace Enf.OcsFFT.App.Views
                     + "°.");
                 return;
             }
+            if (SheetCanvas.SelectedIds.Count > 1)
+            {
+                PushUndo();
+                int turned = 0;
+                for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
+                {
+                    if (_doc.Sheet.RotateComponent(SheetCanvas.SelectedIds[i]))
+                        turned++;
+                }
+                if (turned == 0)
+                {
+                    DiscardTopUndo();
+                    return;
+                }
+                MarkDirty();
+                RefreshSheet();
+                ShowMultiSelection(turned);
+                SetStatus("Rotated "
+                    + turned.ToString(CultureInfo.InvariantCulture)
+                    + " components by 90°.");
+                return;
+            }
             if (string.IsNullOrEmpty(_selectedComponentId)) return;
             PushUndo();
             if (!_doc.Sheet.RotateComponent(_selectedComponentId))
@@ -555,6 +689,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void MirrorSelection()
         {
+            if (SheetCanvas.SelectedIds.Count > 1)
+            {
+                PushUndo();
+                int flipped = 0;
+                for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
+                {
+                    if (_doc.Sheet.MirrorComponent(SheetCanvas.SelectedIds[i]))
+                        flipped++;
+                }
+                if (flipped == 0)
+                {
+                    DiscardTopUndo();
+                    return;
+                }
+                MarkDirty();
+                RefreshSheet();
+                ShowMultiSelection(flipped);
+                SetStatus("Mirrored "
+                    + flipped.ToString(CultureInfo.InvariantCulture)
+                    + " components.");
+                return;
+            }
             if (string.IsNullOrEmpty(_selectedComponentId)) return;
             PushUndo();
             if (!_doc.Sheet.MirrorComponent(_selectedComponentId))
@@ -571,21 +727,32 @@ namespace Enf.OcsFFT.App.Views
 
         private void DeleteSelection()
         {
-            if (!string.IsNullOrEmpty(_selectedComponentId))
+            // Group delete: every selected component goes (its attached
+            // wires go with it, by RemoveComponent's own law).
+            if (SheetCanvas.SelectedIds.Count > 0)
             {
-                string id = _selectedComponentId;
+                var ids = new List<string>();
+                for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
+                    ids.Add(SheetCanvas.SelectedIds[i]);
                 PushUndo();
-                if (!_doc.Sheet.RemoveComponent(id))
+                int removed = 0;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (_doc.Sheet.RemoveComponent(ids[i])) removed++;
+                }
+                if (removed == 0)
                 {
                     DiscardTopUndo();
                     return;
                 }
                 _selectedComponentId = null;
-                SheetCanvas.SelectedComponentId = null;
+                SheetCanvas.SelectOnly(null);
                 HideSelection();
                 MarkDirty();
                 RefreshSheet();
-                SetStatus("Deleted " + id + " and every wire attached to it.");
+                SetStatus("Deleted "
+                    + removed.ToString(CultureInfo.InvariantCulture)
+                    + " component(s) and every wire attached to them.");
                 return;
             }
 
@@ -687,12 +854,21 @@ namespace Enf.OcsFFT.App.Views
         private void AdoptDocument()
         {
             SheetCanvas.Sheet = _doc.Sheet;
-            if (_selectedComponentId != null
-                && _doc.Sheet.FindComponent(_selectedComponentId) == null)
+            var surviving = new List<string>();
+            for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
+            {
+                if (_doc.Sheet.FindComponent(SheetCanvas.SelectedIds[i]) != null)
+                    surviving.Add(SheetCanvas.SelectedIds[i]);
+            }
+            SheetCanvas.SelectMany(surviving);
+            if (surviving.Count == 0)
             {
                 _selectedComponentId = null;
-                SheetCanvas.SelectedComponentId = null;
                 HideSelection();
+            }
+            else if (!surviving.Contains(_selectedComponentId ?? string.Empty))
+            {
+                _selectedComponentId = surviving[0];
             }
             if (_selectedWireId != null && _doc.Sheet.FindWire(_selectedWireId) == null)
             {
@@ -722,7 +898,7 @@ namespace Enf.OcsFFT.App.Views
             _selectedComponentId = null;
             _selectedWireId = null;
             _pendingPartId = null;
-            SheetCanvas.SelectedComponentId = null;
+            SheetCanvas.SelectOnly(null);
             SheetCanvas.SelectedWireId = null;
             SheetCanvas.PendingPartId = null;
             HideSelection();
@@ -771,7 +947,7 @@ namespace Enf.OcsFFT.App.Views
             _selectedComponentId = null;
             _selectedWireId = null;
             _pendingPartId = null;
-            SheetCanvas.SelectedComponentId = null;
+            SheetCanvas.SelectOnly(null);
             SheetCanvas.SelectedWireId = null;
             SheetCanvas.PendingPartId = null;
             HideSelection();
