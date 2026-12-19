@@ -2084,3 +2084,93 @@ NEXT: engine round — probe planes into PlanarLiveSession (producer
   #3), real-second timebase, rate multipliers as a view option —
   once the owner can build again.
 ================================================================================
+================================================================================
+ROUND 7 — owner report + the destructive double-click, the invisible
+widths, the wrong selection list, and the T-taps the netlist ignored
+================================================================================
+OWNER'S ROUND-6 RUN (his box): Passed:156 Failed:1 —
+  "[FAIL] the pinned wire did not move at all" (PowerLabSelfTest:730,
+  method 12). Diagnosis: attached endpoints NEVER store cells —
+  TryResolveEndpoint only READS (wx = endpoint.X), and WireEndpoint.OnPin
+  leaves X/Y = 0, so f377d26's raw-cell assert was false by construction;
+  it had simply never run on his machine. FIX (test-side, Core untouched):
+  re-resolve both ends + PowerLabGeometry.Snap == (23,10)/(37,0), plus the
+  attached identities r2."2" / r3."1". Also reported: slowest = catalog
+  /placement/netlist/document 329 ms; "1 of 822 core cases ran" is the
+  host's section-filter banner, not a regression.
+LAYOUT: File/Edit/Tools (+ the Wire Style swatch) had landed on the RIGHT
+  of the title — swapped col0<->col2 in the header grid: menu+swatch now
+  LEFT (standard), POWER LAB title RIGHT.
+DOUBLE-CLICK ON A WIRE (his "most dangerous bug": clicking twice MANGLED
+  the wire): root cause = round-3's gesture — the second click fired
+  WireStraightenRequested, which drops the corners bounding the leg, so a
+  plain double-click RE-SHAPED the wire (and the A* re-route made it jump).
+  FIX: double-click is now READ-ONLY on a wire — it clears any armed leg
+  drag (_isWireDragging/_selectedWireLeg reset, capture released), keeps
+  the selection that shows the properties panel, and NEVER mutates. The
+  straighten moved to Tools > Straighten piece (canvas
+  StraightenSelectedPiece() -> the same undo-guarded event). Bonus guards:
+  the second click of a double-click on a PIN no longer cancels the wire
+  the first click started.
+WIRE PROPERTIES PANEL (his required table, right-hand Properties tab):
+  SELECTED WIRE card = Length, Width (bold), Current capacity (IPC-2221
+  @10 C rise), Voltage (est., WorkingVoltageV = 300 V clearance-limited),
+  Impedance @1 MHz, Capacitance, Resistance, State (OK/Stressed/Overload/
+  CUT). Editable width row (mil/mm box + Apply) -> SetWireStyle on THIS
+  wire, one undo, panel + sheet refresh. New physics in
+  PowerLabWirePhysics: InductanceH = 4e-7 * l * ln(2l/w+1) (~17 nH at
+  10 mm/10 mil), CapacitanceF = er 4.5 * eps0 * l*w / 1 mm (~0.1 pF),
+  ImpedanceOhm = sqrt(R^2 + (2 pi f L)^2) at document ambient,
+  WorkingVoltageV = 300 (documented clearance estimate — clearance, not
+  width, governs voltage).
+COLOUR APPLY DID NOTHING + WIDTH INVISIBLE (his "again the same old
+  thing"): TWO root causes, both fixed — (1) ApplyWireStyle and the
+  swatch seed read SheetCanvas.SelectedIds (COMPONENT ids) while wire
+  selection lives in SelectedWireIds (SelectWireOnly) -> the wire list
+  was always empty -> defaults branch; now SelectedWireIds (+ the
+  SelectedWireId mirror) via FirstSelectedWire(). (2) the render law
+  1.4 + min(mils,120)*0.022 moved 10->25 mil by 0.33 px — invisible;
+  now 1.6 + min(mils,200)*0.035 (10 mil = 1.95 px, 60 mil = 3.7 px).
+PIN-ON-WIRE / WIRE-ON-WIRE NEVER CONNECTED (his T-tap): the netlist only
+  unioned label cells and wire ENDPOINTS — nothing ever put a pin lying
+  mid-segment on a net, and the UI could not even END a wire on a wire
+  (Wire tool clicks only added corners; only a PIN click completed).
+  FIX, three layers: (1) NetlistBuilder step 2b — every pin whose world
+  position lies on a non-broken wire segment unions with that wire's net;
+  every wire's FREE end lying on another wire's body unions the two wire
+  keys (TapFreeEnd). (2) Wire tool: double-click on a cell ENDS the wire
+  there as a free end (new WireFinishRequested event ->
+  OnCanvasWireFinish -> AddWire(OnPin, OnCell) with undo; right-click
+  still leaves the tool). (3) DrawJunctions now force-dots T-taps (pin on
+  a body, free end on a body) so the dot never lies about the netlist.
+AUTO-SELECT CONDITIONAL (his round-7 rule): finishing a wire no longer
+  switches to Select — status says right-click leaves the Wire tool and
+  acts as Select (Escape path unchanged).
+SELF-TEST: method 12 endpoint proof resolve-based (above); method 15 grew
+  four checks — T-tap fixture (trunk R1-R2 y=0, R3 sitting ON the line, a
+  branch from R4 ending free at (10,0)): one shared net for R1.1/R2.1/
+  R3.1/R4.1, trunk cut separates the tapped pin again, and the L/C/Z/V
+  sanity card (0 < L < 1 uH, 0 < C < 10 pF, Z >= R, V >= 100).
+VALIDATION (local, no dotnet): tree-sitter 0 errors on all six edited
+  files; XAML well-formed; BOM+LF preserved; scoped git diff --check
+  clean; targeted gates MINE=0 across 24 checks in 5 batches (XAML 16,
+  type-usings 16 foreign, bcl-usings 5 foreign, accessibility 6 foreign,
+  cs0841 69 foreign, cs0136/cs0219, underscore, bare-key, CS0426, CS0104,
+  static-receiver 228 foreign with PowerLabDocument:59 still the known
+  round-3 blind spot NOT in this round's file set, shadowing, enum/
+  exception/sentinel/test-class/fixture/interface/locals/tick/wpf);
+  decl-vs-use sweep on every new symbol = all resolve. EXCEPTION:
+  R162a (repo properties never invoked) timed out three times (150/620/
+  880 s) in this environment — environmental, not a MINE finding; every
+  other check that parses the same tree completed.
+NOT VERIFIED (local box has no .NET): solution build, the self-test run
+  (expect 15 sections, ~161+ checks green — the 4 new ones included),
+  smoke: menu left/title right, double-click on a wire = properties only,
+  Tools > Straighten piece, wire properties card + width Apply changing
+  the sheet, colour apply to a selected wire, right-click-as-Select,
+  pin dropped on a wire shows a junction dot and joins the net, double
+  click ends a wire on another wire, 60-mil wire visibly thicker.
+NEXT: engine round (probe planes into PlanarLiveSession as producer #3,
+  real-second timebase, rate multipliers as a view option) — the L/C/Z
+  numbers from this round are the model's passive inputs when it lands.
+================================================================================

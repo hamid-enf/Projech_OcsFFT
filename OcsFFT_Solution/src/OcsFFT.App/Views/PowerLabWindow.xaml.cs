@@ -203,6 +203,7 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.ShapeDragEnded += OnCanvasShapeDragEnded;
             SheetCanvas.MarkupAddRequested += OnCanvasMarkupAddRequested;
             SheetCanvas.WireStraightenRequested += OnCanvasWireStraightenRequested;
+            SheetCanvas.WireFinishRequested += OnCanvasWireFinish;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -233,23 +234,129 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus("Wire " + wireId + " selected.");
                 return;
             }
-            // The physics contract, live on the status line: real
-            // length (scale law), real width, real resistance at the
-            // document's ambient — the numbers the engine will use.
+            ShowWireProperties(wire);
+            SetStatus("Wire " + wireId
+                + " selected — drag to reshape; double-click shows these "
+                + "properties; Tools > Straighten piece bends it straight.");
+        }
+
+        /// <summary>The wire's full physics card in the Properties
+        /// tab: real length, width (editable), IPC current capacity,
+        /// voltage estimate, impedance, capacitance, resistance and
+        /// thermal state — everything the round-6 contract computes.
+        /// Double-clicking a wire lands here; it never mutates.</summary>
+        private void ShowWireProperties(SchematicWire wire)
+        {
+            SelectionHint.Visibility = Visibility.Collapsed;
+            SelectionPanel.Visibility = Visibility.Collapsed;
+            MarkupPanel.Visibility = Visibility.Collapsed;
+            WirePanel.Visibility = Visibility.Visible;
+            if (RightTabs != null && RightTabs.Items.Count > 0)
+                RightTabs.SelectedIndex = 0;
+
             double len = _doc.Sheet.WireLengthMm(wire);
             double dia = _doc.Sheet.WireDiameterMils(wire);
-            double ohm = PowerLabWirePhysics.ResistanceOhm(len, dia,
-                _doc.Ambient.TemperatureC, _doc.Ambient.HumidityPercent);
-            SetStatus("Wire " + wireId + " — "
-                + len.ToString("F1", CultureInfo.InvariantCulture) + " mm · "
-                + dia.ToString("0.#", CultureInfo.InvariantCulture) + " mil ("
-                + PowerLabWirePhysics.MilToMm(dia)
-                    .ToString("0.##", CultureInfo.InvariantCulture)
-                + " mm) · R = "
-                + (ohm * 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " mOhm"
-                + (wire.Broken ? " · CUT OPEN (overload)" : "")
-                + " — drag to reshape; double-click a piece to straighten.");
+            double temp = _doc.Ambient.TemperatureC;
+            double rh = _doc.Ambient.HumidityPercent;
+            double ohm = PowerLabWirePhysics.ResistanceOhm(len, dia, temp, rh);
+            double amps = PowerLabWirePhysics.CurrentRatingA(dia,
+                PowerLabWirePhysics.DefaultTemperatureRiseC, temp);
+            double z = PowerLabWirePhysics.ImpedanceOhm(len, dia, 1.0e6,
+                temp, rh);
+            double cap = PowerLabWirePhysics.CapacitanceF(len, dia);
+            WireLengthText.Text = len.ToString("F1",
+                CultureInfo.InvariantCulture) + " mm";
+            WireWidthText.Text = dia.ToString("0.#",
+                CultureInfo.InvariantCulture) + " mil ("
+                + PowerLabWirePhysics.MilToMm(dia).ToString("0.##",
+                    CultureInfo.InvariantCulture) + " mm)";
+            WireCurrentText.Text = amps.ToString("0.00",
+                CultureInfo.InvariantCulture)
+                + " A @ 10 C rise (IPC-2221)";
+            WireVoltageText.Text = PowerLabWirePhysics.WorkingVoltageV
+                .ToString("0", CultureInfo.InvariantCulture)
+                + " V (est., clearance-limited)";
+            WireZText.Text = z.ToString("0.000", CultureInfo.InvariantCulture)
+                + " ohm @ 1 MHz";
+            WireCapText.Text = (cap * 1.0e12).ToString("0.###",
+                CultureInfo.InvariantCulture) + " pF";
+            WireResText.Text = (ohm * 1000.0).ToString("0.###",
+                CultureInfo.InvariantCulture) + " mOhm";
+            WireThermalState state = PowerLabWirePhysics.StateFrom(
+                wire.ThermalStress);
+            WireStateText.Text = wire.Broken
+                ? "CUT OPEN (overload)"
+                : state.ToString();
+            WirePropWidthBox.Text = dia.ToString("0.#",
+                CultureInfo.InvariantCulture);
+            WirePropUnitBox.SelectedIndex = 0;
+        }
+
+        /// <summary>Properties-tab width edit: applies to THIS wire
+        /// (one undo step), then refreshes the card and the sheet.</summary>
+        private void OnWirePropApply(object sender, RoutedEventArgs e)
+        {
+            SchematicWire wire = _selectedWireId != null
+                ? _doc.Sheet.FindWire(_selectedWireId) : null;
+            if (wire == null)
+            {
+                SetStatus("Select a wire first.");
+                return;
+            }
+            double value;
+            if (!double.TryParse(WirePropWidthBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value)
+                || value <= 0.0)
+            {
+                SetStatus("Enter a positive width.");
+                return;
+            }
+            double mils = WirePropUnitBox.SelectedIndex == 1
+                ? PowerLabWirePhysics.MmToMil(value) : value;
+            PushUndo();
+            var ids = new List<string> { wire.Id };
+            _doc.Sheet.SetWireStyle(ids, mils, false, null);
+            MarkDirty();
+            RefreshSheet();
+            ShowWireProperties(wire);
+            SetStatus("Wire " + wire.Id + " width set to "
+                + _doc.Sheet.WireDiameterMils(wire).ToString("0.#",
+                    CultureInfo.InvariantCulture) + " mil.");
+        }
+
+        /// <summary>Double-click in the Wire tool: end the wire at
+        /// this free cell — the gesture that taps onto another wire's
+        /// body (the netlist joins the T-tap).</summary>
+        private void OnCanvasWireFinish(GridPoint cell)
+        {
+            if (SheetCanvas.Tool != SchematicTool.Wire
+                || _wireStartComponentId == null) return;
+            PushUndo();
+            SchematicWire wire = _doc.Sheet.AddWire(
+                WireEndpoint.OnPin(_wireStartComponentId, _wireStartPinId),
+                WireEndpoint.OnCell(cell.X, cell.Y),
+                SheetCanvas.WireCorners);
+            ClearWireStart();
+            if (wire == null)
+            {
+                DiscardTopUndo();
+                SetStatus("The wire could not be drawn — the start pin is gone.");
+            }
+            else
+            {
+                MarkDirty();
+                SetStatus("Wire " + wire.Id + " ended at ("
+                    + cell.X.ToString(CultureInfo.InvariantCulture) + ", "
+                    + cell.Y.ToString(CultureInfo.InvariantCulture)
+                    + ") — it joins any wire it touches. "
+                    + "Right-click leaves the Wire tool.");
+            }
+            RefreshSheet();
+        }
+
+        private void OnStraightenPiece(object sender, RoutedEventArgs e)
+        {
+            SheetCanvas.StraightenSelectedPiece();
         }
 
         // ---------------------------------------------------- wire drag
@@ -341,6 +448,7 @@ namespace Enf.OcsFFT.App.Views
         {
             SelectionHint.Visibility = Visibility.Collapsed;
             SelectionPanel.Visibility = Visibility.Collapsed;
+            WirePanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Visible;
 
             _syncingPanel = true;
@@ -462,6 +570,7 @@ namespace Enf.OcsFFT.App.Views
         private void ShowMultiSelection(int count)
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
+            WirePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             SelectionHint.Text = count.ToString(CultureInfo.InvariantCulture)
                 + " components selected — drag to move them together; "
@@ -550,12 +659,12 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 MarkDirty();
-                // The owner's rule: finishing a wire drops back to the
-                // Select tool automatically — no trip through the menu
-                // to keep editing. (Right-click / Esc already leave the
-                // Wire tool the same way.)
-                SetTool(SchematicTool.Select);
-                SetStatus("Wire " + wire.Id + " drawn — Select tool.");
+                // Round-7: the switch to Select is CONDITIONAL — the
+                // owner wants right-click (or Esc) to carry the Select
+                // ruling, while finishing a wire keeps the Wire tool so
+                // the next wire can start immediately.
+                SetStatus("Wire " + wire.Id
+                    + " drawn — right-click leaves the Wire tool (acts as Select).");
             }
             RefreshSheet();
         }
@@ -770,6 +879,7 @@ namespace Enf.OcsFFT.App.Views
 
             SelectionHint.Visibility = Visibility.Collapsed;
             SelectionPanel.Visibility = Visibility.Visible;
+            WirePanel.Visibility = Visibility.Collapsed;
 
             _syncingPanel = true;
             DesignatorText.Text = component.Designator;
@@ -811,6 +921,7 @@ namespace Enf.OcsFFT.App.Views
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Collapsed;
+            WirePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
         }
@@ -1080,12 +1191,8 @@ namespace Enf.OcsFFT.App.Views
             double mils = _doc.Sheet.WireDefaults != null
                 ? _doc.Sheet.WireDefaults.DiameterMils
                 : PowerLabWirePhysics.DefaultDiameterMils;
-            if (SheetCanvas.SelectedIds.Count > 0)
-            {
-                SchematicWire first =
-                    _doc.Sheet.FindWire(SheetCanvas.SelectedIds[0]);
-                if (first != null) mils = _doc.Sheet.WireDiameterMils(first);
-            }
+            SchematicWire seed = FirstSelectedWire();
+            if (seed != null) mils = _doc.Sheet.WireDiameterMils(seed);
             WireWidthBox.Text =
                 mils.ToString(CultureInfo.InvariantCulture);
             WireUnitBox.SelectedIndex = 0;
@@ -1095,12 +1202,8 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateWireStyleSwatch()
         {
             int? argb = null;
-            if (SheetCanvas.SelectedIds.Count > 0)
-            {
-                SchematicWire first =
-                    _doc.Sheet.FindWire(SheetCanvas.SelectedIds[0]);
-                if (first != null) argb = first.ColorArgb;
-            }
+            SchematicWire seed = FirstSelectedWire();
+            if (seed != null) argb = seed.ColorArgb;
             if (argb == null && _doc.Sheet.WireDefaults != null)
                 argb = _doc.Sheet.WireDefaults.ColorArgb;
             if (argb == null)
@@ -1159,13 +1262,41 @@ namespace Enf.OcsFFT.App.Views
             ApplyWireStyle(mils, false, null);
         }
 
+        /// <summary>The first WIRE in the selection (the wire list is
+        /// SelectedWireIds; SelectedIds is the component list — round-6
+        /// read the wrong one and the swatch showed defaults).</summary>
+        private SchematicWire FirstSelectedWire()
+        {
+            if (!string.IsNullOrEmpty(SheetCanvas.SelectedWireId))
+            {
+                SchematicWire direct =
+                    _doc.Sheet.FindWire(SheetCanvas.SelectedWireId);
+                if (direct != null) return direct;
+            }
+            for (int i = 0; i < SheetCanvas.SelectedWireIds.Count; i++)
+            {
+                SchematicWire wire =
+                    _doc.Sheet.FindWire(SheetCanvas.SelectedWireIds[i]);
+                if (wire != null) return wire;
+            }
+            return null;
+        }
+
         /// <summary>One undoable style step: selected wires first, the
         /// sheet defaults for new wires when nothing is selected.</summary>
         private void ApplyWireStyle(double diameterMils, bool applyColor,
             int? colorArgb)
         {
             PushUndo();
-            var ids = SheetCanvas.SelectedIds;
+            // The WIRE selection lives in SelectedWireIds (SelectedIds
+            // is the component list) — applying to the wrong one is why
+            // round-6 styling looked like it did nothing.
+            var ids = new List<string>(SheetCanvas.SelectedWireIds);
+            if (ids.Count == 0
+                && !string.IsNullOrEmpty(SheetCanvas.SelectedWireId))
+            {
+                ids.Add(SheetCanvas.SelectedWireId);
+            }
             if (ids.Count > 0)
             {
                 _doc.Sheet.SetWireStyle(ids, diameterMils, applyColor,

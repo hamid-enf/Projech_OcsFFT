@@ -307,6 +307,10 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>Double-click straighten: the window runs it with
         /// proper undo (and discards the push when nothing straightens).</summary>
         public event Action<string, int> WireStraightenRequested;
+
+        /// <summary>Double-click in the Wire tool: end the wire at this
+        /// free cell (a tap onto whatever wire runs through it).</summary>
+        public event Action<GridPoint> WireFinishRequested;
         /// <summary>Group drag moved graphics/wires while no component
         /// was in the selection — the window pushes undo / marks dirty.</summary>
         public event Action ShapeDragStarted;
@@ -625,7 +629,7 @@ namespace Enf.OcsFFT.App.Controls
                 // CUT — a gap with red ticks — while the sheet keeps
                 // running exactly as the contract says.
                 double mils = Sheet.WireDiameterMils(wire);
-                double width = 1.4 + Math.Min(mils, 120.0) * 0.022;
+                double width = 1.6 + Math.Min(mils, 200.0) * 0.035;
                 WireThermalState state =
                     PowerLabWirePhysics.StateFrom(wire.ThermalStress);
                 if (state == WireThermalState.Stressed) width += 0.4;
@@ -810,12 +814,72 @@ namespace Enf.OcsFFT.App.Controls
                 CountEnd(counts, wire.Start);
                 CountEnd(counts, wire.End);
             }
+
+            // T-taps force a dot: a PIN on a wire's body, or another
+            // wire's FREE end on a wire's body, is a junction even
+            // when that cell holds no endpoint (the netlist honours
+            // the same law — the dot must not lie).
+            var forced = new HashSet<GridPoint>();
+            for (int i = 0; i < Sheet.Wires.Count; i++)
+            {
+                SchematicWire wire = Sheet.Wires[i];
+                if (wire.Points == null || wire.Broken) continue;
+                for (int j = 0; j + 1 < wire.Points.Count; j++)
+                {
+                    GridPoint a = wire.Points[j];
+                    GridPoint b = wire.Points[j + 1];
+                    for (int c = 0; c < Sheet.Components.Count; c++)
+                    {
+                        SchematicComponent comp = Sheet.Components[c];
+                        LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                        if (part == null || part.Pins == null) continue;
+                        for (int q = 0; q < part.Pins.Length; q++)
+                        {
+                            double px, py;
+                            if (comp.TryPinWorld(part, part.Pins[q].Id,
+                                    out px, out py)
+                                && PowerLabGeometry.PointOnSegment(px, py,
+                                    a.X, a.Y, b.X, b.Y, 1e-9))
+                            {
+                                forced.Add(PowerLabGeometry.Snap(px, py));
+                            }
+                        }
+                    }
+                    for (int w = 0; w < Sheet.Wires.Count; w++)
+                    {
+                        if (w == i) continue;
+                        SchematicWire other = Sheet.Wires[w];
+                        CountFreeEndTap(forced, other.Start, a, b);
+                        CountFreeEndTap(forced, other.End, a, b);
+                    }
+                }
+            }
+
             Brush accent = AccentBrush();
             foreach (KeyValuePair<GridPoint, int> pair in counts)
             {
-                if (pair.Value < 2) continue;
+                if (pair.Value < 2 && !forced.Contains(pair.Key)) continue;
                 Point s = CellToScreen(pair.Key.X, pair.Key.Y);
                 dc.DrawEllipse(accent, null, s, 3.2, 3.2);
+            }
+            foreach (GridPoint cell in forced)
+            {
+                if (counts.ContainsKey(cell)) continue;
+                Point s = CellToScreen(cell.X, cell.Y);
+                dc.DrawEllipse(accent, null, s, 3.2, 3.2);
+            }
+        }
+
+        private void CountFreeEndTap(HashSet<GridPoint> forced,
+            WireEndpoint end, GridPoint a, GridPoint b)
+        {
+            if (end == null || end.Attached) return;
+            double wx, wy;
+            if (!Sheet.TryResolveEndpoint(end, out wx, out wy)) return;
+            if (PowerLabGeometry.PointOnSegment(wx, wy,
+                    a.X, a.Y, b.X, b.Y, 1e-9))
+            {
+                forced.Add(PowerLabGeometry.Snap(wx, wy));
             }
         }
 
@@ -1133,6 +1197,13 @@ namespace Enf.OcsFFT.App.Controls
             {
                 if (Tool == SchematicTool.Wire)
                 {
+                    // The SECOND click of a double-click on a pin used
+                    // to cancel the wire the first click started.
+                    if (e.ClickCount >= 2)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
                     if (PinActivated != null) PinActivated(pinComp.Id, pin.Id);
                 }
                 else
@@ -1151,7 +1222,18 @@ namespace Enf.OcsFFT.App.Controls
 
             if (Tool == SchematicTool.Wire)
             {
-                if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
+                if (e.ClickCount >= 2)
+                {
+                    // Double-click ENDS the wire at this cell — the
+                    // gesture that lets a wire tap onto another wire's
+                    // body (the T-junction the netlist now honours).
+                    if (WireFinishRequested != null)
+                        WireFinishRequested(ScreenToCell(p));
+                }
+                else if (EmptyActivated != null)
+                {
+                    EmptyActivated(ScreenToCell(p));
+                }
                 e.Handled = true;
                 return;
             }
@@ -1177,11 +1259,20 @@ namespace Enf.OcsFFT.App.Controls
                 _selectedWireLeg = hitLeg;
                 if (e.ClickCount == 2)
                 {
-                    // Double-click straightens the grabbed leg: drop the
-                    // corners that bound it (NEVER a pin) and re-route.
-                    // The window owns the mutation for undo discipline.
-                    if (WireStraightenRequested != null)
-                        WireStraightenRequested(wire.Id, hitLeg);
+                    // Double-click is READ-ONLY on a wire (the owner's
+                    // round-7 rule): it must NEVER mutate the shape —
+                    // the properties panel follows the selection that
+                    // click1 already made. The straighten gesture now
+                    // lives in Tools > Straighten piece. Any armed leg
+                    // drag is dropped so a stale grab cannot apply to
+                    // the newly shown state.
+                    _isWireDragging = false;
+                    _wireDragId = null;
+                    _wireDragLeg = -1;
+                    _selectedWireLeg = -1;
+                    if (IsMouseCaptured) ReleaseMouseCapture();
+                    if (WireSelected != null) WireSelected(wire.Id);
+                    Refresh();
                     e.Handled = true;
                     return;
                 }
@@ -1235,6 +1326,17 @@ namespace Enf.OcsFFT.App.Controls
             _dragShapeDX = 0;
             _dragShapeDY = 0;
             CaptureMouse();
+        }
+
+        /// <summary>Tools > Straighten piece: drop the corners that
+        /// bound the grabbed leg (leg 0 when none is grabbed) — the
+        /// straighten gesture lives here now, never on double-click.</summary>
+        public void StraightenSelectedPiece()
+        {
+            if (string.IsNullOrEmpty(SelectedWireId)) return;
+            int leg = _selectedWireLeg >= 0 ? _selectedWireLeg : 0;
+            if (WireStraightenRequested != null)
+                WireStraightenRequested(SelectedWireId, leg);
         }
 
         private void BeginWireDrag(SchematicWire wire, Point screen, int leg)

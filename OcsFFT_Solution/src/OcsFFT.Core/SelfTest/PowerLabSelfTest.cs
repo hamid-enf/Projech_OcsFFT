@@ -724,9 +724,18 @@ namespace Enf.OcsFFT.Core
                 "a pin-to-pin leg is fully pinned — not draggable");
             SelfTestHost.Check(!sheet.DragWireSegment(direct.Id, legD, 5, 0),
                 "dragging a pinned leg refuses instead of detaching");
-            SelfTestHost.Check(direct.Start.X == 23 && direct.Start.Y == 10
-                && direct.End.X == 37 && direct.End.Y == 0
-                && direct.Start.Attached && direct.End.Attached,
+            // The endpoint X/Y fields are only written for FREE ends;
+            // an attached end is pinned by (ComponentId, PinId), so the
+            // honest "did not move" proof re-resolves both ends.
+            double dsx, dsy, dex, dey;
+            sheet.TryResolveEndpoint(direct.Start, out dsx, out dsy);
+            sheet.TryResolveEndpoint(direct.End, out dex, out dey);
+            SelfTestHost.Check(
+                PowerLabGeometry.Snap(dsx, dsy) == new GridPoint(23, 10)
+                && PowerLabGeometry.Snap(dex, dey) == new GridPoint(37, 0)
+                && direct.Start.Attached && direct.End.Attached
+                && direct.Start.ComponentId == r2.Id
+                && direct.End.ComponentId == r3.Id,
                 "the pinned wire did not move at all");
         }
 
@@ -954,6 +963,54 @@ namespace Enf.OcsFFT.Core
                 && loaded.Document.Sheet.WireDefaults.DiameterMils
                     == PowerLabWirePhysics.DefaultDiameterMils,
                 "fresh sheets carry the standard 10-mil default");
+
+            // ---- T-taps (round-7): a PIN on a wire's body and
+            // ---- another wire's FREE end on a wire's body both join
+            // ---- the net — "connect the part onto the wire".
+            var tapSheet = new SchematicSheet();
+            SchematicComponent a1 = tapSheet.AddComponent("resistor", 0, 0);
+            SchematicComponent a2 = tapSheet.AddComponent("resistor", 40, 0);
+            SchematicComponent a3 = tapSheet.AddComponent("resistor", 23, 0);
+            SchematicComponent a4 = tapSheet.AddComponent("resistor", 10, 30);
+            SchematicWire trunk = tapSheet.AddWire(
+                WireEndpoint.OnPin(a1.Id, "1"),
+                WireEndpoint.OnPin(a2.Id, "1"));
+            SchematicWire branch = tapSheet.AddWire(
+                WireEndpoint.OnPin(a4.Id, "1"),
+                WireEndpoint.OnCell(10, 0));
+            SelfTestHost.Check(trunk != null && branch != null,
+                "the trunk and the tapping branch exist");
+            NetlistResult tapNet =
+                NetlistBuilder.Build(tapSheet, null, "tap");
+            string netA1 = tapNet.NodeByPin[a1.Id + ".1"];
+            SelfTestHost.Check(
+                tapNet.NodeByPin[a2.Id + ".1"] == netA1
+                && tapNet.NodeByPin[a3.Id + ".1"] == netA1
+                && tapNet.NodeByPin[a4.Id + ".1"] == netA1,
+                "a pin on a wire body and a free wire end tap the same net");
+            trunk.Broken = true;
+            NetlistResult cutTap =
+                NetlistBuilder.Build(tapSheet, null, "cut tap");
+            SelfTestHost.Check(
+                cutTap.NodeByPin[a3.Id + ".1"]
+                    != cutTap.NodeByPin[a1.Id + ".1"],
+                "breaking the trunk separates the tapped pin again");
+            trunk.Broken = false;
+
+            // ---- L / C / Z / working voltage: the round-7 physics
+            // ---- card's numbers are real, finite and sane.
+            double indH = PowerLabWirePhysics.InductanceH(10.0, 10.0);
+            double capF = PowerLabWirePhysics.CapacitanceF(10.0, 10.0);
+            double zOhm = PowerLabWirePhysics.ImpedanceOhm(
+                10.0, 10.0, 1.0e6, 25.0, 50.0);
+            double rOhm = PowerLabWirePhysics.ResistanceOhm(
+                10.0, 10.0, 25.0, 50.0);
+            SelfTestHost.Check(
+                indH > 0.0 && indH < 1.0e-6
+                && capF > 0.0 && capF < 1.0e-11
+                && zOhm >= rOhm && zOhm < 10.0
+                && PowerLabWirePhysics.WorkingVoltageV >= 100.0,
+                "L, C, Z and working voltage are sane engineering values");
         }
 
         private static SchematicSheet BuildRcDivider()

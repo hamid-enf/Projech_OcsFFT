@@ -28,7 +28,8 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                            HorizontalAlignment="Right" Margin="0,0,4,0">
                     <TextBlock Text="POWER LAB" FontSize="13" FontWeight="Bold"
                                Foreground="{DynamicResource Brush.Accent}" />
                     <TextBlock Text="2D schematic · power supplies · linear / switching / transformer"
@@ -50,7 +51,7 @@
                      still handled centrally by OnCanvasShortcut. Tool
                      and undo items keep their old x:Names because the
                      code-behind drives IsEnabled on them. -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                <StackPanel Grid.Column="0" Orientation="Horizontal"
                             VerticalAlignment="Center">
                 <Menu Background="Transparent" FontSize="12.5">
                     <MenuItem Header="_File" Background="Transparent">
@@ -107,6 +108,11 @@
                         <MenuItem x:Name="DeleteButton" Header="_Delete"
                                   Click="OnDelete"
                                   InputGestureText="D" />
+                        <Separator />
+                        <MenuItem x:Name="StraightenPieceButton"
+                                  Header="Straighten _piece"
+                                  Click="OnStraightenPiece"
+                                  ToolTip="Drop the corners bounding the grabbed piece — never a pin (the old double-click gesture, now safe in the menu)" />
                     </MenuItem>
                 </Menu>
                 <!-- One creative swatch: the wire-style control. Click
@@ -250,6 +256,105 @@
                                 <TextBlock x:Name="SelectionHint" FontSize="11" TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.TextDim}"
                                            Text="Click a part on the sheet to see and edit its properties. Parts are placed from the library on the left; wires are drawn with the Wire tool." />
+
+                                <StackPanel x:Name="WirePanel" Visibility="Collapsed">
+                                    <TextBlock Text="SELECTED WIRE" FontSize="10.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.Accent}"
+                                               Margin="2,0,0,8" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Length"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="WireLengthText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Width"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="WireWidthText"
+                                                   Margin="0,0,0,6" FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Current capacity"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="WireCurrentText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Voltage (est.)"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="WireVoltageText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Impedance"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="WireZText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Capacitance"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="WireCapText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Resistance"
+                                                   Margin="0,0,10,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="WireResText"
+                                                   Margin="0,0,0,6" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+
+                                        <TextBlock Grid.Row="7" Grid.Column="0" Text="State"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="7" Grid.Column="1" x:Name="WireStateText"
+                                                   Margin="0,0,0,8" FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                    </Grid>
+
+                                    <TextBlock Text="EDIT WIDTH" FontSize="10" FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Margin="0,4,0,4" />
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Button Content="Apply" Click="OnWirePropApply"
+                                                DockPanel.Dock="Right" Padding="12,3" />
+                                        <ComboBox x:Name="WirePropUnitBox" Width="54"
+                                                  SelectedIndex="0" DockPanel.Dock="Right"
+                                                  Margin="6,0,0,0">
+                                            <ComboBoxItem Content="mil" />
+                                            <ComboBoxItem Content="mm" />
+                                        </ComboBox>
+                                        <TextBox x:Name="WirePropWidthBox" Padding="6,3"
+                                                 FontSize="11"
+                                                 VerticalContentAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock Text="Width edits apply to THIS wire; colour lives in the dock swatch. Physics values use the document ambient."
+                                               FontSize="10" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                </StackPanel>
 
                                 <StackPanel x:Name="MarkupPanel" Visibility="Collapsed">
                                     <TextBlock Text="SELECTED GRAPHIC" FontSize="10.5" FontWeight="Bold"

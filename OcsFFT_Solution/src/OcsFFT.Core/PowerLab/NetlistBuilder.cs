@@ -207,6 +207,56 @@ namespace Enf.OcsFFT.Core.PowerLab
                     Union(parent, startKey, endKey);
             }
 
+            // 2b. T-taps: a PIN that lands on a wire's BODY (not just
+            //     an endpoint) joins that wire's net — the owner's
+            //     "connect the part onto the wire" gesture — and so
+            //     does another wire's FREE end dropped on a wire body.
+            for (int c = 0; c < sheet.Components.Count; c++)
+            {
+                SchematicComponent comp = sheet.Components[c];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null || part.Pins == null) continue;
+                for (int p = 0; p < part.Pins.Length; p++)
+                {
+                    double px, py;
+                    if (!comp.TryPinWorld(part, part.Pins[p].Id,
+                        out px, out py)) continue;
+                    bool tapped = false;
+                    for (int w = 0;
+                        w < sheet.Wires.Count && !tapped; w++)
+                    {
+                        SchematicWire wire = sheet.Wires[w];
+                        if (wire.Points == null || wire.Broken) continue;
+                        for (int j = 0; j + 1 < wire.Points.Count; j++)
+                        {
+                            GridPoint a = wire.Points[j];
+                            GridPoint b = wire.Points[j + 1];
+                            if (PowerLabGeometry.PointOnSegment(px, py,
+                                    a.X, a.Y, b.X, b.Y, 1e-9))
+                            {
+                                string wireKey = EndpointKey(sheet,
+                                    wire.Start, result);
+                                if (wireKey != null)
+                                {
+                                    Union(parent,
+                                        PinKey(comp.Id, part.Pins[p].Id),
+                                        wireKey);
+                                }
+                                tapped = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < sheet.Wires.Count; i++)
+            {
+                SchematicWire wire = sheet.Wires[i];
+                if (wire.Points == null || wire.Broken) continue;
+                TapFreeEnd(sheet, result, parent, wire, wire.Start);
+                TapFreeEnd(sheet, result, parent, wire, wire.End);
+            }
+
             // 3. Labels: attach their cell to whatever is already there —
             //    a pin on that cell, or the wire that passes through it.
             var labelRoots = new List<KeyValuePair<string, NetLabel>>();
@@ -483,6 +533,40 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (id[i] < '0' || id[i] > '9') return id;
             }
             return id.Substring(1);
+        }
+
+        /// <summary>A wire's FREE end dropped onto another wire's body
+        /// joins the two nets (the same T-tap law as a pin on a wire).
+        /// Attached ends are the other wire's business already.</summary>
+        private static void TapFreeEnd(SchematicSheet sheet,
+            NetlistResult result, Dictionary<string, string> parent,
+            SchematicWire self, WireEndpoint end)
+        {
+            if (end == null || end.Attached) return;
+            double wx, wy;
+            if (!sheet.TryResolveEndpoint(end, out wx, out wy)) return;
+            string selfKey = EndpointKey(sheet, end, result);
+            if (selfKey == null) return;
+            for (int w = 0; w < sheet.Wires.Count; w++)
+            {
+                SchematicWire other = sheet.Wires[w];
+                if (other == self || other.Points == null
+                    || other.Broken) continue;
+                for (int j = 0; j + 1 < other.Points.Count; j++)
+                {
+                    GridPoint a = other.Points[j];
+                    GridPoint b = other.Points[j + 1];
+                    if (PowerLabGeometry.PointOnSegment(wx, wy,
+                            a.X, a.Y, b.X, b.Y, 1e-9))
+                    {
+                        string otherKey = EndpointKey(sheet,
+                            other.Start, result);
+                        if (otherKey != null)
+                            Union(parent, selfKey, otherKey);
+                        return;
+                    }
+                }
+            }
         }
 
         private static string EndpointKey(SchematicSheet sheet, WireEndpoint end,

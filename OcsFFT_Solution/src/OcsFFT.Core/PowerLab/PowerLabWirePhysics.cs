@@ -208,6 +208,54 @@ namespace Enf.OcsFFT.Core.PowerLab
             return rating * derate;
         }
 
+        // ------------------------------------- L / C / Z / voltage
+
+        /// <summary>Working-voltage estimate (volts): a sheet track
+        /// with a typical 0.25 mm clearance to neighbouring copper in
+        /// air — air breaks down near 3 kV/mm, halved for altitude /
+        /// pollution / coating (documented engineering estimate;
+        /// clearance, not width, governs voltage).</summary>
+        public const double WorkingVoltageV = 300.0;
+
+        /// <summary>Series inductance (henries): the straight-wire
+        /// approximation L = (mu0/pi) * l * ln(2l/w + 1) — documented,
+        /// geometry-driven, small (a 10 mm / 10-mil track ≈ 17 nH).</summary>
+        public static double InductanceH(double lengthMm,
+            double diameterMils)
+        {
+            double l = lengthMm / 1000.0;
+            if (l <= 0.0) return 0.0;
+            double w = MilToMm(ClampDiameterMils(diameterMils)) / 1000.0;
+            if (w <= 0.0) return 0.0;
+            return 4.0e-7 * l * Math.Log(2.0 * l / w + 1.0);
+        }
+
+        /// <summary>Capacitance to a reference plane (farads): parallel
+        /// plate with er = 4.5 FR4 and a documented 1 mm separation —
+        /// an engineering estimate for the model (≈ 0.1 pF at 10 mm /
+        /// 10 mil).</summary>
+        public static double CapacitanceF(double lengthMm,
+            double diameterMils)
+        {
+            double l = lengthMm / 1000.0;
+            if (l <= 0.0) return 0.0;
+            double w = MilToMm(ClampDiameterMils(diameterMils)) / 1000.0;
+            return 4.5 * 8.854e-12 * (l * w) / 0.001;
+        }
+
+        /// <summary>Series impedance magnitude at a frequency (ohms):
+        /// |Z| = sqrt(R^2 + (2 pi f L)^2) at the document ambient.</summary>
+        public static double ImpedanceOhm(double lengthMm,
+            double diameterMils, double frequencyHz,
+            double temperatureC, double humidityPercent)
+        {
+            double r = ResistanceOhm(lengthMm, diameterMils,
+                temperatureC, humidityPercent);
+            double l = InductanceH(lengthMm, diameterMils);
+            double xl = 2.0 * Math.PI * frequencyHz * l;
+            return Math.Sqrt(r * r + xl * xl);
+        }
+
         // ------------------------------------------------------ thermal
         /// <summary>One first-order thermal tick. Stress moves toward
         /// (I / rating)^2 with time constant ThermalTimeConstantS —
