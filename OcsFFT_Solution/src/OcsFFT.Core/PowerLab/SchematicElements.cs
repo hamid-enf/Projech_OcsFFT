@@ -103,6 +103,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         [JsonIgnore]
         public double MeterReading { get; set; }
 
+        /// <summary>Drag offset of the live reading pill (cells) —
+        /// the meter's display text moves like a designator
+        /// (round-16) and persists with the document.</summary>
+        public double MeterDx { get; set; }
+
+        /// <summary>Vertical drag offset of the reading pill (cells).</summary>
+        public double MeterDy { get; set; }
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)

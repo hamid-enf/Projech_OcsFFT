@@ -203,6 +203,8 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.ComponentDragEnded += OnCanvasDragEnded;
             SheetCanvas.DesignatorDragStarted += OnCanvasDesignatorDragStarted;
             SheetCanvas.DesignatorDragEnded += OnCanvasDesignatorDragEnded;
+            SheetCanvas.MeterDragStarted += OnCanvasMeterDragStarted;
+            SheetCanvas.MeterDragEnded += OnCanvasMeterDragEnded;
             SheetCanvas.CursorCellChanged += OnCanvasCursorCell;
             SheetCanvas.ShortcutInvoked += OnCanvasShortcut;
             SheetCanvas.WireDragStarted += OnCanvasWireDragStarted;
@@ -1570,6 +1572,36 @@ namespace Enf.OcsFFT.App.Views
             UpdateCounts();
             if (_selectedComponentId == component.Id) ShowSelection(component);
             SetStatus("Designator " + component.Designator + " repositioned.");
+        }
+
+        private void OnCanvasMeterDragStarted(SchematicComponent component)
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasMeterDragEnded(SchematicComponent component)
+        {
+            MarkDirty();
+            UpdateCounts();
+            if (_selectedComponentId == component.Id) ShowSelection(component);
+            SetStatus("Reading pill for " + component.Designator
+                + " repositioned.");
+        }
+
+        private void OnMeterReset(object sender, RoutedEventArgs e)
+        {
+            if (_selectedComponentId == null || _doc == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return;
+            if (comp.MeterDx == 0.0 && comp.MeterDy == 0.0) return;
+            PushUndo();
+            comp.MeterDx = 0.0;
+            comp.MeterDy = 0.0;
+            MarkDirty();
+            SheetCanvas.Refresh();
+            SetStatus("Reading pill for " + comp.Designator
+                + " reset below the part.");
         }
 
         private void OnValueChanged(object sender, TextChangedEventArgs e)

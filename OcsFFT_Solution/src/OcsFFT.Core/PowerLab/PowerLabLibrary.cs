@@ -26,8 +26,10 @@ namespace Enf.OcsFFT.Core.PowerLab
     {
         public static readonly string[] Categories = new string[]
         {
-            "Passives", "Sources", "Semiconductors", "Amplifiers", "Power",
-            "Meters"
+            // Round-16: Meters sits beside Sources — the operator
+            // drops a supply and immediately grabs its readouts.
+            "Passives", "Sources", "Meters", "Semiconductors",
+            "Amplifiers", "Power"
         };
 
         public static readonly LibraryPart[] All = BuildParts();

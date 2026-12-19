@@ -103,23 +103,30 @@
                                   ToolTip="Show / hide the right properties dock — maximum sheet when it is off" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                <!-- Round-16: the document title moved OUT of the
+                     transport column — it used to paint over the
+                     dock-toggle buttons — and into the right
+                     corner, beside the POWER LAB mark. -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center"
                             HorizontalAlignment="Right" Margin="0,0,4,0">
-                    <TextBlock Text="POWER LAB" FontSize="13" FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent}" />
-                    <TextBlock Text="2D schematic · power supplies · linear / switching / transformer"
-                               FontSize="10" Margin="0,2,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Border Margin="0,0,12,0" Padding="10,5" CornerRadius="5"
+                            Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="DocumentTitleText" FontSize="11"
+                                   Text="Untitled — .pslab"
+                                   Foreground="{DynamicResource Brush.Text}" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="POWER LAB" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Accent}" />
+                        <TextBlock Text="2D schematic · power supplies · linear / switching / transformer"
+                                   FontSize="10" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
                 </StackPanel>
-
-                <Border Grid.Column="1" Margin="18,0" Padding="10,5" CornerRadius="5"
-                        Background="{DynamicResource Brush.Surface}"
-                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
-                        VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <TextBlock x:Name="DocumentTitleText" FontSize="11"
-                               Text="Untitled — .pslab"
-                               Foreground="{DynamicResource Brush.Text}" />
-                </Border>
 
                 <!-- The dock's standard menu: File / Edit / Tools —
                      shortcuts are DISPLAYED here (InputGestureText) and
@@ -628,6 +635,12 @@
                                                    Margin="0,8,0,0"
                                                    Foreground="{DynamicResource Brush.TextDim}"
                                                    Text="" />
+                                        <Button x:Name="MeterResetButton"
+                                                Content="Reset pill position"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,8,0,0" Padding="12,2"
+                                                FontSize="11" Click="OnMeterReset"
+                                                ToolTip="Drag the reading pill anywhere on the sheet — this puts it back below the meter." />
                                     </StackPanel>
 
                                     <!-- Source properties (round-14):

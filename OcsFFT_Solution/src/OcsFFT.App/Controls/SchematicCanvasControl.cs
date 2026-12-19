@@ -306,6 +306,14 @@ namespace Enf.OcsFFT.App.Controls
         private double _dragDesignatorOy;
         private double _dragDesignatorStartWorldX;
         private double _dragDesignatorStartWorldY;
+        // --- reading-pill drag (round-16: the meter's live text
+        // moves like a designator — free, unsnapped) ---
+        private string _dragMeterId;
+        private bool _dragMeterRaised;
+        private double _dragMeterOx;
+        private double _dragMeterOy;
+        private double _dragMeterStartWorldX;
+        private double _dragMeterStartWorldY;
         private Point _dragStartScreen;
 
         private bool _spaceDown;
@@ -330,6 +338,12 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>The designator text drop finished — the window
         /// marks the document dirty (round-13).</summary>
         public event Action<SchematicComponent> DesignatorDragEnded;
+        /// <summary>The meter reading pill was grabbed to move it —
+        /// the window pushes its undo snapshot here (round-16).</summary>
+        public event Action<SchematicComponent> MeterDragStarted;
+        /// <summary>The reading pill drop finished — the window
+        /// marks the document dirty (round-16).</summary>
+        public event Action<SchematicComponent> MeterDragEnded;
         public event Action<string> WireSelected;
         /// <summary>A pin was clicked (wire tool start/finish, or inspection).</summary>
         public event Action<string, string> PinActivated;
@@ -1160,24 +1174,17 @@ namespace Enf.OcsFFT.App.Controls
             dc.DrawText(glyph, new Point(center.X - glyph.Width / 2.0,
                 center.Y - glyph.Height / 2.0));
 
-            string reading = PowerLabGeometry.FormatEngineering(
-                comp.MeterReading, isVolt ? "V" : "A");
-            FormattedText text = MakeText(reading, 11.5,
-                isVolt ? MeterVoltageBrush : MeterAmperBrush);
-            double pillW = text.Width + 18.0;
-            double pillH = text.Height + 9.0;
-            double minX, minY, maxX, maxY;
-            SchematicSheet.GetWorldBounds(comp, part, out minX, out minY,
-                out maxX, out maxY);
-            Point bottom = WorldToScreen(maxX, maxY);
-            var rect = new Rect(bottom.X - pillW / 2.0, bottom.Y + 4.0,
-                pillW, pillH);
+            FormattedText text;
+            Rect rect;
+            if (!MeterPillLayout(comp,
+                isVolt ? MeterVoltageBrush : MeterAmperBrush,
+                out text, out rect)) return;
             var edge = new Pen(isVolt ? MeterVoltageBrush
                 : MeterAmperBrush, 1.0);
             edge.Freeze();
             dc.DrawRoundedRectangle(MeterPillBg, edge, rect, 7.0, 7.0);
-            dc.DrawText(text, new Point(rect.X + (pillW - text.Width) / 2.0,
-                rect.Y + (pillH - text.Height) / 2.0));
+            dc.DrawText(text, new Point(rect.X + (rect.Width - text.Width) / 2.0,
+                rect.Y + (rect.Height - text.Height) / 2.0));
         }
 
         private void DrawPrimitive(DrawingContext dc, SchematicComponent comp,
@@ -1329,6 +1336,58 @@ namespace Enf.OcsFFT.App.Controls
                 if (!DesignatorLayout(comp, TextBrush(), out text, out at))
                     continue;
                 var rect = new Rect(at, new Size(text.Width, text.Height));
+                rect.Inflate(4.0, 4.0);
+                if (rect.Contains(p)) return comp;
+            }
+            return null;
+        }
+
+        /// <summary>Where a meter's live reading pill sits: centred
+        /// under the part plus the part's dragged offset (cells) —
+        /// the SAME law as DesignatorLayout, so drawing and
+        /// hit-testing agree to the pixel. Returns false for
+        /// anything that is not a meter.</summary>
+        private bool MeterPillLayout(SchematicComponent comp, Brush brush,
+            out FormattedText text, out Rect rect)
+        {
+            text = null;
+            rect = Rect.Empty;
+            if (comp == null) return false;
+            if (comp.PartId != "voltmeter" && comp.PartId != "ammeter")
+                return false;
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null) return false;
+            bool isVolt = comp.PartId == "voltmeter";
+            string reading = PowerLabGeometry.FormatEngineering(
+                comp.MeterReading, isVolt ? "V" : "A");
+            text = MakeText(reading, 11.5, brush);
+            if (text == null) return false;
+            double minX, minY, maxX, maxY;
+            SchematicSheet.GetWorldBounds(comp, part, out minX, out minY,
+                out maxX, out maxY);
+            Point anchor = WorldToScreen(
+                (minX + maxX) / 2.0 + comp.MeterDx,
+                maxY + comp.MeterDy);
+            double pillW = text.Width + 18.0;
+            double pillH = text.Height + 9.0;
+            rect = new Rect(anchor.X - pillW / 2.0, anchor.Y + 4.0,
+                pillW, pillH);
+            return true;
+        }
+
+        /// <summary>The meter whose reading pill contains the point
+        /// (topmost paint order first), or null.</summary>
+        private SchematicComponent MeterAt(Point p)
+        {
+            if (Sheet == null) return null;
+            for (int i = Sheet.Components.Count - 1; i >= 0; i--)
+            {
+                SchematicComponent comp = Sheet.Components[i];
+                if (comp == null) continue;
+                FormattedText text;
+                Rect rect;
+                if (!MeterPillLayout(comp, TextBrush(), out text, out rect))
+                    continue;
                 rect.Inflate(4.0, 4.0);
                 if (rect.Contains(p)) return comp;
             }
@@ -1620,6 +1679,30 @@ namespace Enf.OcsFFT.App.Controls
                     _dragDesignatorStartWorldX = wx;
                     _dragDesignatorStartWorldY = wy;
                     if (ComponentSelected != null) ComponentSelected(desComp);
+                    CaptureMouse();
+                    Refresh();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            // The meter's LIVE READING pill is its own grab target
+            // (round-16) — same law as the designator text: select
+            // the part, then drag just the pill, free and unsnapped.
+            if (Tool == SchematicTool.Select)
+            {
+                SchematicComponent metComp = MeterAt(p);
+                if (metComp != null)
+                {
+                    if (!IsSelected(metComp.Id))
+                        FreshComponentSelection(metComp.Id);
+                    _dragMeterId = metComp.Id;
+                    _dragMeterRaised = false;
+                    _dragMeterOx = metComp.MeterDx;
+                    _dragMeterOy = metComp.MeterDy;
+                    _dragMeterStartWorldX = wx;
+                    _dragMeterStartWorldY = wy;
+                    if (ComponentSelected != null) ComponentSelected(metComp);
                     CaptureMouse();
                     Refresh();
                     e.Handled = true;
@@ -2010,6 +2093,48 @@ namespace Enf.OcsFFT.App.Controls
                 if (_dragDesignatorId != null) return;
             }
 
+            // The reading-pill drag: one meter's display text, free
+            // placement, the body never moves from here.
+            if (_dragMeterId != null)
+            {
+                SchematicComponent metComp =
+                    _isLeftDown ? Sheet.FindComponent(_dragMeterId) : null;
+                if (metComp == null)
+                {
+                    _dragMeterId = null;
+                    _dragMeterRaised = false;
+                }
+                else
+                {
+                    double mdx = p.X - _dragStartScreen.X;
+                    double mdy = p.Y - _dragStartScreen.Y;
+                    if (!_dragMeterRaised
+                        && (mdx * mdx + mdy * mdy) > 9.0)
+                    {
+                        _dragMeterRaised = true;
+                        if (MeterDragStarted != null)
+                            MeterDragStarted(metComp);
+                    }
+                    if (_dragMeterRaised)
+                    {
+                        double mwx, mwy;
+                        ScreenToWorld(p, out mwx, out mwy);
+                        double nx = _dragMeterOx
+                            + (mwx - _dragMeterStartWorldX);
+                        double ny = _dragMeterOy
+                            + (mwy - _dragMeterStartWorldY);
+                        if (nx != metComp.MeterDx
+                            || ny != metComp.MeterDy)
+                        {
+                            metComp.MeterDx = nx;
+                            metComp.MeterDy = ny;
+                            Refresh();
+                        }
+                    }
+                }
+                if (_dragMeterId != null) return;
+            }
+
             // The group-move runs for ANY selected kind — a selection
             // that is only graphics or only wires used to be dead
             // here because the gate demanded a component (round-11).
@@ -2122,6 +2247,20 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     SchematicComponent desComp = Sheet.FindComponent(desId);
                     if (desComp != null) DesignatorDragEnded(desComp);
+                }
+            }
+
+            if (_dragMeterId != null)
+            {
+                bool metMoved = _dragMeterRaised;
+                string metId = _dragMeterId;
+                _dragMeterId = null;
+                _dragMeterRaised = false;
+                if (metMoved && Sheet != null
+                    && MeterDragEnded != null)
+                {
+                    SchematicComponent metComp = Sheet.FindComponent(metId);
+                    if (metComp != null) MeterDragEnded(metComp);
                 }
             }
 
