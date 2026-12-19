@@ -307,6 +307,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int i = 0; i < corners.Count; i++)
                     wire.Corners.Add(corners[i]);
             }
+            // Round-8: a new wire INHERITS the wire-style popup's
+            // current state (the owner's rule) — colour and width come
+            // from WireDefaults at creation, never from a hidden fixed
+            // default. Later default changes do not restyle old wires.
+            if (WireDefaults != null)
+            {
+                wire.ColorArgb = WireDefaults.ColorArgb;
+                if (WireDefaults.DiameterMils > 0.0)
+                {
+                    wire.DiameterMils = PowerLabWirePhysics
+                        .ClampDiameterMils(WireDefaults.DiameterMils);
+                }
+            }
             List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors,
                 BuildWireObstacles(wire));
             for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);

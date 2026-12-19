@@ -1245,6 +1245,18 @@ namespace Enf.OcsFFT.App.Views
             if (button == null || button.Tag == null) return;
             WireWidthBox.Text = (string)button.Tag;
             WireUnitBox.SelectedIndex = 0;
+            // Live default: a preset click updates what the NEXT wire
+            // inherits immediately; Apply still styles the selection.
+            double w;
+            if (double.TryParse((string)button.Tag, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out w) && w > 0.0)
+            {
+                _doc.Sheet.SetWireDefaults(w, false, null);
+                MarkDirty();
+                SetStatus("Default width "
+                    + w.ToString("0.#", CultureInfo.InvariantCulture)
+                    + " mil — new wires use it.");
+            }
         }
 
         private void OnWireStyleApply(object sender, RoutedEventArgs e)
@@ -1303,19 +1315,20 @@ namespace Enf.OcsFFT.App.Views
                     colorArgb);
                 SetStatus("Styled "
                     + ids.Count.ToString(CultureInfo.InvariantCulture)
-                    + " wire(s).");
+                    + " wire(s) — new wires inherit this style too.");
             }
-            else
+            // Round-8: the popup is the SINGLE source of truth (the
+            // owner's rule) — every apply also syncs the defaults the
+            // NEXT wire inherits, selected or not. diameter < 0 keeps
+            // the stored width; applyColor=false keeps the colour.
+            _doc.Sheet.SetWireDefaults(diameterMils, applyColor, colorArgb);
+            if (ids.Count == 0)
             {
-                double keep = _doc.Sheet.WireDefaults != null
+                double shown = _doc.Sheet.WireDefaults != null
                     ? _doc.Sheet.WireDefaults.DiameterMils
                     : PowerLabWirePhysics.DefaultDiameterMils;
-                _doc.Sheet.SetWireDefaults(
-                    diameterMils > 0.0 ? diameterMils : keep,
-                    applyColor, colorArgb);
                 SetStatus("Wire defaults updated — new wires use "
-                    + PowerLabWirePhysics.ClampDiameterMils(
-                        diameterMils > 0.0 ? diameterMils : keep)
+                    + PowerLabWirePhysics.ClampDiameterMils(shown)
                         .ToString("0.#", CultureInfo.InvariantCulture)
                     + " mil.");
             }

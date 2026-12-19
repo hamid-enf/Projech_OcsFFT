@@ -132,7 +132,7 @@
                        AllowsTransparency="True">
                     <Border Background="#2B2B2B" BorderBrush="#4A4A4A"
                             BorderThickness="1" CornerRadius="4" Padding="10">
-                        <StackPanel Width="228">
+                        <StackPanel Width="280">
                             <TextBlock Text="WIRE STYLE" FontSize="10"
                                        FontWeight="Bold" Foreground="#9AA0A6"
                                        Margin="0,0,0,8" />

@@ -258,10 +258,14 @@ namespace Enf.OcsFFT.Core
         {
             var sheet = new SchematicSheet();
             SchematicComponent r = sheet.AddComponent("resistor", 0, 0);
+            // The wire runs LEFT from pin 1: pin 2 sits at (3,0), so a
+            // rightward wire would run straight over it — the round-7
+            // T-tap law would then (rightly) join it and this test's
+            // "unwired pin" would be a lie.
             sheet.AddWire(
                 WireEndpoint.OnPin(r.Id, "1"),
-                WireEndpoint.OnCell(5, 0));
-            sheet.AddLabel("VIN", 4, 0);
+                WireEndpoint.OnCell(-6, 0));
+            sheet.AddLabel("VIN", -5, 0);
 
             NetlistResult result = NetlistBuilder.Build(sheet, null, "labelled");
             SelfTestHost.CheckEqual("VIN", result.NodeByPin["R1.1"],
@@ -970,11 +974,15 @@ namespace Enf.OcsFFT.Core
             var tapSheet = new SchematicSheet();
             SchematicComponent a1 = tapSheet.AddComponent("resistor", 0, 0);
             SchematicComponent a2 = tapSheet.AddComponent("resistor", 40, 0);
-            SchematicComponent a3 = tapSheet.AddComponent("resistor", 23, 0);
-            SchematicComponent a4 = tapSheet.AddComponent("resistor", 10, 30);
+            // The trunk is built FIRST, straight through empty space —
+            // then a3 lands ON it. Built the other way round, the
+            // router DODGES a3's body and no pin ever touches the
+            // path (round-7's failing order).
             SchematicWire trunk = tapSheet.AddWire(
                 WireEndpoint.OnPin(a1.Id, "1"),
                 WireEndpoint.OnPin(a2.Id, "1"));
+            SchematicComponent a3 = tapSheet.AddComponent("resistor", 23, 0);
+            SchematicComponent a4 = tapSheet.AddComponent("resistor", 10, 30);
             SchematicWire branch = tapSheet.AddWire(
                 WireEndpoint.OnPin(a4.Id, "1"),
                 WireEndpoint.OnCell(10, 0));
@@ -1011,6 +1019,22 @@ namespace Enf.OcsFFT.Core
                 && zOhm >= rOhm && zOhm < 10.0
                 && PowerLabWirePhysics.WorkingVoltageV >= 100.0,
                 "L, C, Z and working voltage are sane engineering values");
+
+            // The wire-style popup's state is what a NEW wire inherits
+            // (the owner's round-8 WYSIWYG rule).
+            var styleSheet = new SchematicSheet();
+            styleSheet.SetWireDefaults(20.0, true,
+                unchecked((int)0xFFFF4136));
+            SchematicComponent w1 = styleSheet.AddComponent("resistor", 0, 0);
+            SchematicComponent w2 = styleSheet.AddComponent("resistor", 10, 0);
+            SchematicWire fresh = styleSheet.AddWire(
+                WireEndpoint.OnPin(w1.Id, "2"),
+                WireEndpoint.OnPin(w2.Id, "1"));
+            SelfTestHost.Check(
+                fresh != null
+                && fresh.ColorArgb == unchecked((int)0xFFFF4136)
+                && styleSheet.WireDiameterMils(fresh) == 20.0,
+                "a new wire inherits the wire-style defaults colour and width");
         }
 
         private static SchematicSheet BuildRcDivider()

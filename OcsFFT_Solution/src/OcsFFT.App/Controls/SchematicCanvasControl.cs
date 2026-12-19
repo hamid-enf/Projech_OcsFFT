@@ -634,7 +634,7 @@ namespace Enf.OcsFFT.App.Controls
                     PowerLabWirePhysics.StateFrom(wire.ThermalStress);
                 if (state == WireThermalState.Stressed) width += 0.4;
                 if (state == WireThermalState.Overload) width += 0.7;
-                if (selected) width += 0.9;
+                if (selected) width += 1.4;
 
                 Brush brush = WireBrush(wire, accent, state);
                 var pen = new Pen(brush, width);
@@ -646,6 +646,26 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 else
                 {
+                    // Round-8: a SELECTED wire wears an amber halo
+                    // under its own colour — "slightly thicker blue"
+                    // was impossible to read as selected over any
+                    // palette colour (the owner's complaint).
+                    if (selected)
+                    {
+                        var haloBrush = new SolidColorBrush(
+                            Color.FromArgb(115, 255, 193, 7));
+                        haloBrush.Freeze();
+                        var halo = new Pen(haloBrush, width + 5.5);
+                        halo.Freeze();
+                        for (int j = 0; j + 1 < wire.Points.Count; j++)
+                        {
+                            GridPoint a = wire.Points[j];
+                            GridPoint b = wire.Points[j + 1];
+                            dc.DrawLine(halo,
+                                CellToScreen(a.X, a.Y),
+                                CellToScreen(b.X, b.Y));
+                        }
+                    }
                     for (int j = 0; j + 1 < wire.Points.Count; j++)
                     {
                         GridPoint a = wire.Points[j];
@@ -1222,17 +1242,27 @@ namespace Enf.OcsFFT.App.Controls
 
             if (Tool == SchematicTool.Wire)
             {
-                if (e.ClickCount >= 2)
+                // Round-8: clicking an EXISTING wire ends the wire ON
+                // it — the owner's gesture ("click the wire, get the
+                // junction"). It used to drop a corner, which read as
+                // "the connection never happened". Empty cells still
+                // add corners; the window ignores the finish event
+                // when no wire is being drawn. The finish cell is
+                // always a cell the wire OCCUPIES, so the netlist's
+                // T-tap sees it exactly.
+                int tapLeg;
+                SchematicWire tap = Sheet.FindWireSegmentAt(wx, wy,
+                    WireToleranceCells, out tapLeg);
+                GridPoint finishCell = tap != null
+                    ? CellOnWireNear(tap, wx, wy) : ScreenToCell(p);
+                if (e.ClickCount >= 2 || tap != null)
                 {
-                    // Double-click ENDS the wire at this cell — the
-                    // gesture that lets a wire tap onto another wire's
-                    // body (the T-junction the netlist now honours).
                     if (WireFinishRequested != null)
-                        WireFinishRequested(ScreenToCell(p));
+                        WireFinishRequested(finishCell);
                 }
                 else if (EmptyActivated != null)
                 {
-                    EmptyActivated(ScreenToCell(p));
+                    EmptyActivated(finishCell);
                 }
                 e.Handled = true;
                 return;
@@ -1326,6 +1356,44 @@ namespace Enf.OcsFFT.App.Controls
             _dragShapeDX = 0;
             _dragShapeDY = 0;
             CaptureMouse();
+        }
+
+        /// <summary>The on-path cell nearest the click: the finish
+        /// cell for a tap onto a wire — always a cell the wire actually
+        /// occupies (the rounded click cell can fall off a diagonal),
+        /// so the netlist's T-tap union sees it exactly.</summary>
+        private static GridPoint CellOnWireNear(SchematicWire wire,
+            double wx, double wy)
+        {
+            GridPoint snapped = PowerLabGeometry.Snap(wx, wy);
+            if (wire.Points != null && wire.Points.Count > 0)
+            {
+                for (int j = 0; j + 1 < wire.Points.Count; j++)
+                {
+                    GridPoint a = wire.Points[j];
+                    GridPoint b = wire.Points[j + 1];
+                    if (PowerLabGeometry.PointOnSegment(snapped.X,
+                            snapped.Y, a.X, a.Y, b.X, b.Y, 1e-9))
+                    {
+                        return snapped;
+                    }
+                }
+                GridPoint best = wire.Points[0];
+                double bestD = double.MaxValue;
+                for (int j = 0; j < wire.Points.Count; j++)
+                {
+                    double dx = wire.Points[j].X - wx;
+                    double dy = wire.Points[j].Y - wy;
+                    double d = dx * dx + dy * dy;
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        best = wire.Points[j];
+                    }
+                }
+                return best;
+            }
+            return snapped;
         }
 
         /// <summary>Tools > Straighten piece: drop the corners that

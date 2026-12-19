@@ -2174,3 +2174,64 @@ NEXT: engine round (probe planes into PlanarLiveSession as producer #3,
   real-second timebase, rate multipliers as a view option) — the L/C/Z
   numbers from this round are the model's passive inputs when it lands.
 ================================================================================
+================================================================================
+ROUND 8 — the wire round closed: click-the-wire = the T-junction, the
+popup becomes the single source of truth (colour + width), halo
+selection, popup clip fix, and the four failing tests diagnosed
+================================================================================
+OWNER POLICY (standing): NO long static-check batches — his self-test
+  system is the acceptance gate; local verification = tree-sitter parse
+  + XAML well-formed + scoped git diff --check only.
+HIS RUN (round-7 build): Passed:157 Failed:4 —
+  (1-3) the label fixture's wire ran rightward from R1.1 through R1.2's
+  own pin at (3,0): the round-7 T-tap law CORRECTLY joined it, so the
+  "unwired pin" premise was a lie (expected 2 nets got 1, n-number and
+  floating-warning gone). FIX: wire now runs LEFT (-3,0)->(-6,0), label
+  at (-5,0) — pin 2 is genuinely unwired again.
+  (4) "a pin on a wire body ... tap the same net": the tap fixture
+  built the trunk AFTER placing a3 on its line — the router DODGES the
+  inflated body, so no pin ever touched the path. FIX: build the trunk
+  first through empty space, then land a3 on it (the real user order:
+  wire exists, component dragged on top).
+SINGLE CLICK ON A WIRE WHILE ROUTING = END & TAP (his exact gesture —
+  "click on the wire, get the junction"): it used to drop a corner
+  (the "گره" he saw), the wire kept going, and the next click could
+  cancel the whole thing (the "wire gets deleted" he saw). Now the
+  Wire tool's click on an existing wire raises WireFinishRequested at
+  CellOnWireNear — always a cell the wire OCCUPIES (the rounded click
+  can fall off a diagonal) — the window completes AddWire(OnPin,
+  OnCell) with undo, and NetlistBuilder's T-tap joins it. Empty cells
+  still add corners; double-click on empty still ends free; pin clicks
+  still win (complete-to-pin / cancel on the start pin).
+COLOUR + WIDTH NOW INHERIT FROM THE POPUP (his rule: "new wires must
+  inherit what the Wire Style popup currently shows — not a hidden
+  default"): (1) AddWire copies WireDefaults.ColorArgb and
+  WireDefaults.DiameterMils at creation — the render already preferred
+  a wire's own colour, and defaults were never COPIED, which is why
+  red-Apply + W still drew blue; (2) ApplyWireStyle now ALWAYS calls
+  SetWireDefaults alongside the selection styling (selected or not);
+  (3) preset clicks (10/20/40/60 mil) update the default immediately.
+  Default colour null still means the accent (the default swatch).
+POPUP CLIP FIX: the style popup's content StackPanel was pinned at
+  Width=228 while theme button padding pushed the 4-swatch row past it
+  (his screenshot: the 4th swatch cut). Width=280 — swatch row, width
+  row, presets and footer all fit; footer still wraps.
+SELECTION NOW READS AS SELECTED (his complaint: "just a bolder blue"):
+  a selected wire gets an AMBER HALO (115,255,193,7 at width+5.5)
+  under its own colour plus +1.4 width — visible over blue, red,
+  green and the accent alike; the grabbed-leg bright overlay stays.
+TESTS: label fixture re-aimed; tap fixture re-ordered (trunk first);
+  NEW check — SetWireDefaults(20, red) then AddWire must produce a
+  wire with ColorArgb=red and width 20 mil ("a new wire inherits the
+  wire-style defaults colour and width"). Expect 162/0.
+VALIDATION (policy-compliant): tree-sitter 0 errors on all four edited
+  .cs files; XAML well-formed; scoped git diff --check clean; NO long
+  static batches run (owner's standing rule).
+NOT VERIFIED locally (no .NET): his build + self-test; smoke: pick red
+  with nothing selected -> W -> new wire is red; click a wire while
+  routing -> wire ends there with a junction dot and Build Netlist
+  joins it; preset click changes the next wire's width instantly;
+  selected wire wears the amber halo; popup shows all 4 swatches.
+NEXT: engine round (producers, real-second timebase) — the wire layer
+  is now closed to the 95% contract: geometry, style, faults, taps.
+================================================================================
