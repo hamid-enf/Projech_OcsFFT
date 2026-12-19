@@ -87,6 +87,20 @@
                             Margin="6,0,0,0" Content="Repair"
                             Click="OnRepairBurn"
                             ToolTip="Clear every burn effect (melted/stressed wires) and restart the simulation from t = 0" />
+                    <ToggleButton x:Name="LeftDockToggle" Width="30"
+                                  Height="24" Padding="0" FontSize="12"
+                                  HorizontalContentAlignment="Center"
+                                  VerticalContentAlignment="Center"
+                                  Margin="12,0,0,0" IsChecked="True"
+                                  Content="&#x25e7;" Click="OnToggleLeftDock"
+                                  ToolTip="Show / hide the left library dock — maximum sheet when it is off" />
+                    <ToggleButton x:Name="RightDockToggle" Width="30"
+                                  Height="24" Padding="0" FontSize="12"
+                                  HorizontalContentAlignment="Center"
+                                  VerticalContentAlignment="Center"
+                                  Margin="6,0,0,0" IsChecked="True"
+                                  Content="&#x25e8;" Click="OnToggleRightDock"
+                                  ToolTip="Show / hide the right properties dock — maximum sheet when it is off" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" VerticalAlignment="Center"
@@ -274,13 +288,18 @@
         <!-- ============================= BODY ============================= -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="248" MinWidth="200" />
+                <ColumnDefinition Width="248" MinWidth="200"
+                                  x:Name="LeftDockColumn" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="316" MinWidth="260" />
+                <ColumnDefinition Width="Auto"
+                                  x:Name="SplitterColumn" />
+                <ColumnDefinition Width="360" MinWidth="260"
+                                  x:Name="RightDockColumn" />
             </Grid.ColumnDefinitions>
 
             <!-- ====== LEFT: the library palette ====== -->
-            <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
+            <Border Grid.Column="0" x:Name="LeftDockBorder"
+                    Background="{DynamicResource Brush.Surface}"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
                 <Grid Margin="10">
                     <Grid.RowDefinitions>
@@ -309,14 +328,26 @@
                 <controls:SchematicCanvasControl x:Name="SheetCanvas" />
             </Border>
 
-            <!-- ====== RIGHT: properties + analysis ====== -->
-            <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}">
+            <!-- ====== RIGHT: properties + analysis ======
+                 The splitter (round-15) drags the dock wider or
+                 narrower; the header toggles collapse it outright. -->
+            <GridSplitter Grid.Column="2" x:Name="RightDockSplitter"
+                          Width="6" HorizontalAlignment="Stretch"
+                          ResizeDirection="Columns"
+                          ResizeBehavior="PreviousAndNext"
+                          Background="Transparent" BorderThickness="1,0"
+                          BorderBrush="{DynamicResource Brush.Border}"
+                          ToolTip="Drag to resize the properties dock" />
+            <Border Grid.Column="3" x:Name="RightDockBorder"
+                    Background="{DynamicResource Brush.Surface}">
                 <TabControl x:Name="RightTabs" Margin="8" Background="Transparent"
                             BorderThickness="0" Padding="0">
 
                     <!-- Properties -->
                     <TabItem Header="Properties">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6,10,6,6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      Padding="6,10,6,6">
                             <StackPanel>
                                 <TextBlock x:Name="SelectionHint" FontSize="11" TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.TextDim}"
@@ -566,6 +597,38 @@
                                                 Click="OnDesignatorReset"
                                                 ToolTip="Put this part's designator back to its default spot above the part." />
                                     </Grid>
+
+                                    <!-- Live meter reading (round-15):
+                                         the big up-close view of what
+                                         the canvas pill shows on the
+                                         sheet — auto-scaled units. -->
+                                    <StackPanel x:Name="MeterPanel"
+                                                Visibility="Collapsed"
+                                                Margin="0,10,0,0">
+                                        <TextBlock Text="LIVE READING"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource Brush.Accent}"
+                                                   Margin="2,0,0,6" />
+                                        <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                                BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="14,12">
+                                            <TextBlock x:Name="MeterReadoutText"
+                                                       FontSize="28"
+                                                       FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="0 V" />
+                                        </Border>
+                                        <TextBlock x:Name="MeterHintText"
+                                                   FontSize="10.5"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,8,0,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}"
+                                                   Text="" />
+                                    </StackPanel>
 
                                     <!-- Source properties (round-14):
                                          value with unit pickers, DC/Sine
@@ -847,7 +910,9 @@
 
                     <!-- Analysis -->
                     <TabItem Header="Analysis">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6,10,6,6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      Padding="6,10,6,6">
                             <StackPanel>
                                 <TextBlock Text="ANALYSIS" FontSize="10.5" FontWeight="Bold"
                                            Foreground="{DynamicResource Brush.Accent}"

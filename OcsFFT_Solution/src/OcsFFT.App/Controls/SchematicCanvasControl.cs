@@ -1111,11 +1111,73 @@ namespace Enf.OcsFFT.App.Controls
                         }
                     }
                 }
+
+                // Round-15 instruments: the V / A glyph inside the
+                // dial plus the LIVE reading pill under the part —
+                // upright at every rotation (same law as captions).
+                if (comp.PartId == "voltmeter"
+                    || comp.PartId == "ammeter")
+                    DrawMeterReadout(dc, comp, isSelected);
             }
             finally
             {
                 if (opacity < 1.0) dc.Pop();
             }
+        }
+
+        // The instrument palette (round-15): voltage reads green,
+        // current reads amber, both sit on a near-black pill so the
+        // number stays legible over grid and wires alike.
+        private static readonly SolidColorBrush MeterVoltageBrush =
+            FrozenBrush(0x5F, 0xD3, 0x8D);
+        private static readonly SolidColorBrush MeterAmperBrush =
+            FrozenBrush(0xFF, 0xB4, 0x54);
+        private static readonly SolidColorBrush MeterPillBg =
+            FrozenBrush(0x16, 0x18, 0x1D, 238);
+
+        private static SolidColorBrush FrozenBrush(byte r, byte g, byte b,
+            byte a = 255)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>The instrument face: dial letter + the live
+        /// reading, auto-scaled by FormatEngineering (mV stays mV,
+        /// µA stays µA — the smart unit law the owner asked for).</summary>
+        private void DrawMeterReadout(DrawingContext dc,
+            SchematicComponent comp, bool isSelected)
+        {
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null) return;
+            bool isVolt = comp.PartId == "voltmeter";
+            Brush letter = isSelected ? AccentBrush() : TextBrush();
+
+            Point center = CellToScreen(comp.X, comp.Y);
+            double size = Math.Max(10.0, 1.8 * CellPixels * _zoom);
+            FormattedText glyph = MakeText(isVolt ? "V" : "A", size, letter);
+            dc.DrawText(glyph, new Point(center.X - glyph.Width / 2.0,
+                center.Y - glyph.Height / 2.0));
+
+            string reading = PowerLabGeometry.FormatEngineering(
+                comp.MeterReading, isVolt ? "V" : "A");
+            FormattedText text = MakeText(reading, 11.5,
+                isVolt ? MeterVoltageBrush : MeterAmperBrush);
+            double pillW = text.Width + 18.0;
+            double pillH = text.Height + 9.0;
+            double minX, minY, maxX, maxY;
+            SchematicSheet.GetWorldBounds(comp, part, out minX, out minY,
+                out maxX, out maxY);
+            Point bottom = WorldToScreen(maxX, maxY);
+            var rect = new Rect(bottom.X - pillW / 2.0, bottom.Y + 4.0,
+                pillW, pillH);
+            var edge = new Pen(isVolt ? MeterVoltageBrush
+                : MeterAmperBrush, 1.0);
+            edge.Freeze();
+            dc.DrawRoundedRectangle(MeterPillBg, edge, rect, 7.0, 7.0);
+            dc.DrawText(text, new Point(rect.X + (pillW - text.Width) / 2.0,
+                rect.Y + (pillH - text.Height) / 2.0));
         }
 
         private void DrawPrimitive(DrawingContext dc, SchematicComponent comp,
@@ -1215,7 +1277,9 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawText(designator, designatorAt);
                 }
 
-                if (!string.IsNullOrEmpty(comp.Value))
+                if (!string.IsNullOrEmpty(comp.Value)
+                    && comp.PartId != "voltmeter"
+                    && comp.PartId != "ammeter")
                 {
                     FormattedText value = MakeText(comp.Value, 10, dim);
                     double vx = (topLeft.X + bottomRight.X) / 2 - value.Width / 2;

@@ -510,6 +510,32 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// it does not accept 0.30000000000000004 either. Fixed-point with
         /// up to 15 decimals in invariant culture covers every value a
         /// schematic stores (and is what the self-test pins).</summary>
+        /// <summary>Smart engineering display (round-15): scale a
+        /// raw value into the unit family so the reading always
+        /// lands in the 1..1000 window — 0.0047 V shows "4.7 mV",
+        /// 5000 A shows "5 kA", 12.345 V stays "12.345 V". Non-
+        /// finite readings (an unwired meter mid-fault) show an
+        /// em dash instead of a fake zero.</summary>
+        public static string FormatEngineering(double value, string unit)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                return "\u2014";
+            if (unit == null) unit = "";
+            double a = Math.Abs(value);
+            double scaled;
+            string suffix;
+            if (a >= 1000.0) { scaled = value / 1e3; suffix = "k"; }
+            else if (a >= 1.0) { scaled = value; suffix = ""; }
+            else if (a >= 1e-3) { scaled = value * 1e3; suffix = "m"; }
+            else if (a >= 1e-6) { scaled = value * 1e6; suffix = "\u00b5"; }
+            else if (a >= 1e-9) { scaled = value * 1e9; suffix = "n"; }
+            else { scaled = 0.0; suffix = ""; }
+            string number = scaled.ToString("0.###",
+                CultureInfo.InvariantCulture);
+            if (suffix.Length == 0) return number + " " + unit;
+            return number + " " + suffix + unit;
+        }
+
         public static string FormatSpice(double value)
         {
             if (value == 0.0) return "0";

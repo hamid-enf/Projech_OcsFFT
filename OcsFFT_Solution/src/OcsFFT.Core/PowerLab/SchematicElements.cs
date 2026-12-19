@@ -95,6 +95,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// humidity effect on a real source's output.</summary>
         public double SourceLeakOhm { get; set; } = 1e9;
 
+        /// <summary>Live instrument reading (round-15): volts for a
+        /// voltmeter, amps for an ammeter. The engine refreshes it
+        /// after every solve snapshot; it is TRANSIENT and never
+        /// serialized — a saved document reloads at 0 until the
+        /// simulation runs again.</summary>
+        [JsonIgnore]
+        public double MeterReading { get; set; }
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)

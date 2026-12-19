@@ -320,7 +320,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                 SchematicComponent comp = sheet.Components[c];
                 LibraryPart part = PowerLabLibrary.Find(comp.PartId);
                 if (part == null) continue;
-                if (part.EmitsNothing) continue;      // gnd: datum only
+                if (part.EmitsNothing)
+                {
+                    // The ideal voltmeter stamps NOTHING (an open by
+                    // definition) but its pins are real nodes — mark
+                    // them used so a wired meter reads the potential
+                    // and an unwired one reads a plain 0 V instead
+                    // of an NaN. Grounds keep their own path.
+                    if (comp.PartId == "voltmeter" && part.Pins != null)
+                    {
+                        for (int p = 0; p < part.Pins.Length; p++)
+                        {
+                            double px, py;
+                            if (!comp.TryPinWorld(part, part.Pins[p].Id,
+                                out px, out py)) continue;
+                            int pv = eng.VertexFor(
+                                PowerLabGeometry.Snap(px, py),
+                                comp.Id + "." + part.Pins[p].Id);
+                            eng._vertices[pv].Used = true;
+                        }
+                    }
+                    continue; // gnd: datum only
+                }
                 if (string.IsNullOrEmpty(part.SpiceTemplate))
                 {
                     eng.Warnings.Add(comp.Id + ": no netlist template yet — not simulated");
@@ -1505,6 +1526,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private void RecordSample()
         {
+            UpdateMeterReadings();
             var volts = new double[_vertices.Count];
             for (int v = 0; v < _vertices.Count; v++)
                 volts[v] = Volts(v);
@@ -1527,6 +1549,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _sampleVolts.RemoveRange(0, drop);
                 _sampleCurrents.RemoveRange(0, drop);
                 _sampleStress.RemoveRange(0, drop);
+            }
+        }
+
+        /// <summary>Round-15 instruments: push the live reading onto
+        /// each meter component — voltmeter = terminal potential,
+        /// ammeter = current through its 1 mΩ shunt. Called from
+        /// RecordSample, so every solve snapshot (and every Reset)
+        /// refreshes the display the canvas and Properties read.</summary>
+        private void UpdateMeterReadings()
+        {
+            if (_sheet == null) return;
+            for (int c = 0; c < _sheet.Components.Count; c++)
+            {
+                SchematicComponent comp = _sheet.Components[c];
+                if (comp.PartId != "voltmeter"
+                    && comp.PartId != "ammeter") continue;
+                double a = NodeVoltageV(comp.Id + ".1");
+                double b = NodeVoltageV(comp.Id + ".2");
+                if (double.IsNaN(a) || double.IsNaN(b))
+                {
+                    comp.MeterReading = double.NaN;
+                    continue;
+                }
+                if (comp.PartId == "voltmeter")
+                {
+                    comp.MeterReading = a - b;
+                    continue;
+                }
+                string shunt = comp.Value;
+                if (string.IsNullOrWhiteSpace(shunt)) shunt = "0.001";
+                double ohm = ParseSpiceValue(shunt);
+                if (double.IsNaN(ohm) || ohm <= 0.0) ohm = 0.001;
+                comp.MeterReading = (a - b) / ohm;
             }
         }
     }

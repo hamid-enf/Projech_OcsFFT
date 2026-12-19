@@ -997,6 +997,7 @@ namespace Enf.OcsFFT.App.Views
                 : "unknown part: " + component.PartId;
             ValueBox.Text = component.Value ?? "";
             ConfigureSourcePanel(component);
+            ConfigureMeterPanel(component);
             _syncingPanel = false;
 
             PositionText.Text = component.X.ToString(CultureInfo.InvariantCulture)
@@ -1035,6 +1036,102 @@ namespace Enf.OcsFFT.App.Views
             WirePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
+        }
+
+        // ============================================ docks (round-15)
+
+        // Remembered dock widths: the user's drag survives a
+        // collapse / expand cycle (the defaults mirror the XAML —
+        // the right dock ships wider than round-14's 316 px).
+        private double _leftDockWidth = 248.0;
+        private double _rightDockWidth = 360.0;
+
+        private void OnToggleLeftDock(object sender, RoutedEventArgs e)
+        {
+            if (LeftDockColumn == null || LeftDockBorder == null) return;
+            bool show = LeftDockToggle.IsChecked == true;
+            if (show)
+            {
+                LeftDockColumn.MinWidth = 200;
+                LeftDockColumn.Width = new GridLength(_leftDockWidth);
+                LeftDockBorder.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                if (LeftDockColumn.Width.Value > 0.0)
+                    _leftDockWidth = LeftDockColumn.Width.Value;
+                LeftDockColumn.MinWidth = 0;
+                LeftDockColumn.Width = new GridLength(0);
+                LeftDockBorder.Visibility = Visibility.Collapsed;
+            }
+            if (SheetCanvas != null) SheetCanvas.Refresh();
+        }
+
+        private void OnToggleRightDock(object sender, RoutedEventArgs e)
+        {
+            if (RightDockColumn == null || RightDockBorder == null) return;
+            bool show = RightDockToggle.IsChecked == true;
+            if (show)
+            {
+                RightDockColumn.MinWidth = 260;
+                RightDockColumn.Width = new GridLength(_rightDockWidth);
+                RightDockBorder.Visibility = Visibility.Visible;
+                SplitterColumn.Width = GridLength.Auto;
+                if (RightDockSplitter != null)
+                    RightDockSplitter.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                if (RightDockColumn.Width.Value > 0.0)
+                    _rightDockWidth = RightDockColumn.Width.Value;
+                RightDockColumn.MinWidth = 0;
+                RightDockColumn.Width = new GridLength(0);
+                RightDockBorder.Visibility = Visibility.Collapsed;
+                SplitterColumn.Width = new GridLength(0);
+                if (RightDockSplitter != null)
+                    RightDockSplitter.Visibility = Visibility.Collapsed;
+            }
+            if (SheetCanvas != null) SheetCanvas.Refresh();
+        }
+
+        // ============================================ meters (round-15)
+
+        private void ConfigureMeterPanel(SchematicComponent component)
+        {
+            bool isVolt = component.PartId == "voltmeter";
+            bool isAmp = component.PartId == "ammeter";
+            bool isMeter = isVolt || isAmp;
+            MeterPanel.Visibility = isMeter
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (!isMeter) return;
+            // A meter's own Value is the1 mΩ shunt — not something
+            // the operator edits; the readout is the property here.
+            ValueLabel.Visibility = Visibility.Collapsed;
+            ValueBox.Visibility = Visibility.Collapsed;
+            MeterHintText.Text = isVolt
+                ? "Voltmeter — wired in PARALLEL across the two nodes. "
+                    + "Ideal input: it draws no current and loads "
+                    + "nothing. The pill on the sheet shows the live "
+                    + "reading with auto-scaled units."
+                : "Ammeter — wired in SERIES through the branch. "
+                    + "Ideal: its 1 mΩ shunt drops no meaningful "
+                    + "voltage. The pill on the sheet shows the live "
+                    + "reading with auto-scaled units.";
+            UpdateMeterReadout();
+        }
+
+        private void UpdateMeterReadout()
+        {
+            if (MeterPanel == null
+                || MeterPanel.Visibility != Visibility.Visible) return;
+            if (_selectedComponentId == null || _doc == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || (comp.PartId != "voltmeter"
+                && comp.PartId != "ammeter")) return;
+            MeterReadoutText.Text = PowerLabGeometry.FormatEngineering(
+                comp.MeterReading,
+                comp.PartId == "voltmeter" ? "V" : "A");
         }
 
         // ============================================ repair (round-14)
@@ -2329,6 +2426,7 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus("Wire " + melted[0] + " melted and opened "
                     + "\u2014 the simulation keeps running.");
             }
+            UpdateMeterReadout();
             RefreshSheet();
         }
 

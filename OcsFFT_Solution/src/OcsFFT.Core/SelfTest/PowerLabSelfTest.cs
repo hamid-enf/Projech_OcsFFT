@@ -43,16 +43,17 @@ namespace Enf.OcsFFT.Core
             ValidationCatchesOpenNodes();
             IsolatedGroundsAndShorts();
             SourcesCarryRealPhysics();
+            IdealMetersReadTheCircuit();
         }
 
         // -------------------------------------------------------------- 1
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(16, PowerLabLibrary.All.Length,
-                "the Power Lab ships sixteen initial parts");
-            SelfTestHost.CheckEqual(5, PowerLabLibrary.Categories.Length,
-                "the library has five categories");
+            SelfTestHost.CheckEqual(18, PowerLabLibrary.All.Length,
+                "the Power Lab ships eighteen initial parts");
+            SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
+                "the library has six categories");
 
             LibraryPart resistor = PowerLabLibrary.Find("resistor");
             SelfTestHost.Check(resistor != null, "the resistor is in the catalog");
@@ -63,6 +64,17 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(resistor.SpiceTemplate != null
                 && resistor.SpiceTemplate.StartsWith("R{ref}", StringComparison.Ordinal),
                 "the resistor carries an R-element template");
+
+            LibraryPart vmPart = PowerLabLibrary.Find("voltmeter");
+            SelfTestHost.Check(vmPart != null && vmPart.Pins.Length == 2
+                && vmPart.EmitsNothing && vmPart.Category == "Meters",
+                "the voltmeter is an ideal, non-loading meter in Meters");
+            LibraryPart amPart = PowerLabLibrary.Find("ammeter");
+            SelfTestHost.Check(amPart != null && amPart.Pins.Length == 2
+                && amPart.SpiceTemplate != null
+                && amPart.SpiceTemplate.StartsWith("R",
+                    StringComparison.Ordinal),
+                "the ammeter is a finite series shunt in Meters");
 
             SelfTestHost.CheckEqual(3, PowerLabLibrary.Find("opamp").Pins.Length,
                 "the op-amp has three pins");
@@ -122,7 +134,7 @@ namespace Enf.OcsFFT.Core
                 if (!found) knownCategory = false;
             }
             SelfTestHost.Check(knownCategory,
-                "every part sits in one of the five palette categories");
+                "every part sits in one of the palette categories");
         }
 
         // -------------------------------------------------------------- 2
@@ -1794,8 +1806,11 @@ namespace Enf.OcsFFT.Core
             hotEng.Step(1.0);
             double hotV = hotEng.NodeVoltageV(sv.Id + ".pos")
                 - hotEng.NodeVoltageV(sv.Id + ".neg");
-            SelfTestHost.Check(!hotEng.Faulted && hotV > 12.1
-                && hotV < 12.4,
+            // The reading is taken at the SOURCE terminals
+            // (pos - neg), so the expected value is E - i x Rs =
+            // 12.48 - ~0.005 = ~12.475 V at 1000 ppm/degC, 60 C.
+            SelfTestHost.Check(!hotEng.Faulted && hotV > 12.4
+                && hotV < 12.5,
                 "temperature coefficient lifts the output with heat");
 
             // 4) noise: a loud 50 mV RMS source makes the solved
@@ -1893,6 +1908,124 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(vdry > vwet
                 && (vdry - vwet) > 0.0001,
                 "humidity grows the source leakage and sags the output");
+        }
+
+        // -------------------------------------------------------------- 22
+
+        private static void IdealMetersReadTheCircuit()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) designators: their own prefix families.
+            var idSheet = new SchematicSheet();
+            SchematicComponent vm0 =
+                idSheet.AddComponent("voltmeter", 14, -3);
+            SelfTestHost.Check(vm0 != null && vm0.Id == "VM1",
+                "the first voltmeter is VM1");
+
+            // (2)+(3) VOLTMETER in parallel: baseline without the
+            // meter, then the same circuit with the meter wired
+            // across the load — nothing may move, and the meter
+            // must read the exact node potential.
+            var bare = new SchematicSheet();
+            SchematicComponent bsv = bare.AddComponent("vsource", 0, 0);
+            SchematicComponent bsr = bare.AddComponent("resistor", 10, 0);
+            SchematicComponent bsg = bare.AddComponent("gnd", 0, 6);
+            bsv.Value = "12";
+            bsr.Value = "10";
+            bare.AddWire(WireEndpoint.OnPin(bsv.Id, "pos"),
+                WireEndpoint.OnPin(bsr.Id, "1"));
+            bare.AddWire(WireEndpoint.OnPin(bsr.Id, "2"),
+                WireEndpoint.OnPin(bsg.Id, "g"));
+            bare.AddWire(WireEndpoint.OnPin(bsv.Id, "neg"),
+                WireEndpoint.OnPin(bsg.Id, "g"));
+            PowerLabSimulationEngine bareEng =
+                PowerLabSimulationEngine.Create(bare, amb, null);
+            bareEng.Reset();
+            bareEng.Step(1.0);
+            double vBase = bareEng.NodeVoltageV(bsr.Id + ".1")
+                - bareEng.NodeVoltageV(bsr.Id + ".2");
+
+            var loaded = new SchematicSheet();
+            SchematicComponent lsv = loaded.AddComponent("vsource", 0, 0);
+            SchematicComponent lsr = loaded.AddComponent("resistor", 10, 0);
+            SchematicComponent lsg = loaded.AddComponent("gnd", 0, 6);
+            SchematicComponent lvm =
+                loaded.AddComponent("voltmeter", 10, -5);
+            lsv.Value = "12";
+            lsr.Value = "10";
+            loaded.AddWire(WireEndpoint.OnPin(lsv.Id, "pos"),
+                WireEndpoint.OnPin(lsr.Id, "1"));
+            loaded.AddWire(WireEndpoint.OnPin(lsr.Id, "2"),
+                WireEndpoint.OnPin(lsg.Id, "g"));
+            loaded.AddWire(WireEndpoint.OnPin(lsv.Id, "neg"),
+                WireEndpoint.OnPin(lsg.Id, "g"));
+            loaded.AddWire(WireEndpoint.OnPin(lvm.Id, "1"),
+                WireEndpoint.OnPin(lsr.Id, "1"));
+            loaded.AddWire(WireEndpoint.OnPin(lvm.Id, "2"),
+                WireEndpoint.OnPin(lsr.Id, "2"));
+            PowerLabSimulationEngine loadEng =
+                PowerLabSimulationEngine.Create(loaded, amb, null);
+            loadEng.Reset();
+            loadEng.Step(1.0);
+            double vLoad = loadEng.NodeVoltageV(lsr.Id + ".1")
+                - loadEng.NodeVoltageV(lsr.Id + ".2");
+            double vMeter = loadEng.NodeVoltageV(lvm.Id + ".1")
+                - loadEng.NodeVoltageV(lvm.Id + ".2");
+            SelfTestHost.Check(Math.Abs(vLoad - vBase) < 1e-9,
+                "an ideal voltmeter loads nothing");
+            SelfTestHost.Check(Math.Abs(vMeter - vLoad) < 1e-9,
+                "a parallel voltmeter reads the exact potential");
+            SelfTestHost.Check(Math.Abs(lvm.MeterReading - vMeter) < 1e-9,
+                "the voltage reading lands on the component");
+
+            // (4..7) AMMETER in series: reads the branch current,
+            // drops no meaningful voltage, and the load obeys Ohm's
+            // law against the reading.
+            var s2 = new SchematicSheet();
+            SchematicComponent ssv = s2.AddComponent("vsource", 0, 0);
+            SchematicComponent sam = s2.AddComponent("ammeter", 6, 0);
+            SchematicComponent srr = s2.AddComponent("resistor", 13, 0);
+            SchematicComponent sgg = s2.AddComponent("gnd", 0, 6);
+            SelfTestHost.Check(sam != null && sam.Id == "AM1",
+                "the first ammeter is AM1");
+            ssv.Value = "12";
+            srr.Value = "10";
+            s2.AddWire(WireEndpoint.OnPin(ssv.Id, "pos"),
+                WireEndpoint.OnPin(sam.Id, "1"));
+            s2.AddWire(WireEndpoint.OnPin(sam.Id, "2"),
+                WireEndpoint.OnPin(srr.Id, "1"));
+            s2.AddWire(WireEndpoint.OnPin(srr.Id, "2"),
+                WireEndpoint.OnPin(sgg.Id, "g"));
+            s2.AddWire(WireEndpoint.OnPin(ssv.Id, "neg"),
+                WireEndpoint.OnPin(sgg.Id, "g"));
+            PowerLabSimulationEngine s2Eng =
+                PowerLabSimulationEngine.Create(s2, amb, null);
+            s2Eng.Reset();
+            s2Eng.Step(1.0);
+            double vAm = s2Eng.NodeVoltageV(sam.Id + ".1")
+                - s2Eng.NodeVoltageV(sam.Id + ".2");
+            double iAm = vAm / 0.001;
+            double vR = s2Eng.NodeVoltageV(srr.Id + ".1")
+                - s2Eng.NodeVoltageV(srr.Id + ".2");
+            SelfTestHost.Check(!s2Eng.Faulted
+                && iAm > 1.15 && iAm < 1.25,
+                "a series ammeter reads the branch current");
+            SelfTestHost.Check(vAm >= 0.0 && vAm < 0.01,
+                "an ideal ammeter drops no meaningful voltage");
+            SelfTestHost.Check(Math.Abs(vR - iAm * 10.0) < 0.02,
+                "the load obeys Ohm's law against the ammeter reading");
+            SelfTestHost.Check(Math.Abs(sam.MeterReading - iAm) < 1e-9,
+                "the current reading lands on the component");
+
+            // (8) smart display units: pick the engineering prefix
+            // that reads the value in the 1..1000 window.
+            SelfTestHost.Check(
+                PowerLabGeometry.FormatEngineering(0.0047, "V") == "4.7 mV"
+                && PowerLabGeometry.FormatEngineering(12.345, "V") == "12.345 V"
+                && PowerLabGeometry.FormatEngineering(5000.0, "A") == "5 kA"
+                && PowerLabGeometry.FormatEngineering(0.0, "V") == "0 V",
+                "the meter display scales itself to the right unit");
         }
 
         private static SchematicSheet BuildRcDivider()

@@ -26,7 +26,8 @@ namespace Enf.OcsFFT.Core.PowerLab
     {
         public static readonly string[] Categories = new string[]
         {
-            "Passives", "Sources", "Semiconductors", "Amplifiers", "Power"
+            "Passives", "Sources", "Semiconductors", "Amplifiers", "Power",
+            "Meters"
         };
 
         public static readonly LibraryPart[] All = BuildParts();
@@ -508,6 +509,64 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Circle(1.2, 0, 0.25),
                     SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
                     SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            // ---------------------------------------------------------- meters
+            // Round-15: display instruments. Both are IDEAL by
+            // contract (the owner's call — they are readouts, not
+            // loads): the voltmeter stamps NOTHING (an open across
+            // the nodes), the ammeter is a 1 mΩ series shunt that
+            // stays in-circuit without a meaningful drop. The live
+            // reading rides on SchematicComponent.MeterReading and
+            // the canvas paints it as a smart, auto-scaled pill.
+            parts.Add(new LibraryPart
+            {
+                Id = "voltmeter",
+                Name = "Voltmeter",
+                Category = "Meters",
+                Designator = "VM",
+                Description = "Ideal voltmeter — connect in PARALLEL "
+                    + "across the two nodes. Zero input conductance: "
+                    + "it reads the exact potential and loads nothing.",
+                DefaultValue = "",
+                SpiceTemplate = null,
+                EmitsNothing = true,
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "+", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "\u2212", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.7, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(1.7, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ammeter",
+                Name = "Ammeter",
+                Category = "Meters",
+                Designator = "AM",
+                Description = "Ideal ammeter — connect in SERIES "
+                    + "through the branch. Its 1 mΩ shunt keeps the "
+                    + "meter in-circuit while dropping no meaningful "
+                    + "voltage.",
+                DefaultValue = "0.001",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "+", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "\u2212", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.7, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(1.7, 0, 3, 0)
                 }
             });
 
