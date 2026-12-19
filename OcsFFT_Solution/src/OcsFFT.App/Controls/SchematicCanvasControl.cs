@@ -41,7 +41,12 @@ namespace Enf.OcsFFT.App.Controls
         Wire = 2,
         Line = 3,
         Rectangle = 4,
-        Text = 5
+        Text = 5,
+
+        /// <summary>Round-17: place a net label (probe). Two probes
+        /// with the same text are one node — the link plays the
+        /// wire.</summary>
+        Probe = 6
     }
 
     public sealed class SchematicCanvasControl : FrameworkElement
@@ -138,6 +143,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectWireOnly(null);
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
+            SelectedLabelId = null;
             _selectedWireLeg = -1;
         }
 
@@ -155,6 +161,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectWireOnly(id);
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
+            SelectedLabelId = null;
         }
 
         public void FreshMarkupSelection(string id)
@@ -164,6 +171,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupIds.Clear();
             if (!string.IsNullOrEmpty(id)) SelectedMarkupIds.Add(id);
             SelectedMarkupId = id;
+            SelectedLabelId = null;
             _selectedWireLeg = -1;
         }
 
@@ -174,6 +182,19 @@ namespace Enf.OcsFFT.App.Controls
             SelectWireOnly(null);
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
+            SelectedLabelId = null;
+            _selectedWireLeg = -1;
+        }
+
+        /// <summary>Click a stranger label: it alone becomes the
+        /// selection and every other kind is cleared.</summary>
+        public void FreshLabelSelection(string id)
+        {
+            SelectOnly(null);
+            SelectWireOnly(null);
+            SelectedMarkupIds.Clear();
+            SelectedMarkupId = null;
+            SelectedLabelId = id;
             _selectedWireLeg = -1;
         }
 
@@ -292,6 +313,9 @@ namespace Enf.OcsFFT.App.Controls
         private GridPoint _markupStartCell;
         private List<GridPoint> _markupVertices;
         public string SelectedMarkupId { get; set; }
+
+        /// <summary>The net label under the select tool (round-17).</summary>
+        public string SelectedLabelId { get; set; }
         public List<string> SelectedMarkupIds { get; } = new List<string>();
         /// <summary>Every wire the selection covers (click or marquee).
         /// A group move carries these with the components.</summary>
@@ -314,6 +338,9 @@ namespace Enf.OcsFFT.App.Controls
         private double _dragMeterOy;
         private double _dragMeterStartWorldX;
         private double _dragMeterStartWorldY;
+        // --- label drag (round-17: cell-snapped probe moves) ---
+        private string _dragLabelId;
+        private bool _dragLabelRaised;
         private Point _dragStartScreen;
 
         private bool _spaceDown;
@@ -366,6 +393,17 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>A graphic (line/rectangle/text) was picked — the
         /// window shows its properties (and focuses the text box).</summary>
         public event Action<string> MarkupSelected;
+
+        /// <summary>Probe tool: click a cell → a net label is born
+        /// there (round-17). The window adds it to the sheet.</summary>
+        public event Action<int, int> LabelAddRequested;
+
+        /// <summary>A net label was clicked with the select tool.</summary>
+        public event Action<string> LabelSelected;
+
+        /// <summary>Label drag began/ended — undo and dirty (round-17).</summary>
+        public event Action<string> LabelDragStarted;
+        public event Action<string> LabelDragEnded;
         /// <summary>Commit a drawing-tool gesture. The WINDOW performs
         /// the mutation so PushUndo captures the pre-state (the canvas
         /// never mutates the document behind undo's back).</summary>
@@ -1241,6 +1279,23 @@ namespace Enf.OcsFFT.App.Controls
             return WorldToScreen(comp.X + wx, comp.Y + wy);
         }
 
+        /// <summary>The net label under the point — the same
+        /// rectangle DrawLabels paints (round-17).</summary>
+        public NetLabel LabelAt(Point p)
+        {
+            if (Sheet == null || Sheet.Labels == null) return null;
+            for (int i = Sheet.Labels.Count - 1; i >= 0; i--)
+            {
+                NetLabel label = Sheet.Labels[i];
+                FormattedText text = MakeText(label.Text, 11.5, AccentBrush());
+                Point s = CellToScreen(label.X, label.Y);
+                var rect = new Rect(s.X - text.Width / 2 - 3,
+                    s.Y - text.Height - 6, text.Width + 6, text.Height + 8);
+                if (rect.Contains(p)) return label;
+            }
+            return null;
+        }
+
         private void DrawLabels(DrawingContext dc)
         {
             if (Sheet.Labels == null) return;
@@ -1250,6 +1305,13 @@ namespace Enf.OcsFFT.App.Controls
                 NetLabel label = Sheet.Labels[i];
                 FormattedText text = MakeText(label.Text, 11.5, accent);
                 Point s = CellToScreen(label.X, label.Y);
+                if (label.Id == SelectedLabelId)
+                {
+                    dc.DrawRectangle(null, new Pen(accent, 1),
+                        new Rect(s.X - text.Width / 2 - 3,
+                            s.Y - text.Height - 6,
+                            text.Width + 6, text.Height + 8));
+                }
                 dc.DrawText(text, new Point(s.X - text.Width / 2, s.Y - text.Height - 3));
             }
         }
@@ -1525,6 +1587,18 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             }
 
+            if (Tool == SchematicTool.Probe)
+            {
+                // Probe placement never depends on hit-testing: the
+                // snapped cell under the cursor is the label's spot
+                // (on a pin or a wire it attaches to that net).
+                GridPoint cell = ScreenToCell(p);
+                if (LabelAddRequested != null)
+                    LabelAddRequested(cell.X, cell.Y);
+                e.Handled = true;
+                return;
+            }
+
             // Drawing tools take the whole sheet: a click never selects
             // a part hiding under the stroke.
             if (Tool == SchematicTool.Line || Tool == SchematicTool.Rectangle)
@@ -1614,6 +1688,24 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 e.Handled = true;
                 return;
+            }
+
+            // Net labels win over the component underneath — their
+            // text sits above the part (round-17).
+            if (Tool == SchematicTool.Select)
+            {
+                NetLabel lab = LabelAt(p);
+                if (lab != null)
+                {
+                    FreshLabelSelection(lab.Id);
+                    if (LabelSelected != null) LabelSelected(lab.Id);
+                    CaptureMouse();
+                    _dragLabelId = lab.Id;
+                    _dragLabelRaised = false;
+                    Refresh();
+                    e.Handled = true;
+                    return;
+                }
             }
 
             if (Tool == SchematicTool.Wire)
@@ -2135,6 +2227,52 @@ namespace Enf.OcsFFT.App.Controls
                 if (_dragMeterId != null) return;
             }
 
+            // The label drag: cell-snapped, ONE label (round-17).
+            if (_dragLabelId != null)
+            {
+                NetLabel dragLab = null;
+                for (int i = 0; i < Sheet.Labels.Count; i++)
+                {
+                    if (Sheet.Labels[i].Id == _dragLabelId)
+                    {
+                        dragLab = Sheet.Labels[i];
+                        break;
+                    }
+                }
+                if (dragLab == null)
+                {
+                    _dragLabelId = null;
+                    _dragLabelRaised = false;
+                }
+                else
+                {
+                    if (!_dragLabelRaised)
+                    {
+                        double ldx = Math.Abs(p.X - _dragStartScreen.X);
+                        double ldy = Math.Abs(p.Y - _dragStartScreen.Y);
+                        if (ldx > 2 || ldy > 2)
+                        {
+                            _dragLabelRaised = true;
+                            if (LabelDragStarted != null)
+                                LabelDragStarted(dragLab.Id);
+                        }
+                    }
+                    if (_dragLabelRaised)
+                    {
+                        double dlx, dly;
+                        ScreenToWorld(p, out dlx, out dly);
+                        GridPoint lcell = PowerLabGeometry.Snap(dlx, dly);
+                        if (lcell.X != dragLab.X || lcell.Y != dragLab.Y)
+                        {
+                            dragLab.X = lcell.X;
+                            dragLab.Y = lcell.Y;
+                            Refresh();
+                        }
+                    }
+                }
+                return;
+            }
+
             // The group-move runs for ANY selected kind — a selection
             // that is only graphics or only wires used to be dead
             // here because the gate demanded a component (round-11).
@@ -2262,6 +2400,16 @@ namespace Enf.OcsFFT.App.Controls
                     SchematicComponent metComp = Sheet.FindComponent(metId);
                     if (metComp != null) MeterDragEnded(metComp);
                 }
+            }
+
+            if (_dragLabelId != null)
+            {
+                bool labMoved = _dragLabelRaised;
+                string labId = _dragLabelId;
+                _dragLabelId = null;
+                _dragLabelRaised = false;
+                if (labMoved && LabelDragEnded != null)
+                    LabelDragEnded(labId);
             }
 
             if (_isDragging)

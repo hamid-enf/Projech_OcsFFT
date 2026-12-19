@@ -111,6 +111,35 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Vertical drag offset of the reading pill (cells).</summary>
         public double MeterDy { get; set; }
 
+        // ---- round-17: variable mode + current limit (LIVE: the
+        // engine reads these every solve, so the sliders and the
+        // clamp work mid-run without a restart) ----
+
+        /// <summary>Variable mode: the source is commanded by the
+        /// Properties slider (or the automatic sweep).</summary>
+        public bool SourceVariable { get; set; }
+
+        /// <summary>The slider's commanded value (canonical units).</summary>
+        public double SourceVarValue { get; set; }
+
+        /// <summary>Sweep window (round-17), canonical units.</summary>
+        public double SourceVarMin { get; set; }
+        public double SourceVarMax { get; set; } = 12.0;
+        public double SourceVarStep { get; set; } = 0.5;
+        public double SourceVarIntervalS { get; set; } = 0.5;
+
+        /// <summary>Automatic saw-tooth sweep vs. manual slider.</summary>
+        public bool SourceVarAuto { get; set; }
+
+        /// <summary>Live frequency command for AC sources (Hz).</summary>
+        public double SourceVarFreqHz { get; set; } = 50.0;
+
+        /// <summary>CC-style current limit (round-17): when on, the
+        /// source never pushes more than the setpoint into the
+        /// circuit — the voltage falls to whatever keeps it there.</summary>
+        public bool SourceCurrentLimited { get; set; }
+        public double SourceCurrentLimitA { get; set; } = 1.0;
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)
@@ -225,6 +254,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         public string Text { get; set; }
         public int X { get; set; }
         public int Y { get; set; }
+
+        /// <summary>Probe lead (round-17): the copper LENGTH this
+        /// label contributes to its link. Two labels with the SAME
+        /// text bridge their nets through their leads' resistance —
+        /// the probe plays the wire without drawing one.</summary>
+        public double LengthMm { get; set; } = 10.0;
+
+        /// <summary>Probe lead diameter in mils — the wire law.</summary>
+        public double DiameterMils { get; set; } = 10.0;
     }
 
     /// <summary>What kind of sheet drawing a SheetMarkup is. These are

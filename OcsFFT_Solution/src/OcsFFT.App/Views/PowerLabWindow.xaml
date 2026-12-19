@@ -175,6 +175,9 @@
                         <MenuItem x:Name="TextToolButton" Header="_Text"
                                   Click="OnTextTool"
                                   InputGestureText="T" />
+                        <MenuItem x:Name="ProbeToolButton" Header="_Probe"
+                                  Click="OnProbeTool"
+                                  ToolTip="Place net probes — two probes with the SAME name bridge their nets without a long wire (round-17)" />
                         <MenuItem x:Name="DashedBox" Header="_Dashed stroke"
                                   IsCheckable="True"
                                   Checked="OnDashedChanged"
@@ -438,6 +441,83 @@
                                                    Foreground="{DynamicResource Brush.Text}" />
                                     </Grid>
 
+                                    <!-- Round-17 RUNTIME INFO: what
+                                         the wire is doing RIGHT NOW
+                                         while the simulation runs. -->
+                                    <Border x:Name="WireLivePanel"
+                                            Visibility="Collapsed"
+                                            Background="{DynamicResource Brush.SurfaceAlt}"
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1"
+                                            CornerRadius="6" Padding="10,8"
+                                            Margin="0,8,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+
+                                            <TextBlock Grid.Row="0" Grid.Column="0"
+                                                       Text="Current"
+                                                       Margin="0,0,10,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1"
+                                                       x:Name="WireLiveCurrentText"
+                                                       Margin="0,0,0,5" FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="—" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0"
+                                                       Text="Voltage drop"
+                                                       Margin="0,0,10,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1"
+                                                       x:Name="WireLiveDropText"
+                                                       Margin="0,0,0,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="—" />
+
+                                            <TextBlock Grid.Row="2" Grid.Column="0"
+                                                       Text="Temperature"
+                                                       Margin="0,0,10,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1"
+                                                       x:Name="WireLiveTempText"
+                                                       Margin="0,0,0,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="—" />
+
+                                            <TextBlock Grid.Row="3" Grid.Column="0"
+                                                       Text="Resistance now"
+                                                       Margin="0,0,10,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBlock Grid.Row="3" Grid.Column="1"
+                                                       x:Name="WireLiveResText"
+                                                       Margin="0,0,0,5" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="—" />
+
+                                            <TextBlock Grid.Row="4" Grid.Column="0"
+                                                       Text="Thermal stress"
+                                                       Margin="0,0,10,0" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBlock Grid.Row="4" Grid.Column="1"
+                                                       x:Name="WireLiveStressText"
+                                                       Margin="0,0,0,0" FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="—" />
+                                        </Grid>
+                                    </Border>
+
                                     <TextBlock Text="EDIT WIDTH" FontSize="10" FontWeight="Bold"
                                                Foreground="{DynamicResource Brush.TextDim}"
                                                Margin="0,4,0,4" />
@@ -519,6 +599,108 @@
                                                 Click="OnMarkupDelete"
                                                 ToolTip="Remove this graphic — or press Delete while the sheet has focus" />
                                     </Grid>
+                                </StackPanel>
+
+                                <!-- Probe / net label (round-17):
+                                     the smart lead properties — the
+                                     link plays the wire, so it has
+                                     a length and a diameter. -->
+                                <StackPanel x:Name="ProbePanel"
+                                            Visibility="Collapsed">
+                                    <TextBlock Text="SELECTED PROBE"
+                                               FontSize="10.5"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.Accent}"
+                                               Margin="2,0,0,8" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                                   Text="Net name"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBox Grid.Row="0" Grid.Column="1"
+                                                 x:Name="ProbeIdBox"
+                                                 Margin="0,0,0,8" Padding="6,4"
+                                                 FontSize="11"
+                                                 TextChanged="OnProbeIdChanged"
+                                                 ToolTip="Two probes with the SAME name are one node — A connects to A, no long wire" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0"
+                                                   Text="Lead length"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    Margin="0,0,0,8">
+                                            <TextBox x:Name="ProbeLenBox" Width="74"
+                                                     Padding="6,4" FontSize="11"
+                                                     TextChanged="OnProbeLeadChanged" />
+                                            <ComboBox x:Name="ProbeLenUnitBox" Width="60"
+                                                      Margin="6,0,0,0" FontSize="11"
+                                                      SelectedIndex="0"
+                                                      SelectionChanged="OnProbeLeadUnitChanged">
+                                                <ComboBoxItem Tag="1" Content="mm" />
+                                                <ComboBoxItem Tag="10" Content="cm" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0"
+                                                   Text="Diameter"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    Margin="0,0,0,8">
+                                            <TextBox x:Name="ProbeDiaBox" Width="74"
+                                                     Padding="6,4" FontSize="11"
+                                                     TextChanged="OnProbeLeadChanged" />
+                                            <ComboBox x:Name="ProbeDiaUnitBox" Width="60"
+                                                      Margin="6,0,0,0" FontSize="11"
+                                                      SelectedIndex="0"
+                                                      SelectionChanged="OnProbeLeadUnitChanged">
+                                                <ComboBoxItem Tag="1" Content="mil" />
+                                                <ComboBoxItem Tag="39.37007874" Content="mm" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0"
+                                                   Text="Lead resistance"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1"
+                                                   x:Name="ProbeResText"
+                                                   Margin="0,0,0,8" FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush.Accent}"
+                                                   Text="—" />
+
+                                        <Button Grid.Row="4" Grid.Column="1"
+                                                x:Name="ProbeDeleteButton"
+                                                Content="Delete probe"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,2,0,8" Padding="12,2"
+                                                FontSize="11"
+                                                Click="OnProbeDelete" />
+                                    </Grid>
+                                    <TextBlock Text="Two probes with the SAME net name are ONE node — no long wire needed. Lead length + diameter set the copper resistance this link adds (the wire it replaces). Changes apply on the next run."
+                                               FontSize="10" TextWrapping="Wrap"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="SelectionPanel" Visibility="Collapsed">
@@ -643,6 +825,67 @@
                                                 ToolTip="Drag the reading pill anywhere on the sheet — this puts it back below the meter." />
                                     </StackPanel>
 
+                                    <!-- Round-17 RUNTIME INFO for
+                                         the selected component. -->
+                                    <StackPanel x:Name="CompLivePanel"
+                                                Visibility="Collapsed"
+                                                Margin="0,10,0,0">
+                                        <TextBlock Text="LIVE (RUN)"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource Brush.Accent}"
+                                                   Margin="2,0,0,6" />
+                                        <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                                BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1"
+                                                CornerRadius="6" Padding="10,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+
+                                                <TextBlock Grid.Row="0" Grid.Column="0"
+                                                           Text="Voltage across"
+                                                           Margin="0,0,10,5" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBlock Grid.Row="0" Grid.Column="1"
+                                                           x:Name="CompLiveVText"
+                                                           Margin="0,0,0,5" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="—" />
+
+                                                <TextBlock Grid.Row="1" Grid.Column="0"
+                                                           Text="Current"
+                                                           Margin="0,0,10,5" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBlock Grid.Row="1" Grid.Column="1"
+                                                           x:Name="CompLiveIText"
+                                                           Margin="0,0,0,5" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="—" />
+
+                                                <TextBlock Grid.Row="2" Grid.Column="0"
+                                                           Text="Power"
+                                                           Margin="0,0,10,0" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBlock Grid.Row="2" Grid.Column="1"
+                                                           x:Name="CompLivePText"
+                                                           Margin="0,0,0,0" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="—" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+
                                     <!-- Source properties (round-14):
                                          value with unit pickers, DC/Sine
                                          waveform, and an Advanced block
@@ -734,6 +977,143 @@
                                             </StackPanel>
                                         </Grid>
 
+                                        <!-- Round-17: variable mode —
+                                             a live slider driving the
+                                             source while it runs, plus
+                                             an automatic saw-tooth
+                                             sweep (min/max/step/
+                                             interval). AC adds the
+                                             second, frequency slider. -->
+                                        <CheckBox x:Name="SourceVarBox"
+                                                  Content="Variable — drive this source live"
+                                                  Margin="0,8,0,0" FontSize="11"
+                                                  Checked="OnSourceVarChanged"
+                                                  Unchecked="OnSourceVarChanged"
+                                                  ToolTip="Commands the source from a slider while the simulation runs — DC/AC, voltage or current. AC also gets a live frequency slider." />
+                                        <StackPanel x:Name="SourceVarPanel"
+                                                    Visibility="Collapsed"
+                                                    Margin="18,2,0,0">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+
+                                                <TextBlock Grid.Row="0" Grid.Column="0"
+                                                           Text="Value"
+                                                           Margin="0,0,8,6" FontSize="11"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <Slider x:Name="SourceVarSlider"
+                                                        Grid.Row="0" Grid.Column="1"
+                                                        Minimum="0" Maximum="12"
+                                                        Value="12" Margin="0,0,8,6"
+                                                        VerticalAlignment="Center"
+                                                        ValueChanged="OnSourceVarSlider"
+                                                        ToolTip="Live commanded value — drag while the simulation runs" />
+                                                <TextBlock x:Name="SourceVarReadout"
+                                                           Grid.Row="0" Grid.Column="2"
+                                                           Width="92" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="12 V" />
+
+                                                <CheckBox x:Name="SourceVarAutoBox"
+                                                          Grid.Row="1" Grid.Column="0"
+                                                          Grid.ColumnSpan="3"
+                                                          Content="Auto sweep — step through Min..Max every Interval"
+                                                          Margin="0,0,0,6" FontSize="11"
+                                                          Checked="OnSourceVarAutoChanged"
+                                                          Unchecked="OnSourceVarAutoChanged" />
+
+                                                <TextBlock Grid.Row="2" Grid.Column="0"
+                                                           Text="Min / Max / Step"
+                                                           Margin="0,0,8,6" FontSize="11"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <StackPanel Grid.Row="2" Grid.Column="1"
+                                                            Grid.ColumnSpan="2"
+                                                            Orientation="Horizontal"
+                                                            Margin="0,0,0,6">
+                                                    <TextBox x:Name="SourceVarMinBox"
+                                                             Width="56" Padding="6,3"
+                                                             FontSize="11"
+                                                             TextChanged="OnSourceVarSweepChanged" />
+                                                    <TextBox x:Name="SourceVarMaxBox"
+                                                             Width="56" Margin="6,0,0,0"
+                                                             Padding="6,3" FontSize="11"
+                                                             TextChanged="OnSourceVarSweepChanged" />
+                                                    <TextBox x:Name="SourceVarStepBox"
+                                                             Width="56" Margin="6,0,0,0"
+                                                             Padding="6,3" FontSize="11"
+                                                             TextChanged="OnSourceVarSweepChanged" />
+                                                    <ComboBox x:Name="SourceVarSweepUnitBox"
+                                                              Width="62" Margin="6,0,0,0"
+                                                              FontSize="11"
+                                                              SelectedIndex="3"
+                                                              SelectionChanged="OnSourceVarSweepUnitChanged">
+                                                        <ComboBoxItem Tag="1e-9" Content="nV" />
+                                                        <ComboBoxItem Tag="1e-6" Content="µV" />
+                                                        <ComboBoxItem Tag="1e-3" Content="mV" />
+                                                        <ComboBoxItem Tag="1" Content="V" />
+                                                        <ComboBoxItem Tag="1e3" Content="kV" />
+                                                    </ComboBox>
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Row="3" Grid.Column="0"
+                                                           Text="Interval"
+                                                           Margin="0,0,8,6" FontSize="11"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <StackPanel Grid.Row="3" Grid.Column="1"
+                                                            Grid.ColumnSpan="2"
+                                                            Orientation="Horizontal"
+                                                            Margin="0,0,0,6">
+                                                    <TextBox x:Name="SourceVarIntervalBox"
+                                                             Width="56" Padding="6,3"
+                                                             FontSize="11"
+                                                             TextChanged="OnSourceVarSweepChanged" />
+                                                    <TextBlock Text="s between steps"
+                                                               Margin="8,4,0,0"
+                                                               FontSize="10"
+                                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                                </StackPanel>
+
+                                                <TextBlock x:Name="SourceVarFreqLabel"
+                                                           Grid.Row="4" Grid.Column="0"
+                                                           Text="Frequency"
+                                                           Margin="0,0,8,6" FontSize="11"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="Collapsed"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <Slider x:Name="SourceFreqSlider"
+                                                        Grid.Row="4" Grid.Column="1"
+                                                        Minimum="0.1" Maximum="1000"
+                                                        Value="50" Margin="0,0,8,6"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="Collapsed"
+                                                        ValueChanged="OnSourceFreqSlider"
+                                                        ToolTip="Live frequency command for AC sources (0.1 – 1000 Hz)" />
+                                                <TextBlock x:Name="SourceFreqReadout"
+                                                           Grid.Row="4" Grid.Column="2"
+                                                           Width="92" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="Collapsed"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="50 Hz" />
+                                            </Grid>
+                                        </StackPanel>
+
                                         <Expander x:Name="SourceAdvanced"
                                                   Header="Advanced — impedance · noise · ripple · thermal"
                                                   Margin="0,8,0,0" FontSize="11">
@@ -743,6 +1123,7 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
@@ -885,7 +1266,34 @@
                                                                Foreground="{DynamicResource Brush.TextDim}" />
                                                 </StackPanel>
 
-                                                <Button Grid.Row="6" Grid.Column="1"
+                                                <StackPanel Grid.Row="6"
+                                                            Grid.Column="0"
+                                                            Grid.ColumnSpan="2"
+                                                            Orientation="Horizontal"
+                                                            Margin="0,4,0,6">
+                                                    <CheckBox x:Name="SourceLimitBox"
+                                                              Content="Current limit"
+                                                              FontSize="11"
+                                                              VerticalAlignment="Center"
+                                                              Checked="OnSourceLimitChanged"
+                                                              Unchecked="OnSourceLimitChanged"
+                                                              ToolTip="When on, the source never pushes more than the setpoint into the circuit — the voltage falls to whatever maintains it (bench-supply CC mode)" />
+                                                    <TextBox x:Name="SourceLimitBoxVal"
+                                                             Width="64" Margin="10,0,0,0"
+                                                             Padding="6,3" FontSize="11"
+                                                             TextChanged="OnSourceLimitValueChanged" />
+                                                    <ComboBox x:Name="SourceLimitUnitBox"
+                                                              Width="56" Margin="6,0,0,0"
+                                                              FontSize="11"
+                                                              SelectedIndex="1"
+                                                              SelectionChanged="OnSourceLimitUnitChanged">
+                                                        <ComboBoxItem Tag="1e-3" Content="mA" />
+                                                        <ComboBoxItem Tag="1" Content="A" />
+                                                        <ComboBoxItem Tag="1e3" Content="kA" />
+                                                    </ComboBox>
+                                                </StackPanel>
+
+                                                <Button Grid.Row="7" Grid.Column="1"
                                                         x:Name="SourceAdvancedResetButton"
                                                         Content="Reset advanced to standard"
                                                         HorizontalAlignment="Left" Margin="0,4,0,4"

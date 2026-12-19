@@ -143,6 +143,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double RippleVpp;    // DC ripple (V p-p), sine ignores
             public double RippleHz;
             public double LeakOhm;      // terminal leakage (ohm), humidity-scaled
+            // Round-17: live component ref (variable + limit read it
+            // every solve) and the CC-clamp state.
+            public SchematicComponent Comp;
+            public bool LimitNow;
+            public double LimitAmp;
         }
         private sealed class ElI
         {
@@ -159,6 +164,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double RippleVpp;
             public double RippleHz;
             public double LeakOhm;
+            public SchematicComponent Comp;   // round-17 live commands
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -297,6 +303,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + eng._vertices[0].Key + "' used as the 0 V reference");
             }
 
+            // -- 1b. probes (round-17): a net label's cell becomes a
+            //    real vertex BEFORE the wire split, so a wire running
+            //    through it splits there (the junction law) and the
+            //    probe can bridge two circuits without a long wire.
+            if (sheet.Labels != null)
+            {
+                for (int li = 0; li < sheet.Labels.Count; li++)
+                {
+                    NetLabel plabel = sheet.Labels[li];
+                    if (plabel == null) continue;
+                    eng.VertexFor(new GridPoint(plabel.X, plabel.Y),
+                        "probe:" + plabel.Text);
+                }
+            }
+
             // -- 2. wire sub-edges: split each wire's path at every
             //    vertex cell that sits on it (endpoints, pin-on-segment
             //    taps, free-end taps) — the fine copper model.
@@ -409,6 +430,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     el.RippleVpp = comp.SourceRipple;
                     el.RippleHz = comp.SourceRippleHz;
                     el.LeakOhm = comp.SourceLeakOhm;
+                    el.Comp = comp;
                     eng._vs.Add(el);
                 }
                 else // I
@@ -437,7 +459,70 @@ namespace Enf.OcsFFT.Core.PowerLab
                     el.RippleVpp = comp.SourceRipple;
                     el.RippleHz = comp.SourceRippleHz;
                     el.LeakOhm = comp.SourceLeakOhm;
+                    el.Comp = comp;
                     eng._is.Add(el);
+                }
+            }
+
+            // -- 3b. probes (round-17): same-text labels share a
+            //    virtual bus, and EACH label reaches it through its
+            //    own lead resistance (length x diameter, the wire
+            //    law at ambient). Two probes therefore play the wire
+            //    between A and B — with honest copper in the math.
+            if (sheet.Labels != null && sheet.Labels.Count > 0)
+            {
+                var probeGroups = new Dictionary<string, List<int>>(
+                    StringComparer.Ordinal);
+                var probeLeads = new Dictionary<string, List<NetLabel>>(
+                    StringComparer.Ordinal);
+                for (int li = 0; li < sheet.Labels.Count; li++)
+                {
+                    NetLabel plabel = sheet.Labels[li];
+                    if (plabel == null
+                        || string.IsNullOrWhiteSpace(plabel.Text)) continue;
+                    string ptext = plabel.Text.Trim();
+                    int pvi;
+                    if (!eng._vertexByKey.TryGetValue(
+                        CellKey(new GridPoint(plabel.X, plabel.Y)),
+                        out pvi)) continue;
+                    eng._vertices[pvi].Used = true;
+                    List<int> group;
+                    if (!probeGroups.TryGetValue(ptext, out group))
+                    {
+                        group = new List<int>();
+                        probeGroups[ptext] = group;
+                        probeLeads[ptext] = new List<NetLabel>();
+                    }
+                    if (!group.Contains(pvi))
+                    {
+                        group.Add(pvi);
+                        probeLeads[ptext].Add(plabel);
+                    }
+                }
+                foreach (KeyValuePair<string, List<int>> pg in probeGroups)
+                {
+                    if (pg.Value.Count < 2) continue; // one label = a name
+                    int bus = eng._vertices.Count;
+                    eng._vertices.Add(new Vertex
+                    {
+                        Key = "probe:" + pg.Key,
+                        DisplayName = "probe " + pg.Key,
+                        Used = true
+                    });
+                    for (int gi = 0; gi < pg.Value.Count; gi++)
+                    {
+                        NetLabel lead = probeLeads[pg.Key][gi];
+                        double leadR = PowerLabWirePhysics.ResistanceOhm(
+                            lead.LengthMm, lead.DiameterMils,
+                            eng.AmbientTemperatureC,
+                            eng.AmbientHumidityPercent);
+                        eng._rs.Add(new ElR
+                        {
+                            A = pg.Value[gi],
+                            B = bus,
+                            Ohm = leadR
+                        });
+                    }
                 }
             }
 
@@ -1078,42 +1163,60 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
-                Array.Clear(a, 0, a.Length);
-                Array.Clear(b, 0, b.Length);
-                Stamp(a, b, h);
-                lu.SetMatrix(a);
-                try
+                // Round-17: every sub-step starts from the honest
+                // voltage law; only a proven over-current flips a
+                // source into CC mode for the re-solve.
+                ClearLimitFlags();
+                int limitPass = 0;
+                bool solvedStep = false;
+                while (!solvedStep && !Faulted)
                 {
-                    lu.Factor();
+                    Array.Clear(a, 0, a.Length);
+                    Array.Clear(b, 0, b.Length);
+                    Stamp(a, b, h);
+                    lu.SetMatrix(a);
+                    try
+                    {
+                        lu.Factor();
+                    }
+                    catch (SingularMatrixException ex)
+                    {
+                        // Topology the gmin cannot rescue (a genuinely
+                        // unsolvable system): FAULT with the honest
+                        // message instead of throwing into the UI thread.
+                        Faulted = true;
+                        FailureDetail = ex.Message;
+                        break;
+                    }
+                    SolveCount++;
+                    if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                    {
+                        Faulted = true;
+                        FailureDetail = "the circuit matrix is singular at t = "
+                            + TimeSeconds.ToString(CultureInfo.InvariantCulture)
+                            + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                            + ") — check for a voltage loop with no resistance";
+                        break;
+                    }
+                    double[] solved = lu.Solve(b);
+                    if (solved == null)
+                    {
+                        Faulted = true;
+                        FailureDetail = "the solver returned no solution at t = "
+                            + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                        break;
+                    }
+                    Array.Copy(solved, x, total);
+                    // CC clamp: at most four re-solves (sources
+                    // interact; in practice one pass settles it).
+                    if (limitPass < 4 && ApplyCurrentLimits(x))
+                    {
+                        limitPass++;
+                        continue;
+                    }
+                    solvedStep = true;
                 }
-                catch (SingularMatrixException ex)
-                {
-                    // Topology the gmin cannot rescue (a genuinely
-                    // unsolvable system): FAULT with the honest
-                    // message instead of throwing into the UI thread.
-                    Faulted = true;
-                    FailureDetail = ex.Message;
-                    break;
-                }
-                SolveCount++;
-                if (!lu.IsFactored || lu.Failure != SolveFailure.None)
-                {
-                    Faulted = true;
-                    FailureDetail = "the circuit matrix is singular at t = "
-                        + TimeSeconds.ToString(CultureInfo.InvariantCulture)
-                        + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
-                        + ") — check for a voltage loop with no resistance";
-                    break;
-                }
-                double[] solved = lu.Solve(b);
-                if (solved == null)
-                {
-                    Faulted = true;
-                    FailureDetail = "the solver returned no solution at t = "
-                        + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
-                    break;
-                }
-                Array.Copy(solved, x, total);
+                if (Faulted) break;
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 TimeSeconds += h;
@@ -1145,18 +1248,85 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             for (int i = 0; i < _vs.Count; i++)
             {
-                if (!_vs[i].Sine || _vs[i].FreqHz <= 0) continue;
-                double hs = 1.0 / (20.0 * _vs[i].FreqHz);
+                double f = LiveFreq(_vs[i]);
+                if (f <= 0) continue;
+                double hs = 1.0 / (20.0 * f);
                 if (hs < h) h = hs;
             }
             for (int i = 0; i < _is.Count; i++)
             {
-                if (!_is[i].Sine || _is[i].FreqHz <= 0) continue;
-                double hs = 1.0 / (20.0 * _is[i].FreqHz);
+                double f = LiveFreq(_is[i]);
+                if (f <= 0) continue;
+                double hs = 1.0 / (20.0 * f);
                 if (hs < h) h = hs;
             }
             if (h < 1e-12) h = 1e-12;
             return h;
+        }
+
+        /// <summary>The frequency ChooseStep must honour: the live
+        /// variable-mode command when a source is in variable mode,
+        /// else the parsed value (round-17).</summary>
+        private static double LiveFreq(ElV v)
+        {
+            if (!v.Sine) return 0.0;
+            if (v.Comp != null && v.Comp.SourceVariable
+                && v.Comp.SourceVarFreqHz > 0.0)
+                return v.Comp.SourceVarFreqHz;
+            return v.FreqHz;
+        }
+
+        private static double LiveFreq(ElI s)
+        {
+            if (!s.Sine) return 0.0;
+            if (s.Comp != null && s.Comp.SourceVariable
+                && s.Comp.SourceVarFreqHz > 0.0)
+                return s.Comp.SourceVarFreqHz;
+            return s.FreqHz;
+        }
+
+        private void ClearLimitFlags()
+        {
+            for (int i = 0; i < _vs.Count; i++) _vs[i].LimitNow = false;
+        }
+
+        /// <summary>Round-17 CC clamp: any limited voltage source
+        /// whose branch current exceeds the setpoint is forced to
+        /// i = ±limit on the next solve (row replacement in Stamp).
+        /// Returns true when a re-solve is required.</summary>
+        private bool ApplyCurrentLimits(double[] x)
+        {
+            bool changed = false;
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                ElV v = _vs[i];
+                if (v.Comp == null || !v.Comp.SourceCurrentLimited
+                    || !(v.Comp.SourceCurrentLimitA > 0.0))
+                {
+                    if (v.LimitNow)
+                    {
+                        v.LimitNow = false;
+                        changed = true;
+                    }
+                    continue;
+                }
+                double lim = v.Comp.SourceCurrentLimitA;
+                double cur = x[_rows + i];
+                if (Math.Abs(cur) > lim * (1.0 + 1e-9))
+                {
+                    v.LimitNow = true;
+                    v.LimitAmp = cur >= 0.0 ? lim : -lim;
+                    changed = true;
+                }
+                else if (v.LimitNow)
+                {
+                    // The clamp already produced this solution — the
+                    // flag clears WITHOUT another pass (the next
+                    // sub-step re-evaluates from the voltage law).
+                    v.LimitNow = false;
+                }
+            }
+            return changed;
         }
 
         // ------------------------------------------------------ stamping
@@ -1241,6 +1411,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // tempco, DC ripple and the per-step noise draw.
                 b[row] = SourceEmf(v, TimeSeconds + h);
                 StampSourceShunt(a, b, h, v.A, v.B, v.LeakOhm, v.CapF);
+                // Round-17 CURRENT LIMIT: while clamped, the branch
+                // row stops being a voltage law and becomes i = limit
+                // — KCL keeps injecting that current, so the source
+                // behaves like a bench supply in CC mode (the
+                // voltage falls to whatever maintains the setpoint).
+                if (v.LimitNow)
+                {
+                    for (int k = 0; k < a.GetLength(1); k++)
+                        a[row, k] = 0.0;
+                    a[row, row] = 1.0;
+                    b[row] = v.LimitAmp;
+                }
             }
 
             // Gmin on every voltage row (never on branch rows): a
@@ -1253,9 +1435,30 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// step's noise draw — the real-source layer (round-14).</summary>
         private double SourceEmf(ElV v, double t)
         {
+            double dc = v.Dc;
+            double offset = v.Offset;
+            double amp = v.Amp;
+            double freq = v.FreqHz;
+            if (v.Comp != null && v.Comp.SourceVariable)
+            {
+                // Round-17 variable mode: the Properties slider (or
+                // the automatic sweep) commands the source LIVE.
+                double cmd = v.Comp.SourceVarAuto
+                    ? SweepCommand(t, v.Comp.SourceVarMin,
+                        v.Comp.SourceVarMax, v.Comp.SourceVarStep,
+                        v.Comp.SourceVarIntervalS)
+                    : v.Comp.SourceVarValue;
+                if (v.Sine)
+                {
+                    amp = cmd;
+                    if (v.Comp.SourceVarFreqHz > 0.0)
+                        freq = v.Comp.SourceVarFreqHz;
+                }
+                else dc = cmd;
+            }
             double e = v.Sine
-                ? v.Offset + v.Amp * Math.Sin(2.0 * Math.PI * v.FreqHz * t)
-                : v.Dc;
+                ? offset + amp * Math.Sin(2.0 * Math.PI * freq * t)
+                : dc;
             e *= ThermalFactor(v.TempcoPpm);
             if (!v.Sine && v.RippleVpp > 0.0 && v.RippleHz > 0.0)
                 e += 0.5 * v.RippleVpp
@@ -1268,15 +1471,59 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// same waveform x tempco x ripple x noise treatment.</summary>
         private double SourceAmps(ElI s, double t)
         {
-            double amp = s.Sine
-                ? s.Offset + s.Amp * Math.Sin(2.0 * Math.PI * s.FreqHz * t)
-                : s.Amp;
-            amp *= ThermalFactor(s.TempcoPpm);
+            double offset = s.Offset;
+            double amp = s.Amp;
+            double freq = s.FreqHz;
+            if (s.Comp != null && s.Comp.SourceVariable)
+            {
+                double cmd = s.Comp.SourceVarAuto
+                    ? SweepCommand(t, s.Comp.SourceVarMin,
+                        s.Comp.SourceVarMax, s.Comp.SourceVarStep,
+                        s.Comp.SourceVarIntervalS)
+                    : s.Comp.SourceVarValue;
+                if (s.Sine)
+                {
+                    amp = cmd;
+                    if (s.Comp.SourceVarFreqHz > 0.0)
+                        freq = s.Comp.SourceVarFreqHz;
+                }
+                else amp = cmd;
+            }
+            double value = s.Sine
+                ? offset + amp * Math.Sin(2.0 * Math.PI * freq * t)
+                : amp;
+            value *= ThermalFactor(s.TempcoPpm);
             if (!s.Sine && s.RippleVpp > 0.0 && s.RippleHz > 0.0)
-                amp += 0.5 * s.RippleVpp
+                value += 0.5 * s.RippleVpp
                     * Math.Sin(2.0 * Math.PI * s.RippleHz * t);
-            if (s.NoiseRms > 0.0) amp += s.NoiseRms * NextGaussian();
-            return amp;
+            if (s.NoiseRms > 0.0) value += s.NoiseRms * NextGaussian();
+            // Round-17 current limit: the CC clamp bites on the TOTAL
+            // instantaneous current (signal + ripple + noise).
+            if (s.Comp != null && s.Comp.SourceCurrentLimited
+                && s.Comp.SourceCurrentLimitA > 0.0)
+            {
+                double lim = s.Comp.SourceCurrentLimitA;
+                if (value > lim) value = lim;
+                else if (value < -lim) value = -lim;
+            }
+            return value;
+        }
+
+        /// <summary>The deterministic saw-tooth sweep (round-17):
+        /// one STEP every interval, min to max, then wrap. The
+        /// engine and the Properties slider share this so both show
+        /// the SAME commanded value at the same instant.</summary>
+        public static double SweepCommand(double t, double min,
+            double max, double step, double intervalS)
+        {
+            if (!(intervalS > 0.0)) intervalS = 0.5;
+            if (!(step > 0.0) || !(max > min)) return min;
+            double stops = Math.Floor((max - min) / step) + 1.0;
+            if (stops < 2.0) return max;
+            double k = Math.Floor(t / intervalS) % stops;
+            double v = min + k * step;
+            if (v > max) v = max;
+            return v;
         }
 
         /// <summary>Output temperature coefficient: ppm/°C about the
@@ -1494,6 +1741,94 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (_sheet == null) return double.NaN;
             SchematicWire w = _sheet.FindWire(wireId);
             return w == null ? double.NaN : w.ThermalStress;
+        }
+
+        /// <summary>The wire's conductor temperature right now
+        /// (round-17 live instrumentation).</summary>
+        public double WireTemperatureC(string wireId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicWire w = _sheet.FindWire(wireId);
+            if (w == null) return double.NaN;
+            WireEdge edge = FindWire(wireId);
+            if (edge == null) return double.NaN;
+            return WireTemperatureC(edge);
+        }
+
+        /// <summary>Round-17: voltage across a component's two pins
+        /// (pin 1 − pin 2), NaN when the part has no two pins.</summary>
+        public double ComponentVoltageV(string componentId)
+        {
+            double va, vb;
+            if (!TryComponentPins(componentId, out va, out vb))
+                return double.NaN;
+            return va - vb;
+        }
+
+        /// <summary>Round-17: current through a component — Ohm's law
+        /// for resistors and the ammeter, the branch variable for a
+        /// voltage source, the commanded amplitude for a current
+        /// source, 0 for an ideal voltmeter, NaN when the part has
+        /// no current law.</summary>
+        public double ComponentCurrentA(string componentId)
+        {
+            double va, vb;
+            if (!TryComponentPins(componentId, out va, out vb))
+                return double.NaN;
+            if (_sheet == null) return double.NaN;
+            SchematicComponent comp = _sheet.FindComponent(componentId);
+            if (comp == null) return double.NaN;
+            if (comp.PartId == "voltmeter") return 0.0;
+            if (comp.PartId == "vsource")
+            {
+                for (int i = 0; i < _vs.Count; i++)
+                {
+                    if (_vs[i].Comp != comp) continue;
+                    if (_lastX == null || _rows + i >= _lastX.Length)
+                        return double.NaN;
+                    return _lastX[_rows + i];
+                }
+                return double.NaN;
+            }
+            if (comp.PartId == "isource")
+            {
+                for (int i = 0; i < _is.Count; i++)
+                {
+                    if (_is[i].Comp == comp)
+                        return SourceAmps(_is[i], TimeSeconds);
+                }
+                return double.NaN;
+            }
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null || part.SpiceTemplate == null
+                || part.SpiceTemplate.Length == 0
+                || part.SpiceTemplate[0] != 'R')
+                return double.NaN;
+            string value = comp.Value;
+            if (string.IsNullOrWhiteSpace(value)) value = part.DefaultValue;
+            double ohm = ParseSpiceValue(value);
+            if (double.IsNaN(ohm) || ohm <= 0.0) return double.NaN;
+            return (va - vb) / ohm;
+        }
+
+        private bool TryComponentPins(string componentId,
+            out double va, out double vb)
+        {
+            va = double.NaN;
+            vb = double.NaN;
+            if (componentId == null || _sheet == null) return false;
+            SchematicComponent comp = _sheet.FindComponent(componentId);
+            if (comp == null) return false;
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null || part.Pins == null || part.Pins.Length < 2)
+                return false;
+            double ax, ay, bx, by;
+            if (!comp.TryPinWorld(part, part.Pins[0].Id, out ax, out ay)
+                || !comp.TryPinWorld(part, part.Pins[1].Id, out bx, out by))
+                return false;
+            va = NodeVoltageV(comp.Id + "." + part.Pins[0].Id);
+            vb = NodeVoltageV(comp.Id + "." + part.Pins[1].Id);
+            return !double.IsNaN(va) && !double.IsNaN(vb);
         }
 
         public WireThermalState WireState(string wireId)

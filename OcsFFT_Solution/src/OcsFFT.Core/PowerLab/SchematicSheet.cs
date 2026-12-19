@@ -1072,6 +1072,33 @@ namespace Enf.OcsFFT.Core.PowerLab
             return Markups.Remove(m);
         }
 
+        /// <summary>Remove a probe / net label by id (round-17).</summary>
+        public bool RemoveLabel(string id)
+        {
+            if (id == null || Labels == null) return false;
+            for (int i = 0; i < Labels.Count; i++)
+            {
+                if (Labels[i] != null && Labels[i].Id == id)
+                {
+                    Labels.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Find a probe / net label by id, or null.</summary>
+        public NetLabel FindLabel(string id)
+        {
+            if (id == null || Labels == null) return null;
+            for (int i = 0; i < Labels.Count; i++)
+            {
+                if (Labels[i] != null && Labels[i].Id == id)
+                    return Labels[i];
+            }
+            return null;
+        }
+
         /// <summary>Set a text note's height in device px at zoom 1
         /// (0 returns to the 11 px default).</summary>
         public bool SetMarkupTextHeight(string id, int heightPx)

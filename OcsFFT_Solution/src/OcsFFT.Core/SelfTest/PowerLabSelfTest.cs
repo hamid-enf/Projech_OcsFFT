@@ -44,6 +44,9 @@ namespace Enf.OcsFFT.Core
             IsolatedGroundsAndShorts();
             SourcesCarryRealPhysics();
             IdealMetersReadTheCircuit();
+            ProbesBridgeNetsWithHonestLeadWire();
+            VariableSourcesSweepAndObeySliders();
+            CurrentLimitClampsLikeABenchSupply();
         }
 
         // -------------------------------------------------------------- 1
@@ -2026,6 +2029,258 @@ namespace Enf.OcsFFT.Core
                 && PowerLabGeometry.FormatEngineering(5000.0, "A") == "5 kA"
                 && PowerLabGeometry.FormatEngineering(0.0, "V") == "0 V",
                 "the meter display scales itself to the right unit");
+        }
+
+        // -------------------------------------------------------------- 23
+
+        private static void ProbesBridgeNetsWithHonestLeadWire()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // The fixture: a12 V supply on the LEFT and a10 ohm load
+            // on the RIGHT with NO wire between them — two probes
+            // named "A" are the only bridge (round-17).
+            var sheet = new SchematicSheet();
+            SchematicComponent sv = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent sr = sheet.AddComponent("resistor", 14, 0);
+            SchematicComponent sg = sheet.AddComponent("gnd", 17, 4);
+            sv.Value = "12";
+            sr.Value = "10";
+            sheet.AddWire(WireEndpoint.OnPin(sr.Id, "2"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "neg"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+            NetLabel left = sheet.AddLabel("A", 0, -3);   // on pos pin
+            NetLabel right = sheet.AddLabel("A", 11, 0);  // on R pin 1
+            left.LengthMm = 100.0;
+            right.LengthMm = 100.0;
+
+            PowerLabSimulationEngine eng =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng.Reset();
+            eng.Step(1.0);
+            double vR = eng.NodeVoltageV(sr.Id + ".1")
+                - eng.NodeVoltageV(sr.Id + ".2");
+            SelfTestHost.Check(!eng.Faulted && vR > 5.0,
+                "same-name probes bridge two circuits without a wire");
+            double vL = eng.NodeVoltageV("probe:A");
+            SelfTestHost.Check(!double.IsNaN(vL)
+                && (vL - eng.NodeVoltageV(sr.Id + ".1")) > 0.1,
+                "each probe lead plays its share of the wire — real "
+                + "resistance sits in the math");
+            SelfTestHost.Check(!double.IsNaN(vL)
+                && vL > 11.0 && vL < 12.5,
+                "the probe names its node and reads its potential");
+
+            // A DIFFERENT name must NOT connect.
+            right.Text = "B";
+            PowerLabSimulationEngine eng2 =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng2.Reset();
+            eng2.Step(1.0);
+            double vR2 = eng2.NodeVoltageV(sr.Id + ".1")
+                - eng2.NodeVoltageV(sr.Id + ".2");
+            SelfTestHost.Check(Math.Abs(vR2) < 0.01,
+                "different probe names stay galvanically separate");
+            right.Text = "A";
+
+            // Two probes stacked on the SAME cell de-duplicate —
+            // no double lead, no fault.
+            sheet.AddLabel("A", 11, 0);
+            PowerLabSimulationEngine eng3 =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng3.Reset();
+            eng3.Step(1.0);
+            double vR3 = eng3.NodeVoltageV(sr.Id + ".1")
+                - eng3.NodeVoltageV(sr.Id + ".2");
+            SelfTestHost.Check(!eng3.Faulted && vR3 > 5.0,
+                "duplicate probes on one cell de-duplicate cleanly");
+        }
+
+        // -------------------------------------------------------------- 24
+
+        private static void VariableSourcesSweepAndObeySliders()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The sweep law itself: one step per interval,
+            // min to max, then wrap — deterministic and shared.
+            SelfTestHost.Check(
+                PowerLabSimulationEngine.SweepCommand(
+                    0.0, 0.0, 12.0, 0.5, 0.5) == 0.0
+                && PowerLabSimulationEngine.SweepCommand(
+                    0.5, 0.0, 12.0, 0.5, 0.5) == 0.5
+                && PowerLabSimulationEngine.SweepCommand(
+                    12.0, 0.0, 12.0, 0.5, 0.5) == 12.0
+                && PowerLabSimulationEngine.SweepCommand(
+                    12.5, 0.0, 12.0, 0.5, 0.5) == 0.0,
+                "the sweep steps one interval at a time and wraps");
+
+            var sheet = new SchematicSheet();
+            SchematicComponent sv = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent sr = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent sg = sheet.AddComponent("gnd", 0, 6);
+            sv.Value = "12";
+            sr.Value = "10";
+            sv.SourceNoise = 0.0;
+            sv.SourceRipple = 0.0;
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "pos"),
+                WireEndpoint.OnPin(sr.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(sr.Id, "2"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "neg"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+
+            // (2) Manual slider: commanded LIVE — change the field
+            // mid-run and the very next step obeys (no restart).
+            sv.SourceVariable = true;
+            sv.SourceVarAuto = false;
+            sv.SourceVarValue = 5.0;
+            PowerLabSimulationEngine eng =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng.Reset();
+            eng.Step(1.0);
+            double v1 = eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(v1 > 4.8 && v1 < 5.05,
+                "the variable slider commands the source");
+            sv.SourceVarValue = 8.0;
+            eng.Step(1.0);
+            double v2 = eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(v2 > 7.8 && v2 < 8.05,
+                "a slider change applies on the NEXT step, live");
+
+            // (3) Auto sweep: t=0.1 s is still step0 (0 V); after
+            // another second it has advanced two intervals (1 V).
+            sv.SourceVarAuto = true;
+            sv.SourceVarMin = 0.0;
+            sv.SourceVarMax = 12.0;
+            sv.SourceVarStep = 0.5;
+            sv.SourceVarIntervalS = 0.5;
+            eng.Reset();
+            eng.Step(0.1);
+            double vAuto1 = eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg");
+            eng.Step(1.0);
+            double vAuto2 = eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(Math.Abs(vAuto1) < 0.1
+                && vAuto2 > 0.85 && vAuto2 < 1.15,
+                "the automatic sweep advances one step per interval");
+
+            // (4) AC: the FREQUENCY slider is live too — at t=5 ms a
+            // 50 Hz source sits on its peak, a 100 Hz one on zero.
+            sv.SourceVariable = false;
+            sv.Value = "SINE(0 5 50)";
+            sv.SourceVariable = true;
+            sv.SourceVarAuto = false;
+            sv.SourceVarValue = 5.0;
+            sv.SourceVarFreqHz = 50.0;
+            eng.Reset();
+            eng.Step(0.005);
+            double v50 = Math.Abs(eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg"));
+            sv.SourceVarFreqHz = 100.0;
+            eng.Reset();
+            eng.Step(0.005);
+            double v100 = Math.Abs(eng.NodeVoltageV(sv.Id + ".pos")
+                - eng.NodeVoltageV(sv.Id + ".neg"));
+            SelfTestHost.Check(v50 > 4.0 && v100 < 1.0,
+                "the AC frequency slider retunes the waveform live");
+        }
+
+        // -------------------------------------------------------------- 25
+
+        private static void CurrentLimitClampsLikeABenchSupply()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            var sheet = new SchematicSheet();
+            SchematicComponent sv = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent sr = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent sg = sheet.AddComponent("gnd", 0, 6);
+            sv.Value = "12";
+            sr.Value = "1";
+            sv.SourceNoise = 0.0;
+            sv.SourceRipple = 0.0;
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "pos"),
+                WireEndpoint.OnPin(sr.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(sr.Id, "2"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "neg"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+
+            // (1) Limit ON at 1 A into 1 ohm: the supply drops to the
+            // CC setpoint —1 V across the load, 1 A through it.
+            sv.SourceCurrentLimited = true;
+            sv.SourceCurrentLimitA = 1.0;
+            PowerLabSimulationEngine eng =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng.Reset();
+            eng.Step(1.0);
+            double vClamped = eng.NodeVoltageV(sr.Id + ".1")
+                - eng.NodeVoltageV(sr.Id + ".2");
+            double iClamped = Math.Abs(eng.ComponentCurrentA(sv.Id));
+            SelfTestHost.Check(!eng.Faulted
+                && vClamped > 0.95 && vClamped < 1.05
+                && iClamped > 0.95 && iClamped < 1.05,
+                "the current limit clamps the source to its setpoint");
+
+            // (2) Limit OFF: the full12 V drives the1 ohm load.
+            sv.SourceCurrentLimited = false;
+            PowerLabSimulationEngine free =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            free.Reset();
+            free.Step(1.0);
+            double vFree = free.NodeVoltageV(sr.Id + ".1")
+                - free.NodeVoltageV(sr.Id + ".2");
+            SelfTestHost.Check(vFree > 11.0 && vFree < 12.0,
+                "with the limit off the source gives everything");
+
+            // (3) A limit ABOVE the operating current changes nothing.
+            sv.SourceCurrentLimited = true;
+            sv.SourceCurrentLimitA = 20.0;
+            PowerLabSimulationEngine slack =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            slack.Reset();
+            slack.Step(1.0);
+            double vSlack = slack.NodeVoltageV(sr.Id + ".1")
+                - slack.NodeVoltageV(sr.Id + ".2");
+            SelfTestHost.Check(vSlack > 11.0 && vSlack < 12.0,
+                "a limit above the operating current never bites");
+
+            // (4) A CURRENT source clamps its amplitude directly —
+            // a10 A sine capped at2 A across1 ohm peaks at ~2 V.
+            var ac = new SchematicSheet();
+            SchematicComponent ci = ac.AddComponent("isource", 0, 0);
+            SchematicComponent cr = ac.AddComponent("resistor", 10, 0);
+            SchematicComponent cg = ac.AddComponent("gnd", 0, 6);
+            ci.Value = "SINE(0 10 50)";
+            cr.Value = "1";
+            ci.SourceNoise = 0.0;
+            ci.SourceCurrentLimited = true;
+            ci.SourceCurrentLimitA = 2.0;
+            ac.AddWire(WireEndpoint.OnPin(ci.Id, "pos"),
+                WireEndpoint.OnPin(cr.Id, "1"));
+            ac.AddWire(WireEndpoint.OnPin(cr.Id, "2"),
+                WireEndpoint.OnPin(cg.Id, "g"));
+            ac.AddWire(WireEndpoint.OnPin(ci.Id, "neg"),
+                WireEndpoint.OnPin(cg.Id, "g"));
+            PowerLabSimulationEngine ace =
+                PowerLabSimulationEngine.Create(ac, amb, null);
+            ace.Reset();
+            double peak = 0.0;
+            for (int i = 0; i < 40; i++)
+            {
+                ace.Step(0.005);
+                double v = Math.Abs(ace.NodeVoltageV(cr.Id + ".1")
+                    - ace.NodeVoltageV(cr.Id + ".2"));
+                if (v > peak) peak = v;
+            }
+            SelfTestHost.Check(!ace.Faulted
+                && peak > 1.8 && peak < 2.15,
+                "a current source clamps its amplitude to the limit");
         }
 
         private static SchematicSheet BuildRcDivider()

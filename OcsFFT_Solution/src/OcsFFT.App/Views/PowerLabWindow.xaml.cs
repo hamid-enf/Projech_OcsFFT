@@ -217,6 +217,10 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.WireStraightenRequested += OnCanvasWireStraightenRequested;
             SheetCanvas.WireFinishRequested += OnCanvasWireTapped;
             SheetCanvas.WireEndActivated += OnCanvasWireTapped;
+            SheetCanvas.LabelAddRequested += OnCanvasLabelAddRequested;
+            SheetCanvas.LabelSelected += OnCanvasLabelSelected;
+            SheetCanvas.LabelDragStarted += OnCanvasLabelDragStarted;
+            SheetCanvas.LabelDragEnded += OnCanvasLabelDragEnded;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -264,6 +268,7 @@ namespace Enf.OcsFFT.App.Views
             SelectionPanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Collapsed;
             WirePanel.Visibility = Visibility.Visible;
+            ProbePanel.Visibility = Visibility.Collapsed;
             if (RightTabs != null && RightTabs.Items.Count > 0)
                 RightTabs.SelectedIndex = 0;
 
@@ -303,6 +308,7 @@ namespace Enf.OcsFFT.App.Views
             WirePropWidthBox.Text = dia.ToString("0.#",
                 CultureInfo.InvariantCulture);
             WirePropUnitBox.SelectedIndex = 0;
+            UpdateLivePanels();
         }
 
         /// <summary>Properties-tab width edit: applies to THIS wire
@@ -506,6 +512,7 @@ namespace Enf.OcsFFT.App.Views
             SelectionPanel.Visibility = Visibility.Collapsed;
             WirePanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Visible;
+            ProbePanel.Visibility = Visibility.Collapsed;
 
             _syncingPanel = true;
             MarkupKindText.Text = markup.Kind.ToString();
@@ -643,6 +650,7 @@ namespace Enf.OcsFFT.App.Views
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
             WirePanel.Visibility = Visibility.Collapsed;
+            ProbePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             SelectionHint.Text = count.ToString(CultureInfo.InvariantCulture)
                 + " components selected — drag to move them together; "
@@ -934,6 +942,10 @@ namespace Enf.OcsFFT.App.Views
                     ModeText.Text = "TEXT";
                     SetStatus("Text — click the sheet to drop a note, then type it in Properties (double-click the note to re-edit).");
                     break;
+                case SchematicTool.Probe:
+                    ModeText.Text = "PROBE";
+                    SetStatus("Probe — click a cell to drop a net label. Two probes with the SAME name are ONE node (no long wire); rename and set the lead in Properties.");
+                    break;
                 default:
                     ModeText.Text = "SELECT";
                     break;
@@ -948,6 +960,7 @@ namespace Enf.OcsFFT.App.Views
             LineToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Line;
             RectToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Rectangle;
             TextToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Text;
+            ProbeToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Probe;
         }
 
         private void OnSelectTool(object sender, RoutedEventArgs e)
@@ -990,6 +1003,7 @@ namespace Enf.OcsFFT.App.Views
             SelectionHint.Visibility = Visibility.Collapsed;
             SelectionPanel.Visibility = Visibility.Visible;
             WirePanel.Visibility = Visibility.Collapsed;
+            ProbePanel.Visibility = Visibility.Collapsed;
 
             _syncingPanel = true;
             DesignatorText.Text = component.Designator;
@@ -1030,12 +1044,487 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // ============================ variable + limit (round-17)
+
+        private SchematicComponent VariableComp()
+        {
+            if (_doc == null || _selectedComponentId == null)
+                return null;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            return IsSourcePart(comp) ? comp : null;
+        }
+
+        private void OnSourceVarChanged(object sender,
+            RoutedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            bool on = SourceVarBox.IsChecked == true;
+            PushUndo();
+            comp.SourceVariable = on;
+            if (on)
+            {
+                double num;
+                if (!double.TryParse(SourceValueBox.Text,
+                        NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out num))
+                    num = 0.0;
+                double canonical = num
+                    * ComboFactor(SourceValueUnitBox);
+                comp.SourceVarValue = canonical;
+                comp.SourceVarMin = 0.0;
+                comp.SourceVarMax = canonical > 0 ? canonical
+                    : (comp.PartId == "isource" ? 0.1 : 12.0);
+                comp.SourceVarStep = comp.SourceVarMax / 24.0;
+                if (comp.SourceVarStep <= 0) comp.SourceVarStep = 0.5;
+                if (comp.SourceVarIntervalS <= 0)
+                    comp.SourceVarIntervalS = 0.5;
+                comp.SourceVarAuto = false;
+                double freq = 50.0;
+                double fnum;
+                if (double.TryParse(SourceFreqBox.Text,
+                        NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out fnum))
+                {
+                    freq = fnum * ComboFactor(SourceFreqUnitBox);
+                }
+                if (freq > 0) comp.SourceVarFreqHz = freq;
+            }
+            SyncVariablePanel(comp);
+            MarkDirty();
+            RefreshSheet();
+            SetStatus(on
+                ? "Variable mode ON — the slider now drives this "
+                    + "source live while the simulation runs."
+                : "Variable mode OFF — the source follows its Value "
+                    + "box again.");
+        }
+
+        private void OnSourceVarSlider(object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null || !comp.SourceVariable) return;
+            comp.SourceVarValue = SourceVarSlider.Value;
+            SourceVarReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarValue, SourceFamilyUnit(comp));
+            // No undo snapshot: the slider is continuous (the
+            // checkbox toggle above is the undoable step).
+            MarkDirty();
+        }
+
+        private void OnSourceVarAutoChanged(object sender,
+            RoutedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            PushUndo();
+            comp.SourceVarAuto = SourceVarAutoBox.IsChecked == true;
+            SourceVarSlider.IsEnabled = !comp.SourceVarAuto;
+            MarkDirty();
+            RefreshSheet();
+            SetStatus(comp.SourceVarAuto
+                ? "Auto sweep ON — the source steps through "
+                    + "Min..Max every Interval."
+                : "Auto sweep OFF — the slider is manual again.");
+        }
+
+        private void OnSourceVarSweepChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            ApplySweepFields();
+        }
+
+        private void OnSourceVarSweepUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            ApplySweepFields();
+        }
+
+        private void ApplySweepFields()
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            double uf = ComboFactor(SourceVarSweepUnitBox);
+            if (uf <= 0) uf = 1.0;
+            double min, max, step, iv;
+            bool ok = true;
+            ok &= double.TryParse(SourceVarMinBox.Text,
+                NumberStyles.Float, CultureInfo.InvariantCulture,
+                out min);
+            ok &= double.TryParse(SourceVarMaxBox.Text,
+                NumberStyles.Float, CultureInfo.InvariantCulture,
+                out max);
+            ok &= double.TryParse(SourceVarStepBox.Text,
+                NumberStyles.Float, CultureInfo.InvariantCulture,
+                out step);
+            if (!ok) return;
+            min *= uf;
+            max *= uf;
+            step *= uf;
+            if (max < min) max = min;
+            if (step <= 0) step = (max - min) / 24.0;
+            if (step <= 0) step = 0.5;
+            comp.SourceVarMin = min;
+            comp.SourceVarMax = max;
+            comp.SourceVarStep = step;
+            if (double.TryParse(SourceVarIntervalBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out iv) && iv > 0)
+            {
+                comp.SourceVarIntervalS = iv;
+            }
+            bool prev = _syncingPanel;
+            _syncingPanel = true;
+            SourceVarSlider.Minimum = min;
+            SourceVarSlider.Maximum = max > min ? max : min + 1.0;
+            _syncingPanel = prev;
+            MarkDirty();
+        }
+
+        private void OnSourceFreqSlider(object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null || !comp.SourceVariable) return;
+            comp.SourceVarFreqHz = SourceFreqSlider.Value;
+            SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarFreqHz, "Hz");
+            MarkDirty();
+        }
+
+        /// <summary>While an auto sweep runs, the selected source's
+        /// slider rides along (round-17).</summary>
+        private void FollowAutoSweep()
+        {
+            SchematicComponent comp = VariableComp();
+            if (comp == null || !comp.SourceVariable
+                || !comp.SourceVarAuto) return;
+            _syncingPanel = true;
+            double lo = SourceVarSlider.Minimum;
+            double hi = SourceVarSlider.Maximum;
+            double v = comp.SourceVarValue;
+            if (v < lo) v = lo;
+            if (v > hi) v = hi;
+            SourceVarSlider.Value = v;
+            SourceVarReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarValue, SourceFamilyUnit(comp));
+            _syncingPanel = false;
+        }
+
+        private void OnSourceLimitChanged(object sender,
+            RoutedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            PushUndo();
+            comp.SourceCurrentLimited =
+                SourceLimitBox.IsChecked == true;
+            ApplyLimitValue(comp);
+            MarkDirty();
+            RefreshSheet();
+            SetStatus(comp.SourceCurrentLimited
+                ? "Current limit ON — the source clamps to the "
+                    + "setpoint (CC mode)."
+                : "Current limit OFF — the source gives everything.");
+        }
+
+        private void OnSourceLimitValueChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            ApplyLimitValue(comp);
+            MarkDirty();
+        }
+
+        private void OnSourceLimitUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = VariableComp();
+            if (comp == null) return;
+            ApplyLimitValue(comp);
+            MarkDirty();
+        }
+
+        private void ApplyLimitValue(SchematicComponent comp)
+        {
+            double num;
+            if (!double.TryParse(SourceLimitBoxVal.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out num))
+                return;
+            double amps = num * ComboFactor(SourceLimitUnitBox);
+            if (amps > 0) comp.SourceCurrentLimitA = amps;
+        }
+
+        // ======================================= probe (round-17)
+
+        private void OnProbeTool(object sender, RoutedEventArgs e)
+        {
+            SetTool(SchematicTool.Probe);
+        }
+
+        private NetLabel SelectedProbe()
+        {
+            if (_doc == null || SheetCanvas == null) return null;
+            return _doc.Sheet.FindLabel(SheetCanvas.SelectedLabelId);
+        }
+
+        private void OnCanvasLabelAddRequested(int x, int y)
+        {
+            if (_doc == null) return;
+            PushUndo();
+            NetLabel label = _doc.Sheet.AddLabel(
+                NextProbeName(), x, y);
+            if (label == null)
+            {
+                DiscardTopUndo();
+                return;
+            }
+            SheetCanvas.FreshLabelSelection(label.Id);
+            _selectedComponentId = null;
+            _selectedWireId = null;
+            ShowProbe(label);
+            MarkDirty();
+            UpdateCounts();
+            RefreshSheet();
+            SetStatus("Probe " + label.Text + " placed — place another "
+                + "with the SAME name to bridge the nets, or rename "
+                + "it here in Properties.");
+        }
+
+        /// <summary>A, B, … Z, AA, AB … — the first name no label
+        /// on the sheet is using.</summary>
+        private string NextProbeName()
+        {
+            for (int n = 1; n < 1000; n++)
+            {
+                string candidate = ProbeNameFor(n);
+                bool taken = false;
+                for (int i = 0; i < _doc.Sheet.Labels.Count; i++)
+                {
+                    if (_doc.Sheet.Labels[i].Text == candidate)
+                    {
+                        taken = true;
+                        break;
+                    }
+                }
+                if (!taken) return candidate;
+            }
+            return "P" + _doc.Sheet.Labels.Count.ToString(
+                CultureInfo.InvariantCulture);
+        }
+
+        private static string ProbeNameFor(int n)
+        {
+            string s = "";
+            while (n > 0)
+            {
+                n--;
+                s = (char)('A' + (n % 26)) + s;
+                n /= 26;
+            }
+            return s;
+        }
+
+        private void OnCanvasLabelSelected(string id)
+        {
+            NetLabel label = _doc != null
+                ? _doc.Sheet.FindLabel(id) : null;
+            if (label == null)
+            {
+                HideSelection();
+                return;
+            }
+            _selectedComponentId = null;
+            _selectedWireId = null;
+            ShowProbe(label);
+        }
+
+        private void OnCanvasLabelDragStarted(string id)
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasLabelDragEnded(string id)
+        {
+            MarkDirty();
+            UpdateCounts();
+            RefreshSheet();
+            SetStatus("Probe moved.");
+        }
+
+        private void ShowProbe(NetLabel label)
+        {
+            SelectionHint.Visibility = Visibility.Collapsed;
+            SelectionPanel.Visibility = Visibility.Collapsed;
+            SourcePanel.Visibility = Visibility.Collapsed;
+            MarkupPanel.Visibility = Visibility.Collapsed;
+            WirePanel.Visibility = Visibility.Collapsed;
+            ProbePanel.Visibility = Visibility.Visible;
+            _selectedComponentId = null;
+            _selectedWireId = null;
+
+            _syncingPanel = true;
+            ProbeIdBox.Text = label.Text;
+            ProbeLenBox.Text = PowerLabGeometry.FormatSpice(
+                label.LengthMm);
+            ProbeLenUnitBox.SelectedIndex = 0;
+            ProbeDiaBox.Text = label.DiameterMils.ToString("0.##",
+                CultureInfo.InvariantCulture);
+            ProbeDiaUnitBox.SelectedIndex = 0;
+            UpdateProbeResistance(label);
+            _syncingPanel = false;
+        }
+
+        private void UpdateProbeResistance(NetLabel label)
+        {
+            double temp = _doc != null ? _doc.Ambient.TemperatureC : 25.0;
+            double rh = _doc != null ? _doc.Ambient.HumidityPercent : 50.0;
+            double ohm = PowerLabWirePhysics.ResistanceOhm(
+                label.LengthMm, label.DiameterMils, temp, rh);
+            ProbeResText.Text = PowerLabGeometry.FormatEngineering(
+                ohm, "\u03a9");
+        }
+
+        private void OnProbeIdChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            NetLabel label = SelectedProbe();
+            if (label == null) return;
+            string text = ProbeIdBox.Text;
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (label.Text == text) return;
+            label.Text = text;
+            MarkDirty();
+            RefreshSheet();
+        }
+
+        private void OnProbeLeadChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            ApplyProbeLead();
+        }
+
+        private void OnProbeLeadUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            ApplyProbeLead();
+        }
+
+        private void ApplyProbeLead()
+        {
+            if (_syncingPanel) return;
+            NetLabel label = SelectedProbe();
+            if (label == null) return;
+            double len;
+            if (double.TryParse(ProbeLenBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out len) && len >= 0)
+            {
+                label.LengthMm = len * ComboFactor(ProbeLenUnitBox);
+            }
+            double dia;
+            if (double.TryParse(ProbeDiaBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out dia) && dia > 0)
+            {
+                label.DiameterMils = dia * ComboFactor(ProbeDiaUnitBox);
+            }
+            UpdateProbeResistance(label);
+            MarkDirty();
+            RefreshSheet();
+        }
+
+        private void OnProbeDelete(object sender, RoutedEventArgs e)
+        {
+            NetLabel label = SelectedProbe();
+            if (label == null || _doc == null) return;
+            string id = label.Id;
+            PushUndo();
+            if (!_doc.Sheet.RemoveLabel(id))
+            {
+                DiscardTopUndo();
+                return;
+            }
+            SheetCanvas.ClearAllSelections();
+            HideSelection();
+            MarkDirty();
+            UpdateCounts();
+            RefreshSheet();
+            SetStatus("Probe deleted.");
+        }
+
+        private void UpdateLivePanels()
+        {
+            if (_simEngine == null)
+            {
+                WireLiveCurrentText.Text = "\u2014";
+                WireLiveDropText.Text = "\u2014";
+                WireLiveTempText.Text = "\u2014";
+                WireLiveResText.Text = "\u2014";
+                WireLiveStressText.Text = "\u2014";
+                CompLiveVText.Text = "\u2014";
+                CompLiveIText.Text = "\u2014";
+                CompLivePText.Text = "\u2014";
+                return;
+            }
+
+            if (WirePanel.Visibility == Visibility.Visible
+                && _selectedWireId != null)
+            {
+                double i = _simEngine.WireCurrentA(_selectedWireId);
+                double r = _simEngine.WireResistanceOhm(_selectedWireId);
+                double t = _simEngine.WireTemperatureC(_selectedWireId);
+                double s = _simEngine.WireStress(_selectedWireId);
+                WireLiveCurrentText.Text = PowerLabGeometry
+                    .FormatEngineering(i, "A");
+                WireLiveDropText.Text = PowerLabGeometry
+                    .FormatEngineering(i * r, "V");
+                WireLiveTempText.Text = PowerLabGeometry
+                    .FormatEngineering(t, "\u00b0C");
+                WireLiveResText.Text = PowerLabGeometry
+                    .FormatEngineering(r, "\u03a9");
+                WireLiveStressText.Text =
+                    (s * 100.0).ToString("0",
+                        CultureInfo.InvariantCulture) + " %";
+            }
+
+            if (CompLivePanel.Visibility == Visibility.Visible
+                && _selectedComponentId != null)
+            {
+                double v = _simEngine.ComponentVoltageV(
+                    _selectedComponentId);
+                double i = _simEngine.ComponentCurrentA(
+                    _selectedComponentId);
+                CompLiveVText.Text = double.IsNaN(v) ? "\u2014"
+                    : PowerLabGeometry.FormatEngineering(v, "V");
+                CompLiveIText.Text = double.IsNaN(i) ? "\u2014"
+                    : PowerLabGeometry.FormatEngineering(i, "A");
+                CompLivePText.Text = double.IsNaN(v)
+                    || double.IsNaN(i) ? "\u2014"
+                    : PowerLabGeometry.FormatEngineering(
+                        Math.Abs(v * i), "W");
+            }
+        }
+
         private void HideSelection()
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
             SourcePanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Collapsed;
             WirePanel.Visibility = Visibility.Collapsed;
+            ProbePanel.Visibility = Visibility.Collapsed;
+            CompLivePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
         }
@@ -1105,6 +1594,8 @@ namespace Enf.OcsFFT.App.Views
             bool isMeter = isVolt || isAmp;
             MeterPanel.Visibility = isMeter
                 ? Visibility.Visible : Visibility.Collapsed;
+            CompLivePanel.Visibility = isMeter
+                ? Visibility.Collapsed : Visibility.Visible;
             if (!isMeter) return;
             // A meter's own Value is the1 mΩ shunt — not something
             // the operator edits; the readout is the property here.
@@ -1271,6 +1762,13 @@ namespace Enf.OcsFFT.App.Views
                 var item = SourceRippleUnitBox.Items[i] as ComboBoxItem;
                 if (item != null) item.Content = aCaps[i];
             }
+            for (int i = 0; i < SourceVarSweepUnitBox.Items.Count
+                && i < vCaps.Length; i++)
+            {
+                var item = SourceVarSweepUnitBox.Items[i]
+                    as ComboBoxItem;
+                if (item != null) item.Content = vCaps[i];
+            }
 
             string value = component.Value ?? "";
             bool sine = value.Trim().StartsWith("SINE",
@@ -1353,6 +1851,78 @@ namespace Enf.OcsFFT.App.Views
                 component.SourceTempcoPpm);
             SetParamBox(SourceLeakBox, SourceLeakUnitBox,
                 component.SourceLeakOhm);
+
+            // Round-17: the current-limit field loads with the card…
+            SourceLimitBox.IsChecked = component.SourceCurrentLimited;
+            double limA = component.SourceCurrentLimitA;
+            if (limA <= 0) limA = 1.0;
+            int limUi = BestUnitIndex(limA, SourceLimitUnitBox);
+            if (limUi < 0) limUi = 1;
+            SourceLimitUnitBox.SelectedIndex = limUi;
+            SourceLimitBoxVal.Text = PowerLabGeometry.FormatSpice(
+                limA / FactorAt(SourceLimitUnitBox, limUi));
+            // …and the variable-mode group follows the component.
+            SyncVariablePanel(component);
+        }
+
+        private static string SourceFamilyUnit(SchematicComponent c)
+        {
+            return c != null && c.PartId == "isource" ? "A" : "V";
+        }
+
+        /// <summary>Push the component's variable-mode fields into
+        /// the slider, the sweep fields and the readouts (round-17).
+        /// Safe to call any time — it re-enters the sync guard.</summary>
+        private void SyncVariablePanel(SchematicComponent comp)
+        {
+            if (comp == null || SourceVarPanel == null) return;
+            bool prev = _syncingPanel;
+            _syncingPanel = true;
+            SourceVarBox.IsChecked = comp.SourceVariable;
+            SourceVarAutoBox.IsChecked = comp.SourceVarAuto;
+            double lo = comp.SourceVarMin;
+            double hi = comp.SourceVarMax > lo
+                ? comp.SourceVarMax : lo + 1.0;
+            SourceVarSlider.Minimum = lo;
+            SourceVarSlider.Maximum = hi;
+            double v = comp.SourceVarValue;
+            if (v < lo) v = lo;
+            if (v > hi) v = hi;
+            SourceVarSlider.Value = v;
+            SourceVarSlider.IsEnabled = !comp.SourceVarAuto;
+            double uf = ComboFactor(SourceVarSweepUnitBox);
+            if (uf <= 0) uf = 1.0;
+            SourceVarMinBox.Text = PowerLabGeometry.FormatSpice(
+                comp.SourceVarMin / uf);
+            SourceVarMaxBox.Text = PowerLabGeometry.FormatSpice(
+                comp.SourceVarMax / uf);
+            SourceVarStepBox.Text = PowerLabGeometry.FormatSpice(
+                comp.SourceVarStep / uf);
+            SourceVarIntervalBox.Text = PowerLabGeometry.FormatSpice(
+                comp.SourceVarIntervalS);
+            SourceVarReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarValue, SourceFamilyUnit(comp));
+            SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarFreqHz, "Hz");
+            SourceVarPanel.Visibility = comp.SourceVariable
+                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateVariableRowVisibility(comp);
+            _syncingPanel = prev;
+        }
+
+        /// <summary>The frequency slider exists only for a variable
+        /// AC source (round-17: AC gets TWO sliders).</summary>
+        private void UpdateVariableRowVisibility(SchematicComponent comp)
+        {
+            bool sine = (comp.Value ?? "").Trim().StartsWith("SINE",
+                StringComparison.OrdinalIgnoreCase);
+            bool show = comp.SourceVariable && sine;
+            SourceVarFreqLabel.Visibility = show
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqSlider.Visibility = show
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqReadout.Visibility = show
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>Rebuild the component's Value string from the
@@ -1429,6 +1999,11 @@ namespace Enf.OcsFFT.App.Views
                     SourceFreqBox.Text = "50";
             }
             RecomposeSourceValue();
+            SchematicComponent wcomp = _selectedComponentId != null
+                && _doc != null
+                ? _doc.Sheet.FindComponent(_selectedComponentId)
+                : null;
+            if (wcomp != null) UpdateVariableRowVisibility(wcomp);
         }
 
         private TextBox ParamBoxFor(ComboBox unit)
@@ -1734,8 +2309,10 @@ namespace Enf.OcsFFT.App.Views
             var markupIds = new List<string>();
             for (int i = 0; i < SheetCanvas.SelectedMarkupIds.Count; i++)
                 markupIds.Add(SheetCanvas.SelectedMarkupIds[i]);
+            string labelId = SheetCanvas.SelectedLabelId;
 
-            if (compIds.Count > 0 || wireIds.Count > 0 || markupIds.Count > 0)
+            if (compIds.Count > 0 || wireIds.Count > 0
+                || markupIds.Count > 0 || labelId != null)
             {
                 PushUndo();
                 int removed = 0;
@@ -1743,6 +2320,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_doc.Sheet.RemoveMarkup(markupIds[i])) removed++;
                 }
+                if (labelId != null && _doc.Sheet.RemoveLabel(labelId))
+                    removed++;
                 for (int i = 0; i < wireIds.Count; i++)
                 {
                     if (_doc.Sheet.RemoveWire(wireIds[i])) removed++;
@@ -1764,7 +2343,7 @@ namespace Enf.OcsFFT.App.Views
                 RefreshSheet();
                 SetStatus("Deleted "
                     + removed.ToString(CultureInfo.InvariantCulture)
-                    + " item(s) — components, wires and graphics.");
+                    + " item(s) — components, wires, probes and graphics.");
                 return;
             }
 
@@ -2458,6 +3037,8 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus("Wire " + melted[0] + " melted and opened "
                     + "\u2014 the simulation keeps running.");
             }
+            UpdateLivePanels();
+            FollowAutoSweep();
             UpdateMeterReadout();
             RefreshSheet();
         }
