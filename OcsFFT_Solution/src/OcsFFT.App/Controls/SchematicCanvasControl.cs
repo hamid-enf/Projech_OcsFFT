@@ -73,6 +73,15 @@ namespace Enf.OcsFFT.App.Controls
         public List<GridPoint> WireCorners { get; private set; } = new List<GridPoint>();
         public string WireStartPinId { get; set; }
 
+        /// <summary>A wire may also start from a JUNCTION CELL (a
+        /// free end or a wire body — the pad-like start, round-9).
+        /// Null when the start is a pin.</summary>
+        public GridPoint? WireStartCell { get; set; }
+
+        /// <summary>Screen radius (px) for grabbing a vertex / a
+        /// terminal free end — the Altium vertex-grab feel.</summary>
+        private const double VertexGrabPx = 7.0;
+
         public string SelectedComponentId { get; set; }
         public string SelectedWireId { get; set; }
 
@@ -237,6 +246,7 @@ namespace Enf.OcsFFT.App.Controls
 
         // --- wire LEG drag (reshape the grabbed piece, never detach) ---
         private int _wireDragLeg = -1;
+        private int _wireDragVertex = -1;
         private int _wireDragLastDX;
         private int _wireDragLastDY;
         private int _selectedWireLeg = -1;
@@ -311,6 +321,12 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>Double-click in the Wire tool: end the wire at this
         /// free cell (a tap onto whatever wire runs through it).</summary>
         public event Action<GridPoint> WireFinishRequested;
+
+        /// <summary>Click on a terminal FREE end (the pad-like hot
+        /// spot): start there when idle, finish there when routing —
+        /// the window decides; both ways share the same cell key, so
+        /// the nets join either way.</summary>
+        public event Action<GridPoint> WireEndActivated;
         /// <summary>Group drag moved graphics/wires while no component
         /// was in the selection — the window pushes undo / marks dirty.</summary>
         public event Action ShapeDragStarted;
@@ -673,6 +689,42 @@ namespace Enf.OcsFFT.App.Controls
                         dc.DrawLine(pen,
                             CellToScreen(a.X, a.Y),
                             CellToScreen(b.X, b.Y));
+                    }
+                }
+
+                // Round-9: vertex handles on a SELECTED wire — free
+                // ends get a pad-like white square (they are hot spots
+                // now: click to start/finish, grab to move), corners a
+                // smaller one. This is what makes "grab point B"
+                // discoverable (the owner could not even select it).
+                if (selected && !wire.Broken)
+                {
+                    List<GridPoint> handles = WireAnchorCells(wire);
+                    if (handles != null)
+                    {
+                        var hFill = new SolidColorBrush(Colors.White);
+                        hFill.Freeze();
+                        var hEdge = new Pen(new SolidColorBrush(
+                            Color.FromArgb(230, 255, 193, 7)), 1.6);
+                        hEdge.Freeze();
+                        for (int k = 0; k < handles.Count; k++)
+                        {
+                            bool freeEnd =
+                                (k == 0 && wire.Start != null
+                                    && !wire.Start.Attached)
+                                || (k == handles.Count - 1
+                                    && wire.End != null
+                                    && !wire.End.Attached);
+                            bool terminal = k == 0
+                                || k == handles.Count - 1;
+                            double r = freeEnd ? 4.5
+                                : terminal ? 3.5 : 3.0;
+                            Point hc = CellToScreen(handles[k].X,
+                                handles[k].Y);
+                            dc.DrawRectangle(hFill, hEdge,
+                                new Rect(hc.X - r, hc.Y - r,
+                                    r * 2, r * 2));
+                        }
                     }
                 }
 
@@ -1070,25 +1122,45 @@ namespace Enf.OcsFFT.App.Controls
 
         private void DrawWirePreview(DrawingContext dc)
         {
-            if (Tool != SchematicTool.Wire || WireStartComponentId == null
-                || !_hoverKnown || Sheet == null)
+            if (Tool != SchematicTool.Wire || !_hoverKnown
+                || Sheet == null)
                 return;
-
-            SchematicComponent startComp = Sheet.FindComponent(WireStartComponentId);
-            if (startComp == null) return;
-            LibraryPart part = PowerLabLibrary.Find(startComp.PartId);
-            if (part == null) return;
-            double wx, wy;
-            if (!startComp.TryPinWorld(part, WireStartPinId, out wx, out wy)) return;
+            if (WireStartComponentId == null && !WireStartCell.HasValue)
+                return;
 
             // The preview IS the future wire: start -> user corners ->
             // cursor, every leg angle-legal (Route45Chain — the same
-            // flatten the committed wire stores in Points).
+            // flatten the committed wire stores in Points). The start
+            // is a pin (component route) or a JUNCTION CELL (a free
+            // end / wire body — the pad-like start, round-9).
+            GridPoint startCell;
+            if (WireStartComponentId != null)
+            {
+                SchematicComponent startComp =
+                    Sheet.FindComponent(WireStartComponentId);
+                if (startComp == null) return;
+                LibraryPart part = PowerLabLibrary.Find(startComp.PartId);
+                if (part == null) return;
+                double wx, wy;
+                if (!startComp.TryPinWorld(part, WireStartPinId,
+                        out wx, out wy)) return;
+                startCell = PowerLabGeometry.Snap(wx, wy);
+            }
+            else
+            {
+                startCell = WireStartCell.Value;
+            }
+
+            // The electrical grid pulls the cursor end to its hot spot
+            // (Altium's red cross; ours is orange-red) before the click
+            // lands — the same snap the corner click performs.
+            GridPoint hoverCell = Sheet.SnapCellToElectrical(_hoverCell,
+                null);
             var anchors = new List<GridPoint>();
-            anchors.Add(PowerLabGeometry.Snap(wx, wy));
+            anchors.Add(startCell);
             for (int i = 0; i < WireCorners.Count; i++)
                 anchors.Add(WireCorners[i]);
-            anchors.Add(_hoverCell);
+            anchors.Add(hoverCell);
             List<GridPoint> path = Sheet.RoutePreviewChain(anchors,
                 WireStartComponentId, null);
 
@@ -1115,6 +1187,18 @@ namespace Enf.OcsFFT.App.Controls
 
             Point from = CellToScreen(path[0].X, path[0].Y);
             dc.DrawEllipse(null, pen, from, 6, 6);
+
+            // The hot-spot cross: where the next click will LAND.
+            if (hoverCell.X != _hoverCell.X || hoverCell.Y != _hoverCell.Y)
+            {
+                Point hp = CellToScreen(hoverCell.X, hoverCell.Y);
+                var hot = new Pen(Brushes.OrangeRed, 2.0);
+                hot.Freeze();
+                dc.DrawLine(hot, new Point(hp.X - 6, hp.Y),
+                    new Point(hp.X + 6, hp.Y));
+                dc.DrawLine(hot, new Point(hp.X, hp.Y - 6),
+                    new Point(hp.X, hp.Y + 6));
+            }
         }
 
         private void DrawPlacementGhost(DrawingContext dc)
@@ -1242,27 +1326,43 @@ namespace Enf.OcsFFT.App.Controls
 
             if (Tool == SchematicTool.Wire)
             {
-                // Round-8: clicking an EXISTING wire ends the wire ON
-                // it — the owner's gesture ("click the wire, get the
-                // junction"). It used to drop a corner, which read as
-                // "the connection never happened". Empty cells still
-                // add corners; the window ignores the finish event
-                // when no wire is being drawn. The finish cell is
-                // always a cell the wire OCCUPIES, so the netlist's
-                // T-tap sees it exactly.
+                // Round-9 after the Altium research: a terminal FREE
+                // END is a PAD-like hot spot — click it to START there
+                // (idle) or to FINISH there (routing); the window
+                // decides, and both ways share the same cell key so
+                // the nets join. Any other spot on a wire body ends the
+                // wire ON it (the round-8 T-tap); empty cells add
+                // corners (double-click ends in free space). The second
+                // click of a double-click never re-acts — click1 did.
                 int tapLeg;
                 SchematicWire tap = Sheet.FindWireSegmentAt(wx, wy,
                     WireToleranceCells, out tapLeg);
-                GridPoint finishCell = tap != null
-                    ? CellOnWireNear(tap, wx, wy) : ScreenToCell(p);
-                if (e.ClickCount >= 2 || tap != null)
+                if (tap != null)
+                {
+                    if (e.ClickCount >= 2)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    GridPoint? endCell = NearFreeEndCell(tap, p);
+                    if (endCell.HasValue)
+                    {
+                        if (WireEndActivated != null)
+                            WireEndActivated(endCell.Value);
+                    }
+                    else if (WireFinishRequested != null)
+                    {
+                        WireFinishRequested(CellOnWireNear(tap, wx, wy));
+                    }
+                }
+                else if (e.ClickCount >= 2)
                 {
                     if (WireFinishRequested != null)
-                        WireFinishRequested(finishCell);
+                        WireFinishRequested(ScreenToCell(p));
                 }
                 else if (EmptyActivated != null)
                 {
-                    EmptyActivated(finishCell);
+                    EmptyActivated(ScreenToCell(p));
                 }
                 e.Handled = true;
                 return;
@@ -1358,6 +1458,72 @@ namespace Enf.OcsFFT.App.Controls
             CaptureMouse();
         }
 
+        /// <summary>The wire's anchor cells in order — start, corners,
+        /// end — the vertices the Altium editing model moves.</summary>
+        private List<GridPoint> WireAnchorCells(SchematicWire wire)
+        {
+            double sx, sy;
+            if (wire.Start == null
+                || !Sheet.TryResolveEndpoint(wire.Start, out sx, out sy))
+                return null;
+            var cells = new List<GridPoint>();
+            cells.Add(PowerLabGeometry.Snap(sx, sy));
+            if (wire.Corners != null)
+            {
+                for (int i = 0; i < wire.Corners.Count; i++)
+                    cells.Add(wire.Corners[i]);
+            }
+            double ex, ey;
+            if (wire.End == null
+                || !Sheet.TryResolveEndpoint(wire.End, out ex, out ey))
+                return null;
+            cells.Add(PowerLabGeometry.Snap(ex, ey));
+            return cells;
+        }
+
+        /// <summary>Within the grab radius of a terminal FREE end?
+        /// Returns that end's cell — the pad-like hot spot (round-9).</summary>
+        private GridPoint? NearFreeEndCell(SchematicWire wire, Point screen)
+        {
+            GridPoint? best = null;
+            double bestD = VertexGrabPx * VertexGrabPx;
+            if (wire.Start != null && !wire.Start.Attached)
+            {
+                double sx, sy;
+                if (Sheet.TryResolveEndpoint(wire.Start, out sx, out sy))
+                {
+                    GridPoint c = PowerLabGeometry.Snap(sx, sy);
+                    Point sp = CellToScreen(c.X, c.Y);
+                    double dx = sp.X - screen.X;
+                    double dy = sp.Y - screen.Y;
+                    double d = dx * dx + dy * dy;
+                    if (d <= bestD)
+                    {
+                        bestD = d;
+                        best = c;
+                    }
+                }
+            }
+            if (wire.End != null && !wire.End.Attached)
+            {
+                double ex, ey;
+                if (Sheet.TryResolveEndpoint(wire.End, out ex, out ey))
+                {
+                    GridPoint c = PowerLabGeometry.Snap(ex, ey);
+                    Point sp = CellToScreen(c.X, c.Y);
+                    double dx = sp.X - screen.X;
+                    double dy = sp.Y - screen.Y;
+                    double d = dx * dx + dy * dy;
+                    if (d <= bestD)
+                    {
+                        bestD = d;
+                        best = c;
+                    }
+                }
+            }
+            return best;
+        }
+
         /// <summary>The on-path cell nearest the click: the finish
         /// cell for a tap onto a wire — always a cell the wire actually
         /// occupies (the rounded click cell can fall off a diagonal),
@@ -1416,6 +1582,28 @@ namespace Enf.OcsFFT.App.Controls
             _wireDragStartScreen = screen;
             _wireDragLastDX = 0;
             _wireDragLastDY = 0;
+            // Altium's vertex grab (round-9): a press within the grab
+            // radius of an anchor of the hit leg moves ONLY that
+            // vertex — its two segments re-angle, nothing else moves.
+            // Anywhere else on the leg = segment slide (both bounding
+            // anchors move, neighbours stretch) — the classic model.
+            _wireDragVertex = -1;
+            List<GridPoint> anchors = WireAnchorCells(wire);
+            if (anchors != null && leg >= 0 && leg + 1 < anchors.Count)
+            {
+                double r2 = VertexGrabPx * VertexGrabPx;
+                Point a0 = CellToScreen(anchors[leg].X, anchors[leg].Y);
+                Point a1 = CellToScreen(anchors[leg + 1].X,
+                    anchors[leg + 1].Y);
+                double d0 = (a0.X - screen.X) * (a0.X - screen.X)
+                    + (a0.Y - screen.Y) * (a0.Y - screen.Y);
+                double d1 = (a1.X - screen.X) * (a1.X - screen.X)
+                    + (a1.Y - screen.Y) * (a1.Y - screen.Y);
+                if (d0 <= r2 || d1 <= r2)
+                {
+                    _wireDragVertex = d0 <= d1 ? leg : leg + 1;
+                }
+            }
             CaptureMouse();
         }
 
@@ -1479,20 +1667,30 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     if (!_wireDragRaised)
                     {
-                        if (!Sheet.IsWireLegMovable(_wireDragId, _wireDragLeg))
-                            return;
+                        bool movable = _wireDragVertex >= 0
+                            ? Sheet.IsWireVertexMovable(_wireDragId,
+                                _wireDragVertex)
+                            : Sheet.IsWireLegMovable(_wireDragId,
+                                _wireDragLeg);
+                        if (!movable) return;
                         _wireDragRaised = true;
                         if (WireDragStarted != null) WireDragStarted();
                     }
                     int stepX = wdx - _wireDragLastDX;
                     int stepY = wdy - _wireDragLastDY;
-                    if ((stepX != 0 || stepY != 0)
-                        && Sheet.DragWireSegment(_wireDragId, _wireDragLeg,
-                            stepX, stepY))
+                    if (stepX != 0 || stepY != 0)
                     {
-                        _wireDragLastDX = wdx;
-                        _wireDragLastDY = wdy;
-                        Refresh();
+                        bool moved = _wireDragVertex >= 0
+                            ? Sheet.DragWireVertex(_wireDragId,
+                                _wireDragVertex, stepX, stepY)
+                            : Sheet.DragWireSegment(_wireDragId,
+                                _wireDragLeg, stepX, stepY);
+                        if (moved)
+                        {
+                            _wireDragLastDX = wdx;
+                            _wireDragLastDY = wdy;
+                            Refresh();
+                        }
                     }
                 }
                 return;
@@ -1645,9 +1843,19 @@ namespace Enf.OcsFFT.App.Controls
                 _isWireDragging = false;
                 bool raised = _wireDragRaised;
                 _wireDragRaised = false;
+                string dragId = _wireDragId;
                 _wireDragId = null;
                 _wireDragLeg = -1;
-                if (raised && WireDragEnded != null) WireDragEnded();
+                _wireDragVertex = -1;
+                if (raised)
+                {
+                    // Interlock: a free end released next to a pad or
+                    // another wire SNAPS onto it (Altium's electrical
+                    // grid) — same undo step as the drag itself.
+                    if (dragId != null && Sheet.SnapWireEnds(dragId))
+                        Refresh();
+                    if (WireDragEnded != null) WireDragEnded();
+                }
             }
             e.Handled = true;
         }

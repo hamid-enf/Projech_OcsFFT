@@ -735,6 +735,123 @@ namespace Enf.OcsFFT.Core.PowerLab
             return true;
         }
 
+        /// <summary>The electrical hot-spot snap (Altium's electrical
+        /// grid, researched round-9): a cell within ONE cell of a
+        /// component pin — pads win — or another wire's path moves onto
+        /// it; a cell already electrical, or far from everything, does
+        /// not move. `exclude` keeps a wire's own body out of its own
+        /// end's scan (an end always sits on its own path).</summary>
+        public GridPoint SnapCellToElectrical(GridPoint cell,
+            SchematicWire exclude)
+        {
+            for (int c = 0; c < Components.Count; c++)
+            {
+                SchematicComponent comp = Components[c];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null || part.Pins == null) continue;
+                for (int p = 0; p < part.Pins.Length; p++)
+                {
+                    double px, py;
+                    if (!comp.TryPinWorld(part, part.Pins[p].Id,
+                            out px, out py)) continue;
+                    GridPoint pin = PowerLabGeometry.Snap(px, py);
+                    if (WithinOne(cell, pin)) return pin;
+                }
+            }
+            int[] stepX = { 0, 1, -1, 0, 0, 1, 1, -1, -1 };
+            int[] stepY = { 0, 0, 0, 1, -1, 1, -1, 1, -1 };
+            for (int i = 0; i < Wires.Count; i++)
+            {
+                SchematicWire wire = Wires[i];
+                if (wire == exclude || wire.Points == null
+                    || wire.Broken) continue;
+                for (int k = 0; k < 9; k++)
+                {
+                    GridPoint cand = new GridPoint(cell.X + stepX[k],
+                        cell.Y + stepY[k]);
+                    for (int j = 0; j + 1 < wire.Points.Count; j++)
+                    {
+                        GridPoint a = wire.Points[j];
+                        GridPoint b = wire.Points[j + 1];
+                        if (PowerLabGeometry.PointOnSegment(cand.X,
+                                cand.Y, a.X, a.Y, b.X, b.Y, 1e-9))
+                        {
+                            return cand;
+                        }
+                    }
+                }
+            }
+            return cell;
+        }
+
+        private static bool WithinOne(GridPoint a, GridPoint b)
+        {
+            int dx = a.X - b.X;
+            if (dx < 0) dx = -dx;
+            int dy = a.Y - b.Y;
+            if (dy < 0) dy = -dy;
+            return dx <= 1 && dy <= 1;
+        }
+
+        /// <summary>Snap one FREE end onto the pad or wire body it is
+        /// touching — the interlock the owner asked for. Returns the
+        /// snapped end (0 = start, 1 = end) or -1 when nothing moved.
+        /// Attached ends never move (the pin owns them).</summary>
+        public int SnapWireEnd(string wireId, int whichEnd)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null) return -1;
+            WireEndpoint end = whichEnd == 0 ? wire.Start : wire.End;
+            if (end == null || end.Attached) return -1;
+            double wx, wy;
+            if (!TryResolveEndpoint(end, out wx, out wy)) return -1;
+            GridPoint cell = PowerLabGeometry.Snap(wx, wy);
+            GridPoint target = SnapCellToElectrical(cell, wire);
+            if (target.X == cell.X && target.Y == cell.Y) return -1;
+            end.X = target.X;
+            end.Y = target.Y;
+            RebuildWire(wire);
+            return whichEnd;
+        }
+
+        /// <summary>Snap BOTH free ends of a wire; true when either
+        /// moved (one undo step covers it — the drag that caused it
+        /// already pushed).</summary>
+        public bool SnapWireEnds(string wireId)
+        {
+            bool moved = SnapWireEnd(wireId, 0) >= 0;
+            moved = SnapWireEnd(wireId, 1) >= 0 || moved;
+            return moved;
+        }
+
+        /// <summary>Altium's vertex grab (round-9 research): is this
+        /// anchor free to move? Attached pins refuse.</summary>
+        public bool IsWireVertexMovable(string wireId, int vertex)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null || vertex < 0) return false;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || vertex >= anchors.Count) return false;
+            return IsMovableAnchor(wire, anchors, vertex);
+        }
+
+        /// <summary>Move ONLY the grabbed vertex: its two segments
+        /// re-angle, every other anchor stays — the exact-edit the
+        /// owner asked for ("it changed everywhere except where it
+        /// should"). Refuses on a pinned vertex instead of detaching.</summary>
+        public bool DragWireVertex(string wireId, int vertex, int dx, int dy)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null || vertex < 0) return false;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || vertex >= anchors.Count) return false;
+            if (dx == 0 && dy == 0) return true;
+            if (!IsMovableAnchor(wire, anchors, vertex)) return false;
+            MoveAnchor(wire, vertex, anchors, dx, dy);
+            RebuildWire(wire);
+            return true;
+        }
+
         /// <summary>Straighten the grabbed leg: drop the user corners
         /// that bound it (never a pin) and re-route. Two pinned ends =
         /// already straight = false.</summary>

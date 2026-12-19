@@ -41,6 +41,11 @@ namespace Enf.OcsFFT.App.Views
         /// whenever the hint comes back (multi-select overwrites it).</summary>
         private string _selectionHintDefault;
         private string _wireStartPinId;
+
+        /// <summary>A wire may start from a JUNCTION CELL (a free end
+        /// or a wire body — the pad-like start, round-9). Null when
+        /// the start is a component pin.</summary>
+        private GridPoint? _wireStartFreeCell;
         private string _selectedComponentId;
         private string _selectedWireId;
 
@@ -203,7 +208,8 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.ShapeDragEnded += OnCanvasShapeDragEnded;
             SheetCanvas.MarkupAddRequested += OnCanvasMarkupAddRequested;
             SheetCanvas.WireStraightenRequested += OnCanvasWireStraightenRequested;
-            SheetCanvas.WireFinishRequested += OnCanvasWireFinish;
+            SheetCanvas.WireFinishRequested += OnCanvasWireTapped;
+            SheetCanvas.WireEndActivated += OnCanvasWireTapped;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -327,20 +333,51 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Double-click in the Wire tool: end the wire at
         /// this free cell — the gesture that taps onto another wire's
         /// body (the netlist joins the T-tap).</summary>
-        private void OnCanvasWireFinish(GridPoint cell)
+        /// <summary>One handler for both gestures the canvas raises:
+        /// a click on a terminal free end (pad-like hot spot) and a
+        /// click that ends a wire on a body. Idle -> START there (free
+        /// cell); routing -> FINISH here. Both directions build the
+        /// wire with the SAME cell keys, so the netlist joins them
+        /// either way — that is the junction interlock.</summary>
+        private void OnCanvasWireTapped(GridPoint cell)
         {
-            if (SheetCanvas.Tool != SchematicTool.Wire
-                || _wireStartComponentId == null) return;
+            if (SheetCanvas.Tool != SchematicTool.Wire) return;
+
+            if (!HasWireStart)
+            {
+                _wireStartFreeCell = cell;
+                SheetCanvas.WireStartCell = cell;
+                SheetCanvas.WireCorners.Clear();
+                SheetCanvas.Refresh();
+                SetStatus("Wire started at ("
+                    + cell.X.ToString(CultureInfo.InvariantCulture) + ", "
+                    + cell.Y.ToString(CultureInfo.InvariantCulture)
+                    + ") — click a pad or another wire end to join it, "
+                    + "or click away to lay corners (Esc cancels).");
+                return;
+            }
+
+            // Starting at a cell and finishing right back on it, with
+            // no corners: a cancel, not a zero-length wire.
+            if (_wireStartComponentId == null && _wireStartFreeCell.HasValue
+                && _wireStartFreeCell.Value == cell
+                && SheetCanvas.WireCorners.Count == 0)
+            {
+                ClearWireStart();
+                SetStatus("Wire cancelled.");
+                return;
+            }
+
             PushUndo();
             SchematicWire wire = _doc.Sheet.AddWire(
-                WireEndpoint.OnPin(_wireStartComponentId, _wireStartPinId),
+                WireStartEndpoint(),
                 WireEndpoint.OnCell(cell.X, cell.Y),
                 SheetCanvas.WireCorners);
             ClearWireStart();
             if (wire == null)
             {
                 DiscardTopUndo();
-                SetStatus("The wire could not be drawn — the start pin is gone.");
+                SetStatus("The wire could not be drawn — the start is gone.");
             }
             else
             {
@@ -588,13 +625,16 @@ namespace Enf.OcsFFT.App.Views
 
             if (SheetCanvas.Tool == SchematicTool.Wire)
             {
-                if (_wireStartComponentId != null)
+                if (HasWireStart)
                 {
                     // A mid-route click is a CORNER, not a cancellation:
                     // the wire keeps going until a pin ends it (Esc is
-                    // the cancel). The 45° algorithm turns any clicked
+                    // the cancel). The electrical grid pulls the corner
+                    // to its hot spot first (Altium snaps while
+                    // placing). The 45° algorithm turns any clicked
                     // cell into an angle-legal shape point — this used
                     // to be the "first click kills the wire" bug.
+                    cell = _doc.Sheet.SnapCellToElectrical(cell, null);
                     List<GridPoint> corners = SheetCanvas.WireCorners;
                     if (corners.Count == 0 || corners[corners.Count - 1] != cell)
                     {
@@ -623,7 +663,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (SheetCanvas.Tool != SchematicTool.Wire) return;
 
-            if (_wireStartComponentId == null)
+            if (!HasWireStart)
             {
                 _wireStartComponentId = componentId;
                 _wireStartPinId = pinId;
@@ -646,7 +686,7 @@ namespace Enf.OcsFFT.App.Views
 
             PushUndo();
             SchematicWire wire = _doc.Sheet.AddWire(
-                WireEndpoint.OnPin(_wireStartComponentId, _wireStartPinId),
+                WireStartEndpoint(),
                 WireEndpoint.OnPin(componentId, pinId),
                 SheetCanvas.WireCorners);
             ClearWireStart();
@@ -714,7 +754,7 @@ namespace Enf.OcsFFT.App.Views
                     MirrorSelection();
                     break;
                 case "escape":
-                    if (_pendingPartId != null || _wireStartComponentId != null
+                    if (_pendingPartId != null || HasWireStart
                         || SheetCanvas.MarkupPending)
                     {
                         _pendingPartId = null;
@@ -777,12 +817,38 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Placed " + placed.Designator + " — click to place another, Esc to finish.");
         }
 
+        /// <summary>A wire is under way from a pin OR from a junction
+        /// cell (round-9: free ends count as start points).</summary>
+        private bool HasWireStart
+        {
+            get
+            {
+                return _wireStartComponentId != null
+                    || _wireStartFreeCell.HasValue;
+            }
+        }
+
+        /// <summary>The start as an endpoint: the pin when one is
+        /// held, otherwise the junction cell (OnCell).</summary>
+        private WireEndpoint WireStartEndpoint()
+        {
+            if (_wireStartComponentId != null)
+            {
+                return WireEndpoint.OnPin(_wireStartComponentId,
+                    _wireStartPinId);
+            }
+            GridPoint c = _wireStartFreeCell.Value;
+            return WireEndpoint.OnCell(c.X, c.Y);
+        }
+
         private void ClearWireStart()
         {
             _wireStartComponentId = null;
             _wireStartPinId = null;
+            _wireStartFreeCell = null;
             SheetCanvas.WireStartComponentId = null;
             SheetCanvas.WireStartPinId = null;
+            SheetCanvas.WireStartCell = null;
             SheetCanvas.WireCorners.Clear();
             SheetCanvas.Refresh();
         }

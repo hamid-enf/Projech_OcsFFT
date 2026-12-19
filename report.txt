@@ -2235,3 +2235,56 @@ NOT VERIFIED locally (no .NET): his build + self-test; smoke: pick red
 NEXT: engine round (producers, real-second timebase) — the wire layer
   is now closed to the 95% contract: geometry, style, faults, taps.
 ================================================================================
+
+=== CONTINUATION-30: ROUND-9 — JUNCTION INTERLOCK + ALTIUM-EXACT SEGMENT EDITING (research → implementation) ===
+Owner (round-9): (1) wires must INTERLOCK at junctions — the dot must mean
+connection; a free end B must count as a PAD (selectable, startable,
+draggable, netlist-visible); (2) Altium-exact editing: grabbing a part of a
+polyline must change ONLY that part; he forbade long static gates — the
+self-test is the benchmark (round-7's ~2 h lesson).
+RESEARCH (Altium docs, this round):
+- PCB track drag: click-drag A repositions end points, B slides the vertex;
+  Drag=keep-connected, Move=break; Drag Track End follows the nearest end;
+  Preserve Angle (Alt) inserts a segment; Vertex Actions Deform/Scale/Smooth.
+- Schematic: drag A = endpoint, B = vertex only (other vertices anchored),
+  segment = only that segment moves (endpoints + other vertices anchored);
+  electrical-grid hot spot (red cross) auto-terminates the wire; auto-junction
+  at T or wire-on-pin; X crossing = NO junction (manual dot only); Break Wires
+  At Autojunctions; Smart Track Ends recalculates nets from track ends.
+ROOT-CAUSE CONFIRMATION (the owner's two complaints):
+- "dot but no connection": there was NO code path to START a wire from a cell
+  — the Wire-tool empty-click handler required a component-pin start, and
+  OnCanvasPinActivated required a pin. A free end could never be a start
+  point, so the second wire could not even be aimed at it; coincident-cell
+  union (EndpointKey/CellKey, round-8) was sound all along.
+- "changed everywhere except where it should": the wire tool had no vertex
+  grab at all — every press slid the whole SEGMENT (both bounding anchors),
+  so a click near a vertex dragged the neighbouring legs too.
+IMPLEMENTATION (4 files, +573/−45, tree-sitter 0 errors each):
+- SchematicSheet: SnapCellToElectrical(cell, exclude) — pins win (within one
+  cell), then other wires' path cells over the 9-cell neighbourhood; returns
+  the input cell when nothing is there. SnapWireEnd/SnapWireEnds move a FREE
+  end onto the object it touches (attached ends refuse). IsWireVertexMovable
+  + DragWireVertex — the anchor-index grab (start=0, corners, end=last):
+  ONLY that vertex moves, its two segments re-angle, pinned ends refuse.
+- SchematicCanvasControl: WireStartCell (junction-cell start) + the
+  WireEndActivated event (click on a terminal free end = pad hot spot);
+  NearFreeEndCell (7 px), WireAnchorCells; DrawWirePreview now starts from a
+  pin OR a cell and shows the electrical hot-spot cross (orange-red) where
+  the click will land; BeginWireDrag detects the vertex grab (7 px of an
+  anchor of the hit leg) → vertex mode vs segment slide; mouse-up runs
+  Sheet.SnapWireEnds (interlock on release, inside the drag's own undo);
+  selected wires draw vertex handles — free ends get a PAD-like square.
+- PowerLabWindow: HasWireStart/WireStartEndpoint/_wireStartFreeCell;
+  OnCanvasWireTapped (ONE handler for finish + end-click): idle → start at
+  the cell, routing → finish there; both directions use the same cell keys
+  so the netlist joins either way; same-cell start/finish = cancel (no
+  zero-length wire); corner clicks snap to the electrical grid first;
+  pin guard/complete/escape all honour a free-cell start.
+- Self-test: WireJunctionsInterlock() = method16 (16 sections total):
+  his exact scenario (three wires meeting at one free end, either side =
+  one net, including the OnCell→OnPin direction), the snap ladder (off by
+  one → separate, snap query, move, then joined), pad snap, the X-crossing
+  LAW (crossing mid-segment stays two nets), vertex edit exactness (only
+  the grabbed corner moves; both pins never move; a pinned start refuses),
+  far-cell no-move. Expected on his box: 178 checks, 0 failures.

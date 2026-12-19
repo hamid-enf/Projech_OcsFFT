@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core
             SheetGraphicsRoundTrip();
             RouterWalksAroundForeignBodies();
             WirePhysicsHoldsTheContract();
+            WireJunctionsInterlock();
         }
 
         // -------------------------------------------------------------- 1
@@ -1035,6 +1036,142 @@ namespace Enf.OcsFFT.Core
                 && fresh.ColorArgb == unchecked((int)0xFFFF4136)
                 && styleSheet.WireDiameterMils(fresh) == 20.0,
                 "a new wire inherits the wire-style defaults colour and width");
+        }
+
+        // ------------------------------------------------------------- 16
+
+        /// <summary>Round-9 (Altium research): wires interlock at
+        /// junctions — free ends count as pads, the electrical snap
+        /// pulls a near end onto the pad/wire, the netlist joins every
+        /// legal meeting (either side, start or end), X-crossings stay
+        /// separate (the law), and a vertex grab moves EXACTLY that
+        /// vertex while pinned ends refuse.</summary>
+        private static void WireJunctionsInterlock()
+        {
+            // 1) The owner's scenario: wire pad -> free B, a second
+            //    wire pad -> the SAME free cell B, a third starting
+            //    FROM B: all one net (either side counts).
+            var sheet = new SchematicSheet();
+            SchematicComponent a1 = sheet.AddComponent("resistor", 0, 0);
+            SchematicComponent a2 = sheet.AddComponent("resistor", 40, 0);
+            SchematicComponent a3 = sheet.AddComponent("resistor", 0, 20);
+            SchematicComponent a4 = sheet.AddComponent("resistor", 40, 20);
+            SchematicWire wA = sheet.AddWire(
+                WireEndpoint.OnPin(a1.Id, "2"), WireEndpoint.OnCell(20, 0));
+            SchematicWire wB = sheet.AddWire(
+                WireEndpoint.OnPin(a3.Id, "2"), WireEndpoint.OnCell(20, 0));
+            SchematicWire wC = sheet.AddWire(
+                WireEndpoint.OnCell(20, 0), WireEndpoint.OnPin(a4.Id, "1"));
+            SelfTestHost.Check(wA != null && wB != null && wC != null,
+                "the three meeting wires exist");
+            NetlistResult nets = NetlistBuilder.Build(sheet, null, "meet");
+            string home = nets.NodeByPin[a1.Id + ".2"];
+            SelfTestHost.Check(
+                nets.NodeByPin[a3.Id + ".2"] == home
+                && nets.NodeByPin[a4.Id + ".1"] == home,
+                "wires meeting at one free end — either side — are one net");
+
+            // 2) The electrical snap: an end one cell off a wire is
+            //    separate, the snap query finds the wire, the move
+            //    lands exactly on it, and only THEN the nets join.
+            var snap = new SchematicSheet();
+            SchematicComponent s1 = snap.AddComponent("resistor", 0, 0);
+            SchematicComponent s2 = snap.AddComponent("resistor", 0, 20);
+            SchematicWire sA = snap.AddWire(
+                WireEndpoint.OnPin(s1.Id, "2"), WireEndpoint.OnCell(20, 0));
+            SchematicWire sB = snap.AddWire(
+                WireEndpoint.OnPin(s2.Id, "2"), WireEndpoint.OnCell(21, 1));
+            NetlistResult before = NetlistBuilder.Build(snap, null, "pre");
+            SelfTestHost.Check(
+                before.NodeByPin[s1.Id + ".2"]
+                    != before.NodeByPin[s2.Id + ".2"],
+                "a free end one cell off a wire is NOT yet connected");
+            GridPoint hot = snap.SnapCellToElectrical(
+                new GridPoint(21, 1), null);
+            SelfTestHost.Check(hot == new GridPoint(20, 0),
+                "the electrical snap finds the wire under (21,1)");
+            int movedEnd = snap.SnapWireEnd(sB.Id, 1);
+            SelfTestHost.Check(
+                movedEnd == 1 && sB.End.X == 20 && sB.End.Y == 0,
+                "the free end snaps exactly onto the wire");
+            NetlistResult after = NetlistBuilder.Build(snap, null, "post");
+            SelfTestHost.Check(
+                after.NodeByPin[s1.Id + ".2"]
+                    == after.NodeByPin[s2.Id + ".2"],
+                "after the snap the two wires are one net");
+
+            // 3) Pad snap: an end one cell from a PAD lands on the pad
+            //    and joins its net (the free end counted as a pad).
+            var pad = new SchematicSheet();
+            SchematicComponent u1 = pad.AddComponent("resistor", 0, 0);
+            SchematicComponent u2 = pad.AddComponent("resistor", 40, 0);
+            SchematicWire uW = pad.AddWire(
+                WireEndpoint.OnPin(u1.Id, "2"), WireEndpoint.OnCell(37, 1));
+            int toPad = pad.SnapWireEnd(uW.Id, 1);
+            SelfTestHost.Check(
+                toPad == 1 && uW.End.X == 37 && uW.End.Y == 0,
+                "a free end one cell from a pad snaps ONTO the pad");
+            NetlistResult padNets = NetlistBuilder.Build(pad, null, "pad");
+            SelfTestHost.Check(
+                padNets.NodeByPin[u1.Id + ".2"]
+                    == padNets.NodeByPin[u2.Id + ".1"],
+                "the snapped end joins the pad's net");
+
+            // 4) The law: two wires crossing mid-segment (an X) are NOT
+            //    a junction — only endpoints, taps and pads connect.
+            var cross = new SchematicSheet();
+            SchematicComponent c1 = cross.AddComponent("resistor", -20, 0);
+            SchematicComponent c2 = cross.AddComponent("resistor", 5, 20);
+            SchematicWire hor = cross.AddWire(
+                WireEndpoint.OnPin(c1.Id, "2"), WireEndpoint.OnCell(10, 0));
+            SchematicWire ver = cross.AddWire(
+                WireEndpoint.OnPin(c2.Id, "1"), WireEndpoint.OnCell(2, -10));
+            NetlistResult crossNets = NetlistBuilder.Build(cross, null, "x");
+            SelfTestHost.Check(
+                hor.Points != null && ver.Points != null
+                && crossNets.NodeByPin[c1.Id + ".2"]
+                    != crossNets.NodeByPin[c2.Id + ".1"],
+                "an X crossing without an endpoint is NOT a junction");
+
+            // 5) Vertex edit (the Altium model): grabbing one corner
+            //    moves THAT corner and nothing else; pins refuse.
+            var vert = new SchematicSheet();
+            SchematicComponent v1 = vert.AddComponent("resistor", 0, 0);
+            SchematicComponent v2 = vert.AddComponent("resistor", 40, 20);
+            var vCorners = new List<GridPoint>
+            {
+                new GridPoint(0, 10), new GridPoint(20, 10)
+            };
+            SchematicWire vW = vert.AddWire(
+                WireEndpoint.OnPin(v1.Id, "1"),
+                WireEndpoint.OnPin(v2.Id, "1"), vCorners);
+            SelfTestHost.Check(vW != null && vW.Corners.Count == 2,
+                "the cornered wire exists");
+            SelfTestHost.Check(
+                !vert.IsWireVertexMovable(vW.Id, 0)
+                && vert.IsWireVertexMovable(vW.Id, 2),
+                "a pinned start refuses, a free corner moves");
+            SelfTestHost.Check(vert.DragWireVertex(vW.Id, 2, 0, 5),
+                "the vertex grab moves the corner");
+            SelfTestHost.Check(
+                vW.Corners[0] == new GridPoint(0, 10)
+                && vW.Corners[1] == new GridPoint(20, 15),
+                "ONLY the grabbed vertex changed — its neighbours are exact");
+            double esx, esy, eex, eey;
+            vert.TryResolveEndpoint(vW.Start, out esx, out esy);
+            vert.TryResolveEndpoint(vW.End, out eex, out eey);
+            SelfTestHost.Check(
+                PowerLabGeometry.Snap(esx, esy) == new GridPoint(-3, 0)
+                && PowerLabGeometry.Snap(eex, eey) == new GridPoint(37, 20),
+                "both pinned ends never moved");
+            SelfTestHost.Check(!vert.DragWireVertex(vW.Id, 0, 3, 3),
+                "dragging the pinned start refuses instead of detaching");
+
+            // 6) A far cell does not move.
+            SelfTestHost.Check(
+                snap.SnapCellToElectrical(new GridPoint(100, 100), null)
+                    == new GridPoint(100, 100),
+                "a cell far from everything does not move");
         }
 
         private static SchematicSheet BuildRcDivider()
