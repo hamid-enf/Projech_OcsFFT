@@ -1798,6 +1798,39 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>The Validate button: check every connection at
+        /// its node (netlist honesty + open nodes + an engine
+        /// dry-run) and write the report into the Validate tab.</summary>
+        private void OnRunValidation(object sender, RoutedEventArgs e)
+        {
+            PowerLabValidationResult result;
+            try
+            {
+                result = PowerLabValidator.Validate(_doc.Sheet, _doc.Ambient);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Validation crashed: " + ex.Message);
+                return;
+            }
+            if (ValidateLog != null) ValidateLog.Text = result.ComposeText();
+            // Properties, Analysis, Environment, Validate — the report
+            // lands on the last tab, the one named for it.
+            RightTabs.SelectedIndex = 3;
+            if (result.Passed)
+            {
+                SetStatus("Validation passed — PLAN SUCCESSFUL ("
+                    + result.Warnings.Count.ToString(CultureInfo.InvariantCulture)
+                    + " warning(s)).");
+            }
+            else
+            {
+                SetStatus("Validation FAILED — "
+                    + result.Errors.Count.ToString(CultureInfo.InvariantCulture)
+                    + " error(s) — see the Validate tab.");
+            }
+        }
+
         private void OnSimTick(object sender, EventArgs e)
         {
             if (_simEngine == null || _simPaused) return;

@@ -1808,7 +1808,13 @@ namespace Enf.OcsFFT.App.Controls
                     Refresh();
             }
 
-            if (_isDragging && _isLeftDown && _dragComponentId != null)
+            // The group-move runs for ANY selected kind — a selection
+            // that is only graphics or only wires used to be dead
+            // here because the gate demanded a component (round-11).
+            if (_isDragging && _isLeftDown
+                && (_dragComponentId != null
+                    || (_dragMarkupIds != null && _dragMarkupIds.Count > 0)
+                    || (_dragWireIds != null && _dragWireIds.Count > 0)))
             {
                 double dx = Math.Abs(p.X - _dragStartScreen.X);
                 double dy = Math.Abs(p.Y - _dragStartScreen.Y);

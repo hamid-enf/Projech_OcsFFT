@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.Core
             WireJunctionsInterlock();
             SimulationEngineRunsThePhysics();
             GraphicsMatchAltium();
+            ValidationCatchesOpenNodes();
         }
 
         // -------------------------------------------------------------- 1
@@ -1382,6 +1383,104 @@ namespace Enf.OcsFFT.Core
             sheet.SetMarkupTextHeight(text.Id, 16);
             SelfTestHost.Check(text.TextHeight == 16,
                 "text height follows the Size property");
+        }
+
+        // ------------------------------------------------------------- 19
+
+        /// <summary>The Validate button's contract: a sound plan
+        /// reports PLAN SUCCESSFUL; floating pins, a missing ground,
+        /// open nodes and overload cuts come back as errors; wires
+        /// that connect to nothing are named; the engine dry-runs
+        /// before Play ever gets pressed.</summary>
+        private static void ValidationCatchesOpenNodes()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // 1) the healthy divider: every connection at its node.
+            var good = new SchematicSheet();
+            SchematicComponent gv = good.AddComponent("vsource", 0, 0);
+            SchematicComponent gr1 = good.AddComponent("resistor", 10, 0);
+            SchematicComponent gr2 = good.AddComponent("resistor", 20, 0);
+            SchematicComponent gg = good.AddComponent("gnd", 0, 6);
+            gv.Value = "12";
+            gr1.Value = "1000";
+            gr2.Value = "1000";
+            good.AddWire(WireEndpoint.OnPin(gv.Id, "pos"),
+                WireEndpoint.OnPin(gr1.Id, "1"));
+            good.AddWire(WireEndpoint.OnPin(gr1.Id, "2"),
+                WireEndpoint.OnPin(gr2.Id, "1"));
+            good.AddWire(WireEndpoint.OnPin(gr2.Id, "2"),
+                WireEndpoint.OnPin(gg.Id, "g"));
+            good.AddWire(WireEndpoint.OnPin(gv.Id, "neg"),
+                WireEndpoint.OnPin(gg.Id, "g"));
+            PowerLabValidationResult ok =
+                PowerLabValidator.Validate(good, amb);
+            SelfTestHost.Check(ok.Passed
+                && ok.ComposeText().Contains("PLAN SUCCESSFUL"),
+                "a fully wired plan validates with the success banner");
+
+            // 2) a placed-but-unwired part is a floating connection.
+            var loose = new SchematicSheet();
+            loose.AddComponent("resistor", 0, 0);
+            PowerLabValidationResult floatRes =
+                PowerLabValidator.Validate(loose, amb);
+            SelfTestHost.Check(!floatRes.Passed
+                && floatRes.ComposeText().Contains("floating"),
+                "an unwired pin comes back as a floating error");
+
+            // 3) a wire ending in empty space: floating AND an open
+            //    node, both named.
+            var dangling = new SchematicSheet();
+            SchematicComponent dr = dangling.AddComponent("resistor", 0, 0);
+            dangling.AddWire(WireEndpoint.OnPin(dr.Id, "1"),
+                WireEndpoint.OnCell(30, 30));
+            PowerLabValidationResult open =
+                PowerLabValidator.Validate(dangling, amb);
+            SelfTestHost.Check(!open.Passed
+                && open.ComposeText().Contains("floating")
+                && open.ComposeText().Contains("open node"),
+                "a wire ending in space is reported as an open node");
+
+            // 4) no ground: SPICE's law, an error.
+            var nognd = new SchematicSheet();
+            SchematicComponent nv = nognd.AddComponent("vsource", 0, 0);
+            SchematicComponent nr = nognd.AddComponent("resistor", 10, 0);
+            nv.Value = "12";
+            nr.Value = "1000";
+            nognd.AddWire(WireEndpoint.OnPin(nv.Id, "pos"),
+                WireEndpoint.OnPin(nr.Id, "1"));
+            nognd.AddWire(WireEndpoint.OnPin(nv.Id, "neg"),
+                WireEndpoint.OnPin(nr.Id, "2"));
+            PowerLabValidationResult noGround =
+                PowerLabValidator.Validate(nognd, amb);
+            SelfTestHost.Check(!noGround.Passed
+                && noGround.ComposeText().Contains("no ground"),
+                "a circuit without a ground fails validation");
+
+            // 5) wires that only talk to each other: an open net.
+            var loop = new SchematicSheet();
+            loop.AddWire(WireEndpoint.OnCell(0, 0),
+                WireEndpoint.OnCell(5, 0));
+            loop.AddWire(WireEndpoint.OnCell(5, 0),
+                WireEndpoint.OnCell(5, 5));
+            PowerLabValidationResult wiresOnly =
+                PowerLabValidator.Validate(loop, amb);
+            SelfTestHost.Check(!wiresOnly.Passed
+                && wiresOnly.ComposeText().Contains("wires only"),
+                "a wires-only net is an open node error");
+
+            // 6) an overload-cut wire is an error until it is repaired.
+            var cutSheet = new SchematicSheet();
+            SchematicComponent cr = cutSheet.AddComponent("resistor", 0, 0);
+            SchematicWire cutWire = cutSheet.AddWire(
+                WireEndpoint.OnPin(cr.Id, "1"),
+                WireEndpoint.OnPin(cr.Id, "2"));
+            cutWire.Broken = true;
+            PowerLabValidationResult cut =
+                PowerLabValidator.Validate(cutSheet, amb);
+            SelfTestHost.Check(!cut.Passed
+                && cut.ComposeText().Contains("open circuit"),
+                "a melted (open) wire fails validation until repaired");
         }
 
         private static SchematicSheet BuildRcDivider()

@@ -1017,10 +1017,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = Markups.Count - 1; i >= 0; i--)
             {
                 SheetMarkup m = Markups[i];
-                if (m.Kind == SheetMarkupKind.Text) continue;
-                if (m.Kind == SheetMarkupKind.Rectangle)
+                if (m.Kind == SheetMarkupKind.Rectangle
+                    || m.Kind == SheetMarkupKind.Text)
                 {
+                    // Text notes hit on their box too — skipping them
+                    // here was why a placed note could not be picked,
+                    // moved or edited (the owner's round-11 complaint).
                     if (InBox(m, wx, wy, tolerance)) return m;
+                }
+                else if (m.Points != null && m.Points.Count >= 2)
+                {
+                    // A polyline is hit on its actual runs, not on the
+                    // bbox diagonal.
+                    for (int k = 0; k + 1 < m.Points.Count; k++)
+                    {
+                        if (PowerLabGeometry.PointOnSegment(wx, wy,
+                            m.Points[k].X, m.Points[k].Y,
+                            m.Points[k + 1].X, m.Points[k + 1].Y,
+                            tolerance)) return m;
+                    }
                 }
                 else if (PowerLabGeometry.PointOnSegment(wx, wy,
                     m.X, m.Y, m.X2, m.Y2, tolerance))

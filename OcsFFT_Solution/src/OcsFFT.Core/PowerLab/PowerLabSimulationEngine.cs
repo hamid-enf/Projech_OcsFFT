@@ -85,6 +85,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the owner's "no bottlenecks" rule; the oldest fall off).</summary>
         public const int MaxSamples = 4096;
 
+        /// <summary>Node leakage to the datum (siemens): 100 GΩ. A
+        /// fully severed island — every wire melted — keeps a defined
+        /// voltage instead of a singular matrix, so the run NEVER dies
+        /// on topology (the owner's melt rule: the cut happens, the
+        /// simulation keeps going). Against any real node conductance
+        /// ≥ 1e-6 S the relative error stays ≤ 1e-5 — far under the
+        /// 95 % physics floor.</summary>
+        public const double GminSiemens = 1e-11;
+
         // ----------------------------------------------------- topology
 
         private sealed class Vertex
@@ -850,7 +859,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Array.Clear(b, 0, b.Length);
                 Stamp(a, b, h);
                 lu.SetMatrix(a);
-                lu.Factor();
+                try
+                {
+                    lu.Factor();
+                }
+                catch (SingularMatrixException ex)
+                {
+                    // Topology the gmin cannot rescue (a genuinely
+                    // unsolvable system): FAULT with the honest
+                    // message instead of throwing into the UI thread.
+                    Faulted = true;
+                    FailureDetail = ex.Message;
+                    break;
+                }
                 SolveCount++;
                 if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                 {
@@ -977,6 +998,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // sample lands exactly on TimeSeconds.
                 b[row] = SourceVolts(v, TimeSeconds + h);
             }
+
+            // Gmin on every voltage row (never on branch rows): a
+            // floating island still has a defined voltage.
+            for (int r = 0; r < _rows; r++) a[r, r] += GminSiemens;
         }
 
         private static double SourceVolts(ElV v, double t)
