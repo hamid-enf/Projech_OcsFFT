@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core
             GraphicsMatchAltium();
             ValidationCatchesOpenNodes();
             IsolatedGroundsAndShorts();
+            SourcesCarryRealPhysics();
         }
 
         // -------------------------------------------------------------- 1
@@ -1659,8 +1660,11 @@ namespace Enf.OcsFFT.Core
                 + " V, "
                 + shortAmps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
                 + " A)";
+            // Round-14: sources carry a real output impedance, so a
+            // dead short sags the terminals a little (~0.13 V at the
+            // standard defaults) — the EMF still holds ~12 V.
             SelfTestHost.Check(!scEng.Faulted
-                && Math.Abs((vp - vn) - 12.0) < 0.1 && shortAmps > 10.0,
+                && Math.Abs((vp - vn) - 12.0) < 0.5 && shortAmps > 10.0,
                 "a short across the source: 12 V holds, >10 A takes the short"
                 + shortWhy);
 
@@ -1727,6 +1731,168 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!shrEng.Faulted
                 && Math.Abs(h2a - h2b) < 0.5 && acrossAmps > 0.5,
                 "a wire across a resistor shorts it — pins collapse, current flows");
+        }
+
+        // ------------------------------------------------------------- 21
+
+        /// <summary>Real sources (round-14): output impedance sags
+        /// the terminals under load, temperature moves the output,
+        /// noise and ripple are physically present, AC current
+        /// sources oscillate through their load, and humidity grows
+        /// the terminal leakage. Every source ships with STANDARD
+        /// non-ideal defaults — no ideal parts.</summary>
+        private static void SourcesCarryRealPhysics()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // The fixture: a loaded12 V bench supply.
+            var sheet = new SchematicSheet();
+            SchematicComponent sv = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent sr = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent sg = sheet.AddComponent("gnd", 0, 6);
+            sv.Value = "12";
+            sr.Value = "10";
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "pos"),
+                WireEndpoint.OnPin(sr.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(sr.Id, "2"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(sv.Id, "neg"),
+                WireEndpoint.OnPin(sg.Id, "g"));
+
+            // 1) non-ideal by DEFAULT — a fresh source already
+            //    carries its standard output impedance.
+            SelfTestHost.Check(sv.SourceRpOhm > 0.0
+                && sv.SourceRnOhm > 0.0,
+                "sources ship with standard non-ideal defaults");
+
+            // 2) load regulation: a fat0.2 ohm output impedance makes
+            //    the sag unmistakable — 12 V x 10 / 10.2 = 11.76 V.
+            sv.SourceRpOhm = 0.1;
+            sv.SourceRnOhm = 0.1;
+            PowerLabSimulationEngine eng =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng.Reset();
+            eng.Step(1.0);
+            double vp = eng.NodeVoltageV(sv.Id + ".pos");
+            double vn = eng.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(!eng.Faulted && vp - vn < 11.99
+                && vp - vn > 11.5,
+                "output impedance sags the terminals under load");
+
+            // 3) heat: 1000 ppm/degC about 20 C at a 60 C ambient
+            //    lifts the output by ~4 % — direction and magnitude.
+            sv.SourceRpOhm = 0.002;
+            sv.SourceRnOhm = 0.002;
+            sv.SourceTempcoPpm = 1000.0;
+            sv.SourceNoise = 0.0;
+            sv.SourceRipple = 0.0;
+            AmbientConditions hot = AmbientConditions.CreateStandard();
+            hot.TemperatureC = 60.0;
+            PowerLabSimulationEngine hotEng =
+                PowerLabSimulationEngine.Create(sheet, hot, null);
+            hotEng.Reset();
+            hotEng.Step(1.0);
+            double hotV = hotEng.NodeVoltageV(sv.Id + ".pos")
+                - hotEng.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(!hotEng.Faulted && hotV > 12.1
+                && hotV < 12.4,
+                "temperature coefficient lifts the output with heat");
+
+            // 4) noise: a loud 50 mV RMS source makes the solved
+            //    terminal voltage wander between steps.
+            sv.SourceTempcoPpm = 0.0;
+            sv.SourceNoise = 0.05;
+            PowerLabSimulationEngine noisy =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            noisy.Reset();
+            double minV = double.MaxValue;
+            double maxV = double.MinValue;
+            for (int i = 0; i < 60; i++)
+            {
+                noisy.Step(0.001);
+                double v = noisy.NodeVoltageV(sv.Id + ".pos")
+                    - noisy.NodeVoltageV(sv.Id + ".neg");
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+            SelfTestHost.Check(maxV - minV > 0.05,
+                "noise is physically present on the output");
+
+            // 5) ripple: 1 V pp at 50 Hz swings the DC output over
+            //    two full periods.
+            sv.SourceNoise = 0.0;
+            sv.SourceRipple = 1.0;
+            sv.SourceRippleHz = 50.0;
+            PowerLabSimulationEngine rip =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            rip.Reset();
+            minV = double.MaxValue;
+            maxV = double.MinValue;
+            for (int i = 0; i < 40; i++)
+            {
+                rip.Step(0.001);
+                double v = rip.NodeVoltageV(sv.Id + ".pos")
+                    - rip.NodeVoltageV(sv.Id + ".neg");
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+            SelfTestHost.Check(maxV - minV > 0.9,
+                "DC ripple swings the output at its set frequency");
+
+            // 6) AC current: SINE(0 1m 50) through 1k swings +-1 V.
+            var ac = new SchematicSheet();
+            SchematicComponent ci = ac.AddComponent("isource", 0, 0);
+            SchematicComponent cr = ac.AddComponent("resistor", 10, 0);
+            SchematicComponent cg = ac.AddComponent("gnd", 0, 6);
+            ci.Value = "SINE(0 1m 50)";
+            cr.Value = "1000";
+            ac.AddWire(WireEndpoint.OnPin(ci.Id, "pos"),
+                WireEndpoint.OnPin(cr.Id, "1"));
+            ac.AddWire(WireEndpoint.OnPin(cr.Id, "2"),
+                WireEndpoint.OnPin(cg.Id, "g"));
+            ac.AddWire(WireEndpoint.OnPin(ci.Id, "neg"),
+                WireEndpoint.OnPin(cg.Id, "g"));
+            PowerLabSimulationEngine ace =
+                PowerLabSimulationEngine.Create(ac, amb, null);
+            ace.Reset();
+            double rmin = double.MaxValue;
+            double rmax = double.MinValue;
+            for (int i = 0; i < 20; i++)
+            {
+                ace.Step(0.001);
+                double v = ace.NodeVoltageV(cr.Id + ".1")
+                    - ace.NodeVoltageV(cr.Id + ".2");
+                if (v < rmin) rmin = v;
+                if (v > rmax) rmax = v;
+            }
+            SelfTestHost.Check(!ace.Faulted && rmax - rmin > 1.0,
+                "an AC current source oscillates through its load");
+
+            // 7) humidity: with a user-set 10 ohm leakage, 100 %RH
+            //    grows it by 10 % — the terminals sag measurably
+            //    against the 50 %RH run (same seed, same noise).
+            sv.SourceRipple = 0.0005;
+            sv.SourceRippleHz = 100.0;
+            sv.SourceTempcoPpm = 50.0;
+            sv.SourceNoise = 0.0001;
+            sv.SourceLeakOhm = 10.0;
+            PowerLabSimulationEngine dry =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            dry.Reset();
+            dry.Step(1.0);
+            double vdry = dry.NodeVoltageV(sv.Id + ".pos")
+                - dry.NodeVoltageV(sv.Id + ".neg");
+            AmbientConditions wetAmb = AmbientConditions.CreateStandard();
+            wetAmb.HumidityPercent = 100.0;
+            PowerLabSimulationEngine wet =
+                PowerLabSimulationEngine.Create(sheet, wetAmb, null);
+            wet.Reset();
+            wet.Step(1.0);
+            double vwet = wet.NodeVoltageV(sv.Id + ".pos")
+                - wet.NodeVoltageV(sv.Id + ".neg");
+            SelfTestHost.Check(vdry > vwet
+                && (vdry - vwet) > 0.0001,
+                "humidity grows the source leakage and sags the output");
         }
 
         private static SchematicSheet BuildRcDivider()

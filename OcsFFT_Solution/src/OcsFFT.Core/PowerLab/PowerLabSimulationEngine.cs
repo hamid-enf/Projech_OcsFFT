@@ -134,8 +134,32 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Amp;
             public double FreqHz;
             public bool Sine;
+            // Real-source layer (round-14), canonical SI:
+            public double RsPos;        // series output Z, pos lead (ohm)
+            public double RsNeg;        // series output Z, neg lead (ohm)
+            public double CapF;         // differential output cap (F)
+            public double NoiseRms;     // additive white noise (V rms)
+            public double TempcoPpm;    // output tempco (ppm/C, ref 20 C)
+            public double RippleVpp;    // DC ripple (V p-p), sine ignores
+            public double RippleHz;
+            public double LeakOhm;      // terminal leakage (ohm), humidity-scaled
         }
-        private sealed class ElI { public int A, B; public double Amp; }
+        private sealed class ElI
+        {
+            public int A, B;
+            public double Dc;
+            public double Offset;
+            public double Amp;
+            public double FreqHz;
+            public bool Sine;
+            public double ShuntOhm;     // output impedance across terminals
+            public double CapF;
+            public double NoiseRms;     // additive white noise (A rms)
+            public double TempcoPpm;
+            public double RippleVpp;
+            public double RippleHz;
+            public double LeakOhm;
+        }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
         private readonly Dictionary<string, int> _vertexByKey =
@@ -356,13 +380,43 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     var el = new ElV { A = va, B = vb };
                     ParseSourceValue(value, el);
+                    el.RsPos = comp.SourceRpOhm;
+                    el.RsNeg = comp.SourceRnOhm;
+                    el.CapF = comp.SourceCapF;
+                    el.NoiseRms = comp.SourceNoise;
+                    el.TempcoPpm = comp.SourceTempcoPpm;
+                    el.RippleVpp = comp.SourceRipple;
+                    el.RippleHz = comp.SourceRippleHz;
+                    el.LeakOhm = comp.SourceLeakOhm;
                     eng._vs.Add(el);
                 }
                 else // I
                 {
-                    double a = ParseSpiceValue(value);
-                    if (double.IsNaN(a)) { a = 0.0; eng.Warnings.Add(comp.Id + ": bad current '" + value + "' — 0 used"); }
-                    eng._is.Add(new ElI { A = va, B = vb, Amp = a });
+                    var el = new ElI { A = va, B = vb };
+                    if (value.Trim().StartsWith("SINE",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        ParseSourceValue(value, el);
+                    }
+                    else
+                    {
+                        double a = ParseSpiceValue(value);
+                        if (double.IsNaN(a))
+                        {
+                            a = 0.0;
+                            eng.Warnings.Add(comp.Id + ": bad current '"
+                                + value + "' \u2014 0 used");
+                        }
+                        el.Amp = a;
+                    }
+                    el.ShuntOhm = comp.SourceShuntOhm;
+                    el.CapF = comp.SourceCapF;
+                    el.NoiseRms = comp.SourceNoise;
+                    el.TempcoPpm = comp.SourceTempcoPpm;
+                    el.RippleVpp = comp.SourceRipple;
+                    el.RippleHz = comp.SourceRippleHz;
+                    el.LeakOhm = comp.SourceLeakOhm;
+                    eng._is.Add(el);
                 }
             }
 
@@ -746,6 +800,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             el.Dc = ParseNumberOrZero(v);
         }
 
+        /// <summary>SINE(...) parsing for current sources — the same
+        /// syntax voltage sources use (round-14: AC current support;
+        /// the DC path keeps the numeric amp).</summary>
+        private static void ParseSourceValue(string value, ElI el)
+        {
+            string v = value.Trim();
+            if (v.StartsWith("SINE", StringComparison.OrdinalIgnoreCase)
+                && v.IndexOf('(') >= 0)
+            {
+                int open = v.IndexOf('(');
+                int close = v.LastIndexOf(')');
+                string inner = close > open
+                    ? v.Substring(open + 1, close - open - 1) : "";
+                string[] parts = inner.Split(new char[] { ' ', '\t' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                el.Sine = true;
+                el.Offset = parts.Length > 0
+                    ? ParseNumberOrZero(parts[0]) : 0.0;
+                el.Amp = parts.Length > 1
+                    ? ParseNumberOrZero(parts[1]) : 1.0;
+                el.FreqHz = parts.Length > 2
+                    ? ParseNumberOrZero(parts[2]) : 50.0;
+                el.Dc = 0.0;
+                return;
+            }
+            if (v.StartsWith("DC", StringComparison.OrdinalIgnoreCase))
+                v = v.Substring(2).Trim();
+            el.Sine = false;
+            el.Amp = ParseNumberOrZero(v);
+        }
+
         private static double ParseNumberOrZero(string s)
         {
             double d = ParseSpiceValue(s);
@@ -819,6 +904,38 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private bool ValueMatches(string compId, string deckValue)
         {
+            // A SINE deck value compares as a source, not a number
+            // (round-14: this used to fall through to the numeric
+            // bail and warned on every AC run — for V and I alike).
+            if (deckValue.StartsWith("SINE",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < _vs.Count; i++)
+                {
+                    if (!PinOwned(_vs[i].A, compId)) continue;
+                    var deckSource = new ElV();
+                    ParseSourceValue(deckValue, deckSource);
+                    ElV eng = _vs[i];
+                    if (deckSource.Sine != eng.Sine) return false;
+                    if (!eng.Sine) return Near(deckSource.Dc, eng.Dc);
+                    return Near(deckSource.Offset, eng.Offset)
+                        && Near(deckSource.Amp, eng.Amp)
+                        && Near(deckSource.FreqHz, eng.FreqHz);
+                }
+                for (int i = 0; i < _is.Count; i++)
+                {
+                    if (!PinOwned(_is[i].A, compId)) continue;
+                    var deckSource = new ElI();
+                    ParseSourceValue(deckValue, deckSource);
+                    ElI eng = _is[i];
+                    if (deckSource.Sine != eng.Sine) return false;
+                    if (!eng.Sine) return Near(deckSource.Amp, eng.Amp);
+                    return Near(deckSource.Offset, eng.Offset)
+                        && Near(deckSource.Amp, eng.Amp)
+                        && Near(deckSource.FreqHz, eng.FreqHz);
+                }
+                return false;
+            }
             double deck = ParseSpiceValue(deckValue);
             if (double.IsNaN(deck)) return false;
             double engine = double.NaN;
@@ -887,6 +1004,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Faulted = false;
             FailureDetail = "";
             _lastX = null;
+            _noiseState = NoiseSeed;
             for (int i = 0; i < _cs.Count; i++) _cs[i].Vprev = 0;
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
             _pendingBroken.Clear();
@@ -1010,6 +1128,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double hs = 1.0 / (20.0 * _vs[i].FreqHz);
                 if (hs < h) h = hs;
             }
+            for (int i = 0; i < _is.Count; i++)
+            {
+                if (!_is[i].Sine || _is[i].FreqHz <= 0) continue;
+                double hs = 1.0 / (20.0 * _is[i].FreqHz);
+                if (hs < h) h = hs;
+            }
             if (h < 1e-12) h = 1e-12;
             return h;
         }
@@ -1066,8 +1190,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             for (int i = 0; i < _is.Count; i++)
             {
-                AddRhs(b, _is[i].A, -_is[i].Amp);
-                AddRhs(b, _is[i].B, _is[i].Amp);
+                ElI s = _is[i];
+                // Time-varying amplitude: DC or SINE with tempco,
+                // ripple and noise — the same real-source layer.
+                double amp = SourceAmps(s, TimeSeconds + h);
+                AddRhs(b, s.A, -amp);
+                AddRhs(b, s.B, amp);
+                if (s.ShuntOhm > 0.0)
+                    StampG(a, s.A, s.B, 1.0 / s.ShuntOhm);
+                StampSourceShunt(a, b, h, s.A, s.B, s.LeakOhm, s.CapF);
             }
             for (int i = 0; i < _vs.Count; i++)
             {
@@ -1077,10 +1208,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 int rb = RowOf(v.B);
                 if (ra >= 0) { a[ra, row] += 1.0; a[row, ra] += 1.0; }
                 if (rb >= 0) { a[rb, row] -= 1.0; a[row, rb] -= 1.0; }
+                // Series output impedance on BOTH leads (round-14):
+                // the branch law becomes vA - vB - i*(Rs+ + Rs-) = E,
+                // so the terminal sags under load — real load
+                // regulation, no extra nodes.
+                double rs = v.RsPos + v.RsNeg;
+                if (rs > 0.0) a[row, row] -= rs;
                 // Backward Euler is implicit at the END of the step:
                 // the source is evaluated at t + h, so the committed
-                // sample lands exactly on TimeSeconds.
-                b[row] = SourceVolts(v, TimeSeconds + h);
+                // sample lands exactly on TimeSeconds. The EMF carries
+                // tempco, DC ripple and the per-step noise draw.
+                b[row] = SourceEmf(v, TimeSeconds + h);
+                StampSourceShunt(a, b, h, v.A, v.B, v.LeakOhm, v.CapF);
             }
 
             // Gmin on every voltage row (never on branch rows): a
@@ -1088,11 +1227,87 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int r = 0; r < _rows; r++) a[r, r] += GminSiemens;
         }
 
-        private static double SourceVolts(ElV v, double t)
+        /// <summary>The source EMF at time t: waveform x temperature
+        /// coefficient (20 C reference), plus DC ripple, plus this
+        /// step's noise draw — the real-source layer (round-14).</summary>
+        private double SourceEmf(ElV v, double t)
         {
-            if (!v.Sine) return v.Dc;
-            return v.Offset + v.Amp
-                * Math.Sin(2.0 * Math.PI * v.FreqHz * t);
+            double e = v.Sine
+                ? v.Offset + v.Amp * Math.Sin(2.0 * Math.PI * v.FreqHz * t)
+                : v.Dc;
+            e *= ThermalFactor(v.TempcoPpm);
+            if (!v.Sine && v.RippleVpp > 0.0 && v.RippleHz > 0.0)
+                e += 0.5 * v.RippleVpp
+                    * Math.Sin(2.0 * Math.PI * v.RippleHz * t);
+            if (v.NoiseRms > 0.0) e += v.NoiseRms * NextGaussian();
+            return e;
+        }
+
+        /// <summary>The current source's amplitude at time t — the
+        /// same waveform x tempco x ripple x noise treatment.</summary>
+        private double SourceAmps(ElI s, double t)
+        {
+            double amp = s.Sine
+                ? s.Offset + s.Amp * Math.Sin(2.0 * Math.PI * s.FreqHz * t)
+                : s.Amp;
+            amp *= ThermalFactor(s.TempcoPpm);
+            if (!s.Sine && s.RippleVpp > 0.0 && s.RippleHz > 0.0)
+                amp += 0.5 * s.RippleVpp
+                    * Math.Sin(2.0 * Math.PI * s.RippleHz * t);
+            if (s.NoiseRms > 0.0) amp += s.NoiseRms * NextGaussian();
+            return amp;
+        }
+
+        /// <summary>Output temperature coefficient: ppm/°C about the
+        /// 20 °C electronics reference.</summary>
+        private double ThermalFactor(double tempcoPpm)
+        {
+            return 1.0 + tempcoPpm * 1e-6 * (AmbientTemperatureC - 20.0);
+        }
+
+        /// <summary>Humidity-scaled insulation leakage plus the
+        /// differential output capacitor, stamped across a source's
+        /// two terminals (no new nodes).</summary>
+        private void StampSourceShunt(double[,] a, double[] b, double h,
+            int va, int vb, double leakOhm, double capF)
+        {
+            if (leakOhm > 0.0)
+            {
+                double hum = 1.0
+                    + (AmbientHumidityPercent - 50.0) / 500.0;
+                StampG(a, va, vb, hum / leakOhm);
+            }
+            if (capF > 0.0)
+            {
+                double g = capF / h;
+                StampG(a, va, vb, g);
+                double dPrev = Volts(va) - Volts(vb);
+                AddRhs(b, va, g * dPrev);
+                AddRhs(b, vb, -g * dPrev);
+            }
+        }
+
+        // Deterministic per-run noise: xorshift32 + Box-Muller,
+        // reseeded on Reset so every run (and every self-test) hears
+        // the SAME noise — reproducible physics, not chaos.
+        private uint _noiseState;
+        private const uint NoiseSeed = 0x2545F491u;
+
+        private double NextUniform()
+        {
+            uint x = _noiseState;
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            _noiseState = x;
+            return x / 4294967296.0;
+        }
+
+        private double NextGaussian()
+        {
+            double u1 = NextUniform();
+            if (u1 < 1e-12) u1 = 1e-12;
+            double u2 = NextUniform();
+            return Math.Sqrt(-2.0 * Math.Log(u1))
+                * Math.Cos(2.0 * Math.PI * u2);
         }
 
         private void StampG(double[,] a, int va, int vb, double g)

@@ -996,6 +996,7 @@ namespace Enf.OcsFFT.App.Views
                 ? part.Name + "  (" + part.Category + ")"
                 : "unknown part: " + component.PartId;
             ValueBox.Text = component.Value ?? "";
+            ConfigureSourcePanel(component);
             _syncingPanel = false;
 
             PositionText.Text = component.X.ToString(CultureInfo.InvariantCulture)
@@ -1029,10 +1030,410 @@ namespace Enf.OcsFFT.App.Views
         private void HideSelection()
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
+            SourcePanel.Visibility = Visibility.Collapsed;
             MarkupPanel.Visibility = Visibility.Collapsed;
             WirePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
+        }
+
+        // ============================================ repair (round-14)
+
+        /// <summary>The Repair button: wipe EVERY burn effect —
+        /// melted (Broken) wires and thermal stress alike — and
+        /// restart the simulation from t = 0 so the sheet is clean
+        /// before the next move.</summary>
+        private void OnRepairBurn(object sender, RoutedEventArgs e)
+        {
+            if (_doc == null) return;
+            int burned = 0;
+            for (int i = 0; i < _doc.Sheet.Wires.Count; i++)
+            {
+                SchematicWire w = _doc.Sheet.Wires[i];
+                if (w == null) continue;
+                if (w.Broken || w.ThermalStress > 0.0) burned++;
+                w.Broken = false;
+                w.ThermalStress = 0.0;
+            }
+            bool wasRunning = _simTimer != null && _simTimer.IsEnabled;
+            if (burned > 0) PushUndo();
+            MarkDirty();
+            UpdateCounts();
+            if (wasRunning) StopSimulation();
+            if (wasRunning) StartSimulation();
+            if (SheetCanvas != null) SheetCanvas.Refresh();
+            string tail = wasRunning
+                ? " — simulation restarted from t = 0."
+                : ".";
+            SetStatus(burned > 0
+                ? "Repair: " + burned.ToString(CultureInfo.InvariantCulture)
+                    + " burn effect(s) cleared" + tail
+                : "Repair: nothing was burned" + tail);
+        }
+
+        // ============================================ sources (round-14)
+
+        private static bool IsSourcePart(SchematicComponent comp)
+        {
+            return comp != null
+                && (comp.PartId == "vsource" || comp.PartId == "isource");
+        }
+
+        private static double ComboFactor(ComboBox box)
+        {
+            var item = box != null ? box.SelectedItem as ComboBoxItem : null;
+            double f;
+            if (item != null && item.Tag != null
+                && double.TryParse(item.Tag.ToString(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out f))
+                return f;
+            return 1.0;
+        }
+
+        private static double FactorAt(ComboBox box, int index)
+        {
+            var item = index >= 0 && index < box.Items.Count
+                ? box.Items[index] as ComboBoxItem : null;
+            double f;
+            if (item != null && item.Tag != null
+                && double.TryParse(item.Tag.ToString(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out f))
+                return f;
+            return 1.0;
+        }
+
+        /// <summary>The unit whose factor reads the value in the
+        /// [1, 1000) engineering window (12 -> V, 0.012 -> mV …).</summary>
+        private static int BestUnitIndex(double v, ComboBox box)
+        {
+            v = Math.Abs(v);
+            if (v == 0.0) return box.Items.Count / 2;
+            for (int i = 0; i < box.Items.Count; i++)
+            {
+                double f = FactorAt(box, i);
+                if (f <= 0) continue;
+                double n = v / f;
+                if (n >= 1.0 && n < 1000.0) return i;
+            }
+            int best = 0;
+            for (int i = 0; i < box.Items.Count; i++)
+            {
+                double f = FactorAt(box, i);
+                if (f > 0 && v / f >= 1.0) best = i;
+            }
+            return best;
+        }
+
+        private static void SetParamBox(TextBox box, ComboBox unit,
+            double canonical)
+        {
+            int i = BestUnitIndex(canonical, unit);
+            unit.SelectedIndex = i;
+            box.Text = PowerLabGeometry.FormatSpice(
+                canonical / FactorAt(unit, i));
+        }
+
+        /// <summary>Show/hide the source block for the selection and
+        /// fill every box from the component (called under
+        /// _syncingPanel so no handler mutates the document).</summary>
+        private void ConfigureSourcePanel(SchematicComponent component)
+        {
+            bool isSource = IsSourcePart(component);
+            SourcePanel.Visibility = isSource
+                ? Visibility.Visible : Visibility.Collapsed;
+            ValueLabel.Visibility = isSource
+                ? Visibility.Collapsed : Visibility.Visible;
+            ValueBox.Visibility = isSource
+                ? Visibility.Collapsed : Visibility.Visible;
+            if (!isSource) return;
+
+            bool isCurrent = component.PartId == "isource";
+            string[] vCaps = isCurrent
+                ? new string[] { "nA", "\u00b5A", "mA", "A", "kA" }
+                : new string[] { "nV", "\u00b5V", "mV", "V", "kV" };
+            for (int i = 0; i < SourceValueUnitBox.Items.Count
+                && i < vCaps.Length; i++)
+            {
+                var item = SourceValueUnitBox.Items[i] as ComboBoxItem;
+                if (item != null) item.Content = vCaps[i];
+            }
+            string[] aCaps = isCurrent
+                ? new string[] { "nA", "\u00b5A", "mA", "A" }
+                : new string[] { "nV", "\u00b5V", "mV", "V" };
+            for (int i = 0; i < SourceNoiseUnitBox.Items.Count
+                && i < aCaps.Length; i++)
+            {
+                var item = SourceNoiseUnitBox.Items[i] as ComboBoxItem;
+                if (item != null) item.Content = aCaps[i];
+            }
+            for (int i = 0; i < SourceRippleUnitBox.Items.Count
+                && i < aCaps.Length; i++)
+            {
+                var item = SourceRippleUnitBox.Items[i] as ComboBoxItem;
+                if (item != null) item.Content = aCaps[i];
+            }
+
+            string value = component.Value ?? "";
+            bool sine = value.Trim().StartsWith("SINE",
+                StringComparison.OrdinalIgnoreCase);
+            double amp = 0.0, offset = 0.0, freq = 50.0;
+            if (!sine)
+            {
+                amp = PowerLabSimulationEngine.ParseSpiceValue(value);
+                if (double.IsNaN(amp)) amp = 0.0;
+            }
+            else
+            {
+                int open = value.IndexOf('(');
+                int close = value.LastIndexOf(')');
+                string inner = close > open
+                    ? value.Substring(open + 1, close - open - 1) : "";
+                string[] parts = inner.Split(
+                    new char[] { ' ', '\t' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length > 0)
+                {
+                    offset = PowerLabSimulationEngine.ParseSpiceValue(parts[0]);
+                    if (double.IsNaN(offset)) offset = 0.0;
+                }
+                if (parts.Length > 1)
+                {
+                    amp = PowerLabSimulationEngine.ParseSpiceValue(parts[1]);
+                    if (double.IsNaN(amp)) amp = 0.0;
+                }
+                if (parts.Length > 2)
+                {
+                    freq = PowerLabSimulationEngine.ParseSpiceValue(parts[2]);
+                    if (double.IsNaN(freq) || freq <= 0) freq = 50.0;
+                }
+            }
+
+            SourceWaveBox.SelectedIndex = sine ? 1 : 0;
+            int vi = BestUnitIndex(amp, SourceValueUnitBox);
+            SourceValueUnitBox.SelectedIndex = vi;
+            SourceValueBox.Text = PowerLabGeometry.FormatSpice(
+                amp / FactorAt(SourceValueUnitBox, vi));
+            SourceOffsetBox.Text = PowerLabGeometry.FormatSpice(
+                offset / FactorAt(SourceValueUnitBox, vi));
+            int fi = BestUnitIndex(freq, SourceFreqUnitBox);
+            SourceFreqUnitBox.SelectedIndex = fi;
+            SourceFreqBox.Text = PowerLabGeometry.FormatSpice(
+                freq / FactorAt(SourceFreqUnitBox, fi));
+
+            SourceOffsetLabel.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceOffsetRow.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqLabel.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqRow.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+
+            bool isV = component.PartId == "vsource";
+            SourceRnBox.Visibility = isV
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceRnUnitBox.Visibility = isV
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceRpLabel.Text = isV
+                ? "Output Z (+ / \u2212)" : "Output Z (shunt)";
+
+            SetParamBox(SourceRpBox, SourceRpUnitBox,
+                isCurrent ? component.SourceShuntOhm
+                    : component.SourceRpOhm);
+            SetParamBox(SourceRnBox, SourceRnUnitBox,
+                component.SourceRnOhm);
+            SetParamBox(SourceCapBox, SourceCapUnitBox,
+                component.SourceCapF);
+            SetParamBox(SourceNoiseBox, SourceNoiseUnitBox,
+                component.SourceNoise);
+            SetParamBox(SourceRippleBox, SourceRippleUnitBox,
+                component.SourceRipple);
+            SetParamBox(SourceRippleHzBox, SourceRippleHzUnitBox,
+                component.SourceRippleHz);
+            SourceTempcoBox.Text = PowerLabGeometry.FormatSpice(
+                component.SourceTempcoPpm);
+            SetParamBox(SourceLeakBox, SourceLeakUnitBox,
+                component.SourceLeakOhm);
+        }
+
+        /// <summary>Rebuild the component's Value string from the
+        /// number + unit boxes (DC: a plain number; Sine: the full
+        /// SINE(offset amp freq) group).</summary>
+        private void RecomposeSourceValue()
+        {
+            if (_syncingPanel || _selectedComponentId == null
+                || _doc == null)
+                return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (!IsSourcePart(comp)) return;
+            double num;
+            if (!double.TryParse(SourceValueBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out num))
+                return;
+            double canonical = num * ComboFactor(SourceValueUnitBox);
+            bool sine = SourceWaveBox.SelectedIndex == 1;
+            if (!sine)
+            {
+                comp.Value = PowerLabGeometry.FormatSpice(canonical);
+            }
+            else
+            {
+                double off = 0.0;
+                double.TryParse(SourceOffsetBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out off);
+                off *= ComboFactor(SourceValueUnitBox);
+                double freq = 50.0;
+                double.TryParse(SourceFreqBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out freq);
+                freq *= ComboFactor(SourceFreqUnitBox);
+                if (!(freq > 0.0)) freq = 50.0;
+                comp.Value = "SINE("
+                    + PowerLabGeometry.FormatSpice(off) + " "
+                    + PowerLabGeometry.FormatSpice(canonical) + " "
+                    + PowerLabGeometry.FormatSpice(freq) + ")";
+            }
+            MarkDirty();
+            SheetCanvas.Refresh();
+        }
+
+        private void OnSourceValueChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            RecomposeSourceValue();
+        }
+
+        private void OnSourceUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            RecomposeSourceValue();
+        }
+
+        private void OnSourceWaveChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            bool sine = SourceWaveBox.SelectedIndex == 1;
+            SourceOffsetLabel.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceOffsetRow.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqLabel.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqRow.Visibility = sine
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (sine)
+            {
+                if (string.IsNullOrEmpty(SourceOffsetBox.Text))
+                    SourceOffsetBox.Text = "0";
+                if (string.IsNullOrEmpty(SourceFreqBox.Text))
+                    SourceFreqBox.Text = "50";
+            }
+            RecomposeSourceValue();
+        }
+
+        private TextBox ParamBoxFor(ComboBox unit)
+        {
+            if (unit == SourceRpUnitBox) return SourceRpBox;
+            if (unit == SourceRnUnitBox) return SourceRnBox;
+            if (unit == SourceCapUnitBox) return SourceCapBox;
+            if (unit == SourceNoiseUnitBox) return SourceNoiseBox;
+            if (unit == SourceRippleUnitBox) return SourceRippleBox;
+            if (unit == SourceRippleHzUnitBox) return SourceRippleHzBox;
+            if (unit == SourceLeakUnitBox) return SourceLeakBox;
+            return null;
+        }
+
+        private ComboBox ParamUnitFor(TextBox box)
+        {
+            if (box == SourceRpBox) return SourceRpUnitBox;
+            if (box == SourceRnBox) return SourceRnUnitBox;
+            if (box == SourceCapBox) return SourceCapUnitBox;
+            if (box == SourceNoiseBox) return SourceNoiseUnitBox;
+            if (box == SourceRippleBox) return SourceRippleUnitBox;
+            if (box == SourceRippleHzBox) return SourceRippleHzUnitBox;
+            if (box == SourceLeakBox) return SourceLeakUnitBox;
+            return null;
+        }
+
+        private void ApplySourceParam(TextBox box, ComboBox unit)
+        {
+            if (_syncingPanel || _selectedComponentId == null
+                || _doc == null || box == null)
+                return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (!IsSourcePart(comp)) return;
+            double num;
+            if (!double.TryParse(box.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out num))
+                return;
+            bool allowNegative = box.Name == "SourceTempcoBox";
+            if (num < 0.0 && !allowNegative) return;
+            double canonical = unit != null
+                ? num * ComboFactor(unit) : num;
+            switch (box.Name)
+            {
+                case "SourceRpBox":
+                    if (comp.PartId == "isource")
+                        comp.SourceShuntOhm = canonical;
+                    else
+                        comp.SourceRpOhm = canonical;
+                    break;
+                case "SourceRnBox": comp.SourceRnOhm = canonical; break;
+                case "SourceCapBox": comp.SourceCapF = canonical; break;
+                case "SourceNoiseBox": comp.SourceNoise = canonical; break;
+                case "SourceRippleBox": comp.SourceRipple = canonical; break;
+                case "SourceRippleHzBox": comp.SourceRippleHz = canonical; break;
+                case "SourceLeakBox": comp.SourceLeakOhm = canonical; break;
+                case "SourceTempcoBox": comp.SourceTempcoPpm = num; break;
+                default: return;
+            }
+            MarkDirty();
+            SheetCanvas.Refresh();
+        }
+
+        private void OnSourceParamChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            var box = sender as TextBox;
+            if (box == null) return;
+            ApplySourceParam(box, ParamUnitFor(box));
+        }
+
+        private void OnSourceParamUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            var unit = sender as ComboBox;
+            if (unit == null) return;
+            TextBox box = ParamBoxFor(unit);
+            if (box == null) return;
+            ApplySourceParam(box, unit);
+        }
+
+        private void OnSourceAdvancedReset(object sender,
+            RoutedEventArgs e)
+        {
+            if (_selectedComponentId == null || _doc == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (!IsSourcePart(comp)) return;
+            PushUndo();
+            comp.SourceRpOhm = 0.002;
+            comp.SourceRnOhm = 0.002;
+            comp.SourceShuntOhm = 1e6;
+            comp.SourceCapF = 0.0;
+            comp.SourceNoise = 0.0001;
+            comp.SourceTempcoPpm = 50.0;
+            comp.SourceRipple = 0.0005;
+            comp.SourceRippleHz = 100.0;
+            comp.SourceLeakOhm = 1e9;
+            _syncingPanel = true;
+            ConfigureSourcePanel(comp);
+            _syncingPanel = false;
+            MarkDirty();
+            SheetCanvas.Refresh();
+            SetStatus("Source advanced values reset to the standard defaults.");
         }
 
         private void OnDesignatorVisibleChanged(object sender, RoutedEventArgs e)

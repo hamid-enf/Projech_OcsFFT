@@ -46,6 +46,55 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double DesignatorDx { get; set; }
         public double DesignatorDy { get; set; }
 
+        // -------------------------------------------------------
+        // Real-source physics (round-14): every source ships with
+        // STANDARD non-ideal defaults — no ideal parts. All values
+        // are canonical SI (V, A, Ω, F, Hz); the Advanced panel in
+        // Properties edits them with unit boxes. Old documents load
+        // with these defaults (absent JSON members keep them).
+        // -------------------------------------------------------
+
+        /// <summary>Series output impedance on the pos terminal (Ω).
+        /// The load-regulation / R_out effect: terminal voltage sags
+        /// under load. For a current source this is the SHUNT output
+        /// impedance across the terminals.</summary>
+        public double SourceRpOhm { get; set; } = 0.002;
+
+        /// <summary>Output impedance of a CURRENT source across its
+        /// terminals (Ω). High by nature — the standard default is
+        /// 1 MΩ, so a fresh current source behaves nearly ideally
+        /// while staying physically finite.</summary>
+        public double SourceShuntOhm { get; set; } = 1e6;
+
+        /// <summary>Series output impedance on the neg terminal (Ω) —
+        /// voltage sources only (the "both ends" impedance).</summary>
+        public double SourceRnOhm { get; set; } = 0.002;
+
+        /// <summary>Differential output capacitance (F).0 = none —
+        /// a capacitor changes the step size, so the standard default
+        /// stays off until the user asks for it.</summary>
+        public double SourceCapF { get; set; }
+
+        /// <summary>Additive noise RMS at the terminals (V or A) —
+        /// white, drawn fresh every solver step, deterministic per
+        /// run. Standard default: 100 µV (quiet linear supply).</summary>
+        public double SourceNoise { get; set; } = 0.0001;
+
+        /// <summary>Output temperature coefficient (ppm/°C) about a
+        /// 20 °C reference — the heat effect on the OUTPUT value.</summary>
+        public double SourceTempcoPpm { get; set; } = 50.0;
+
+        /// <summary>DC ripple, peak-to-peak (V or A). Ignored while
+        /// the waveform is SINE. Standard default: 0.5 mVpp at 100 Hz
+        /// (full-wave rectified mains).</summary>
+        public double SourceRipple { get; set; } = 0.0005;
+        public double SourceRippleHz { get; set; } = 100.0;
+
+        /// <summary>Insulation leakage across the terminals (Ω) —
+        /// scaled by ambient humidity (±10 % over 0..100 %RH). The
+        /// humidity effect on a real source's output.</summary>
+        public double SourceLeakOhm { get; set; } = 1e9;
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)
