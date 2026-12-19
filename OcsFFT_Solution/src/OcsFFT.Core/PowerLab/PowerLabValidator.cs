@@ -113,7 +113,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (w.IndexOf("no analysis profile", StringComparison.Ordinal) >= 0)
                     continue;   // validation runs without a profile by design
                 if (w.IndexOf("is floating", StringComparison.Ordinal) >= 0
-                    || w.IndexOf("no ground", StringComparison.Ordinal) >= 0
+                    || w.IndexOf("no ground symbol", StringComparison.Ordinal) >= 0
                     || w.IndexOf("open circuit", StringComparison.Ordinal) >= 0
                     || w.IndexOf("no value set", StringComparison.Ordinal) >= 0
                     || w.IndexOf("the sheet is empty", StringComparison.Ordinal) >= 0)
@@ -122,16 +122,30 @@ namespace Enf.OcsFFT.Core.PowerLab
                     result.Warnings.Add(w);
             }
 
-            // -- 2a. open nodes: a net with wires but no pin at all.
-            for (int i = 0; i < nets.Nodes.Count; i++)
+            // -- 2a. open nodes: a group of wires that talks only to
+            //    itself — no component pin and no net label ever lands
+            //    on it (the netlist tables only pin/label nets, so
+            //    this is found on the geometry, junction law included).
+            FindWireOnlyNets(sheet, result);
+
+            // -- 2c. a short: both pins of a two-pin part sharing one
+            //    net (a wire drawn across the part). Legal to draw —
+            //    the engine obeys the physics — but say it out loud.
+            for (int i = 0; i < sheet.Components.Count; i++)
             {
-                NetlistNode node = nets.Nodes[i];
-                if (node.IsGround) continue;
-                if (node.Pins.Count == 0 && node.Labels.Count == 0)
+                SchematicComponent comp = sheet.Components[i];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null || part.Pins == null || part.Pins.Length != 2)
+                    continue;
+                string first, second;
+                if (nets.NodeByPin.TryGetValue(
+                        comp.Id + "." + part.Pins[0].Id, out first)
+                    && nets.NodeByPin.TryGetValue(
+                        comp.Id + "." + part.Pins[1].Id, out second)
+                    && first == second)
                 {
-                    result.Errors.Add("net '" + node.Name
-                        + "' has wires only — no component pin connects here"
-                        + " (open node)");
+                    result.Warnings.Add(comp.Id
+                        + " is shorted — both pins share net '" + first + "'");
                 }
             }
 
@@ -243,6 +257,150 @@ namespace Enf.OcsFFT.Core.PowerLab
                 + cell.X.ToString(CultureInfo.InvariantCulture) + ", "
                 + cell.Y.ToString(CultureInfo.InvariantCulture)
                 + ") connects to nothing");
+        }
+
+        /// <summary>Wire groups that talk only to themselves: no
+        /// component pin and no net label ever lands on them. The
+        /// netlist tables only pin/label nets, so an open loop of
+        /// wire is found here, on the geometry — with the same
+        /// junction law the netlist applies (shared endpoint cells,
+        /// pins and ends landing on a body; never a bare crossing).</summary>
+        private static void FindWireOnlyNets(SchematicSheet sheet,
+            PowerLabValidationResult result)
+        {
+            var live = new List<SchematicWire>();
+            for (int i = 0; i < sheet.Wires.Count; i++)
+            {
+                SchematicWire wire = sheet.Wires[i];
+                if (!wire.Broken && wire.Points != null && wire.Points.Count >= 2)
+                    live.Add(wire);
+            }
+            if (live.Count == 0) return;
+
+            var parent = new int[live.Count];
+            for (int i = 0; i < parent.Length; i++) parent[i] = i;
+            for (int i = 0; i < live.Count; i++)
+            {
+                for (int j = i + 1; j < live.Count; j++)
+                {
+                    if (!WiresMeet(sheet, live[i], live[j])) continue;
+                    int ri = WireFind(parent, i);
+                    int rj = WireFind(parent, j);
+                    if (ri != rj) parent[rj] = ri;
+                }
+            }
+
+            var rootHasPin = new Dictionary<int, bool>();
+            var rootHasLabel = new Dictionary<int, bool>();
+            var rootWires = new Dictionary<int, List<string>>();
+            for (int i = 0; i < live.Count; i++)
+            {
+                int root = WireFind(parent, i);
+                List<string> ids;
+                if (!rootWires.TryGetValue(root, out ids))
+                {
+                    ids = new List<string>();
+                    rootWires[root] = ids;
+                    rootHasPin[root] = false;
+                    rootHasLabel[root] = false;
+                }
+                ids.Add(live[i].Id);
+            }
+            for (int c = 0; c < sheet.Components.Count; c++)
+            {
+                SchematicComponent comp = sheet.Components[c];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null || part.Pins == null) continue;
+                for (int p = 0; p < part.Pins.Length; p++)
+                {
+                    double px, py;
+                    if (!comp.TryPinWorld(part, part.Pins[p].Id, out px, out py))
+                        continue;
+                    GridPoint pin = PowerLabGeometry.Snap(px, py);
+                    for (int i = 0; i < live.Count; i++)
+                    {
+                        if (!WireTouchesCell(sheet, live[i], pin)) continue;
+                        rootHasPin[WireFind(parent, i)] = true;
+                    }
+                }
+            }
+            for (int l = 0; l < sheet.Labels.Count; l++)
+            {
+                NetLabel label = sheet.Labels[l];
+                var cell = new GridPoint(label.X, label.Y);
+                for (int i = 0; i < live.Count; i++)
+                {
+                    if (!WireTouchesCell(sheet, live[i], cell)) continue;
+                    rootHasLabel[WireFind(parent, i)] = true;
+                }
+            }
+
+            foreach (KeyValuePair<int, List<string>> group in rootWires)
+            {
+                if (rootHasPin[group.Key] || rootHasLabel[group.Key]) continue;
+                result.Errors.Add("net of "
+                    + group.Value.Count.ToString(CultureInfo.InvariantCulture)
+                    + " wire(s) (" + group.Value[0]
+                    + "…) has wires only — no component pin connects here"
+                    + " (open node)");
+            }
+        }
+
+        private static int WireFind(int[] parent, int i)
+        {
+            while (parent[i] != i)
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            return i;
+        }
+
+        private static bool WiresMeet(SchematicSheet sheet,
+            SchematicWire a, SchematicWire b)
+        {
+            double wx, wy;
+            if (a.Start != null && sheet.TryResolveEndpoint(a.Start, out wx, out wy)
+                && WireTouchesCell(sheet, b, PowerLabGeometry.Snap(wx, wy)))
+                return true;
+            if (a.End != null && sheet.TryResolveEndpoint(a.End, out wx, out wy)
+                && WireTouchesCell(sheet, b, PowerLabGeometry.Snap(wx, wy)))
+                return true;
+            if (b.Start != null && sheet.TryResolveEndpoint(b.Start, out wx, out wy)
+                && WireTouchesCell(sheet, a, PowerLabGeometry.Snap(wx, wy)))
+                return true;
+            if (b.End != null && sheet.TryResolveEndpoint(b.End, out wx, out wy)
+                && WireTouchesCell(sheet, a, PowerLabGeometry.Snap(wx, wy)))
+                return true;
+            return false;
+        }
+
+        /// <summary>Does the wire pass through this cell — as an
+        /// endpoint (after snapping) or across a segment?</summary>
+        private static bool WireTouchesCell(SchematicSheet sheet,
+            SchematicWire wire, GridPoint cell)
+        {
+            double wx, wy;
+            if (wire.Start != null
+                && sheet.TryResolveEndpoint(wire.Start, out wx, out wy))
+            {
+                GridPoint c = PowerLabGeometry.Snap(wx, wy);
+                if (c.X == cell.X && c.Y == cell.Y) return true;
+            }
+            if (wire.End != null
+                && sheet.TryResolveEndpoint(wire.End, out wx, out wy))
+            {
+                GridPoint c = PowerLabGeometry.Snap(wx, wy);
+                if (c.X == cell.X && c.Y == cell.Y) return true;
+            }
+            for (int s = 0; s + 1 < wire.Points.Count; s++)
+            {
+                if (PowerLabGeometry.PointOnSegment(cell.X, cell.Y,
+                    wire.Points[s].X, wire.Points[s].Y,
+                    wire.Points[s + 1].X, wire.Points[s + 1].Y, 1e-9))
+                    return true;
+            }
+            return false;
         }
     }
 }

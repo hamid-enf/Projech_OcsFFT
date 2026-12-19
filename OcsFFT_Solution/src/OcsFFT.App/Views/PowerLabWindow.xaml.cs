@@ -534,6 +534,16 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>The graphic panel's Delete button: one click
+        /// removes the selected text/line/rectangle. The keyboard
+        /// Delete needs sheet focus, which the text editor takes —
+        /// this is the always-visible path (his round-12 ask:
+        /// deleting a text must be easy).</summary>
+        private void OnMarkupDelete(object sender, RoutedEventArgs e)
+        {
+            DeleteSelection();
+        }
+
         // ------------------------------------------------------ marquee
 
         private void OnCanvasMarqueeCompleted(GridPoint a, GridPoint b)

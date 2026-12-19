@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core
             SimulationEngineRunsThePhysics();
             GraphicsMatchAltium();
             ValidationCatchesOpenNodes();
+            IsolatedGroundsAndShorts();
         }
 
         // -------------------------------------------------------------- 1
@@ -1481,6 +1482,213 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!cut.Passed
                 && cut.ComposeText().Contains("open circuit"),
                 "a melted (open) wire fails validation until repaired");
+        }
+
+        // ------------------------------------------------------------- 20
+
+        /// <summary>The grounding architecture (round-12): galvanically
+        /// separate islands keep their OWN 0 V reference — grounds are
+        /// never merged across isolation (transformer domains), an
+        /// island without a ground still solves on a warned local
+        /// reference, a short takes the low-resistance path, and a
+        /// wire across a resistor really shorts it.</summary>
+        private static void IsolatedGroundsAndShorts()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // 1+2) two isolated domains, each with its own ground:
+            // both grounds read exactly 0 V in their own frame and
+            // each divider solves its own midpoint.
+            var dual = new SchematicSheet();
+            SchematicComponent d1v = dual.AddComponent("vsource", 0, 0);
+            SchematicComponent d1r = dual.AddComponent("resistor", 10, 0);
+            SchematicComponent d1g = dual.AddComponent("gnd", 0, 6);
+            d1v.Value = "12";
+            d1r.Value = "1000";
+            dual.AddWire(WireEndpoint.OnPin(d1v.Id, "pos"),
+                WireEndpoint.OnPin(d1r.Id, "1"));
+            dual.AddWire(WireEndpoint.OnPin(d1r.Id, "2"),
+                WireEndpoint.OnPin(d1g.Id, "g"));
+            dual.AddWire(WireEndpoint.OnPin(d1v.Id, "neg"),
+                WireEndpoint.OnPin(d1g.Id, "g"));
+            SchematicComponent d2v = dual.AddComponent("vsource", 40, 0);
+            SchematicComponent d2r = dual.AddComponent("resistor", 50, 0);
+            SchematicComponent d2g = dual.AddComponent("gnd", 40, 6);
+            d2v.Value = "12";
+            d2r.Value = "1000";
+            dual.AddWire(WireEndpoint.OnPin(d2v.Id, "pos"),
+                WireEndpoint.OnPin(d2r.Id, "1"));
+            dual.AddWire(WireEndpoint.OnPin(d2r.Id, "2"),
+                WireEndpoint.OnPin(d2g.Id, "g"));
+            dual.AddWire(WireEndpoint.OnPin(d2v.Id, "neg"),
+                WireEndpoint.OnPin(d2g.Id, "g"));
+            PowerLabSimulationEngine dualEng =
+                PowerLabSimulationEngine.Create(dual, amb, null);
+            dualEng.Reset();
+            dualEng.Step(1.0);
+            double g1 = dualEng.NodeVoltageV(d1g.Id + ".g");
+            double g2 = dualEng.NodeVoltageV(d2g.Id + ".g");
+            SelfTestHost.Check(!dualEng.Faulted
+                && Math.Abs(g1) < 1e-9 && Math.Abs(g2) < 1e-9,
+                "each isolated ground reads exactly 0 V in its own domain");
+            double mid1 = dualEng.NodeVoltageV(d1r.Id + ".2");
+            double mid2 = dualEng.NodeVoltageV(d2r.Id + ".2");
+            SelfTestHost.Check(Math.Abs(mid1 - 6.0) < 0.02
+                && Math.Abs(mid2 - 6.0) < 0.02,
+                "both isolated domains solve their own 6 V midpoint");
+
+            // 3) the deck keeps the domains apart: exactly ONE SPICE
+            //    node 0, and the second domain's elements never
+            //    reference it.
+            NetlistResult deck = NetlistBuilder.Build(dual, null, "isolated");
+            int zeros = 0;
+            for (int i = 0; i < deck.Nodes.Count; i++)
+                if (deck.Nodes[i].Name == "0") zeros++;
+            string secondR = null;
+            string secondV = null;
+            for (int i = 0; i < deck.ElementLines.Count; i++)
+            {
+                string line = deck.ElementLines[i];
+                if (line.StartsWith(d2r.Id + " ", StringComparison.Ordinal))
+                    secondR = line;
+                if (line.StartsWith(d2v.Id + " ", StringComparison.Ordinal))
+                    secondV = line;
+            }
+            bool secondOnZero = false;
+            string[] both = new string[] { secondR, secondV };
+            for (int i = 0; i < both.Length; i++)
+            {
+                if (both[i] == null) continue;
+                string[] tokens = both[i].Split(
+                    new char[] { ' ', '\t' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                for (int t = 0; t < tokens.Length; t++)
+                    if (tokens[t] == "0") secondOnZero = true;
+            }
+            SelfTestHost.Check(zeros == 1 && secondR != null && secondV != null
+                && !secondOnZero,
+                "the second ground is its own net — only one SPICE node 0");
+
+            // 4) an island WITHOUT a ground still solves — on its own
+            //    local reference, and the engine says so.
+            var mixed = new SchematicSheet();
+            SchematicComponent m1v = mixed.AddComponent("vsource", 0, 0);
+            SchematicComponent m1r = mixed.AddComponent("resistor", 10, 0);
+            SchematicComponent m1g = mixed.AddComponent("gnd", 0, 6);
+            m1v.Value = "12";
+            m1r.Value = "1000";
+            mixed.AddWire(WireEndpoint.OnPin(m1v.Id, "pos"),
+                WireEndpoint.OnPin(m1r.Id, "1"));
+            mixed.AddWire(WireEndpoint.OnPin(m1r.Id, "2"),
+                WireEndpoint.OnPin(m1g.Id, "g"));
+            mixed.AddWire(WireEndpoint.OnPin(m1v.Id, "neg"),
+                WireEndpoint.OnPin(m1g.Id, "g"));
+            SchematicComponent m2v = mixed.AddComponent("vsource", 40, 0);
+            SchematicComponent m2r = mixed.AddComponent("resistor", 50, 0);
+            m2v.Value = "12";
+            m2r.Value = "1000";
+            mixed.AddWire(WireEndpoint.OnPin(m2v.Id, "pos"),
+                WireEndpoint.OnPin(m2r.Id, "1"));
+            mixed.AddWire(WireEndpoint.OnPin(m2r.Id, "2"),
+                WireEndpoint.OnPin(m2v.Id, "neg"));
+            PowerLabSimulationEngine mixedEng =
+                PowerLabSimulationEngine.Create(mixed, amb, null);
+            mixedEng.Reset();
+            mixedEng.Step(1.0);
+            bool islandWarned = false;
+            for (int i = 0; i < mixedEng.Warnings.Count; i++)
+                if (mixedEng.Warnings[i].Contains("reaches no Ground symbol"))
+                    islandWarned = true;
+            double bare = mixedEng.NodeVoltageV(m2r.Id + ".2");
+            SelfTestHost.Check(!mixedEng.Faulted && islandWarned
+                && Math.Abs(Math.Abs(bare) - 6.0) < 0.02,
+                "a groundless island solves on a warned local reference");
+
+            // 5) a short across the source: the source holds its 12 V
+            //    and a huge current takes the low-resistance path.
+            var sc = new SchematicSheet();
+            SchematicComponent scv = sc.AddComponent("vsource", 0, 0);
+            SchematicComponent scg = sc.AddComponent("gnd", 0, 6);
+            scv.Value = "12";
+            SchematicWire bridge = sc.AddWire(
+                WireEndpoint.OnPin(scv.Id, "pos"),
+                WireEndpoint.OnPin(scv.Id, "neg"));
+            sc.AddWire(WireEndpoint.OnPin(scv.Id, "neg"),
+                WireEndpoint.OnPin(scg.Id, "g"));
+            PowerLabSimulationEngine scEng =
+                PowerLabSimulationEngine.Create(sc, amb, null);
+            scEng.Reset();
+            scEng.Step(1e-4);
+            double vp = scEng.NodeVoltageV(scv.Id + ".pos");
+            double vn = scEng.NodeVoltageV(scv.Id + ".neg");
+            double shortAmps = scEng.WireCurrentA(bridge.Id);
+            SelfTestHost.Check(!scEng.Faulted
+                && Math.Abs((vp - vn) - 12.0) < 0.1 && shortAmps > 10.0,
+                "a short across the source: 12 V holds, >10 A takes the short");
+
+            // 6) least-resistance law: 1 Ω in parallel with 1 kΩ —
+            //    the small resistor's feed carries ~1000× the current.
+            var par = new SchematicSheet();
+            SchematicComponent pv = par.AddComponent("vsource", 0, 0);
+            SchematicComponent pa = par.AddComponent("resistor", 10, 0);
+            SchematicComponent pb = par.AddComponent("resistor", 10, 20);
+            SchematicComponent pg = par.AddComponent("gnd", 0, 6);
+            pv.Value = "12";
+            pa.Value = "1000";
+            pb.Value = "1";
+            SchematicWire feedA = par.AddWire(
+                WireEndpoint.OnPin(pv.Id, "pos"),
+                WireEndpoint.OnPin(pa.Id, "1"));
+            SchematicWire feedB = par.AddWire(
+                WireEndpoint.OnPin(pv.Id, "pos"),
+                WireEndpoint.OnPin(pb.Id, "1"));
+            par.AddWire(WireEndpoint.OnPin(pa.Id, "2"),
+                WireEndpoint.OnPin(pg.Id, "g"));
+            par.AddWire(WireEndpoint.OnPin(pb.Id, "2"),
+                WireEndpoint.OnPin(pg.Id, "g"));
+            par.AddWire(WireEndpoint.OnPin(pv.Id, "neg"),
+                WireEndpoint.OnPin(pg.Id, "g"));
+            PowerLabSimulationEngine parEng =
+                PowerLabSimulationEngine.Create(par, amb, null);
+            parEng.Reset();
+            parEng.Step(0.1);
+            double iBig = parEng.WireCurrentA(feedB.Id);
+            double iSmall = parEng.WireCurrentA(feedA.Id);
+            SelfTestHost.Check(!parEng.Faulted && iBig > 1.0
+                && iBig > 100.0 * iSmall,
+                "current prefers the least-resistance path (1 ohm beats 1 kohm)");
+
+            // 7) a wire across a resistor shorts it: the pins
+            //    collapse together and the wire carries the current.
+            var shr = new SchematicSheet();
+            SchematicComponent hv = shr.AddComponent("vsource", 0, 0);
+            SchematicComponent h1 = shr.AddComponent("resistor", 10, 0);
+            SchematicComponent h2 = shr.AddComponent("resistor", 20, 0);
+            SchematicComponent hg = shr.AddComponent("gnd", 0, 6);
+            hv.Value = "12";
+            h1.Value = "10";
+            h2.Value = "100";
+            shr.AddWire(WireEndpoint.OnPin(hv.Id, "pos"),
+                WireEndpoint.OnPin(h1.Id, "1"));
+            shr.AddWire(WireEndpoint.OnPin(h1.Id, "2"),
+                WireEndpoint.OnPin(h2.Id, "1"));
+            shr.AddWire(WireEndpoint.OnPin(h2.Id, "2"),
+                WireEndpoint.OnPin(hg.Id, "g"));
+            shr.AddWire(WireEndpoint.OnPin(hv.Id, "neg"),
+                WireEndpoint.OnPin(hg.Id, "g"));
+            SchematicWire across = shr.AddWire(
+                WireEndpoint.OnPin(h2.Id, "1"),
+                WireEndpoint.OnPin(h2.Id, "2"));
+            PowerLabSimulationEngine shrEng =
+                PowerLabSimulationEngine.Create(shr, amb, null);
+            shrEng.Reset();
+            shrEng.Step(0.1);
+            double h2a = shrEng.NodeVoltageV(h2.Id + ".1");
+            double h2b = shrEng.NodeVoltageV(h2.Id + ".2");
+            double acrossAmps = shrEng.WireCurrentA(across.Id);
+            SelfTestHost.Check(!shrEng.Faulted
+                && Math.Abs(h2a - h2b) < 0.5 && acrossAmps > 0.5,
+                "a wire across a resistor shorts it — pins collapse, current flows");
         }
 
         private static SchematicSheet BuildRcDivider()

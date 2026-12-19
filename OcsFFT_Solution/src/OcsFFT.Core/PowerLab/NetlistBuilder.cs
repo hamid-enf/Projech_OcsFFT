@@ -6,8 +6,10 @@
 //
 //   * connectivity is COMPUTED from explicit wire attachments and
 //     coincident endpoints — never guessed from drawing proximity;
-//   * every ground symbol merges into the single node 0, and a sheet
-//     without one SAYS SO instead of letting the engine invent a datum;
+//   * every ground symbol is a real reference: grounds joined by
+//     copper unite naturally, grounds on separate islands stay
+//     ISOLATED (transformer domains, PGND vs SGND) — only the first
+//     becomes SPICE's node 0, and a sheet without any says so;
 //   * parts that cannot be netlisted yet emit a comment line AND a
 //     warning — silence would be a lie about coverage;
 //   * model placeholders (OPAMP_IDEAL…) surface as warnings too: an
@@ -112,6 +114,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             string ra = FindRoot(parent, a);
             string rb = FindRoot(parent, b);
             if (ra != rb) parent[rb] = ra;
+        }
+
+        /// <summary>Is this name already owned? A label may have
+        /// claimed "g1" on a different net — the label keeps it and
+        /// the isolated-ground name suffixes until unique.</summary>
+        private static bool NameTaken(Dictionary<string, string> rootName,
+            string name)
+        {
+            foreach (KeyValuePair<string, string> pair in rootName)
+            {
+                if (pair.Value == name) return true;
+            }
+            return false;
         }
 
         private static string PinKey(string componentId, string pinId)
@@ -310,10 +325,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 labelRoots.Add(new KeyValuePair<string, NetLabel>(key, label));
             }
 
-            // 4. Ground: EVERY ground symbol merges into ONE net — two
-            //    floating "0"s would make the datum ambiguous (the same law
-            //    the Circuit Lab 3D enforces on its reference net).
-            string groundAnchor = null;
+            // 4. Ground: each ground symbol anchors the net it sits
+            //    on. Grounds joined by copper are ONE net already (the
+            //    wire unions above did that); grounds on separate
+            //    islands are galvanically ISOLATED domains — a
+            //    transformer's primary and secondary, PGND vs SGND —
+            //    and merging them would lie about the circuit
+            //    (round-12: isolated grounding). Only the FIRST ground
+            //    net becomes SPICE's node 0.
+            var groundRoots = new List<string>();
             int groundCount = 0;
             for (int i = 0; i < sheet.Components.Count; i++)
             {
@@ -324,9 +344,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     if (part.Pins[p].Type != PinElectricalType.Ground) continue;
                     groundCount++;
-                    string key = PinKey(comp.Id, part.Pins[p].Id);
-                    if (groundAnchor == null) groundAnchor = FindRoot(parent, key);
-                    else Union(parent, groundAnchor, key);
+                    string root = FindRoot(parent, PinKey(comp.Id, part.Pins[p].Id));
+                    if (!groundRoots.Contains(root)) groundRoots.Add(root);
                 }
             }
 
@@ -361,12 +380,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < labelRoots.Count; i++)
                 remember(FindRoot(parent, labelRoots[i].Key));
 
-            if (groundAnchor != null)
-            {
-                string root = FindRoot(parent, groundAnchor);
-                rootName[root] = "0";
-                rootIsGround[root] = true;
-            }
+            for (int g = 0; g < groundRoots.Count; g++)
+                rootIsGround[groundRoots[g]] = true;
 
             int autoCounter = 0;
             for (int i = 0; i < labelRoots.Count; i++)
@@ -387,11 +402,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                 rootName[root] = clean;
             }
 
+            int groundSeen = 0;
             for (int i = 0; i < rootOrder.Count; i++)
             {
                 string root = rootOrder[i];
                 if (rootName[root] != null) continue;
-                if (rootIsGround.ContainsKey(root)) { rootName[root] = "0"; continue; }
+                if (rootIsGround.ContainsKey(root))
+                {
+                    // The FIRST ground is SPICE's node 0; every further
+                    // ground is an ISOLATED domain reference with its
+                    // own honest name (g1, g2…) — never a second "0.
+                    groundSeen++;
+                    string groundName = groundSeen == 1
+                        ? "0"
+                        : "g" + (groundSeen - 1).ToString(
+                            System.Globalization.CultureInfo.InvariantCulture);
+                    while (NameTaken(rootName, groundName)) groundName += "x";
+                    rootName[root] = groundName;
+                    continue;
+                }
                 autoCounter++;
                 rootName[root] = "n" + autoCounter.ToString(
                     System.Globalization.CultureInfo.InvariantCulture);

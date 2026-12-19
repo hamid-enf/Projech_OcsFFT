@@ -57,9 +57,9 @@
                             Margin="3,0,0,0" Content="×1"
                             Click="OnSimSpeed"
                             ToolTip="Simulation speed — ×1, ×10, ×100, ×1000 of the time-unit field" />
-                    <ComboBox x:Name="SimUnitBox" Width="52"
+                    <ComboBox x:Name="SimUnitBox" Width="42"
                               Height="24" Margin="3,0,0,0"
-                              FontSize="11" Padding="2,0"
+                              FontSize="10" Padding="1,0"
                               SelectedIndex="0"
                               SelectionChanged="OnSimUnitChanged"
                               ToolTip="Display time unit — the value the speed multiplies (default seconds)">
@@ -429,6 +429,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Kind"
@@ -465,6 +466,13 @@
                                             <ComboBoxItem Tag="16" Content="L" />
                                             <ComboBoxItem Tag="22" Content="XL" />
                                         </ComboBox>
+
+                                        <Button Grid.Row="4" Grid.Column="1"
+                                                x:Name="MarkupDeleteButton" Content="Delete"
+                                                HorizontalAlignment="Left" Margin="0,2,0,0"
+                                                Padding="12,2" FontSize="11"
+                                                Click="OnMarkupDelete"
+                                                ToolTip="Remove this graphic — or press Delete while the sheet has focus" />
                                     </Grid>
                                 </StackPanel>
 

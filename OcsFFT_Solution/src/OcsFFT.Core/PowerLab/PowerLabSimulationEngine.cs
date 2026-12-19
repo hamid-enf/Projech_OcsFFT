@@ -149,7 +149,6 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
 
-        private int _datumVertex;         // reference cell (ground pin or fallback)
         private int _rows;                // voltage rows (non-datum vertices)
         private int _branches;            // voltage-source branch rows
         private SchematicSheet _sheet;    // thermal authority + diameters
@@ -219,7 +218,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             eng.AmbientHumidityPercent = ambient != null
                 ? ambient.HumidityPercent
                 : AmbientConditions.StandardHumidityPercent;
-            eng._datumVertex = -1;
+            var gndVertices = new List<int>();   // every Ground pin's vertex
 
             // -- 1. vertices: every component pin cell and every free
             //    wire-end cell, keyed BY CELL so touching points are
@@ -237,8 +236,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     GridPoint cell = PowerLabGeometry.Snap(wx, wy);
                     int vi = eng.VertexFor(cell, comp.Id + "."
                         + part.Pins[p].Id);
-                    if (part.Id == "gnd" && eng._datumVertex < 0)
-                        eng._datumVertex = vi;
+                    if (part.Id == "gnd") gndVertices.Add(vi);
                 }
             }
             for (int w = 0; w < sheet.Wires.Count; w++)
@@ -265,12 +263,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 eng.Reset();
                 return eng;
             }
-            if (eng._datumVertex < 0)
+            if (gndVertices.Count == 0)
             {
-                // No ground symbol: the deck warns too ("SPICE needs
-                // node 0"). Fall back to the first vertex so the math
-                // still has a datum instead of a singular matrix.
-                eng._datumVertex = 0;
+                // No ground symbol anywhere: the deck warns too
+                // ("SPICE needs node 0"). Every island still gets a
+                // local reference below (its first used node), so the
+                // math never goes singular — but say it out loud.
                 eng.Warnings.Add("no ground symbol — vertex '"
                     + eng._vertices[0].Key + "' used as the 0 V reference");
             }
@@ -368,19 +366,85 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
 
-            // -- 4. rows: every USED vertex except the datum. An
-            //    unused pin (an unsupported part, a broken wire's end)
-            //    gets no row — an all-zero row would be a singular
-            //    matrix, and it is honestly not simulated anyway.
+            // -- 4. ISLANDS and rows. The sheet may hold galvanically
+            //    separate domains — a transformer's primary and its
+            //    secondary, PGND vs SGND — and each island needs its
+            //    OWN 0 V reference (round-12's isolated-ground law):
+            //    the island's Ground symbol when one sits on it,
+            //    otherwise its first used node plus an honest warning.
+            //    Grounds are never merged across islands; stock SPICE
+            //    cannot express this (every ground there is node 0),
+            //    but the datum here is per connected component.
+            int[] islandParent = new int[eng._vertices.Count];
+            for (int v = 0; v < islandParent.Length; v++) islandParent[v] = v;
+            for (int w = 0; w < eng._wires.Count; w++)
+            {
+                List<WireSub> subs = eng._wires[w].Subs;
+                for (int s = 0; s < subs.Count; s++)
+                    IslandUnion(islandParent, subs[s].A, subs[s].B);
+            }
+            for (int i = 0; i < eng._rs.Count; i++)
+                IslandUnion(islandParent, eng._rs[i].A, eng._rs[i].B);
+            for (int i = 0; i < eng._cs.Count; i++)
+                IslandUnion(islandParent, eng._cs[i].A, eng._cs[i].B);
+            for (int i = 0; i < eng._ls.Count; i++)
+                IslandUnion(islandParent, eng._ls[i].A, eng._ls[i].B);
+            for (int i = 0; i < eng._vs.Count; i++)
+                IslandUnion(islandParent, eng._vs[i].A, eng._vs[i].B);
+            for (int i = 0; i < eng._is.Count; i++)
+                IslandUnion(islandParent, eng._is[i].A, eng._is[i].B);
+
+            // The datum of each island, among its USED vertices: a
+            // Ground symbol wins over the first-seen node.
+            var isGroundVertex = new bool[eng._vertices.Count];
+            for (int g = 0; g < gndVertices.Count; g++)
+                isGroundVertex[gndVertices[g]] = true;
+            var datumOf = new Dictionary<int, int>();
+            var islandHasGround = new HashSet<int>();
             for (int v = 0; v < eng._vertices.Count; v++)
             {
-                if (v == eng._datumVertex)
+                if (!eng._vertices[v].Used) continue;
+                int root = IslandFind(islandParent, v);
+                int current;
+                if (!datumOf.TryGetValue(root, out current))
+                    datumOf[root] = v;
+                else if (isGroundVertex[v] && !isGroundVertex[current])
+                    datumOf[root] = v;
+                if (isGroundVertex[v]) islandHasGround.Add(root);
+            }
+
+            // An unused pin (an unsupported part, a broken wire's end)
+            // gets no row — an all-zero row would be a singular
+            // matrix, and it is honestly not simulated anyway. Each
+            // island's datum also reads Row -1: it IS that island's
+            // 0 V, and Volts() returns exactly 0 for it.
+            for (int v = 0; v < eng._vertices.Count; v++)
+            {
+                if (!eng._vertices[v].Used)
                 {
                     eng._vertices[v].Row = -1;
                     continue;
                 }
-                eng._vertices[v].Row =
-                    eng._vertices[v].Used ? eng._rows++ : -1;
+                int root = IslandFind(islandParent, v);
+                int datum;
+                if (datumOf.TryGetValue(root, out datum) && datum == v)
+                {
+                    eng._vertices[v].Row = -1;
+                    continue;
+                }
+                eng._vertices[v].Row = eng._rows++;
+            }
+            if (gndVertices.Count > 0)
+            {
+                foreach (KeyValuePair<int, int> pair in datumOf)
+                {
+                    if (islandHasGround.Contains(pair.Key)) continue;
+                    Vertex reference = eng._vertices[pair.Value];
+                    eng.Warnings.Add("island '" + reference.Key
+                        + "' reaches no Ground symbol — '"
+                        + (reference.DisplayName ?? reference.Key)
+                        + "' is its local 0 V reference");
+                }
             }
             eng._branches = eng._vs.Count;
 
@@ -457,6 +521,26 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             return c.X.ToString(CultureInfo.InvariantCulture) + ","
                 + c.Y.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Island (galvanic component) union-find — one root
+        /// per connected domain, so EVERY island gets its own 0 V
+        /// reference instead of all grounds merging into one.</summary>
+        private static int IslandFind(int[] parent, int v)
+        {
+            while (parent[v] != v)
+            {
+                parent[v] = parent[parent[v]];
+                v = parent[v];
+            }
+            return v;
+        }
+
+        private static void IslandUnion(int[] parent, int a, int b)
+        {
+            int ra = IslandFind(parent, a);
+            int rb = IslandFind(parent, b);
+            if (ra != rb) parent[rb] = ra;
         }
 
         /// <summary>Split the wire's path at every vertex cell lying on
