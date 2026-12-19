@@ -1291,6 +1291,7 @@ namespace Enf.OcsFFT.App.Controls
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonUp(e);
+            Point p = e.GetPosition(this);
             _isLeftDown = false;
             // Was this press a PAN that never moved? Then it was a plain
             // click on empty sheet — the selection clears on release.
