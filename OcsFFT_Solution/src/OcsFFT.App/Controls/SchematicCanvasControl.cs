@@ -38,7 +38,10 @@ namespace Enf.OcsFFT.App.Controls
     {
         Select = 0,
         Place = 1,
-        Wire = 2
+        Wire = 2,
+        Line = 3,
+        Rectangle = 4,
+        Text = 5
     }
 
     public sealed class SchematicCanvasControl : FrameworkElement
@@ -105,6 +108,109 @@ namespace Enf.OcsFFT.App.Controls
             return id != null && SelectedIds.Contains(id);
         }
 
+        public bool IsWireSelected(string id)
+        {
+            return id != null && SelectedWireIds.Contains(id);
+        }
+
+        public bool IsMarkupSelected(string id)
+        {
+            return id != null && SelectedMarkupIds.Contains(id);
+        }
+
+        /// <summary>Click on a stranger: that one thing becomes the
+        /// whole selection (every other kind is cleared). Clicking a
+        /// member of an existing selection keeps the whole selection —
+        /// that is what makes "select the circuit, drag one piece of
+        /// it" move everything at once.</summary>
+        public void FreshComponentSelection(string id)
+        {
+            SelectOnly(id);
+            SelectWireOnly(null);
+            SelectedMarkupIds.Clear();
+            SelectedMarkupId = null;
+            _selectedWireLeg = -1;
+        }
+
+        public void SelectWireOnly(string id)
+        {
+            SelectedWireIds.Clear();
+            if (!string.IsNullOrEmpty(id)) SelectedWireIds.Add(id);
+            SelectedWireId = id;
+            _selectedWireLeg = -1;
+        }
+
+        public void FreshWireSelection(string id)
+        {
+            SelectOnly(null);
+            SelectWireOnly(id);
+            SelectedMarkupIds.Clear();
+            SelectedMarkupId = null;
+        }
+
+        public void FreshMarkupSelection(string id)
+        {
+            SelectOnly(null);
+            SelectWireOnly(null);
+            SelectedMarkupIds.Clear();
+            if (!string.IsNullOrEmpty(id)) SelectedMarkupIds.Add(id);
+            SelectedMarkupId = id;
+            _selectedWireLeg = -1;
+        }
+
+        /// <summary>Esc / empty click: drop every selection kind.</summary>
+        public void ClearAllSelections()
+        {
+            SelectOnly(null);
+            SelectWireOnly(null);
+            SelectedMarkupIds.Clear();
+            SelectedMarkupId = null;
+            _selectedWireLeg = -1;
+        }
+
+        /// <summary>Leaving the Line/Rectangle tools cancels a
+        /// half-drawn shape (same law as the wire corners).</summary>
+        public void ClearMarkupPending()
+        {
+            _markupPendingStart = false;
+        }
+
+        /// <summary>True while a Line/Rectangle waits for its second
+        /// click (Esc must cancel it — the window reads this).</summary>
+        public bool MarkupPending
+        {
+            get { return _markupPendingStart; }
+        }
+
+        public void SelectWireMany(List<string> ids)
+        {
+            SelectedWireIds.Clear();
+            if (ids != null)
+            {
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(ids[i]) && !SelectedWireIds.Contains(ids[i]))
+                        SelectedWireIds.Add(ids[i]);
+                }
+            }
+            SelectedWireId = SelectedWireIds.Count > 0 ? SelectedWireIds[0] : null;
+            _selectedWireLeg = -1;
+        }
+
+        public void SelectMarkupMany(List<string> ids)
+        {
+            SelectedMarkupIds.Clear();
+            if (ids != null)
+            {
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(ids[i]) && !SelectedMarkupIds.Contains(ids[i]))
+                        SelectedMarkupIds.Add(ids[i]);
+                }
+            }
+            SelectedMarkupId = SelectedMarkupIds.Count > 0 ? SelectedMarkupIds[0] : null;
+        }
+
         private double _zoom = 1.0;
         private double _panX = 16.0;
         private double _panY = 10.0;
@@ -123,12 +229,35 @@ namespace Enf.OcsFFT.App.Controls
         private bool _wireDragRaised;
         private string _wireDragId;
         private Point _wireDragStartScreen;
-        private List<GridPoint> _wireDragPoints;
 
         private bool _marqueeArmed;
         private bool _marqueeActive;
         private Point _marqueeStart;
         private Point _marqueeCurrent;
+
+        // --- wire LEG drag (reshape the grabbed piece, never detach) ---
+        private int _wireDragLeg = -1;
+        private int _wireDragLastDX;
+        private int _wireDragLastDY;
+        private int _selectedWireLeg = -1;
+
+        // --- group shape travel (wires + graphics follow the group) ---
+        private List<string> _dragWireIds;
+        private List<string> _dragMarkupIds;
+        private int _dragShapeDX;
+        private int _dragShapeDY;
+
+        // --- sheet graphics (lines, hollow rectangles, free text) ---
+        /// <summary>Stroke style applied to newly drawn lines and
+        /// rectangles (the toolbar's Dashed toggle).</summary>
+        public bool MarkupDashed { get; set; }
+        private bool _markupPendingStart;
+        private GridPoint _markupStartCell;
+        public string SelectedMarkupId { get; set; }
+        public List<string> SelectedMarkupIds { get; } = new List<string>();
+        /// <summary>Every wire the selection covers (click or marquee).
+        /// A group move carries these with the components.</summary>
+        public List<string> SelectedWireIds { get; } = new List<string>();
         private bool _dragRaised;
         private string _dragComponentId;
         private Point _dragStartScreen;
@@ -162,12 +291,26 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>The wire drag crossed a cell boundary — the window
         /// pushes undo BEFORE the first real change lands.</summary>
         public event Action WireDragStarted;
-        /// <summary>Wire drag finished; int = how many attached ends had
-        /// to be detached because the wire left its pins.</summary>
-        public event Action<int> WireDragEnded;
+        /// <summary>Wire LEG drag finished. Nothing was ever detached:
+        /// pins are main nodes and stay put.</summary>
+        public event Action WireDragEnded;
         /// <summary>Marquee released: two opposite corner cells (raw,
         /// not yet normalized).</summary>
         public event Action<GridPoint, GridPoint> MarqueeCompleted;
+        /// <summary>A graphic (line/rectangle/text) was picked — the
+        /// window shows its properties (and focuses the text box).</summary>
+        public event Action<string> MarkupSelected;
+        /// <summary>Commit a drawing-tool gesture. The WINDOW performs
+        /// the mutation so PushUndo captures the pre-state (the canvas
+        /// never mutates the document behind undo's back).</summary>
+        public event Action<SheetMarkupKind, int, int, int, int, bool> MarkupAddRequested;
+        /// <summary>Double-click straighten: the window runs it with
+        /// proper undo (and discards the push when nothing straightens).</summary>
+        public event Action<string, int> WireStraightenRequested;
+        /// <summary>Group drag moved graphics/wires while no component
+        /// was in the selection — the window pushes undo / marks dirty.</summary>
+        public event Action ShapeDragStarted;
+        public event Action ShapeDragEnded;
 
         public SchematicCanvasControl()
         {
@@ -294,7 +437,6 @@ namespace Enf.OcsFFT.App.Controls
                 new Rect(0, 0, ActualWidth, ActualHeight));
 
             DrawGrid(dc);
-            DrawSheetFrame(dc);
 
             if (Sheet == null) return;
 
@@ -316,6 +458,8 @@ namespace Enf.OcsFFT.App.Controls
                     DrawComponent(dc, selected, true, false, 1.0);
             }
 
+            DrawMarkups(dc);
+            DrawMarkupPreview(dc);
             DrawWirePreview(dc);
             DrawMarquee(dc);
             DrawPlacementGhost(dc);
@@ -367,50 +511,83 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        // The sheet is one fixed page for now (multi-sheet comes later);
-        // the frame gives the zoomed-out view an edge, Altium style:
-        // outer border, inner margin line, corner ticks. Render-only —
-        // no model, no hit-testing, purely the page's edge.
-        private const double SheetMinX = -56.0;
-        private const double SheetMaxX = 56.0;
-        private const double SheetMinY = -40.0;
-        private const double SheetMaxY = 40.0;
-
-        private void DrawSheetFrame(DrawingContext dc)
+        private void DrawMarkups(DrawingContext dc)
         {
-            Point outerA = CellToScreen(SheetMinX, SheetMinY);
-            Point outerB = CellToScreen(SheetMaxX, SheetMaxY);
-            var outer = new Rect(outerA, outerB);
+            if (Sheet == null || Sheet.Markups == null) return;
+            Brush accent = AccentBrush();
+            Brush ink = TryFindResource("Brush.Text") as Brush;
+            if (ink == null) ink = Brushes.LightGray;
+            if (ink.CanFreeze) ink.Freeze();
 
-            Brush frame = TryFindResource("Brush.Border") as Brush;
-            if (frame == null) frame = new SolidColorBrush(Color.FromRgb(90, 100, 115));
-            if (frame.CanFreeze) frame.Freeze();
-
-            var heavy = new Pen(frame, 2.0);
-            heavy.Freeze();
-            dc.DrawRectangle(null, heavy, outer);
-
-            // Inner margin line, two cells in — the classic double border.
-            Point innerA = CellToScreen(SheetMinX + 2, SheetMinY + 2);
-            Point innerB = CellToScreen(SheetMaxX - 2, SheetMaxY - 2);
-            var thin = new Pen(frame, 1.0);
-            thin.Freeze();
-            dc.DrawRectangle(null, thin, new Rect(innerA, innerB));
-
-            // Corner ticks outside the border so the page reads at any
-            // zoom level, even when the border sits off-screen.
-            const double tick = 8.0;
-            Point[] corners = new Point[]
+            for (int i = 0; i < Sheet.Markups.Count; i++)
             {
-                outer.TopLeft, outer.TopRight, outer.BottomLeft, outer.BottomRight
-            };
-            for (int i = 0; i < corners.Length; i++)
+                SheetMarkup m = Sheet.Markups[i];
+                if (m == null) continue;
+                bool selected = IsMarkupSelected(m.Id);
+
+                if (m.Kind == SheetMarkupKind.Text)
+                {
+                    double size = Math.Max(6.0, 11.0 * _zoom);
+                    FormattedText ft = MakeText(
+                        string.IsNullOrEmpty(m.Text) ? " " : m.Text,
+                        size, selected ? accent : ink);
+                    Point at = CellToScreen(m.X, m.Y);
+                    dc.DrawText(ft, at);
+                    if (selected)
+                    {
+                        var box = new Pen(accent, 1.2);
+                        box.DashStyle = new DashStyle(new double[] { 3, 2 }, 0);
+                        box.Freeze();
+                        dc.DrawRectangle(null, box,
+                            new Rect(at,
+                                new Point(at.X + ft.Width, at.Y + ft.Height)));
+                    }
+                    continue;
+                }
+
+                Point a = CellToScreen(
+                    Math.Min(m.X, m.X2), Math.Min(m.Y, m.Y2));
+                Point b = CellToScreen(
+                    Math.Max(m.X, m.X2), Math.Max(m.Y, m.Y2));
+                var pen = new Pen(selected ? accent : ink,
+                    selected ? 3.0 : 1.6);
+                if (m.Dashed)
+                    pen.DashStyle = new DashStyle(new double[] { 5, 3 }, 0);
+                pen.Freeze();
+                if (m.Kind == SheetMarkupKind.Line)
+                {
+                    dc.DrawLine(pen,
+                        CellToScreen(m.X, m.Y), CellToScreen(m.X2, m.Y2));
+                }
+                else
+                {
+                    dc.DrawRectangle(null, pen, new Rect(a, b));
+                }
+            }
+        }
+
+        /// <summary>The rubber preview while a Line/Rectangle's second
+        /// click is still pending (dashed, accent).</summary>
+        private void DrawMarkupPreview(DrawingContext dc)
+        {
+            if (!_markupPendingStart) return;
+            if (Tool != SchematicTool.Line && Tool != SchematicTool.Rectangle)
+                return;
+            Point a = CellToScreen(_markupStartCell.X, _markupStartCell.Y);
+            Point b = CellToScreen(_hoverCell.X, _hoverCell.Y);
+            var pen = new Pen(AccentBrush(), 1.4);
+            pen.DashStyle = new DashStyle(new double[] { 4, 3 }, 0);
+            pen.Freeze();
+            if (Tool == SchematicTool.Line)
             {
-                Point c = corners[i];
-                double sxDir = c.X <= outer.X ? -1.0 : 1.0;
-                double syDir = c.Y <= outer.Y ? -1.0 : 1.0;
-                dc.DrawLine(heavy, c, new Point(c.X + sxDir * tick, c.Y));
-                dc.DrawLine(heavy, c, new Point(c.X, c.Y + syDir * tick));
+                dc.DrawLine(pen, a, b);
+            }
+            else
+            {
+                var rect = new Rect(
+                    new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)),
+                    new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)));
+                dc.DrawRectangle(null, pen, rect);
             }
         }
 
@@ -440,7 +617,7 @@ namespace Enf.OcsFFT.App.Controls
             {
                 SchematicWire wire = Sheet.Wires[i];
                 if (wire.Points == null || wire.Points.Count < 2) continue;
-                bool selected = wire.Id == SelectedWireId;
+                bool selected = IsWireSelected(wire.Id);
                 Pen use = pen;
                 if (selected)
                 {
@@ -453,6 +630,30 @@ namespace Enf.OcsFFT.App.Controls
                     GridPoint a = wire.Points[j];
                     GridPoint b = wire.Points[j + 1];
                     dc.DrawLine(use, CellToScreen(a.X, a.Y), CellToScreen(b.X, b.Y));
+                }
+
+                // The GRABBED PIECE reads brighter still — the segment
+                // editing is leg-aware: you see exactly which bend run
+                // your drag/straighten will touch.
+                if (selected && wire.Id == SelectedWireId && _selectedWireLeg >= 0)
+                {
+                    int firstSeg, lastSeg;
+                    Sheet.GetWireLegSegmentRange(wire, _selectedWireLeg,
+                        out firstSeg, out lastSeg);
+                    if (firstSeg >= 0)
+                    {
+                        var piece = new Pen(accent, 3.8);
+                        piece.Freeze();
+                        for (int j = firstSeg;
+                            j <= lastSeg && j + 1 < wire.Points.Count; j++)
+                        {
+                            GridPoint a = wire.Points[j];
+                            GridPoint b = wire.Points[j + 1];
+                            dc.DrawLine(piece,
+                                CellToScreen(a.X, a.Y),
+                                CellToScreen(b.X, b.Y));
+                        }
+                    }
                 }
 
                 // Free ends get a small open dot so an unattached stub is
@@ -752,6 +953,47 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             }
 
+            // Drawing tools take the whole sheet: a click never selects
+            // a part hiding under the stroke.
+            if (Tool == SchematicTool.Line || Tool == SchematicTool.Rectangle)
+            {
+                GridPoint cell = ScreenToCell(p);
+                if (!_markupPendingStart)
+                {
+                    _markupPendingStart = true;
+                    _markupStartCell = cell;
+                }
+                else if (cell != _markupStartCell)
+                {
+                    SheetMarkupKind kind = Tool == SchematicTool.Line
+                        ? SheetMarkupKind.Line
+                        : SheetMarkupKind.Rectangle;
+                    if (MarkupAddRequested != null)
+                    {
+                        MarkupAddRequested(kind,
+                            _markupStartCell.X, _markupStartCell.Y,
+                            cell.X, cell.Y, MarkupDashed);
+                    }
+                    _markupPendingStart = false;
+                }
+                Refresh();
+                e.Handled = true;
+                return;
+            }
+
+            if (Tool == SchematicTool.Text)
+            {
+                GridPoint cell = ScreenToCell(p);
+                if (MarkupAddRequested != null)
+                {
+                    MarkupAddRequested(SheetMarkupKind.Text,
+                        cell.X, cell.Y, cell.X + 3, cell.Y + 1, false);
+                }
+                Refresh();
+                e.Handled = true;
+                return;
+            }
+
             double wx, wy;
             ScreenToWorld(p, out wx, out wy);
 
@@ -766,11 +1008,10 @@ namespace Enf.OcsFFT.App.Controls
                 else
                 {
                     // Clicking a member of the current group keeps the
-                    // group (it is about to be dragged as one); clicking
-                    // a stranger starts a fresh single selection.
-                    if (!IsSelected(pinComp.Id)) SelectOnly(pinComp.Id);
-                    SelectedWireId = null;
-                    BeginDragCandidate(pinComp, wx, wy);
+                    // WHOLE group (components + wires + graphics travel
+                    // together); a stranger starts a fresh selection.
+                    if (!IsSelected(pinComp.Id)) FreshComponentSelection(pinComp.Id);
+                    BeginGroupDrag();
                     if (ComponentSelected != null) ComponentSelected(pinComp);
                     Refresh();
                 }
@@ -788,59 +1029,72 @@ namespace Enf.OcsFFT.App.Controls
             SchematicComponent comp = Sheet.FindComponentAt(wx, wy, ToleranceCells);
             if (comp != null)
             {
-                if (!IsSelected(comp.Id)) SelectOnly(comp.Id);
-                SelectedWireId = null;
-                BeginDragCandidate(comp, wx, wy);
+                if (!IsSelected(comp.Id)) FreshComponentSelection(comp.Id);
+                BeginGroupDrag();
                 if (ComponentSelected != null) ComponentSelected(comp);
                 Refresh();
                 e.Handled = true;
                 return;
             }
 
-            SchematicWire wire = Sheet.FindWireAt(wx, wy, WireToleranceCells);
+            int hitLeg;
+            SchematicWire wire = Sheet.FindWireSegmentAt(wx, wy,
+                WireToleranceCells, out hitLeg);
             if (wire != null)
             {
+                if (!IsWireSelected(wire.Id)) FreshWireSelection(wire.Id);
                 SelectedWireId = wire.Id;
-                SelectOnly(null);
-                BeginWireDrag(wire, p);
+                _selectedWireLeg = hitLeg;
+                if (e.ClickCount == 2)
+                {
+                    // Double-click straightens the grabbed leg: drop the
+                    // corners that bound it (NEVER a pin) and re-route.
+                    // The window owns the mutation for undo discipline.
+                    if (WireStraightenRequested != null)
+                        WireStraightenRequested(wire.Id, hitLeg);
+                    e.Handled = true;
+                    return;
+                }
+                BeginWireDrag(wire, p, hitLeg);
                 if (WireSelected != null) WireSelected(wire.Id);
                 Refresh();
                 e.Handled = true;
                 return;
             }
 
-            SelectOnly(null);
-            SelectedWireId = null;
-            // An empty press in Select mode arms the marquee: a plain
-            // click (no drag) still just clears the selection, while a
-            // drag rubber-band-selects the group inside the box.
-            _marqueeArmed = true;
-            _marqueeStart = p;
-            _marqueeCurrent = p;
+            // Lines / rectangles / text notes sit above the wiring for
+            // picking (electrical first, decoration second).
+            SheetMarkup shape = Sheet.FindShapeAt(wx, wy, ToleranceCells);
+            if (shape != null)
+            {
+                if (!IsMarkupSelected(shape.Id)) FreshMarkupSelection(shape.Id);
+                BeginGroupDrag();
+                if (MarkupSelected != null) MarkupSelected(shape.Id);
+                Refresh();
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on empty sheet = PAN the view (the owner's
+            // gesture). A plain click — no movement — clears the
+            // selection on button-up instead (see OnMouseLeftButtonUp);
+            // the marquee lives on the RIGHT button now.
+            StartPan(p);
             CaptureMouse();
-            if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
-            Refresh();
             e.Handled = true;
         }
 
-        private void BeginDragCandidate(SchematicComponent comp, double wx, double wy)
+        private void BeginGroupDrag()
         {
             _isDragging = true;
             _dragRaised = false;
-            _dragComponentId = comp.Id;
-            // Snapshot the whole selected group: every member moves by the
-            // same cell delta, computed FROM THE SNAPSHOT each frame —
-            // never incrementally, so a long drag cannot drift.
-            _dragIds = new List<string>();
-            if (SelectedIds.Count > 0 && IsSelected(comp.Id))
-            {
-                for (int i = 0; i < SelectedIds.Count; i++)
-                    _dragIds.Add(SelectedIds[i]);
-            }
-            else
-            {
-                _dragIds.Add(comp.Id);
-            }
+            // The group = every selected KIND: components, wires and
+            // graphics travel together — a marquee selection is ONE
+            // selection, not three.
+            _dragComponentId = SelectedIds.Count > 0 ? SelectedIds[0] : null;
+            _dragIds = new List<string>(SelectedIds);
+            _dragWireIds = new List<string>(SelectedWireIds);
+            _dragMarkupIds = new List<string>(SelectedMarkupIds);
             _dragOrigins = new Dictionary<string, GridPoint>(StringComparer.Ordinal);
             for (int i = 0; i < _dragIds.Count; i++)
             {
@@ -848,77 +1102,23 @@ namespace Enf.OcsFFT.App.Controls
                 if (member != null)
                     _dragOrigins[_dragIds[i]] = new GridPoint(member.X, member.Y);
             }
+            _dragShapeDX = 0;
+            _dragShapeDY = 0;
             CaptureMouse();
         }
 
-        private void BeginWireDrag(SchematicWire wire, Point screen)
+        private void BeginWireDrag(SchematicWire wire, Point screen, int leg)
         {
             _isWireDragging = true;
             _wireDragRaised = false;
             _wireDragId = wire.Id;
+            _wireDragLeg = leg;
             _wireDragStartScreen = screen;
-            _wireDragPoints = new List<GridPoint>();
-            if (wire.Points != null)
-            {
-                for (int i = 0; i < wire.Points.Count; i++)
-                    _wireDragPoints.Add(wire.Points[i]);
-            }
+            _wireDragLastDX = 0;
+            _wireDragLastDY = 0;
             CaptureMouse();
         }
 
-        /// <summary>Translate the whole polyline by whole cells so the
-        /// angle-legal shape survives intact; free ends follow, attached
-        /// ends are formalized as detached when the drag lands.</summary>
-        private void ApplyWireDrag(int dx, int dy)
-        {
-            SchematicWire wire = Sheet.FindWire(_wireDragId);
-            if (wire == null || wire.Points == null || _wireDragPoints == null) return;
-            wire.Points.Clear();
-            for (int i = 0; i < _wireDragPoints.Count; i++)
-            {
-                wire.Points.Add(new GridPoint(
-                    _wireDragPoints[i].X + dx, _wireDragPoints[i].Y + dy));
-            }
-            if (wire.Points.Count < 2) return;
-            if (wire.Start != null && !wire.Start.Attached)
-            {
-                wire.Start.X = wire.Points[0].X;
-                wire.Start.Y = wire.Points[0].Y;
-            }
-            if (wire.End != null && !wire.End.Attached)
-            {
-                wire.End.X = wire.Points[wire.Points.Count - 1].X;
-                wire.End.Y = wire.Points[wire.Points.Count - 1].Y;
-            }
-        }
-
-        /// <summary>A wire that left its pins on a drag ends honestly:
-        /// the attached ends become FREE ends at their new cells (the
-        /// open-dot rendering says so, and the netlist agrees). Returns
-        /// how many ends were detached.</summary>
-        private int DetachMovedWireEnds()
-        {
-            SchematicWire wire = Sheet != null ? Sheet.FindWire(_wireDragId) : null;
-            if (wire == null || wire.Points == null || wire.Points.Count < 2) return 0;
-            int detached = 0;
-            if (wire.Start != null && wire.Start.Attached)
-            {
-                wire.Start.ComponentId = null;
-                wire.Start.PinId = null;
-                wire.Start.X = wire.Points[0].X;
-                wire.Start.Y = wire.Points[0].Y;
-                detached++;
-            }
-            if (wire.End != null && wire.End.Attached)
-            {
-                wire.End.ComponentId = null;
-                wire.End.PinId = null;
-                wire.End.X = wire.Points[wire.Points.Count - 1].X;
-                wire.End.Y = wire.Points[wire.Points.Count - 1].Y;
-                detached++;
-            }
-            return detached;
-        }
 
         private void StartPan(Point screen)
         {
@@ -964,9 +1164,10 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
-            // Wire drag: translate the whole polyline by WHOLE cells so
-            // the angle-legal shape survives; the started event fires on
-            // the first cell actually crossed (undo lands pre-change).
+            // Wire LEG drag: translate the grabbed PIECE by whole cells.
+            // Attached ends never move (Core enforces it); a fully
+            // pinned leg does nothing at all — no undo, no dirty, no
+            // silent detachment.
             if (_isWireDragging && _isLeftDown && _wireDragId != null)
             {
                 double wireScale = CellPixels * _zoom;
@@ -978,11 +1179,21 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     if (!_wireDragRaised)
                     {
+                        if (!Sheet.IsWireLegMovable(_wireDragId, _wireDragLeg))
+                            return;
                         _wireDragRaised = true;
                         if (WireDragStarted != null) WireDragStarted();
                     }
-                    ApplyWireDrag(wdx, wdy);
-                    Refresh();
+                    int stepX = wdx - _wireDragLastDX;
+                    int stepY = wdy - _wireDragLastDY;
+                    if ((stepX != 0 || stepY != 0)
+                        && Sheet.DragWireSegment(_wireDragId, _wireDragLeg,
+                            stepX, stepY))
+                    {
+                        _wireDragLastDX = wdx;
+                        _wireDragLastDY = wdy;
+                        Refresh();
+                    }
                 }
                 return;
             }
@@ -994,7 +1205,9 @@ namespace Enf.OcsFFT.App.Controls
             if (cellChanged)
             {
                 if (CursorCellChanged != null) CursorCellChanged(cell);
-                if (Tool == SchematicTool.Place || Tool == SchematicTool.Wire)
+                if (Tool == SchematicTool.Place || Tool == SchematicTool.Wire
+                    || Tool == SchematicTool.Line
+                    || Tool == SchematicTool.Rectangle)
                     Refresh();
             }
 
@@ -1005,9 +1218,16 @@ namespace Enf.OcsFFT.App.Controls
                 if (!_dragRaised && (dx > 3 || dy > 3))
                 {
                     _dragRaised = true;
-                    SchematicComponent comp = Sheet.FindComponent(_dragComponentId);
-                    if (comp != null && ComponentDragStarted != null)
-                        ComponentDragStarted(comp);
+                    if (_dragComponentId != null)
+                    {
+                        SchematicComponent comp = Sheet.FindComponent(_dragComponentId);
+                        if (comp != null && ComponentDragStarted != null)
+                            ComponentDragStarted(comp);
+                    }
+                    else if (ShapeDragStarted != null)
+                    {
+                        ShapeDragStarted();
+                    }
                 }
                 if (_dragRaised)
                 {
@@ -1037,6 +1257,32 @@ namespace Enf.OcsFFT.App.Controls
                             }
                         }
                     }
+
+                    // Wires and graphics in the selection travel too —
+                    // same cell delta, applied incrementally (components
+                    // use the absolute-from-snapshot form above).
+                    int sdx = gdx - _dragShapeDX;
+                    int sdy = gdy - _dragShapeDY;
+                    if (sdx != 0 || sdy != 0)
+                    {
+                        if (_dragWireIds != null)
+                        {
+                            for (int i = 0; i < _dragWireIds.Count; i++)
+                                Sheet.TranslateWire(_dragWireIds[i], sdx, sdy);
+                        }
+                        if (_dragMarkupIds != null)
+                        {
+                            for (int i = 0; i < _dragMarkupIds.Count; i++)
+                                Sheet.MoveMarkup(_dragMarkupIds[i], sdx, sdy);
+                        }
+                        _dragShapeDX = gdx;
+                        _dragShapeDY = gdy;
+                        if ((_dragWireIds != null && _dragWireIds.Count > 0)
+                            || (_dragMarkupIds != null && _dragMarkupIds.Count > 0))
+                        {
+                            any = true;
+                        }
+                    }
                     if (any) Refresh();
                 }
             }
@@ -1046,6 +1292,12 @@ namespace Enf.OcsFFT.App.Controls
         {
             base.OnMouseLeftButtonUp(e);
             _isLeftDown = false;
+            // Was this press a PAN that never moved? Then it was a plain
+            // click on empty sheet — the selection clears on release.
+            double panDx = p.X - _panAnchorScreen.X;
+            double panDy = p.Y - _panAnchorScreen.Y;
+            bool panClick = _isPanning
+                && (panDx * panDx + panDy * panDy) < 9.0;
             // The Space+left pan gesture ends with the left button; the
             // middle-button gesture has its own up handler. Without this
             // _isPanning stayed true forever and the sheet froze in pan
@@ -1062,25 +1314,29 @@ namespace Enf.OcsFFT.App.Controls
                 _dragComponentId = null;
                 _dragIds = null;
                 _dragOrigins = null;
+                List<string> shapeWires = _dragWireIds;
+                List<string> shapeMarkups = _dragMarkupIds;
+                _dragWireIds = null;
+                _dragMarkupIds = null;
                 if (moved && id != null && Sheet != null && ComponentDragEnded != null)
                 {
                     SchematicComponent comp = Sheet.FindComponent(id);
                     if (comp != null) ComponentDragEnded(comp);
                 }
+                else if (moved
+                    && ((shapeWires != null && shapeWires.Count > 0)
+                        || (shapeMarkups != null && shapeMarkups.Count > 0))
+                    && ShapeDragEnded != null)
+                {
+                    ShapeDragEnded();
+                }
             }
 
-            if (_marqueeActive)
+            if (panClick && Tool == SchematicTool.Select)
             {
-                _marqueeActive = false;
-                _marqueeArmed = false;
-                GridPoint c1 = ScreenToCell(_marqueeStart);
-                GridPoint c2 = ScreenToCell(_marqueeCurrent);
-                if (MarqueeCompleted != null) MarqueeCompleted(c1, c2);
+                ClearAllSelections();
+                if (EmptyActivated != null) EmptyActivated(ScreenToCell(p));
                 Refresh();
-            }
-            else
-            {
-                _marqueeArmed = false;
             }
 
             if (_isWireDragging)
@@ -1088,18 +1344,53 @@ namespace Enf.OcsFFT.App.Controls
                 _isWireDragging = false;
                 bool raised = _wireDragRaised;
                 _wireDragRaised = false;
-                // Detach BEFORE clearing the id — the helper reads it.
-                int detached = raised ? DetachMovedWireEnds() : 0;
                 _wireDragId = null;
-                _wireDragPoints = null;
-                if (raised && WireDragEnded != null) WireDragEnded(detached);
+                _wireDragLeg = -1;
+                if (raised && WireDragEnded != null) WireDragEnded();
             }
             e.Handled = true;
+        }
+
+        protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseRightButtonDown(e);
+            // RIGHT-drag in Select mode = the marquee (the owner's
+            // gesture): press anywhere, box the region, release to
+            // select everything inside — components, wires and
+            // graphics as ONE selection.
+            if (Tool == SchematicTool.Select && Sheet != null)
+            {
+                Point p = e.GetPosition(this);
+                _marqueeArmed = true;
+                _marqueeActive = false;
+                _marqueeStart = p;
+                _marqueeCurrent = p;
+                CaptureMouse();
+                e.Handled = true;
+            }
         }
 
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseRightButtonUp(e);
+            if (_marqueeArmed || _marqueeActive)
+            {
+                bool boxed = _marqueeActive;
+                _marqueeActive = false;
+                _marqueeArmed = false;
+                if (IsMouseCaptured) ReleaseMouseCapture();
+                if (boxed)
+                {
+                    GridPoint c1 = ScreenToCell(_marqueeStart);
+                    GridPoint c2 = ScreenToCell(_marqueeCurrent);
+                    if (MarqueeCompleted != null) MarqueeCompleted(c1, c2);
+                    Refresh();
+                    e.Handled = true;
+                    return;
+                }
+                // A right CLICK without a drag keeps its old meaning:
+                // fall through to the escape gesture below.
+            }
             if (ShortcutInvoked != null) ShortcutInvoked("escape");
             e.Handled = true;
         }

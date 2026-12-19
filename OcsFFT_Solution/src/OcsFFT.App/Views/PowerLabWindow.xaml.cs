@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
             _selectionHintDefault = SelectionHint.Text;
+            SheetCanvas.MarkupDashed = DashedBox.IsChecked == true;
 
             _doc = PowerLabDocument.CreateNew("Untitled");
 
@@ -197,6 +198,11 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.WireDragStarted += OnCanvasWireDragStarted;
             SheetCanvas.WireDragEnded += OnCanvasWireDragEnded;
             SheetCanvas.MarqueeCompleted += OnCanvasMarqueeCompleted;
+            SheetCanvas.MarkupSelected += OnCanvasMarkupSelected;
+            SheetCanvas.ShapeDragStarted += OnCanvasShapeDragStarted;
+            SheetCanvas.ShapeDragEnded += OnCanvasShapeDragEnded;
+            SheetCanvas.MarkupAddRequested += OnCanvasMarkupAddRequested;
+            SheetCanvas.WireStraightenRequested += OnCanvasWireStraightenRequested;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -221,7 +227,9 @@ namespace Enf.OcsFFT.App.Views
             _selectedWireId = wireId;
             _selectedComponentId = null;
             HideSelection();
-            SetStatus("Wire " + wireId + " selected — Del removes it.");
+            SetStatus("Wire " + wireId
+                + " selected — drag a piece to reshape it (pins hold); "
+                + "double-click a piece to straighten it; Del removes it.");
         }
 
         // ---------------------------------------------------- wire drag
@@ -231,22 +239,113 @@ namespace Enf.OcsFFT.App.Views
             PushUndo();
         }
 
-        private void OnCanvasWireDragEnded(int detached)
+        private void OnCanvasWireDragEnded()
         {
             MarkDirty();
             UpdateCounts();
-            if (detached > 0)
+            SetStatus("Wire piece moved — pins untouched, angles still legal.");
+            RefreshSheet();
+        }
+
+        // -------------------------------------------------- graphics ops
+
+        private void OnCanvasMarkupSelected(string markupId)
+        {
+            _selectedComponentId = null;
+            _selectedWireId = null;
+            SheetMarkup markup = _doc.Sheet.FindMarkup(markupId);
+            if (markup == null)
             {
-                SetStatus("Wire moved — "
-                    + detached.ToString(CultureInfo.InvariantCulture)
-                    + " end(s) left their pins (open dots). Draw over a "
-                    + "pin to reconnect.");
+                HideSelection();
+                return;
+            }
+            ShowMarkup(markup);
+        }
+
+        private void OnCanvasShapeDragStarted()
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasMarkupAddRequested(SheetMarkupKind kind,
+            int x, int y, int x2, int y2, bool dashed)
+        {
+            PushUndo();
+            SheetMarkup markup = _doc.Sheet.AddMarkup(kind, x, y, x2, y2,
+                dashed, kind == SheetMarkupKind.Text ? "note" : string.Empty);
+            _selectedComponentId = null;
+            _selectedWireId = null;
+            SheetCanvas.FreshMarkupSelection(markup.Id);
+            if (kind == SheetMarkupKind.Text)
+            {
+                ShowMarkup(markup);
+                SetStatus("Text note added — type it in Properties "
+                    + "(double-click the note to re-edit).");
             }
             else
             {
-                SetStatus("Wire moved — shape and 45° angles preserved.");
+                HideSelection();
+                SetStatus("Added " + kind.ToString().ToLowerInvariant()
+                    + " (Dashed toggle sets the stroke).");
             }
+            MarkDirty();
+            UpdateCounts();
             RefreshSheet();
+        }
+
+        private void OnCanvasWireStraightenRequested(string wireId, int leg)
+        {
+            PushUndo();
+            if (!_doc.Sheet.StraightenWireLeg(wireId, leg))
+            {
+                DiscardTopUndo();
+                SetStatus("That piece is pinned at both ends — nothing to "
+                    + "straighten (drag a component instead).");
+                return;
+            }
+            MarkDirty();
+            UpdateCounts();
+            SetStatus("Wire piece straightened — pins untouched.");
+            RefreshSheet();
+        }
+
+        private void OnCanvasShapeDragEnded()
+        {
+            MarkDirty();
+            UpdateCounts();
+            SetStatus("Moved the selection — wires and graphics followed.");
+            RefreshSheet();
+        }
+
+        private void ShowMarkup(SheetMarkup markup)
+        {
+            SelectionHint.Visibility = Visibility.Collapsed;
+            SelectionPanel.Visibility = Visibility.Collapsed;
+            MarkupPanel.Visibility = Visibility.Visible;
+
+            _syncingPanel = true;
+            MarkupKindText.Text = markup.Kind.ToString();
+            MarkupPositionText.Text = markup.X.ToString(CultureInfo.InvariantCulture)
+                + ", " + markup.Y.ToString(CultureInfo.InvariantCulture);
+            bool isText = markup.Kind == SheetMarkupKind.Text;
+            MarkupContentBox.Visibility = isText
+                ? Visibility.Visible : Visibility.Collapsed;
+            MarkupContentBox.Text = markup.Text ?? "";
+            _syncingPanel = false;
+
+            if (isText) MarkupContentBox.Focus();
+        }
+
+        private void OnMarkupTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            string id = SheetCanvas.SelectedMarkupId;
+            if (string.IsNullOrEmpty(id)) return;
+            if (_doc.Sheet.SetMarkupText(id, MarkupContentBox.Text))
+            {
+                MarkDirty();
+                RefreshSheet();
+            }
         }
 
         // ------------------------------------------------------ marquee
@@ -269,30 +368,73 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            SheetCanvas.SelectMany(ids);
-            _selectedWireId = null;
-            SheetCanvas.SelectedWireId = null;
-
-            if (ids.Count == 0)
+            // The box also takes the WIRES it crosses and the GRAPHICS
+            // it touches — "select the circuit" must mean all of it, or
+            // a group move leaves the wiring behind.
+            var wireIds = new List<string>();
+            for (int i = 0; i < _doc.Sheet.Wires.Count; i++)
             {
-                _selectedComponentId = null;
+                SchematicWire w = _doc.Sheet.Wires[i];
+                if (w.Points == null) continue;
+                for (int j = 0; j < w.Points.Count; j++)
+                {
+                    GridPoint pt = w.Points[j];
+                    if (pt.X >= minX && pt.X <= maxX
+                        && pt.Y >= minY && pt.Y <= maxY)
+                    {
+                        wireIds.Add(w.Id);
+                        break;
+                    }
+                }
+            }
+            var markupIds = new List<string>();
+            for (int i = 0; i < _doc.Sheet.Markups.Count; i++)
+            {
+                SheetMarkup m = _doc.Sheet.Markups[i];
+                bool hit = m.X >= minX && m.X <= maxX
+                    && m.Y >= minY && m.Y <= maxY;
+                if (!hit && m.Kind != SheetMarkupKind.Text)
+                {
+                    hit = m.X2 >= minX && m.X2 <= maxX
+                        && m.Y2 >= minY && m.Y2 <= maxY;
+                }
+                if (hit) markupIds.Add(m.Id);
+            }
+
+            SheetCanvas.SelectMany(ids);
+            SheetCanvas.SelectWireMany(wireIds);
+            SheetCanvas.SelectMarkupMany(markupIds);
+            _selectedComponentId = ids.Count > 0 ? ids[0] : null;
+            _selectedWireId = wireIds.Count > 0 ? wireIds[0] : null;
+
+            string summary = ids.Count.ToString(CultureInfo.InvariantCulture)
+                + " component(s), "
+                + wireIds.Count.ToString(CultureInfo.InvariantCulture)
+                + " wire(s), "
+                + markupIds.Count.ToString(CultureInfo.InvariantCulture)
+                + " graphic(s)";
+            if (ids.Count + wireIds.Count + markupIds.Count == 0)
+            {
                 HideSelection();
                 SetStatus("Selection box empty — nothing to move.");
             }
-            else if (ids.Count == 1)
+            else if (ids.Count == 1 && wireIds.Count == 0 && markupIds.Count == 0)
             {
-                _selectedComponentId = ids[0];
                 SchematicComponent only = _doc.Sheet.FindComponent(ids[0]);
                 if (only != null) ShowSelection(only);
                 SetStatus("1 component selected — drag it to move.");
             }
+            else if (ids.Count >= 1)
+            {
+                ShowMultiSelection(ids.Count);
+                SetStatus(summary + " selected — drag any of them to move "
+                    + "the whole group.");
+            }
             else
             {
-                _selectedComponentId = ids[0];
-                ShowMultiSelection(ids.Count);
-                SetStatus(ids.Count.ToString(CultureInfo.InvariantCulture)
-                    + " components selected — drag any of them to move "
-                    + "the group.");
+                HideSelection();
+                SetStatus(summary + " selected — drag one of them to move "
+                    + "the whole group.");
             }
             RefreshSheet();
         }
@@ -343,8 +485,7 @@ namespace Enf.OcsFFT.App.Views
 
             _selectedComponentId = null;
             _selectedWireId = null;
-            SheetCanvas.SelectOnly(null);
-            SheetCanvas.SelectedWireId = null;
+            SheetCanvas.ClearAllSelections();
             HideSelection();
             SheetCanvas.Refresh();
         }
@@ -439,10 +580,12 @@ namespace Enf.OcsFFT.App.Views
                     MirrorSelection();
                     break;
                 case "escape":
-                    if (_pendingPartId != null || _wireStartComponentId != null)
+                    if (_pendingPartId != null || _wireStartComponentId != null
+                        || SheetCanvas.MarkupPending)
                     {
                         _pendingPartId = null;
                         ClearWireStart();
+                        SheetCanvas.ClearMarkupPending();
                         SetTool(SchematicTool.Select);
                         SetStatus("Cancelled.");
                     }
@@ -450,8 +593,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _selectedComponentId = null;
                         _selectedWireId = null;
-                        SheetCanvas.SelectOnly(null);
-                        SheetCanvas.SelectedWireId = null;
+                        SheetCanvas.ClearAllSelections();
                         HideSelection();
                         SetTool(SchematicTool.Select);
                         SheetCanvas.Refresh();
@@ -523,6 +665,8 @@ namespace Enf.OcsFFT.App.Views
                 SheetCanvas.PendingRotation = 0;
             }
             if (tool != SchematicTool.Wire) ClearWireStart();
+            if (tool != SchematicTool.Line && tool != SchematicTool.Rectangle)
+                SheetCanvas.ClearMarkupPending();
             UpdateToolButtons();
 
             switch (tool)
@@ -533,6 +677,18 @@ namespace Enf.OcsFFT.App.Views
                 case SchematicTool.Wire:
                     ModeText.Text = "WIRE";
                     SetStatus("Wire tool — click a pin to start, empty cells add corners, click the target pin to finish (Esc cancels).");
+                    break;
+                case SchematicTool.Line:
+                    ModeText.Text = "LINE";
+                    SetStatus("Line — click the start, then the end (Esc cancels). The Dashed toggle sets the stroke.");
+                    break;
+                case SchematicTool.Rectangle:
+                    ModeText.Text = "RECT";
+                    SetStatus("Rectangle — click one corner, then the opposite corner (Esc cancels).");
+                    break;
+                case SchematicTool.Text:
+                    ModeText.Text = "TEXT";
+                    SetStatus("Text — click the sheet to drop a note, then type it in Properties (double-click the note to re-edit).");
                     break;
                 default:
                     ModeText.Text = "SELECT";
@@ -545,6 +701,9 @@ namespace Enf.OcsFFT.App.Views
         {
             SelectToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Select;
             WireToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Wire;
+            LineToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Line;
+            RectToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Rectangle;
+            TextToolButton.IsEnabled = SheetCanvas.Tool != SchematicTool.Text;
         }
 
         private void OnSelectTool(object sender, RoutedEventArgs e)
@@ -555,6 +714,27 @@ namespace Enf.OcsFFT.App.Views
         private void OnWireTool(object sender, RoutedEventArgs e)
         {
             SetTool(SchematicTool.Wire);
+        }
+
+        private void OnLineTool(object sender, RoutedEventArgs e)
+        {
+            SetTool(SchematicTool.Line);
+        }
+
+        private void OnRectTool(object sender, RoutedEventArgs e)
+        {
+            SetTool(SchematicTool.Rectangle);
+        }
+
+        private void OnTextTool(object sender, RoutedEventArgs e)
+        {
+            SetTool(SchematicTool.Text);
+        }
+
+        private void OnDashedChanged(object sender, RoutedEventArgs e)
+        {
+            if (SheetCanvas != null)
+                SheetCanvas.MarkupDashed = DashedBox.IsChecked == true;
         }
 
         // ================================================== selection ops
@@ -605,6 +785,7 @@ namespace Enf.OcsFFT.App.Views
         private void HideSelection()
         {
             SelectionPanel.Visibility = Visibility.Collapsed;
+            MarkupPanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
         }
@@ -727,18 +908,34 @@ namespace Enf.OcsFFT.App.Views
 
         private void DeleteSelection()
         {
-            // Group delete: every selected component goes (its attached
-            // wires go with it, by RemoveComponent's own law).
-            if (SheetCanvas.SelectedIds.Count > 0)
+            // Group delete: EVERY selected kind goes — components (their
+            // attached wires follow by RemoveComponent's own law), loose
+            // wires, and graphics. One undo step for the whole box.
+            var compIds = new List<string>();
+            for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
+                compIds.Add(SheetCanvas.SelectedIds[i]);
+            var wireIds = new List<string>();
+            for (int i = 0; i < SheetCanvas.SelectedWireIds.Count; i++)
+                wireIds.Add(SheetCanvas.SelectedWireIds[i]);
+            var markupIds = new List<string>();
+            for (int i = 0; i < SheetCanvas.SelectedMarkupIds.Count; i++)
+                markupIds.Add(SheetCanvas.SelectedMarkupIds[i]);
+
+            if (compIds.Count > 0 || wireIds.Count > 0 || markupIds.Count > 0)
             {
-                var ids = new List<string>();
-                for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
-                    ids.Add(SheetCanvas.SelectedIds[i]);
                 PushUndo();
                 int removed = 0;
-                for (int i = 0; i < ids.Count; i++)
+                for (int i = 0; i < markupIds.Count; i++)
                 {
-                    if (_doc.Sheet.RemoveComponent(ids[i])) removed++;
+                    if (_doc.Sheet.RemoveMarkup(markupIds[i])) removed++;
+                }
+                for (int i = 0; i < wireIds.Count; i++)
+                {
+                    if (_doc.Sheet.RemoveWire(wireIds[i])) removed++;
+                }
+                for (int i = 0; i < compIds.Count; i++)
+                {
+                    if (_doc.Sheet.RemoveComponent(compIds[i])) removed++;
                 }
                 if (removed == 0)
                 {
@@ -746,13 +943,14 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 _selectedComponentId = null;
-                SheetCanvas.SelectOnly(null);
+                _selectedWireId = null;
+                SheetCanvas.ClearAllSelections();
                 HideSelection();
                 MarkDirty();
                 RefreshSheet();
                 SetStatus("Deleted "
                     + removed.ToString(CultureInfo.InvariantCulture)
-                    + " component(s) and every wire attached to them.");
+                    + " item(s) — components, wires and graphics.");
                 return;
             }
 

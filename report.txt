@@ -1849,3 +1849,103 @@ NEXT: sheet graphics (Line + hollow Rectangle tools) and free-text
    notes (owner items 4/5 remainder); then the engine round on the
    research M1 spike (ngspice subprocess end-to-end).
 ================================================================================
+================================================================================
+POWER LAB ROUND 4 — OWNER FEEDBACK (frame out, gestures, wire-leg editing,
+group law, sheet graphics, deeper engine research) [continuation-25]
+================================================================================
+INPUT MODEL (the owner's gestures)
+- Sheet frame REMOVED — owner: no default borders, the sheet has no
+  defined boundary (DrawSheetFrame + its call deleted).
+- LEFT-drag on empty sheet = PAN the view; a left click with no motion
+  clears the selection on release (panClick detection). MMB / Space pan
+  unchanged.
+- RIGHT-drag = the marquee: components + wires + graphics inside the box
+  become ONE selection; a right click without a drag still cancels (Esc).
+  The marquee never fires on the left button anymore.
+WIRE EDITING — "the worst possible error" is now impossible
+- Complaint: dragging a selected wire detached it from its pins (open
+  connections without noticing) and it never reconnected.
+- Click now selects the LEG (bend run) under the cursor:
+  FindWireSegmentAt maps the rendered segment back to its anchor pair
+  (leg indices survive re-routes; raw segment indices do not); the
+  grabbed piece renders brighter.
+- Drag = DragWireSegment: ONLY corners and free ends translate;
+  ATTACHED ENDS NEVER MOVE (Core enforces). A both-pinned leg is
+  immovable: IsWireLegMovable gates the undo push, so a refused drag
+  leaves no undo entry and no dirty flag.
+- Double-click a piece = StraightenWireLeg: drops the corners bounding
+  that leg (NEVER a pin) and re-routes. The window owns both mutations
+  for undo discipline (MarkupAddRequested / WireStraightenRequested ->
+  PushUndo, DiscardTopUndo when nothing changed).
+- DetachMovedWireEnds and ApplyWireDrag deleted outright.
+GROUP LAWS
+- The marquee collects components + wires (any path point in the box) +
+  graphics (anchor in the box) via SelectMany / SelectWireMany /
+  SelectMarkupMany.
+- Clicking a member of the selection keeps ALL kinds; dragging moves
+  components (absolute snapshot delta) + wires (TranslateWire: corners
+  and free ends only, pins stay) + graphics (MoveMarkup) with one
+  shared delta (incremental form for shapes, no drift).
+- Del deletes all three kinds in ONE undo; R/M act on components (their
+  attached wires rebind; graphics deliberately do not rotate).
+- Escape / empty click clear every kind (ClearAllSelections).
+SHEET GRAPHICS (owner: "نوشتن و مرزبندی و خطچین")
+- Toolbar gains Line, Rect, Text buttons + a Dashed toggle; two-click
+  drawing with a dashed rubber preview; Text drops a "note" and focuses
+  its Properties editor (MarkupPanel: kind, position, content box).
+- Model: SheetMarkup { Line, Rectangle, Text } list on the sheet;
+  schema 2 -> 3 — v3 files refuse on older code (NewerThanCode) instead
+  of silently dropping drawings; v2 files load with empty graphics.
+- Rendered above the circuit with selection highlight; hit order =
+  components -> text -> wires -> shapes (electrical first).
+- Undoable (creation routes through the window), persisted in .pslab,
+  inert to the netlist (unlike NetLabel).
+GHOST ROTATION: already live since round 2 — R or Space turns the part
+  while it rides the cursor (RotateSelection's pending branch). Told the
+  owner; no code needed.
+RESEARCH (owner asked for deeper, more professional work): doc extended
+  296 -> 429 lines, new sections 10-12, citations 11-17:
+  - §10 direct answer: WATCHING 100 MHz inside one second is possible —
+    three honest layers (physical engine / clock mapping / scope-style
+    view). DRAWING all 10^8 edges per second is not, and no instrument
+    does; individual cycles appear by slowing the clock (rate), never
+    by faking physics.
+  - §11 electron-flow animation: Falstad/CircuitJS prior art (yellow
+    dots = conventional current, speed/density proportional to |i|,
+    TWO independent sliders — Simulation Speed vs Current Speed);
+    physics honesty: drift velocity 0.07-0.42 mm/s vs signal
+    propagation 0.6-0.98 c (nine orders apart) — dots are a labeled
+    visualization with a xN factor, and the owner's x10/x100/x1000 is
+    exactly the Falstad "Current Speed" law; WPF plan: precomputed arc
+    lengths, O(wires) per frame, envelope fallback when dense.
+  - §12 rate table x0.001..x1000 including the owner's 100 Hz ->
+    millisecond-scale example.
+TESTS: Run() 11 -> 13 methods (140 checks expected):
+  - WireLegEditingNeverDetachesPins (14 checks): leg mapping, drag
+    keeps BOTH pins attached, corner translates, TranslateWire never
+    touches pins, straighten drops only the corner, angle-legal
+    re-route, both-pinned leg refuses to move.
+  - SheetGraphicsRoundTrip (12 checks): add/hit/move/edit/remove for
+    line+rect+text, per-graphic dashed flag, JSON round trip at
+    schema 3 with geometry and text intact.
+VALIDATION: tree-sitter 0 on all six code files; XAML wellformed +
+  single-child + grid-mixed + window-style + xaml-text all clean;
+  BOM+LF match HEAD on every touched file (research doc LF/no-BOM like
+  its siblings); git diff --check clean on my paths; targeted gates
+  MINE=0: cs0841 (69 repo findings), cs0136, cs0219,
+  inconsistent-accessibility (6), members-outside-type,
+  duplicate-fields, duplicate-signatures, type-usings (16),
+  bcl-type-usings (5), string-literals, selftest-registration,
+  fixture-helpers, test-class-helpers.
+GIT NOTE: the local clone had been reset to the branch base mid-round
+  while origin still held 132c5a8; recovered with fetch +
+  reset --mixed 132c5a8 so this round's delta is exactly the nine
+  files committed below (no foreign files staged).
+NOT VERIFIED (owner's Windows box): solution build, self-test (Power
+  Lab 11 -> 13 methods, expect 140/0), smoke: left-drag pans / right-
+  drag marquee / wire-piece drag keeps pins / double-click straighten /
+  group move carries wires + graphics / Line + Rect + Text + Dashed /
+  an old schema-2 .pslab still loads.
+NEXT: engine round on research M1 (ngspice subprocess spike) unless the
+  owner sends more sheet feedback first.
+================================================================================

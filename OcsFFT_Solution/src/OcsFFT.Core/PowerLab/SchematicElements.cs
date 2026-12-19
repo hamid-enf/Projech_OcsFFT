@@ -106,4 +106,36 @@ namespace Enf.OcsFFT.Core.PowerLab
         public int X { get; set; }
         public int Y { get; set; }
     }
+
+    /// <summary>What kind of sheet drawing a SheetMarkup is. These are
+    /// GRAPHICS, not circuit: they never enter the netlist and never
+    /// carry a net (unlike NetLabel).</summary>
+    public enum SheetMarkupKind
+    {
+        Line = 0,
+        Rectangle = 1,
+        Text = 2
+    }
+
+    /// <summary>A sheet drawing: a straight line (solid or dashed), a
+    /// hollow rectangle, or a free-text note. Coordinates are cells.
+    /// Line uses (X,Y)->(X2,Y2); Rectangle uses (X,Y) as one corner and
+    /// (X2,Y2) as the opposite; Text anchors at (X,Y) with (X2,Y2) as
+    /// its hit box (grows down-right from the anchor).</summary>
+    public sealed class SheetMarkup
+    {
+        public string Id { get; set; }
+        public SheetMarkupKind Kind { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int X2 { get; set; }
+        public int Y2 { get; set; }
+        public bool Dashed { get; set; }
+        public string Text { get; set; }
+
+        public SheetMarkup()
+        {
+            Text = string.Empty;
+        }
+    }
 }

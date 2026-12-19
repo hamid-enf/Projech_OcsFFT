@@ -269,7 +269,119 @@ present or explicitly queued:
 
 ---
 
-## 10. Citations
+## 10. "Watch 100 MHz happen inside one second" — the direct answer
+
+The owner's clarification: *the circuit must behave physically at its own
+time scale (a moment may be 100 ns; phase-1 max 100 MHz), but what I want
+to SEE is the second — 100 MHz unfolding across one wall-clock second. I
+don't know if that is possible; my words don't have to be confirmed.*
+
+**It is possible — and it is exactly what real instruments already do.**
+The answer has three layers, each honest:
+
+1. **Engine layer — physical, untouched.** The solver advances real time
+   with dt ≤ T/100 (§5). A 100 MHz source really has a 10 ns period
+   inside the computation; nothing about the viewer changes that.
+2. **Clock layer — the mapping (§3).** `t_sim = rate × t_wall`. At
+   `rate = 1`, one wall second carries one physical second — the record
+   contains every one of the ~10⁸ edges of that second, each stamped
+   with its physical timestamp. "100 MHz during one second" is literally
+   in the data.
+3. **View layer — what a screen can draw.** A 60 Hz screen paints ~10⁶
+   pixel-operations per second; it cannot draw 10⁸ distinct edges per
+   second — **neither can any oscilloscope** (§4). The view therefore
+   shows what a scope shows: min–max/intensity envelope per pixel, plus
+   an event list you can scrub. Every edge remains individually
+   addressable (click the timeline → jump to that timestamp) even when
+   the drawing is an envelope.
+
+**Seeing individual cycles is a clock problem, not a physics problem.**
+Cycles visible per wall second = f × rate. For 100 MHz you slow the
+clock (rate ≈ 10⁻⁶…10⁻⁷ puts individual cycles on screen); for the
+owner's 100 Hz example, rate ≈ 0.01 shows millisecond-scale motion
+comfortably. Nothing is faked at any rate — the same record is read
+through a different mapping.
+
+## 11. Electron-flow animation (planned): prior art + physics honesty
+
+The owner wants animated charge flowing along the wires, with speed
+factors ×10 / ×100 / ×1000 (simulate 10 s / 100 s / 1000 s ahead), and
+the ability to SLOW the clock to watch electrons crawl (e.g. a 100 Hz
+source viewed at millisecond scale).
+
+### 11.1 Prior art — the two-slider insight (Falstad/CircuitJS)
+
+Paul Falstad's circuit simulator — the reference implementation of this
+idea — animates **yellow dots on the wires: direction = conventional
+current, speed and density ∝ |i|** [11][12]. The decisive design detail
+is that it exposes **TWO INDEPENDENT controls** [11]:
+
+- **Simulation Speed** — how fast simulated TIME advances (slow down a
+  10 MHz oscillator to watch its cycles; speed up a slow RC charge);
+- **Current Speed** — how fast the DOTS move, purely a display factor,
+  "in case the currents are so weak (or strong) that the dots are moving
+  too slowly (or too quickly)" [11].
+
+CircuitJS (the HTML port) keeps both, plus a user **time step** for
+high-frequency circuits — smaller step = accurate HF, slower simulation
+[13]. We adopt the split verbatim: **playback rate owns time; flow
+speed owns the dots.** They never have to agree, and neither one is
+allowed to alter the physics.
+
+### 11.2 Physics honesty — what the dots are and are not
+
+Two velocities, nine orders of magnitude apart:
+
+| Quantity | Typical copper value | Source |
+| --- | --- | --- |
+| Electron **drift velocity** (1–20 A, 1–3 mm² wire) | **0.07 – 0.42 mm/s** | [14][15] |
+| **Signal propagation** (EM wavefront on a wire) | **0.6 – 0.98 × c** | [16][17] |
+
+Drift: `v_d = I / (n·A·q)` with n ≈ 8.5×10²⁸ m⁻³ gives ~7×10⁻⁵ m/s at
+1 A in 1 mm² [14] — an electron takes about an hour to walk one meter
+[15]. Meanwhile the *field* that pushes it races ahead at most of the
+speed of light [16][17]. Consequences for our animation:
+
+- **Dots are a visualization of conventional current, not literal
+  electron footage** — exactly what Falstad's dots are [11]. At real
+  drift speed nothing would visibly move, so a display factor is not
+  optional; the owner's ×10/×100/×1000 is the physically informed way
+  to do it (and can be labeled "flow visualization ×N" in the UI).
+- **Direction = sign(i), density and speed = |i|** — the Falstad law
+  [12], read from the SAME waveform record (§6): the animation is a
+  pure view transform; it can never disagree with the solved physics.
+- **Slow-motion for the 100 Hz example** is just playback rate ≈ 0.01
+  (§10) plus the independent dot-speed slider — no special case.
+
+### 11.3 Rendering plan (WPF, 60 fps budget)
+
+1. Precompute per-wire cumulative arc lengths once per rebuild
+   (O(points)); dots are dashes at phase `φ += i(t)·k·speed·dt_frame`
+   along that parameterization.
+2. Per frame: update φ per wire (O(wires)), redraw with one pen per
+   style — budget ≤ ~5k dash segments/frame, batched; fall back to
+   envelope-only rendering when the sheet is dense (dots off = zero
+   cost).
+3. Both controls are log-scale: playback `0.001× … 1000×`, flow
+   `×0.1 … ×1000`, each with presets; changing either NEVER re-solves —
+   it only re-maps or re-paints.
+
+## 12. Rate architecture (updated)
+
+| Preset | Wall second shows | Typical use |
+| --- | --- | --- |
+| ×0.001 | 1 ms of sim | electron crawl, ms-scale events |
+| ×0.01 | 10 ms | the owner's 100 Hz example at comfortable scale |
+| ×0.1 | 100 ms | slow transients |
+| ×1 | 1 s — **physical real time** (100 MHz inside) | the headline requirement |
+| ×10 / ×100 / ×1000 | 10 s / 100 s / 1000 s | time-lapse of slow physics (heating, RC drift) |
+
+Event view («رویداد به تفکیک ثانیه») always groups by **sim timestamps**
+converted through the current rate — at ×1 that is literally events per
+real second. Animation (§11) reads the same record, so dots, scope and
+event list can never disagree with each other or with the engine.
+
+## 13. Citations
 
 1. Tektronix — *Real-Time Versus Equivalent-Time Sampling* (application
    note): https://www.tek.com/en/documents/application-note/real-time-versus-equivalent-time-sampling
@@ -294,3 +406,24 @@ present or explicitly queued:
 10. ngspice-users — *Minimum time step setting* (`CKTdelmin =
     1e-11 × CKTmaxStep`):
     https://sourceforge.net/p/ngspice/discussion/120973/thread/7339eec613/
+11. Paul Falstad — *Circuit Simulator Directions* (Simulation Speed +
+    Current Speed sliders, yellow dots = current):
+    https://www.falstad.com/circuit/directions.html
+12. OKAWAWORKS — *Introduction to the Circuit Simulator "Falstad"*
+    (dot speed/direction ∝ current):
+    https://note.com/okawaworks/n/n2a6f14047735?hl=en
+13. BreadboardHub — *CircuitJS Online: Free Simulator & Tutorial*
+    (animated current flow, simulation speed, time step for HF):
+    https://www.breadboardhub.com/articles/circuitjs-tutorial-simulate-circuits-free-in-browser
+14. Physics Fundamentals — *What Is Drift Velocity? Formula & Examples*
+    (1 A in 1 mm² copper ≈ 0.07 mm/s; v_d = I/(nAq)):
+    https://physicsfundamentalsz.com/blog/what-is-drift-velocity-in-physics/
+15. ElectricalFlux — *Drift Velocity, Amps, and Wire Sizing*
+    (12 AWG at 20 A ≈ 0.12 mm/s; HyperPhysics n = 8.5×10²⁸ m⁻³):
+    https://electricalflux.com/learn-guides/electricity-movement-electrons-drift-velocity-wire-sizing
+16. Wikipedia — *Velocity factor* (cable VF 0.58–0.99 → signal speed is
+    a large fraction of c):
+    https://en.wikipedia.org/wiki/Velocity_factor
+17. TheSanLupeProject — *Speed of Electricity in Copper* (wavefront ~90%
+    of c vs drift velocity paradox):
+    https://www.thesanlupeproject.org/speed-electricity-copper-drift-velocity

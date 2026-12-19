@@ -33,6 +33,8 @@ namespace Enf.OcsFFT.Core
             WiresRouteAtFortyFiveDegrees();
             AmbientIsProjectWideAndPersisted();
             WireCornersSurviveRebinding();
+            WireLegEditingNeverDetachesPins();
+            SheetGraphicsRoundTrip();
         }
 
         // -------------------------------------------------------------- 1
@@ -646,6 +648,131 @@ namespace Enf.OcsFFT.Core
                 && loaded.Document.Sheet.Wires.Count == 1
                 && loaded.Document.Sheet.Wires[0].Corners.Count == 1,
                 "corners survive the JSON round trip");
+        }
+
+        // ------------------------------------------------------------- 12
+
+        private static void WireLegEditingNeverDetachesPins()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent r1 = sheet.AddComponent("resistor", 0, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 20, 10);
+            SchematicWire wire = sheet.AddWire(
+                WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"),
+                new List<GridPoint> { new GridPoint(10, 0) });
+            SelfTestHost.Check(wire != null, "the cornered wire exists");
+
+            // Grab the diagonal piece (10,0)->(17,7): it maps to leg 1
+            // (corner -> end), which is movable because of the corner.
+            int leg;
+            SchematicWire hit = sheet.FindWireSegmentAt(13, 3, 1.0, out leg);
+            SelfTestHost.Check(hit == wire && leg == 1,
+                "the diagonal piece maps to its leg, not a raw segment");
+            SelfTestHost.Check(sheet.IsWireLegMovable(wire.Id, leg),
+                "a leg with a corner can move");
+
+            SelfTestHost.Check(sheet.DragWireSegment(wire.Id, leg, 2, 1),
+                "the grabbed leg moves");
+            SelfTestHost.Check(wire.Start.Attached
+                && wire.Start.ComponentId == r1.Id,
+                "the start pin is STILL attached after the drag — "
+                + "the worst possible error is impossible by construction");
+            SelfTestHost.Check(wire.End.Attached
+                && wire.End.ComponentId == r2.Id,
+                "the end pin is STILL attached after the drag");
+            SelfTestHost.Check(wire.Corners[0].X == 12
+                && wire.Corners[0].Y == 1,
+                "the movable anchor (the corner) translated by (2,1)");
+
+            // Group translation: corners and free ends travel, pins stay.
+            sheet.TranslateWire(wire.Id, 1, 0);
+            SelfTestHost.Check(wire.Corners[0].X == 13
+                && wire.Start.Attached && wire.End.Attached,
+                "TranslateWire moves corners and NEVER the pins");
+
+            // Straighten drops the corner bounding the leg (never a pin).
+            SelfTestHost.Check(sheet.StraightenWireLeg(wire.Id, leg)
+                && wire.Corners.Count == 0,
+                "straightening the leg removes its bounding corner");
+            SelfTestHost.Check(wire.Start.Attached && wire.End.Attached,
+                "straightening never detaches the pins either");
+            bool allLegal = true;
+            for (int i = 0; i + 1 < wire.Points.Count; i++)
+            {
+                int dx = wire.Points[i + 1].X - wire.Points[i].X;
+                int dy = wire.Points[i + 1].Y - wire.Points[i].Y;
+                bool horizontal = dy == 0;
+                bool vertical = dx == 0;
+                bool diagonal = (dx < 0 ? -dx : dx) == (dy < 0 ? -dy : dy);
+                if (!horizontal && !vertical && !diagonal) allLegal = false;
+            }
+            SelfTestHost.Check(allLegal,
+                "the re-straightened path is still angle-legal");
+
+            // A direct pin-to-pin wire is fully pinned: nothing moves.
+            SchematicComponent r3 = sheet.AddComponent("resistor", 40, 0);
+            SchematicWire direct = sheet.AddWire(
+                WireEndpoint.OnPin(r2.Id, "2"),
+                WireEndpoint.OnPin(r3.Id, "1"));
+            int legD;
+            SchematicWire hitD = sheet.FindWireSegmentAt(30, 0, 1.0, out legD);
+            SelfTestHost.Check(hitD == direct, "the direct wire hits");
+            SelfTestHost.Check(!sheet.IsWireLegMovable(direct.Id, legD),
+                "a pin-to-pin leg is fully pinned — not draggable");
+            SelfTestHost.Check(!sheet.DragWireSegment(direct.Id, legD, 5, 0),
+                "dragging a pinned leg refuses instead of detaching");
+            SelfTestHost.Check(direct.Points.Count == 2
+                && direct.Start.Attached && direct.End.Attached,
+                "the pinned wire did not move at all");
+        }
+
+        // ------------------------------------------------------------- 13
+
+        private static void SheetGraphicsRoundTrip()
+        {
+            var doc = new PowerLabDocument();
+            SheetMarkup line = doc.Sheet.AddMarkup(
+                SheetMarkupKind.Line, 1, 2, 9, 6, true, "");
+            SheetMarkup rect = doc.Sheet.AddMarkup(
+                SheetMarkupKind.Rectangle, -4, -4, 4, 3, false, "");
+            SheetMarkup text = doc.Sheet.AddMarkup(
+                SheetMarkupKind.Text, 0, 8, 3, 9, false, "note");
+            SelfTestHost.Check(line != null && rect != null && text != null,
+                "line, rectangle and text are added");
+            SelfTestHost.Check(line.Dashed && !rect.Dashed,
+                "the dashed flag is per graphic");
+            SelfTestHost.Check(doc.Sheet.FindShapeAt(5, 4, 0.5) == line,
+                "a point on the line hits the line");
+            SelfTestHost.Check(doc.Sheet.FindShapeAt(0, 0, 0.5) == rect,
+                "a point inside the hollow rectangle hits the rectangle");
+            SelfTestHost.Check(doc.Sheet.FindTextAt(1, 8, 0.5) == text,
+                "text notes are hit by their box");
+
+            doc.Sheet.MoveMarkup(text.Id, 2, -1);
+            SelfTestHost.Check(text.X == 2 && text.Y == 7 && text.X2 == 5,
+                "move shifts every corner of the hit box");
+            doc.Sheet.SetMarkupText(text.Id, "hello");
+            SelfTestHost.Check(text.Text == "hello" && text.X2 > text.X,
+                "editing the text regrows its hit box");
+            SelfTestHost.Check(
+                doc.Sheet.RemoveMarkup(line.Id)
+                && doc.Sheet.Markups.Count == 2,
+                "remove drops exactly one graphic");
+
+            PowerLabLoadResult loaded =
+                PowerLabDocument.LoadFromJson(doc.ToJson());
+            SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok
+                && loaded.Document.Sheet.Markups.Count == 2,
+                "graphics survive the JSON round trip (schema 3)");
+            SheetMarkup loadedRect = loaded.Document.Sheet.Markups[0];
+            SelfTestHost.Check(
+                loadedRect.Kind == SheetMarkupKind.Rectangle
+                && loadedRect.X == -4 && loadedRect.X2 == 4,
+                "rectangle geometry intact after the load");
+            SelfTestHost.Check(
+                loaded.Document.Sheet.Markups[1].Text == "hello",
+                "text content intact after the load");
         }
 
         private static SchematicSheet BuildRcDivider()

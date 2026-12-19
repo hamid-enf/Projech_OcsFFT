@@ -42,7 +42,10 @@ namespace Enf.OcsFFT.Core.PowerLab
     /// <summary>One Power Lab document. Phase 1: a single sheet.</summary>
     public sealed class PowerLabDocument
     {
-        public const int CurrentSchemaVersion = 2;
+        // v3 adds Sheet.Markups (graphics). v2 files load with empty
+        // graphics; v3 files refuse on older code via NewerThanCode
+        // instead of silently dropping the drawings on save.
+        public const int CurrentSchemaVersion = 3;
         public const string ProductId = "power-lab";
         public const string FileExtension = "pslab";
 
@@ -235,6 +238,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // rebind path (RebuildWire would NRE on the next move).
                 if (wire.Corners == null) wire.Corners = new List<GridPoint>();
             }
+
+            // Same law for graphics: a literal JSON null never poisons
+            // the editor (old files simply have no drawings).
+            if (doc.Sheet.Markups == null)
+                doc.Sheet.Markups = new List<SheetMarkup>();
 
             return new PowerLabLoadResult
             {

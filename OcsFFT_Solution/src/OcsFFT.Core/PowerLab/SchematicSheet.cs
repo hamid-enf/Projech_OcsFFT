@@ -27,11 +27,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         public List<SchematicWire> Wires { get; set; }
         public List<NetLabel> Labels { get; set; }
 
+        /// <summary>Sheet drawings (lines, hollow rectangles, free
+        /// text). Graphics are not circuit: never in the netlist.</summary>
+        public List<SheetMarkup> Markups { get; set; }
+
         public SchematicSheet()
         {
             Components = new List<SchematicComponent>();
             Wires = new List<SchematicWire>();
             Labels = new List<NetLabel>();
+            Markups = new List<SheetMarkup>();
         }
 
         // ------------------------------------------------------ lookup
@@ -403,18 +408,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void RebuildWire(SchematicWire wire)
         {
             if (wire.Points == null) wire.Points = new List<GridPoint>();
-            double sx, sy, ex, ey;
-            if (!TryResolveEndpoint(wire.Start, out sx, out sy)) return;
-            if (!TryResolveEndpoint(wire.End, out ex, out ey)) return;
-
-            var anchors = new List<GridPoint>();
-            anchors.Add(PowerLabGeometry.Snap(sx, sy));
-            if (wire.Corners != null)
-            {
-                for (int i = 0; i < wire.Corners.Count; i++)
-                    anchors.Add(wire.Corners[i]);
-            }
-            anchors.Add(PowerLabGeometry.Snap(ex, ey));
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || anchors.Count == 0) return;
 
             List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
             wire.Points.Clear();
@@ -424,6 +419,356 @@ namespace Enf.OcsFFT.Core.PowerLab
                 GridPoint only = anchors[0];
                 while (wire.Points.Count < 2) wire.Points.Add(only);
             }
+        }
+
+        /// <summary>The anchor list routing goes through: resolved
+        /// start cell, the user's corners, resolved end cell. Leg i
+        /// connects anchors[i] -> anchors[i+1]. Null when an ATTACHED
+        /// end cannot resolve (dangling id).</summary>
+        private List<GridPoint> BuildWireAnchors(SchematicWire wire)
+        {
+            double sx, sy, ex, ey;
+            if (!TryResolveEndpoint(wire.Start, out sx, out sy)) return null;
+            if (!TryResolveEndpoint(wire.End, out ex, out ey)) return null;
+            var anchors = new List<GridPoint>();
+            anchors.Add(PowerLabGeometry.Snap(sx, sy));
+            if (wire.Corners != null)
+            {
+                for (int i = 0; i < wire.Corners.Count; i++)
+                    anchors.Add(wire.Corners[i]);
+            }
+            anchors.Add(PowerLabGeometry.Snap(ex, ey));
+            return anchors;
+        }
+
+        /// <summary>Where each anchor landed inside the routed Points
+        /// (chain order is anchor order). Maps a rendered segment back
+        /// to the leg that produced it.</summary>
+        private static void LocateAnchorIndices(SchematicWire wire,
+            List<GridPoint> anchors, int[] idx)
+        {
+            idx[0] = 0;
+            for (int i = 1; i < anchors.Count; i++)
+            {
+                int found = -1;
+                for (int k = idx[i - 1]; k < wire.Points.Count; k++)
+                {
+                    if (wire.Points[k] == anchors[i])
+                    {
+                        found = k;
+                        break;
+                    }
+                }
+                idx[i] = found >= 0 ? found : wire.Points.Count - 1;
+            }
+        }
+
+        /// <summary>Hit-test a wire: which LEG (anchor pair) the click
+        /// landed on. The leg index is stable across re-routes (the
+        /// anchor count never changes), which a raw segment index is
+        /// not — a rebuild can shift segments, never anchors.</summary>
+        public SchematicWire FindWireSegmentAt(double wx, double wy,
+            double tolerance, out int leg)
+        {
+            leg = -1;
+            for (int i = 0; i < Wires.Count; i++)
+            {
+                SchematicWire wire = Wires[i];
+                if (wire.Points == null || wire.Points.Count < 2) continue;
+                int hitSeg = -1;
+                for (int j = 0; j + 1 < wire.Points.Count; j++)
+                {
+                    GridPoint a = wire.Points[j];
+                    GridPoint b = wire.Points[j + 1];
+                    if (PowerLabGeometry.PointOnSegment(wx, wy,
+                        a.X, a.Y, b.X, b.Y, tolerance))
+                    {
+                        hitSeg = j;
+                        break;
+                    }
+                }
+                if (hitSeg < 0) continue;
+
+                List<GridPoint> anchors = BuildWireAnchors(wire);
+                if (anchors == null || anchors.Count < 2) continue;
+                int[] idx = new int[anchors.Count];
+                LocateAnchorIndices(wire, anchors, idx);
+                for (int L = 0; L + 1 < anchors.Count; L++)
+                {
+                    if (hitSeg >= idx[L] && hitSeg < idx[L + 1])
+                    {
+                        leg = L;
+                        return wire;
+                    }
+                }
+                leg = 0;
+                return wire;
+            }
+            return null;
+        }
+
+        private static bool IsMovableAnchor(SchematicWire wire,
+            List<GridPoint> anchors, int i)
+        {
+            if (i == 0) return wire.Start != null && !wire.Start.Attached;
+            if (i == anchors.Count - 1) return wire.End != null && !wire.End.Attached;
+            return true; // a user corner always moves
+        }
+
+        /// <summary>Can this leg move at all? A leg whose two anchors
+        /// are both attached pins is fully constrained — dragging it
+        /// must do NOTHING: never detach, never pretend.</summary>
+        public bool IsWireLegMovable(string wireId, int leg)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null || leg < 0) return false;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || leg + 1 >= anchors.Count) return false;
+            return IsMovableAnchor(wire, anchors, leg)
+                || IsMovableAnchor(wire, anchors, leg + 1);
+        }
+
+        /// <summary>Move ONE leg of a wire (the piece the user grabbed)
+        /// by (dx, dy) cells. Attached ends NEVER move — a pin is a
+        /// main node and stays; only corners and free ends translate,
+        /// and the path re-routes from the anchors. Returns false when
+        /// the leg is fully pinned (nothing moved).</summary>
+        public bool DragWireSegment(string wireId, int leg, int dx, int dy)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null || leg < 0) return false;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || leg + 1 >= anchors.Count) return false;
+            if (dx == 0 && dy == 0) return true;
+
+            bool moved = false;
+            if (IsMovableAnchor(wire, anchors, leg))
+                moved = MoveAnchor(wire, leg, anchors, dx, dy) || moved;
+            if (IsMovableAnchor(wire, anchors, leg + 1))
+                moved = MoveAnchor(wire, leg + 1, anchors, dx, dy) || moved;
+            if (!moved) return false;
+            RebuildWire(wire);
+            return true;
+        }
+
+        private static bool MoveAnchor(SchematicWire wire, int i,
+            List<GridPoint> anchors, int dx, int dy)
+        {
+            if (i == 0)
+            {
+                if (wire.Start == null || wire.Start.Attached) return false;
+                wire.Start.X += dx;
+                wire.Start.Y += dy;
+                return true;
+            }
+            if (i == anchors.Count - 1)
+            {
+                if (wire.End == null || wire.End.Attached) return false;
+                wire.End.X += dx;
+                wire.End.Y += dy;
+                return true;
+            }
+            wire.Corners[i - 1] = new GridPoint(
+                wire.Corners[i - 1].X + dx,
+                wire.Corners[i - 1].Y + dy);
+            return true;
+        }
+
+        /// <summary>Straighten the grabbed leg: drop the user corners
+        /// that bound it (never a pin) and re-route. Two pinned ends =
+        /// already straight = false.</summary>
+        public bool StraightenWireLeg(string wireId, int leg)
+        {
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null || leg < 0) return false;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || leg + 1 >= anchors.Count) return false;
+            int last = anchors.Count - 1;
+            int hi = Math.Max(leg, leg + 1);
+            int lo = Math.Min(leg, leg + 1);
+            bool any = false;
+            if (hi != 0 && hi != last)
+            {
+                wire.Corners.RemoveAt(hi - 1);
+                any = true;
+            }
+            if (lo != 0 && lo != last)
+            {
+                wire.Corners.RemoveAt(lo - 1);
+                any = true;
+            }
+            if (!any) return false;
+            RebuildWire(wire);
+            return true;
+        }
+
+        /// <summary>The rendered segment range [first..last] the leg
+        /// currently occupies — for highlighting the grabbed piece.</summary>
+        public void GetWireLegSegmentRange(SchematicWire wire, int leg,
+            out int firstSeg, out int lastSeg)
+        {
+            firstSeg = -1;
+            lastSeg = -1;
+            if (wire == null || wire.Points == null || leg < 0) return;
+            List<GridPoint> anchors = BuildWireAnchors(wire);
+            if (anchors == null || leg + 1 >= anchors.Count) return;
+            int[] idx = new int[anchors.Count];
+            LocateAnchorIndices(wire, anchors, idx);
+            firstSeg = idx[leg];
+            lastSeg = idx[leg + 1] - 1;
+        }
+
+        /// <summary>Whole-wire translation of the parts that MAY move
+        /// (corners + free ends). Attached ends stay on their pins —
+        /// when the pin's component moves, RebindWiresOf re-routes the
+        /// same anchors. Used by group drags.</summary>
+        public void TranslateWire(string wireId, int dx, int dy)
+        {
+            if (dx == 0 && dy == 0) return;
+            SchematicWire wire = FindWire(wireId);
+            if (wire == null) return;
+            if (wire.Corners != null)
+            {
+                for (int i = 0; i < wire.Corners.Count; i++)
+                {
+                    wire.Corners[i] = new GridPoint(
+                        wire.Corners[i].X + dx,
+                        wire.Corners[i].Y + dy);
+                }
+            }
+            if (wire.Start != null && !wire.Start.Attached)
+            {
+                wire.Start.X += dx;
+                wire.Start.Y += dy;
+            }
+            if (wire.End != null && !wire.End.Attached)
+            {
+                wire.End.X += dx;
+                wire.End.Y += dy;
+            }
+            RebuildWire(wire);
+        }
+
+        // ------------------------------------------------- sheet graphics
+
+        public SheetMarkup AddMarkup(SheetMarkupKind kind, int x, int y,
+            int x2, int y2, bool dashed, string text)
+        {
+            var m = new SheetMarkup
+            {
+                Id = NextMarkupId(),
+                Kind = kind,
+                X = x,
+                Y = y,
+                X2 = x2,
+                Y2 = y2,
+                Dashed = dashed,
+                Text = text ?? string.Empty
+            };
+            Markups.Add(m);
+            return m;
+        }
+
+        public SheetMarkup FindMarkup(string id)
+        {
+            if (id == null) return null;
+            for (int i = 0; i < Markups.Count; i++)
+            {
+                if (Markups[i].Id == id) return Markups[i];
+            }
+            return null;
+        }
+
+        private static bool InBox(SheetMarkup m, double wx, double wy,
+            double tolerance)
+        {
+            double minX = Math.Min(m.X, m.X2);
+            double maxX = Math.Max(m.X, m.X2);
+            double minY = Math.Min(m.Y, m.Y2);
+            double maxY = Math.Max(m.Y, m.Y2);
+            return wx >= minX - tolerance && wx <= maxX + tolerance
+                && wy >= minY - tolerance && wy <= maxY + tolerance;
+        }
+
+        /// <summary>Text notes only — the canvas hit-tests these BEFORE
+        /// wires (an annotation sits on top of what it labels).</summary>
+        public SheetMarkup FindTextAt(double wx, double wy, double tolerance)
+        {
+            for (int i = Markups.Count - 1; i >= 0; i--)
+            {
+                SheetMarkup m = Markups[i];
+                if (m.Kind == SheetMarkupKind.Text && InBox(m, wx, wy, tolerance))
+                    return m;
+            }
+            return null;
+        }
+
+        /// <summary>Lines and rectangles only — the canvas hit-tests
+        /// these AFTER wires (electrical first, decoration second).</summary>
+        public SheetMarkup FindShapeAt(double wx, double wy, double tolerance)
+        {
+            for (int i = Markups.Count - 1; i >= 0; i--)
+            {
+                SheetMarkup m = Markups[i];
+                if (m.Kind == SheetMarkupKind.Text) continue;
+                if (m.Kind == SheetMarkupKind.Rectangle)
+                {
+                    if (InBox(m, wx, wy, tolerance)) return m;
+                }
+                else if (PowerLabGeometry.PointOnSegment(wx, wy,
+                    m.X, m.Y, m.X2, m.Y2, tolerance))
+                {
+                    return m;
+                }
+            }
+            return null;
+        }
+
+        public bool MoveMarkup(string id, int dx, int dy)
+        {
+            SheetMarkup m = FindMarkup(id);
+            if (m == null || (dx == 0 && dy == 0)) return false;
+            m.X += dx;
+            m.Y += dy;
+            m.X2 += dx;
+            m.Y2 += dy;
+            return true;
+        }
+
+        public bool RemoveMarkup(string id)
+        {
+            SheetMarkup m = FindMarkup(id);
+            if (m == null) return false;
+            return Markups.Remove(m);
+        }
+
+        /// <summary>Edit a text note's string; the hit box regrows from
+        /// the anchor (down-right, ~0.6 cell per character).</summary>
+        public bool SetMarkupText(string id, string text)
+        {
+            SheetMarkup m = FindMarkup(id);
+            if (m == null || m.Kind != SheetMarkupKind.Text) return false;
+            string value = text ?? string.Empty;
+            m.Text = value;
+            m.X2 = m.X + Math.Max(3,
+                (int)Math.Ceiling(value.Length * 0.6));
+            m.Y2 = m.Y + 1;
+            return true;
+        }
+
+        private string NextMarkupId()
+        {
+            int max = 0;
+            for (int i = 0; i < Markups.Count; i++)
+            {
+                string id = Markups[i].Id;
+                if (id == null || !id.StartsWith("g", StringComparison.Ordinal))
+                    continue;
+                int n;
+                if (int.TryParse(id.Substring(1), out n) && n > max) max = n;
+            }
+            return "g" + (max + 1).ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }
