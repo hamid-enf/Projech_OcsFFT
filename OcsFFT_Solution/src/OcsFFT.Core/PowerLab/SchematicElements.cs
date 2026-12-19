@@ -90,10 +90,52 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// wire: the "paint" bug). Empty for a direct pin-to-pin wire.</summary>
         public List<GridPoint> Corners { get; set; }
 
+        /// <summary>Track width in mils — the wire's "diameter"
+        /// (0 = take the sheet's WireDefaults). Mil and mm are both
+        /// first-class units (Altium carries both; so do we — convert
+        /// through PowerLabWirePhysics).</summary>
+        public double DiameterMils { get; set; }
+
+        /// <summary>Visual colour as ARGB (null = default wire colour).
+        /// COSMETIC ONLY — colour never enters the netlist, the
+        /// physics, or the engine. It exists so the user can tell
+        /// their nets apart at a glance.</summary>
+        public int? ColorArgb { get; set; }
+
+        /// <summary>Open circuit after a thermal overload melted the
+        /// wire in half — it PERSISTS (a cut wire stays cut until the
+        /// user fixes it); the netlist skips it and warns, exactly
+        /// like a real blown track.</summary>
+        public bool Broken { get; set; }
+
+        /// <summary>Accumulated thermal stress (>= 1 = melted). The
+        /// engine ticks it through PowerLabWirePhysics.ThermalStep
+        /// with its own dt; runtime state, never persisted.</summary>
+        [JsonIgnore]
+        public double ThermalStress { get; set; }
+
         public SchematicWire()
         {
             Points = new List<GridPoint>();
             Corners = new List<GridPoint>();
+        }
+    }
+
+    /// <summary>Per-sheet wire style defaults: the width every NEW
+    /// wire takes until the user overrides it, and the default
+    /// colour. Round-trips with the document (schema-3 additive
+    /// field); older files load with the standard 10-mil default.</summary>
+    public sealed class WireStyleDefaults
+    {
+        public double DiameterMils { get; set; }
+        public int? ColorArgb { get; set; }
+
+        public static WireStyleDefaults CreateStandard()
+        {
+            return new WireStyleDefaults
+            {
+                DiameterMils = PowerLabWirePhysics.DefaultDiameterMils
+            };
         }
     }
 

@@ -50,8 +50,9 @@
                      still handled centrally by OnCanvasShortcut. Tool
                      and undo items keep their old x:Names because the
                      code-behind drives IsEnabled on them. -->
-                <Menu Grid.Column="2" Background="Transparent"
-                      VerticalAlignment="Center" FontSize="12.5">
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                <Menu Background="Transparent" FontSize="12.5">
                     <MenuItem Header="_File" Background="Transparent">
                         <MenuItem Header="_Settings…"
                                   Click="OnOpenSettings"
@@ -108,6 +109,94 @@
                                   InputGestureText="D" />
                     </MenuItem>
                 </Menu>
+                <!-- One creative swatch: the wire-style control. Click
+                     opens colour + width — never a row of colour chips
+                     fighting the menu (the owner's rule). -->
+                <Button x:Name="WireStyleButton" Width="44" Height="26"
+                        Margin="10,0,0,0" Padding="6,4"
+                        Click="OnWireStyleClick"
+                        ToolTip="Wire style — colour and width (applies to the selection, else to new wires)">
+                    <Rectangle x:Name="WireStyleSwatch" Width="24" Height="6"
+                               RadiusX="3" RadiusY="3"
+                               Fill="{DynamicResource Brush.Accent}" />
+                </Button>
+                <Popup x:Name="WireStylePopup"
+                       PlacementTarget="{Binding ElementName=WireStyleButton}"
+                       Placement="Bottom" StaysOpen="False"
+                       AllowsTransparency="True">
+                    <Border Background="#2B2B2B" BorderBrush="#4A4A4A"
+                            BorderThickness="1" CornerRadius="4" Padding="10">
+                        <StackPanel Width="228">
+                            <TextBlock Text="WIRE STYLE" FontSize="10"
+                                       FontWeight="Bold" Foreground="#9AA0A6"
+                                       Margin="0,0,0,8" />
+                            <StackPanel Orientation="Horizontal"
+                                        Margin="0,0,0,8">
+                                <Button Tag="default" Click="OnWireColorPick"
+                                        ToolTip="Default wire colour"
+                                        Margin="0,0,6,0">
+                                    <Rectangle Width="40" Height="18"
+                                               RadiusX="3" RadiusY="3"
+                                               Fill="{DynamicResource Brush.Accent}" />
+                                </Button>
+                                <Button Tag="FFFF4136" Click="OnWireColorPick"
+                                        ToolTip="Red" Margin="0,0,6,0">
+                                    <Rectangle Width="40" Height="18"
+                                               RadiusX="3" RadiusY="3"
+                                               Fill="#FFFF4136" />
+                                </Button>
+                                <Button Tag="FF43A047" Click="OnWireColorPick"
+                                        ToolTip="Green" Margin="0,0,6,0">
+                                    <Rectangle Width="40" Height="18"
+                                               RadiusX="3" RadiusY="3"
+                                               Fill="#FF43A047" />
+                                </Button>
+                                <Button Tag="FF1E88E5" Click="OnWireColorPick"
+                                        ToolTip="Blue">
+                                    <Rectangle Width="40" Height="18"
+                                               RadiusX="3" RadiusY="3"
+                                               Fill="#FF1E88E5" />
+                                </Button>
+                            </StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="Width" Foreground="#CCC"
+                                           VerticalAlignment="Center"
+                                           DockPanel.Dock="Left" />
+                                <ComboBox x:Name="WireUnitBox" Width="58"
+                                          SelectedIndex="0"
+                                          DockPanel.Dock="Right"
+                                          Margin="8,0,0,0">
+                                    <ComboBoxItem Content="mil" />
+                                    <ComboBoxItem Content="mm" />
+                                </ComboBox>
+                                <TextBox x:Name="WireWidthBox" Margin="8,0,0,0"
+                                         Text="10"
+                                         VerticalContentAlignment="Center" />
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal"
+                                        Margin="0,0,0,8">
+                                <Button Tag="10" Content="10 mil"
+                                        Click="OnWireWidthPreset"
+                                        Margin="0,0,4,0" />
+                                <Button Tag="20" Content="20 mil"
+                                        Click="OnWireWidthPreset"
+                                        Margin="0,0,4,0" />
+                                <Button Tag="40" Content="40 mil"
+                                        Click="OnWireWidthPreset"
+                                        Margin="0,0,4,0" />
+                                <Button Tag="60" Content="60 mil"
+                                        Click="OnWireWidthPreset" />
+                            </StackPanel>
+                            <Button Content="Apply" Click="OnWireStyleApply"
+                                    HorizontalAlignment="Right"
+                                    Padding="16,4" />
+                            <TextBlock Text="Applies to the selected wires — or to new wires when nothing is selected."
+                                       FontSize="10" Foreground="#8A9096"
+                                       TextWrapping="Wrap" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Popup>
+                </StackPanel>
             </Grid>
         </Border>
 

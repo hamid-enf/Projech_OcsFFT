@@ -227,9 +227,29 @@ namespace Enf.OcsFFT.App.Views
             _selectedWireId = wireId;
             _selectedComponentId = null;
             HideSelection();
-            SetStatus("Wire " + wireId
-                + " selected — drag a piece to reshape it (pins hold); "
-                + "double-click a piece to straighten it; Del removes it.");
+            SchematicWire wire = _doc.Sheet.FindWire(wireId);
+            if (wire == null)
+            {
+                SetStatus("Wire " + wireId + " selected.");
+                return;
+            }
+            // The physics contract, live on the status line: real
+            // length (scale law), real width, real resistance at the
+            // document's ambient — the numbers the engine will use.
+            double len = _doc.Sheet.WireLengthMm(wire);
+            double dia = _doc.Sheet.WireDiameterMils(wire);
+            double ohm = PowerLabWirePhysics.ResistanceOhm(len, dia,
+                _doc.Ambient.TemperatureC, _doc.Ambient.HumidityPercent);
+            SetStatus("Wire " + wireId + " — "
+                + len.ToString("F1", CultureInfo.InvariantCulture) + " mm · "
+                + dia.ToString("0.#", CultureInfo.InvariantCulture) + " mil ("
+                + PowerLabWirePhysics.MilToMm(dia)
+                    .ToString("0.##", CultureInfo.InvariantCulture)
+                + " mm) · R = "
+                + (ohm * 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                + " mOhm"
+                + (wire.Broken ? " · CUT OPEN (overload)" : "")
+                + " — drag to reshape; double-click a piece to straighten.");
         }
 
         // ---------------------------------------------------- wire drag
@@ -1047,6 +1067,129 @@ namespace Enf.OcsFFT.App.Views
                 Owner = this
             };
             dialog.ShowDialog();
+        }
+
+        // ------------------------------------------------- wire style
+
+        private void OnWireStyleClick(object sender, RoutedEventArgs e)
+        {
+            WireStylePopup.IsOpen = !WireStylePopup.IsOpen;
+            if (!WireStylePopup.IsOpen) return;
+            // Apply starts from the first selected wire, else the
+            // sheet defaults — what you see is what Apply will write.
+            double mils = _doc.Sheet.WireDefaults != null
+                ? _doc.Sheet.WireDefaults.DiameterMils
+                : PowerLabWirePhysics.DefaultDiameterMils;
+            if (SheetCanvas.SelectedIds.Count > 0)
+            {
+                SchematicWire first =
+                    _doc.Sheet.FindWire(SheetCanvas.SelectedIds[0]);
+                if (first != null) mils = _doc.Sheet.WireDiameterMils(first);
+            }
+            WireWidthBox.Text =
+                mils.ToString(CultureInfo.InvariantCulture);
+            WireUnitBox.SelectedIndex = 0;
+            UpdateWireStyleSwatch();
+        }
+
+        private void UpdateWireStyleSwatch()
+        {
+            int? argb = null;
+            if (SheetCanvas.SelectedIds.Count > 0)
+            {
+                SchematicWire first =
+                    _doc.Sheet.FindWire(SheetCanvas.SelectedIds[0]);
+                if (first != null) argb = first.ColorArgb;
+            }
+            if (argb == null && _doc.Sheet.WireDefaults != null)
+                argb = _doc.Sheet.WireDefaults.ColorArgb;
+            if (argb == null)
+            {
+                WireStyleSwatch.Fill = TryFindResource("Brush.Accent")
+                    as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.SteelBlue;
+                return;
+            }
+            int v = argb.Value;
+            byte a = (byte)((v >> 24) & 0xFF);
+            if (a == 0) a = 255;
+            var brush = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromArgb(a,
+                    (byte)((v >> 16) & 0xFF),
+                    (byte)((v >> 8) & 0xFF),
+                    (byte)(v & 0xFF)));
+            brush.Freeze();
+            WireStyleSwatch.Fill = brush;
+        }
+
+        private void OnWireColorPick(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            string tag = button != null ? button.Tag as string : "default";
+            int? argb = null;
+            if (tag != null && tag != "default")
+            {
+                argb = int.Parse(tag, NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture);
+            }
+            ApplyWireStyle(-1.0, true, argb);
+            UpdateWireStyleSwatch();
+        }
+
+        private void OnWireWidthPreset(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            if (button == null || button.Tag == null) return;
+            WireWidthBox.Text = (string)button.Tag;
+            WireUnitBox.SelectedIndex = 0;
+        }
+
+        private void OnWireStyleApply(object sender, RoutedEventArgs e)
+        {
+            double value;
+            if (!double.TryParse(WireWidthBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value)
+                || value <= 0.0)
+            {
+                SetStatus("Enter a positive width (mil or mm).");
+                return;
+            }
+            double mils = WireUnitBox.SelectedIndex == 1
+                ? PowerLabWirePhysics.MmToMil(value) : value;
+            ApplyWireStyle(mils, false, null);
+        }
+
+        /// <summary>One undoable style step: selected wires first, the
+        /// sheet defaults for new wires when nothing is selected.</summary>
+        private void ApplyWireStyle(double diameterMils, bool applyColor,
+            int? colorArgb)
+        {
+            PushUndo();
+            var ids = SheetCanvas.SelectedIds;
+            if (ids.Count > 0)
+            {
+                _doc.Sheet.SetWireStyle(ids, diameterMils, applyColor,
+                    colorArgb);
+                SetStatus("Styled "
+                    + ids.Count.ToString(CultureInfo.InvariantCulture)
+                    + " wire(s).");
+            }
+            else
+            {
+                double keep = _doc.Sheet.WireDefaults != null
+                    ? _doc.Sheet.WireDefaults.DiameterMils
+                    : PowerLabWirePhysics.DefaultDiameterMils;
+                _doc.Sheet.SetWireDefaults(
+                    diameterMils > 0.0 ? diameterMils : keep,
+                    applyColor, colorArgb);
+                SetStatus("Wire defaults updated — new wires use "
+                    + PowerLabWirePhysics.ClampDiameterMils(
+                        diameterMils > 0.0 ? diameterMils : keep)
+                        .ToString("0.#", CultureInfo.InvariantCulture)
+                    + " mil.");
+            }
+            MarkDirty();
+            RefreshSheet();
         }
 
         private void OnUndo(object sender, RoutedEventArgs e)

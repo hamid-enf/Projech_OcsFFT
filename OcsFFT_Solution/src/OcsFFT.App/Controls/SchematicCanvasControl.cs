@@ -610,31 +610,52 @@ namespace Enf.OcsFFT.App.Controls
         private void DrawWires(DrawingContext dc)
         {
             Brush accent = AccentBrush();
-            var pen = new Pen(accent, 1.7);
-            pen.Freeze();
 
             for (int i = 0; i < Sheet.Wires.Count; i++)
             {
                 SchematicWire wire = Sheet.Wires[i];
                 if (wire.Points == null || wire.Points.Count < 2) continue;
                 bool selected = IsWireSelected(wire.Id);
-                Pen use = pen;
-                if (selected)
+
+                // Physics-driven appearance (the round-6 contract):
+                // width grows subtly with the REAL track width (a
+                // detail, not a rope), the user's cosmetic colour
+                // paints the line, heat swells + reddens it as the
+                // thermal stress climbs, and a melted wire is drawn
+                // CUT — a gap with red ticks — while the sheet keeps
+                // running exactly as the contract says.
+                double mils = Sheet.WireDiameterMils(wire);
+                double width = 1.4 + Math.Min(mils, 120.0) * 0.022;
+                WireThermalState state =
+                    PowerLabWirePhysics.StateFrom(wire.ThermalStress);
+                if (state == WireThermalState.Stressed) width += 0.4;
+                if (state == WireThermalState.Overload) width += 0.7;
+                if (selected) width += 0.9;
+
+                Brush brush = WireBrush(wire, accent, state);
+                var pen = new Pen(brush, width);
+                pen.Freeze();
+
+                if (wire.Broken)
                 {
-                    var hot = new Pen(accent, 2.6);
-                    hot.Freeze();
-                    use = hot;
+                    DrawBrokenWire(dc, wire, pen);
                 }
-                for (int j = 0; j + 1 < wire.Points.Count; j++)
+                else
                 {
-                    GridPoint a = wire.Points[j];
-                    GridPoint b = wire.Points[j + 1];
-                    dc.DrawLine(use, CellToScreen(a.X, a.Y), CellToScreen(b.X, b.Y));
+                    for (int j = 0; j + 1 < wire.Points.Count; j++)
+                    {
+                        GridPoint a = wire.Points[j];
+                        GridPoint b = wire.Points[j + 1];
+                        dc.DrawLine(pen,
+                            CellToScreen(a.X, a.Y),
+                            CellToScreen(b.X, b.Y));
+                    }
                 }
 
                 // The GRABBED PIECE reads brighter still — the segment
                 // editing is leg-aware: you see exactly which bend run
-                // your drag/straighten will touch.
+                // your drag/straighten will touch. The edit highlight
+                // stays on the accent so it reads over ANY wire colour.
                 if (selected && wire.Id == SelectedWireId && _selectedWireLeg >= 0)
                 {
                     int firstSeg, lastSeg;
@@ -661,6 +682,114 @@ namespace Enf.OcsFFT.App.Controls
                 DrawFreeEnd(dc, wire.Start, accent);
                 DrawFreeEnd(dc, wire.End, accent);
             }
+        }
+
+        /// <summary>The wire's paint: the user's cosmetic colour (or
+        /// the accent), shifted toward hot red under overload. Colour
+        /// is display-only — the netlist never sees it.</summary>
+        private Brush WireBrush(SchematicWire wire, Brush accent,
+            WireThermalState state)
+        {
+            Color baseColor;
+            if (wire.ColorArgb.HasValue)
+            {
+                int argb = wire.ColorArgb.Value;
+                byte a = (byte)((argb >> 24) & 0xFF);
+                if (a == 0) a = 255;
+                baseColor = Color.FromArgb(a,
+                    (byte)((argb >> 16) & 0xFF),
+                    (byte)((argb >> 8) & 0xFF),
+                    (byte)(argb & 0xFF));
+            }
+            else
+            {
+                var fromAccent = accent as SolidColorBrush;
+                baseColor = fromAccent != null
+                    ? fromAccent.Color : Colors.SteelBlue;
+            }
+            if (state == WireThermalState.Overload)
+            {
+                baseColor = Color.FromRgb(
+                    (byte)(baseColor.R + (255 - baseColor.R) * 0.55),
+                    (byte)(baseColor.G * 0.45),
+                    (byte)(baseColor.B * 0.45));
+            }
+            var brush = new SolidColorBrush(baseColor);
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>A melted wire: the two halves stop short of the
+        /// midpoint (a visible gap) and two red ticks mark the wound —
+        /// the "cut in half" animation frame. The sheet keeps drawing;
+        /// the open circuit lives in the netlist.</summary>
+        private void DrawBrokenWire(DrawingContext dc, SchematicWire wire,
+            Pen pen)
+        {
+            double total = 0.0;
+            for (int j = 0; j + 1 < wire.Points.Count; j++)
+            {
+                double dx = wire.Points[j + 1].X - wire.Points[j].X;
+                double dy = wire.Points[j + 1].Y - wire.Points[j].Y;
+                total += Math.Sqrt(dx * dx + dy * dy);
+            }
+            double half = total / 2.0;
+            const double gap = 0.7;
+            double acc = 0.0;
+            double woundX = 0.0, woundY = 0.0;
+            bool woundSet = false;
+            for (int j = 0; j + 1 < wire.Points.Count; j++)
+            {
+                GridPoint pa = wire.Points[j];
+                GridPoint pb = wire.Points[j + 1];
+                double dx = pb.X - pa.X;
+                double dy = pb.Y - pa.Y;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                if (len > 0.0)
+                {
+                    double segStart = acc;
+                    double segEnd = acc + len;
+                    DrawBrokenPart(dc, pen, pa, dx, dy, len, segStart,
+                        segEnd, segStart, Math.Min(segEnd, half - gap / 2.0));
+                    DrawBrokenPart(dc, pen, pa, dx, dy, len, segStart,
+                        segEnd, Math.Max(segStart, half + gap / 2.0), segEnd);
+                    if (!woundSet && half >= segStart && half <= segEnd)
+                    {
+                        double f = (half - segStart) / len;
+                        woundX = pa.X + dx * f;
+                        woundY = pa.Y + dy * f;
+                        woundSet = true;
+                    }
+                }
+                acc += len;
+            }
+            if (woundSet)
+            {
+                Point c = CellToScreen(woundX, woundY);
+                Point t1 = CellToScreen(woundX - 0.3, woundY - 0.3);
+                Point t2 = CellToScreen(woundX + 0.3, woundY + 0.3);
+                Point t3 = CellToScreen(woundX - 0.3, woundY + 0.3);
+                Point t4 = CellToScreen(woundX + 0.3, woundY - 0.3);
+                var tick = new Pen(Brushes.IndianRed, 1.4);
+                tick.Freeze();
+                dc.DrawLine(tick, t1, t2);
+                dc.DrawLine(tick, t3, t4);
+            }
+        }
+
+        private void DrawBrokenPart(DrawingContext dc, Pen pen,
+            GridPoint pa, double dx, double dy, double len,
+            double segStart, double segEnd, double from, double to)
+        {
+            if (len <= 0.0 || to <= from) return;
+            if (from < segStart) from = segStart;
+            if (to > segEnd) to = segEnd;
+            if (to <= from) return;
+            double f = (from - segStart) / len;
+            double t = (to - segStart) / len;
+            dc.DrawLine(pen,
+                CellToScreen(pa.X + dx * f, pa.Y + dy * f),
+                CellToScreen(pa.X + dx * t, pa.Y + dy * t));
         }
 
         private void DrawFreeEnd(DrawingContext dc, WireEndpoint end, Brush accent)

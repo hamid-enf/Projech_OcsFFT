@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core
             WireLegEditingNeverDetachesPins();
             SheetGraphicsRoundTrip();
             RouterWalksAroundForeignBodies();
+            WirePhysicsHoldsTheContract();
         }
 
         // -------------------------------------------------------------- 1
@@ -830,6 +831,129 @@ namespace Enf.OcsFFT.Core
                 "no wire point enters the middle part's body cells");
             SelfTestHost.Check(anglesLegal,
                 "the detour keeps every segment at 0/45/90 degrees");
+        }
+
+        // -------------------------------------------------------------- 15
+
+        /// <summary>The round-6 wire contract: scale law (resistor
+        /// pin span = 10 mm), IPC resistance and current rating,
+        /// mil/mm units, humidity and thermal behaviour, the melt
+        /// fault opening the netlist — and the style fields
+        /// round-tripping through JSON.</summary>
+        private static void WirePhysicsHoldsTheContract()
+        {
+            // Scale law: 6 cells x CellMm = 10 mm (tolerant — 5/3 is
+            // not binary-exact).
+            double span = PowerLabWirePhysics.ResistorPinSpanCells
+                * PowerLabWirePhysics.CellMm;
+            SelfTestHost.Check(Math.Abs(span - 10.0) < 1e-9,
+                "resistor pin span is exactly 1 cm under the scale law");
+
+            // Length: three straight cells = 5 mm.
+            var path = new List<GridPoint>
+            {
+                new GridPoint(0, 0), new GridPoint(3, 0)
+            };
+            double len = PowerLabWirePhysics.LengthMm(path);
+            SelfTestHost.Check(Math.Abs(len - 5.0) < 1e-9,
+                "three cells of wire are 5 mm long");
+
+            // Resistance: 10 mm of 10-mil track at 25 C / 50 %RH is
+            // ~19.8 mOhm (hand-computed IPC geometry: 13.78 mil^2).
+            double ohm = PowerLabWirePhysics.ResistanceOhm(
+                10.0, 10.0, 25.0, 50.0);
+            SelfTestHost.Check(ohm > 0.019 && ohm < 0.021,
+                "10 mm of 10-mil track is ~19.8 mOhm");
+
+            // Humidity: saturated air costs more resistance (the
+            // documented oxidation approximation, never silently zero).
+            double dry = PowerLabWirePhysics.ResistanceOhm(
+                10.0, 10.0, 25.0, 50.0);
+            double wet = PowerLabWirePhysics.ResistanceOhm(
+                10.0, 10.0, 25.0, 100.0);
+            SelfTestHost.Check(wet > dry * 1.019 && wet < dry * 1.021,
+                "100 %RH adds exactly the documented 2 % resistance");
+
+            // IPC-2221 rating: 10 mil, 10 C rise, 25 C ambient is
+            // ~0.84 A (0.888 A before the ambient derate).
+            double rating = PowerLabWirePhysics.CurrentRatingA(
+                10.0, 10.0, 25.0);
+            SelfTestHost.Check(rating > 0.75 && rating < 0.95,
+                "10-mil track rates ~0.84 A by IPC-2221");
+
+            // Units: mil and mm are both first-class (Altium law).
+            SelfTestHost.Check(
+                Math.Abs(PowerLabWirePhysics.MilToMm(10.0) - 0.254) < 1e-12,
+                "10 mil is 0.254 mm");
+            SelfTestHost.Check(
+                Math.Abs(PowerLabWirePhysics.MmToMil(
+                    PowerLabWirePhysics.MilToMm(37.0)) - 37.0) < 1e-9,
+                "mil/mm round-trip");
+
+            // Thermal: a3x overcurrent melts the wire within one
+            // time constant; a healthy half-load never gets close.
+            var sheet = new SchematicSheet();
+            SchematicComponent r1 = sheet.AddComponent("resistor", 0, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 10, 0);
+            SchematicWire wire = sheet.AddWire(
+                WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"),
+                null);
+            SelfTestHost.Check(wire != null, "the probe wire exists");
+            double cap = PowerLabWirePhysics.CurrentRatingA(
+                sheet.WireDiameterMils(wire), 10.0, 25.0);
+            List<string> melted = sheet.AdvanceWireThermals(
+                10.0, 25.0, 50.0, delegate { return cap * 3.0; });
+            SelfTestHost.Check(
+                wire.Broken && melted.Count == 1
+                && melted[0] == wire.Id,
+                "a sustained 3x overcurrent melts the wire open");
+
+            // The cut is a real open in the netlist: the two pins no
+            // longer share a node, and the user is told why.
+            wire.Broken = false;
+            wire.ThermalStress = 0.0;
+            NetlistResult healthy =
+                NetlistBuilder.Build(sheet, null, "wire fault");
+            wire.Broken = true;
+            NetlistResult cut =
+                NetlistBuilder.Build(sheet, null, "wire fault");
+            SelfTestHost.Check(
+                healthy.NodeByPin[r1.Id + ".2"]
+                    == healthy.NodeByPin[r2.Id + ".1"],
+                "a healthy wire joins its pins");
+            SelfTestHost.Check(
+                cut.NodeByPin[r1.Id + ".2"]
+                    != cut.NodeByPin[r2.Id + ".1"],
+                "a melted wire splits its pins apart");
+            bool warned = false;
+            for (int i = 0; i < cut.Warnings.Count; i++)
+            {
+                if (cut.Warnings[i].Contains("open circuit")) warned = true;
+            }
+            SelfTestHost.Check(warned,
+                "the netlist warns about the open circuit");
+
+            // Style + fault survive a JSON round trip; a fresh sheet
+            // carries the standard 10-mil default (the loader's null
+            // guard covers legacy documents).
+            sheet.SetWireStyle(null, 25.0, true, unchecked((int)0xFFFF4136));
+            PowerLabDocument doc = PowerLabDocument.CreateNew("wire style");
+            doc.Sheet = sheet;
+            string json = doc.ToJson();
+            PowerLabLoadResult loaded = PowerLabDocument.LoadFromJson(json);
+            SelfTestHost.Check(loaded != null && loaded.Ok
+                && loaded.Document.Sheet.Wires[0].DiameterMils == 25.0
+                && loaded.Document.Sheet.Wires[0].ColorArgb
+                    == unchecked((int)0xFFFF4136)
+                && loaded.Document.Sheet.Wires[0].Broken,
+                "width, colour and the cut survive the save/load");
+            SelfTestHost.Check(
+                loaded != null && loaded.Ok
+                && loaded.Document.Sheet.WireDefaults != null
+                && loaded.Document.Sheet.WireDefaults.DiameterMils
+                    == PowerLabWirePhysics.DefaultDiameterMils,
+                "fresh sheets carry the standard 10-mil default");
         }
 
         private static SchematicSheet BuildRcDivider()

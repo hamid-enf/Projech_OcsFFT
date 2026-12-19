@@ -2009,3 +2009,78 @@ NOT VERIFIED (owner's Windows box): solution build, self-test
 NEXT: engine round on research M1 (ngspice subprocess spike) unless
   the owner sends router/menu feedback first.
 ================================================================================
+
+================================================================================
+ROUND 6 (2026-09-27, continuation-27)
+OWNERSHIP NOTE: the local HEAD had regressed to the branch base
+  (fe8500e) with a stale index — the same anomaly as round 4; origin
+  still held 3e5e194. Recovered with fetch + reset --soft FETCH_HEAD
+  + reset 3e5e194 (mixed); the ~100 foreign "M" files vanished as
+  index artifacts and the round-6 delta is exactly the ten paths below.
+UNDERSTANDING (owner asked for certainty before the engine starts):
+  the ingestion call-path is now mapped in research section 13.5 —
+  IAcquisitionDevice (EnfDevice / SimulatedEnfBoard) ->
+  PlanarLiveSession (channel = plane) -> PlanarAcquisitionStore (the
+  single entry point: affine ChannelLinearMap, 64-bit wire index) ->
+  PlanarChannelStreamSource (per-channel stream view) -> the
+  independent scope core / spectrogram / FFT. The Power Lab engine
+  becomes producer #3 (probes A/B/C = planes 0/1/2) exactly like the
+  simulated ENF board; no consumer changes; scope start freezes the
+  chosen sample rate; the view stays in REAL SECONDS by default with
+  x10/x100/x1000 as a later view-layer option.
+WIRE PHYSICS CONTRACT (>= 95 %, project-wide law) — new
+  PowerLabWirePhysics.cs:
+  * scale law: resistor pin span (6 cells) = 10 mm -> 1 cell = 5/3 mm;
+    wire length = Euclidean path x CellMm;
+  * track cross-section = width(mils) x 1.378 mil copper (IPC 1 oz);
+    R = rho20(1+0.00393(T-20))L/A with the document AmbientConditions,
+    humidity +2 % at 100 %RH (documented oxidation approximation);
+  * IPC-2221 rating I = 0.048 dT^0.44 A^0.725 (dT=10 C default,
+    ambient derate 1 %/C above 20 C); default width 10 mil, presets
+    10/20/40/60, mil AND mm both first-class (Altium law);
+  * first-order thermal (tau 30 s) toward (I/Ip)^2; stress >= 1 ->
+    MELT: SchematicWire.Broken persists, the netlist drops the link
+    and WARNs "open circuit (wire cut by overload)", the canvas draws
+    the wire CUT (gap + red ticks) while the sheet keeps running —
+    the pause-like fault the owner described; stressed lines swell,
+    overloaded lines redden;
+  * FidelityFloor = 0.95 constant = the project-wide contract.
+WIRED UI: one creative swatch in the top dock (never a row of chips)
+  opens the style popup: 4 cosmetic colours (default/red/green/blue —
+  colour never enters netlist or physics), width box + mil/mm toggle +
+  presets + Apply (selection first, sheet defaults otherwise, one
+  undo step). Selecting a wire now shows length/width/R on the status
+  line. Stroke width scales subtly with the real width (1.4 px +
+  0.022 px/mil, capped) — a detail, not a rope.
+MODEL: SchematicWire += DiameterMils / ColorArgb / Broken /
+  [JsonIgnore] ThermalStress; sheet += WireDefaults (null-guarded on
+  load, legacy files get 10 mil), WireLengthMm, WireDiameterMils,
+  SetWireStyle/SetWireDefaults (diameter <0 = leave, 0 = reset),
+  AdvanceWireThermals(ambient, currentOf) returning newly melted ids.
+Netlist: broken wires skip BOTH union passes and warn.
+TEST 15 WirePhysicsHoldsTheContract (13 sections -> 15): scale law,
+  5 mm length, ~19.8 mOhm hand-checked, +2 % humidity, ~0.84 A IPC
+  rating, mil/mm round-trip, 3x-overcurrent melt + netlist split +
+  warning, JSON round-trip of width/colour/the cut, fresh-sheet
+  default. Research doc: section 13.5 (call-path), section 14 (the
+  contract), Citations -> 15 with [18]-[20] (IPC-2221 sources).
+VALIDATION: tree-sitter 0 on all ten code files; XAML well-formed;
+  BOM+LF preserved; scoped git diff --check clean; targeted gates
+  MINE=0 across 18 checks in 4 batches (shadowing, accessibility 6
+  foreign, members, dup fields, interface members, type-usings 16
+  foreign, string-literals, selftest-registration, dup-sigs,
+  fixture/test-class helpers, XAML wellformed/single-child/grid-mixed/
+  window-style/text, control-chars, const-instance); the CS0103
+  static-receiver batch shows ONE hit inside PowerLabDocument.cs:59
+  (JsonSerializer.Serialize) — pre-existing round-3 code on a line
+  round-6 never touched, a known checker blind spot for BCL JSON (8+
+  other files use the same call); attributed NOT mine.
+NOT VERIFIED (owner's box is on UPS/power out): solution build,
+  self-test (15 sections, expect ~835/0), smoke: swatch popup opens,
+  colour/width apply to selection vs defaults, status line numbers,
+  overload tick melts a wire open with the cut visual, an old .pslab
+  still loads at 10-mil defaults.
+NEXT: engine round — probe planes into PlanarLiveSession (producer
+  #3), real-second timebase, rate multipliers as a view option —
+  once the owner can build again.
+================================================================================

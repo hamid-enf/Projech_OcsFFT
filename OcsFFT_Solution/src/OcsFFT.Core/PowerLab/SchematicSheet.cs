@@ -31,12 +31,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// text). Graphics are not circuit: never in the netlist.</summary>
         public List<SheetMarkup> Markups { get; set; }
 
+        /// <summary>Wire style defaults for this sheet (width +
+        /// colour) — null on legacy documents, guarded at load.</summary>
+        public WireStyleDefaults WireDefaults { get; set; }
+
         public SchematicSheet()
         {
             Components = new List<SchematicComponent>();
             Wires = new List<SchematicWire>();
             Labels = new List<NetLabel>();
             Markups = new List<SheetMarkup>();
+            WireDefaults = WireStyleDefaults.CreateStandard();
         }
 
         // ------------------------------------------------------ lookup
@@ -421,6 +426,93 @@ namespace Enf.OcsFFT.Core.PowerLab
                 GridPoint only = anchors[0];
                 while (wire.Points.Count < 2) wire.Points.Add(only);
             }
+        }
+
+        // --------------------------------------------- wire physics
+
+        /// <summary>The wire's real length in mm, under the scale law
+        /// (resistor pin span = 10 mm, so 1 cell = 5/3 mm).</summary>
+        public double WireLengthMm(SchematicWire wire)
+        {
+            if (wire == null) return 0.0;
+            return PowerLabWirePhysics.LengthMm(wire.Points);
+        }
+
+        /// <summary>The wire's effective width: its own when set, the
+        /// sheet default otherwise (clamped to the legal range).</summary>
+        public double WireDiameterMils(SchematicWire wire)
+        {
+            if (wire != null && wire.DiameterMils > 0.0)
+                return PowerLabWirePhysics.ClampDiameterMils(wire.DiameterMils);
+            if (WireDefaults != null && WireDefaults.DiameterMils > 0.0)
+                return PowerLabWirePhysics.ClampDiameterMils(
+                    WireDefaults.DiameterMils);
+            return PowerLabWirePhysics.DefaultDiameterMils;
+        }
+
+        /// <summary>Apply a style to the given wires (null = all).
+        /// diameterMils: &lt; 0 leaves the width untouched, 0 resets to
+        /// the sheet default, &gt; 0 sets it. applyColor picks the
+        /// colour (null colour = back to default).</summary>
+        public void SetWireStyle(IList<string> wireIds, double diameterMils,
+            bool applyColor, int? colorArgb)
+        {
+            for (int i = 0; i < Wires.Count; i++)
+            {
+                SchematicWire wire = Wires[i];
+                if (wireIds != null && !wireIds.Contains(wire.Id)) continue;
+                if (diameterMils >= 0.0)
+                {
+                    wire.DiameterMils = diameterMils > 0.0
+                        ? PowerLabWirePhysics.ClampDiameterMils(diameterMils)
+                        : 0.0;
+                }
+                if (applyColor) wire.ColorArgb = colorArgb;
+            }
+        }
+
+        /// <summary>Set the sheet-wide defaults used by NEW wires
+        /// (same diameter semantics as SetWireStyle).</summary>
+        public void SetWireDefaults(double diameterMils, bool applyColor,
+            int? colorArgb)
+        {
+            if (WireDefaults == null)
+                WireDefaults = WireStyleDefaults.CreateStandard();
+            if (diameterMils >= 0.0)
+            {
+                WireDefaults.DiameterMils = diameterMils > 0.0
+                    ? PowerLabWirePhysics.ClampDiameterMils(diameterMils)
+                    : PowerLabWirePhysics.DefaultDiameterMils;
+            }
+            if (applyColor) WireDefaults.ColorArgb = colorArgb;
+        }
+
+        /// <summary>Tick every wire's thermal model with the document
+        /// ambient and the engine's per-wire current. Returns the ids
+        /// that MELTED during this tick (newly open circuits). The
+        /// simulation does not stop — the wire opens, the equations
+        /// take the hit, the user sees the cut: the pause-like fault
+        /// the contract describes.</summary>
+        public List<string> AdvanceWireThermals(double dtSeconds,
+            double temperatureC, double humidityPercent,
+            Func<SchematicWire, double> currentOf)
+        {
+            var melted = new List<string>();
+            for (int i = 0; i < Wires.Count; i++)
+            {
+                SchematicWire wire = Wires[i];
+                if (wire == null || wire.Broken) continue;
+                double current = currentOf != null ? currentOf(wire) : 0.0;
+                wire.ThermalStress = PowerLabWirePhysics.ThermalStep(
+                    wire.ThermalStress, current, WireDiameterMils(wire),
+                    temperatureC, humidityPercent, dtSeconds);
+                if (wire.ThermalStress >= PowerLabWirePhysics.MeltStress)
+                {
+                    wire.Broken = true;
+                    melted.Add(wire.Id);
+                }
+            }
+            return melted;
         }
 
         /// <summary>Foreign component bodies as router obstacle cells:

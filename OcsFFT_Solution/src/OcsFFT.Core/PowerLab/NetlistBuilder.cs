@@ -193,6 +193,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < sheet.Wires.Count; i++)
             {
                 SchematicWire wire = sheet.Wires[i];
+                if (wire.Broken)
+                {
+                    // A melted wire is a real OPEN: no union, and the
+                    // user is told why the net split.
+                    result.Warnings.Add(wire.Id
+                        + ": open circuit (wire cut by overload)");
+                    continue;
+                }
                 string startKey = EndpointKey(sheet, wire.Start, result);
                 string endKey = EndpointKey(sheet, wire.End, result);
                 if (startKey != null && endKey != null)
@@ -232,7 +240,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     for (int w = 0; w < sheet.Wires.Count && !attached; w++)
                     {
                         SchematicWire wire = sheet.Wires[w];
-                        if (wire.Points == null) continue;
+                        if (wire.Points == null || wire.Broken) continue;
                         for (int j = 0; j + 1 < wire.Points.Count; j++)
                         {
                             GridPoint a = wire.Points[j];

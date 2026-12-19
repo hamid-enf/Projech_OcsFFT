@@ -207,6 +207,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (doc.Sheet.Components == null) doc.Sheet.Components = new List<SchematicComponent>();
             if (doc.Sheet.Wires == null) doc.Sheet.Wires = new List<SchematicWire>();
             if (doc.Sheet.Labels == null) doc.Sheet.Labels = new List<NetLabel>();
+            // Legacy documents predate wire style: standard defaults.
+            if (doc.Sheet.WireDefaults == null)
+                doc.Sheet.WireDefaults = WireStyleDefaults.CreateStandard();
             if (doc.Profiles == null) doc.Profiles = new List<AnalysisProfile>();
             // Legacy documents predate the ambient: they load at the
             // standard datasheet point instead of failing or silently

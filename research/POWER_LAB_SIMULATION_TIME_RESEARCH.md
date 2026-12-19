@@ -442,7 +442,106 @@ The owner mentioned the standardized stream may also affect/feed
 Maspat-specific work is scheduled in round 5 — recorded here so the
 follow-up round can pick it up.
 
-## 14. Citations
+### 13.5 Round-6 call-path map (verified in the tree)
+
+The exact route a sample takes from "some source" to "every panel" —
+this is the answer to *where the data enters*:
+
+1. `IAcquisitionDevice` — the plug point. `EnfDevice` (hardware over
+   UDP/Serial/TCP) and `SimulatedEnfBoard` (transport-level fake)
+   implement it today.
+2. `PlanarLiveSession` — one session per device; each channel is a
+   PLANE of the session.
+3. `PlanarAcquisitionStore` — the calibrated planar store: affine
+   `ChannelLinearMap` per plane, the shared 64-bit wire index G, gap
+   ledger. **This is the single ingestion point** the owner means:
+   ethernet data, the ENF sim board and (next) the Power Lab sim all
+   land HERE.
+4. `PlanarChannelStreamSource` — the per-channel view (plane index +
+   channel id + configured rate) exposing `IWireIndexedSampleSource` /
+   `ILiveSampleSource` / `IBufferedSampleSource` straight from the
+   store, zero staging rings.
+5. Consumers: `OscilloscopeWindow.LiveFft` (the independent scope
+   core — it only knows the stream, never the source),
+   `SpectrogramWindow`, `ScopeLogger`, the FFT analyzer.
+
+Scope start law: the user picks the sample rate
+(`SelectedSampleRate()`), the run freezes it
+(`ActiveSampleRate`/`EffectiveSampleRate`), and the stream delivers at
+that rate — exactly "data collected on the rate the run started with".
+
+Round-6 conclusion: the Power Lab engine becomes producer #3 by
+emitting its probe planes (probe A/B/C = planes 0/1/2) into a
+`PlanarLiveSession` exactly like `SimulatedEnfBoard` does. No consumer
+changes. Time display stays in REAL SECONDS by default (the owner's
+choice); the ×10/×100/×1000 fast-forward multipliers are a view-layer
+option on top of the §12 rate architecture.
+
+## 14. Wire physics contract (round 6 — the >= 95 % law)
+
+The owner's project-wide contract: everything on the sheet behaves
+like real physics to AT LEAST 95 % — configurable upward, never
+below. `PowerLabWirePhysics` (Core/PowerLab) is the single source of
+truth for the wire half; every number below is implemented and
+pinned by self-test 15.
+
+### 14.1 Scale law
+
+Resistor pin-to-pin IS 1 cm (the owner's definition). The library
+places resistor pins 6 cells apart, therefore:
+
+    1 cell = 10 mm / 6 = 5/3 mm = 1.6667 mm
+
+Wire length = Euclidean path length in cells x CellMm (diagonals
+count true length). Selecting a wire shows mm, mil width and the
+computed resistance on the status line.
+
+### 14.2 The wire is a PCB track
+
+| Quantity | Law |
+|---|---|
+| Cross-section | rectangular: width (mils) x 1.378 mil copper (1 oz/ft², IPC reference) |
+| Resistance | R = rho20 · (1 + 0.00393·(T−20)) · L / A · humidity, rho20 = 1.724e-8 ohm·m |
+| Humidity | +2 % series resistance at 100 %RH, linear from the 50 % reference — documented oxidation approximation, never silently zero |
+| Current rating | IPC-2221: I = 0.048 · dT^0.44 · A^0.725 (external), dT default 10 °C, ambient derate 1 %/°C above 20 °C (floor 25 %) |
+| Units | mil AND mm, both first-class (Altium carries both; the dock popup has a unit toggle) |
+| Default width | 10 mil (standard signal trace ≈ 0.84 A at 10 °C rise, 25 °C ambient); presets 10/20/40/60 mil |
+
+### 14.3 Thermal life and the melt fault
+
+First-order thermal model (the engine ticks it with its own dt):
+
+    stress ← stress + ((I / I_rating)² − stress) · dt / 30 s
+
+* stress < 0.6 → Ok, 0.6–0.9 → Stressed (the line swells 0.4 px),
+* 0.9–1.0 → Overload (the line reddens),
+* stress >= 1.0 → **MELT**: the wire is drawn CUT (gap + red ticks),
+  `SchematicWire.Broken` persists, the netlist drops that connection
+  and WARNs `open circuit (wire cut by overload)`.
+
+The simulation does NOT stop — the equations take the hit and the
+user sees the cut, exactly the pause-like fault the owner described.
+A healthy half-load never approaches the limit.
+
+### 14.4 Colour: cosmetic by law
+
+Four colours (default accent / red / green / blue) from ONE creative
+swatch in the top dock — never a row of chips. `ColorArgb` never
+enters the netlist, the physics, or the engine. Width changes are
+subtle by design (1.4 px + 0.022 px per mil, capped): a detail
+between tracks, not an ugly rope.
+
+### 14.5 Export law (why normal wires stay shorts)
+
+Like every schematic editor (LTspice, Altium schematic), a NORMAL
+wire exports as an ideal short — that IS >= 95 % real at schematic
+level; component models carry the circuit. The wire's physical R/L/C
+and thermals are enforced by the engine through
+`PowerLabWirePhysics`, and a FAULTED wire exports as a real open.
+The contract lives in code; the export stays honest; the engine round
+consumes the rest.
+
+## 15. Citations
 
 1. Tektronix — *Real-Time Versus Equivalent-Time Sampling* (application
    note): https://www.tek.com/en/documents/application-note/real-time-versus-equivalent-time-sampling
@@ -488,3 +587,11 @@ follow-up round can pick it up.
 17. TheSanLupeProject — *Speed of Electricity in Copper* (wavefront ~90%
     of c vs drift velocity paradox):
     https://www.thesanlupeproject.org/speed-electricity-copper-drift-velocity
+
+18. Volteq — *IPC-2221 PCB Trace Width Explained* (formula, k
+    constants, worked examples): https://volteq.io/guides/ipc-2221
+19. Engicalchub — *PCB Trace Width Guide — IPC-2221 Formula*
+    (rho(T), copper weights, ambient derate):
+    https://engicalchub.com/guides/pcb-trace-width-guide/
+20. A2Z Tools — *IPC-2221 Trace Width Calculator (internal and
+    external layers)*: https://a2z.tools/pcb-trace-width-calculator
