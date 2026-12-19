@@ -2288,3 +2288,92 @@ IMPLEMENTATION (4 files, +573/−45, tree-sitter 0 errors each):
   LAW (crossing mid-segment stays two nets), vertex edit exactness (only
   the grabbed corner moves; both pins never move; a pinned start refuses),
   far-cell no-move. Expected on his box: 178 checks, 0 failures.
+
+=== CONTINUATION-31: ROUND-10 — THE SIMULATION ENGINE (main) + GRAPHICS MINI-TASK (Altium research) ===
+Owner (round-10): the simulation ENGINE is the main task of this round —
+build it with full accuracy, reach for efficient commands from the start
+(minimal time bottlenecks, less load on the system); transport = one
+Play/Stop toggle button, one Pause, one speed button (x1/x10/x100/x1000)
+and one display time-unit field (default seconds — the field's value is
+what the speed multiplies into the clock). Parts and wires INHERIT the
+project-wide temperature and humidity; the wire heats itself over time
+from its own current, humidity has a small real effect, and TIME is part
+of the model. Mini-task: research Altium's Rectangle/Line/Text and give
+our three graphics the features they lack.
+ALTIUM RESEARCH (this round, cited from altium.com docs):
+- Line = a NON-ELECTRICAL POLYLINE: click start, click a series of
+  vertices, right-click/Esc completes; Backspace removes the last
+  segment; 5 placement modes (90 up/down, 45 up/down, Any) on Spacebar;
+  edit = drag A (endpoints), drag B (vertex only), segment grab keeps
+  endpoints + other vertices anchored, Insert adds a vertex, Delete
+  removes it; style = line width/pattern/arrow shapes.
+- Rectangle: two corner clicks, Alt constrains H/V, Space rotates 90,
+  drag handles resize (A = both dims, B = separate), properties = line
+  weight/pattern/color AND a solid FILL color.
+- Text: Text String floats on the cursor and is placed with one click;
+  properties = Text, Height (font size), rotation in 90 deg steps,
+  horizontal/vertical alignment, in-place editing; Text Frame = a
+  resizable rectangle with word wrap / clip / margins.
+ENGINE ARCHITECTURE (new file PowerLabSimulationEngine.cs, ~1100 lines):
+- FINER THAN THE DECK: the SPICE deck unions wires into ideal nets, but
+  real copper has resistance. The engine's vertices are CELLS (every
+  pin cell, every free end, every tap point — touching points are ONE
+  vertex) and each wire is split into resistive sub-edges between the
+  vertices lying on its path (pin-on-segment splits the wire: the T-tap
+  law, physically). Components stamp between their own pin cells.
+- The deck is CONSUMED as the reference: Create() matches every
+  R/C/L/V/I line against the engine's elements (same refs, same values
+  after the same SPICE suffix parser) and reads the .temp echo; mismatches
+  become honest warnings. SINE(...) source values now survive the deck
+  (the template's "DC " marker is stripped for SINE — NetlistBuilder fix).
+- SOLVE: modified nodal analysis per sub-step, backward-Euler companions
+  (C: G=C/h + history; L: G=h/L + history current — NO branch unknown for
+  L), voltage-source branch rows, DenseLu. Sources evaluated at t+h (the
+  implicit endpoint) so recorded samples land EXACTLY on the clock.
+- EFFICIENCY (the owner's bottleneck law), up front:
+  * topology + row indices computed ONCE in Create();
+  * purely resistive circuits = ONE LU factorization per Step;
+  * sub-steps capped at 512 per Step (a starved engine falls behind the
+    clock honestly instead of stalling the UI);
+  * step ceiling h = min(dt, 3 s thermal cap = tau/10, tau/4 of the
+    fastest COMPONENT time constant, 1/(20 f) of the fastest sine);
+  * uniform sub-steps that land EXACTLY on dt (the clock never drifts).
+- THERMAL LOOP: the SHEET's AdvanceWireThermals is the single authority
+  (round-6 API, already tested) — the engine feeds it solved per-wire
+  peak currents each sub-step; stress -> StateFrom; a melt sets
+  Broken (real open: netlist honours it, canvas draws the cut, the run
+  KEEPS GOING) and the window reports it; Reset zeroes stress (a cut,
+  once made, is physical and persists until the user rewires).
+  Wire R(T) = ambient + stress x 10 C rise (stress 1.0 = the IPC
+  rating's documented 10 C anchor), humidity via HumidityMultiplier.
+- WAVEFORMS: every Step appends {t, all vertex voltages, per-wire
+  current + stress} into a bounded 4096-sample history with stable
+  name arrays (VertexNames/WireIds) — the shared ingestion for the
+  scope round. Readouts: NodeVoltageV (pin name or cell key),
+  WireCurrentA/WireResistanceOhm/WireStress/WireState/WireTemperatureC,
+  TakeBrokenWires (drained once), SolveCount, Faulted/FailureDetail.
+UI (top dock, left of the title — the layout mandate holds):
+- SimPlayButton (ToggleButton, becomes Stop), SimPauseButton,
+  SimSpeedButton (x1/x10/x100/x1000 cycle), SimUnitBox (s/ms/us/ns/ps,
+  default s), SimClockText via BenchPlaybackClock.FormatTime; a 33 ms
+  DispatcherTimer steps engine by unitSeconds x speed; a fault stops the
+  timer with FailureDetail; melts are reported in the status bar.
+GRAPHICS MINI-TASK (implemented):
+- Line = polyline: click adds vertices, double-click OR escape/right-click
+  completes (FinishPendingLine — escape PLACES a ready line and stays in
+  the tool, Altium's law); preview draws committed vertices + look-ahead
+  segment; SheetMarkup.Points + bounding box (hit/marquee unchanged);
+  MoveMarkup shifts every vertex.
+- Rectangle Fill: SheetMarkup.Fill + the "Fill rectangle" menu toggle
+  (new rects + flips the selected one), drawn as a soft accent wash.
+- Text Height: SheetMarkup.TextHeight + Size S/M/L/XL (9/11/16/22) in
+  the graphics properties panel, drawn at that height.
+SELF-TEST: method17 SimulationEngineRunsThePhysics (14 checks: builds,
+  deck-consumed match, divider ~6 V, ONE-solve-per-resistive-step,
+  ambient inheritance 25/50 + 40/100, hotter ambient raises R, 100 %RH =
+  +2 % exactly, SINE peaks at amplitude on schedule, stress grows with
+  SIMULATED time, melt opens + run keeps going at t = 6 s, melted wire
+  conducts 0, samples land on the clock) and method18 GraphicsMatchAltium
+  (7 checks: polyline vertices, bbox, move-all, hollow default, Fill
+  toggle, default text height, Size sets it). Run() = 18 sections.
+EXPECTED ON HIS BOX: 199 checks, 0 failures (178 + 21).

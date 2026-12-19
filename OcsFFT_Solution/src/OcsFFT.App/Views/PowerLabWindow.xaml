@@ -28,13 +28,50 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="2" VerticalAlignment="Center"
-                            HorizontalAlignment="Right" Margin="0,0,4,0">
-                    <TextBlock Text="POWER LAB" FontSize="13" FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent}" />
-                    <TextBlock Text="2D schematic · power supplies · linear / switching / transformer"
-                               FontSize="10" Margin="0,2,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="0,0,4,0">
+                    <!-- Simulation transport (engine round): one
+                         Play/Stop toggle, one Pause, one speed cycle,
+                         one display time-unit field, live clock. -->
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,16,0"
+                                ToolTip="Simulation transport">
+                        <ToggleButton x:Name="SimPlayButton" Width="34"
+                                      Height="26" Content="▶"
+                                      Click="OnSimPlayStop"
+                                      ToolTip="Run the simulation — the button becomes Stop" />
+                        <Button x:Name="SimPauseButton" Width="34"
+                                Height="26" Margin="4,0,0,0" Content="⏸"
+                                Click="OnSimPause"
+                                ToolTip="Pause / resume the clock" />
+                        <Button x:Name="SimSpeedButton" Width="54"
+                                Height="26" Margin="4,0,0,0" Content="×1"
+                                Click="OnSimSpeed"
+                                ToolTip="Simulation speed — ×1, ×10, ×100, ×1000 of the time-unit field" />
+                        <ComboBox x:Name="SimUnitBox" Width="64"
+                                  Height="26" Margin="4,0,0,0"
+                                  SelectedIndex="0"
+                                  SelectionChanged="OnSimUnitChanged"
+                                  ToolTip="Display time unit — the value the speed multiplies (default seconds)">
+                            <ComboBoxItem Tag="s" Content="s" />
+                            <ComboBoxItem Tag="ms" Content="ms" />
+                            <ComboBoxItem Tag="us" Content="µs" />
+                            <ComboBoxItem Tag="ns" Content="ns" />
+                            <ComboBoxItem Tag="ps" Content="ps" />
+                        </ComboBox>
+                        <TextBlock x:Name="SimClockText" Margin="10,0,0,0"
+                                   VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="t = 0 s" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="POWER LAB" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Accent}" />
+                        <TextBlock Text="2D schematic · power supplies · linear / switching / transformer"
+                                   FontSize="10" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
                 </StackPanel>
 
                 <Border Grid.Column="1" Margin="18,0" Padding="10,5" CornerRadius="5"
@@ -98,6 +135,10 @@
                                   Checked="OnDashedChanged"
                                   Unchecked="OnDashedChanged"
                                   ToolTip="New lines and rectangles are drawn with a dashed stroke" />
+                        <MenuItem x:Name="FillBox" Header="_Fill rectangle"
+                                  IsCheckable="True"
+                                  Click="OnFillChanged"
+                                  ToolTip="New rectangles are filled; with a rectangle selected, toggles its fill" />
                         <Separator />
                         <MenuItem x:Name="RotateButton" Header="_Rotate"
                                   Click="OnRotate"
@@ -370,6 +411,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Kind"
@@ -392,6 +434,20 @@
                                         <TextBox Grid.Row="2" Grid.Column="1" x:Name="MarkupContentBox"
                                                  Margin="0,0,0,8" Padding="6,4" FontSize="11"
                                                  TextChanged="OnMarkupTextChanged" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Size"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <ComboBox Grid.Row="3" Grid.Column="1"
+                                                  x:Name="MarkupSizeBox"
+                                                  Margin="0,0,0,8" FontSize="11"
+                                                  SelectionChanged="OnMarkupSizeChanged"
+                                                  ToolTip="Text height (Altium's Height property)">
+                                            <ComboBoxItem Tag="9" Content="S" />
+                                            <ComboBoxItem Tag="11" Content="M" />
+                                            <ComboBoxItem Tag="16" Content="L" />
+                                            <ComboBoxItem Tag="22" Content="XL" />
+                                        </ComboBox>
                                     </Grid>
                                 </StackPanel>
 

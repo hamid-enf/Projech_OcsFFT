@@ -182,13 +182,36 @@ namespace Enf.OcsFFT.App.Controls
         public void ClearMarkupPending()
         {
             _markupPendingStart = false;
+            _markupVertices = null;
         }
 
         /// <summary>True while a Line/Rectangle waits for its second
         /// click (Esc must cancel it — the window reads this).</summary>
         public bool MarkupPending
         {
-            get { return _markupPendingStart; }
+            get { return _markupPendingStart || _markupVertices != null; }
+        }
+
+        /// <summary>Complete a half-drawn polyline (Altium's line):
+        /// called by double-click and by the escape/right-click
+        /// gesture. Returns true when the line was placed — the caller
+        /// must NOT treat that as a cancel. Fewer than two vertices =
+        /// nothing to place (still consumed, returns false).</summary>
+        public bool FinishPendingLine()
+        {
+            if (_markupVertices == null) return false;
+            List<GridPoint> pts = _markupVertices;
+            _markupVertices = null;
+            _markupPendingStart = false;
+            if (pts.Count >= 2 && MarkupAddRequested != null)
+            {
+                MarkupAddRequested(SheetMarkupKind.Line,
+                    pts[0].X, pts[0].Y,
+                    pts[pts.Count - 1].X, pts[pts.Count - 1].Y,
+                    MarkupDashed, pts);
+            }
+            Refresh();
+            return pts.Count >= 2;
         }
 
         public void SelectWireMany(List<string> ids)
@@ -261,8 +284,13 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>Stroke style applied to newly drawn lines and
         /// rectangles (the toolbar's Dashed toggle).</summary>
         public bool MarkupDashed { get; set; }
+
+        /// <summary>New rectangles are filled (the Altium Fill
+        /// property); with a rectangle selected the toggle flips it.</summary>
+        public bool MarkupFill { get; set; }
         private bool _markupPendingStart;
         private GridPoint _markupStartCell;
+        private List<GridPoint> _markupVertices;
         public string SelectedMarkupId { get; set; }
         public List<string> SelectedMarkupIds { get; } = new List<string>();
         /// <summary>Every wire the selection covers (click or marquee).
@@ -313,7 +341,10 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>Commit a drawing-tool gesture. The WINDOW performs
         /// the mutation so PushUndo captures the pre-state (the canvas
         /// never mutates the document behind undo's back).</summary>
-        public event Action<SheetMarkupKind, int, int, int, int, bool> MarkupAddRequested;
+        /// <summary>A graphic was placed. `points` carries a Line's
+        /// polyline vertices (null for Rectangle/Text).</summary>
+        public event Action<SheetMarkupKind, int, int, int, int, bool,
+            List<GridPoint>> MarkupAddRequested;
         /// <summary>Double-click straighten: the window runs it with
         /// proper undo (and discards the push when nothing straightens).</summary>
         public event Action<string, int> WireStraightenRequested;
@@ -547,7 +578,8 @@ namespace Enf.OcsFFT.App.Controls
 
                 if (m.Kind == SheetMarkupKind.Text)
                 {
-                    double size = Math.Max(6.0, 11.0 * _zoom);
+                    double baseSize = m.TextHeight > 0 ? m.TextHeight : 11.0;
+                    double size = Math.Max(6.0, baseSize * _zoom);
                     FormattedText ft = MakeText(
                         string.IsNullOrEmpty(m.Text) ? " " : m.Text,
                         size, selected ? accent : ink);
@@ -576,12 +608,41 @@ namespace Enf.OcsFFT.App.Controls
                 pen.Freeze();
                 if (m.Kind == SheetMarkupKind.Line)
                 {
-                    dc.DrawLine(pen,
-                        CellToScreen(m.X, m.Y), CellToScreen(m.X2, m.Y2));
+                    if (m.Points != null && m.Points.Count >= 2)
+                    {
+                        for (int k = 0; k + 1 < m.Points.Count; k++)
+                        {
+                            dc.DrawLine(pen,
+                                CellToScreen(m.Points[k].X, m.Points[k].Y),
+                                CellToScreen(m.Points[k + 1].X,
+                                    m.Points[k + 1].Y));
+                        }
+                    }
+                    else
+                    {
+                        dc.DrawLine(pen,
+                            CellToScreen(m.X, m.Y),
+                            CellToScreen(m.X2, m.Y2));
+                    }
                 }
                 else
                 {
-                    dc.DrawRectangle(null, pen, new Rect(a, b));
+                    // Rectangle: hollow, or the Altium Fill property —
+                    // a soft wash of the accent so it reads over the
+                    // grid without hiding what sits inside it.
+                    Brush fillBrush = null;
+                    if (m.Fill)
+                    {
+                        var ab = AccentBrush() as SolidColorBrush;
+                        Color c = ab != null && ab.Color.A > 0
+                            ? ab.Color
+                            : Color.FromArgb(55, 66, 165, 245);
+                        var fb = new SolidColorBrush(
+                            Color.FromArgb(55, c.R, c.G, c.B));
+                        if (fb.CanFreeze) fb.Freeze();
+                        fillBrush = fb;
+                    }
+                    dc.DrawRectangle(fillBrush, pen, new Rect(a, b));
                 }
             }
         }
@@ -600,7 +661,27 @@ namespace Enf.OcsFFT.App.Controls
             pen.Freeze();
             if (Tool == SchematicTool.Line)
             {
-                dc.DrawLine(pen, a, b);
+                // Committed vertices plus the cursor: the polyline
+                // about to be placed (Altium's look-ahead segment).
+                if (_markupVertices != null && _markupVertices.Count > 0)
+                {
+                    for (int i = 0; i + 1 < _markupVertices.Count; i++)
+                    {
+                        Point v0 = CellToScreen(_markupVertices[i].X,
+                            _markupVertices[i].Y);
+                        Point v1 = CellToScreen(_markupVertices[i + 1].X,
+                            _markupVertices[i + 1].Y);
+                        dc.DrawLine(pen, v0, v1);
+                    }
+                    Point last = CellToScreen(
+                        _markupVertices[_markupVertices.Count - 1].X,
+                        _markupVertices[_markupVertices.Count - 1].Y);
+                    dc.DrawLine(pen, last, b);
+                }
+                else
+                {
+                    dc.DrawLine(pen, a, b);
+                }
             }
             else
             {
@@ -1256,21 +1337,38 @@ namespace Enf.OcsFFT.App.Controls
             if (Tool == SchematicTool.Line || Tool == SchematicTool.Rectangle)
             {
                 GridPoint cell = ScreenToCell(p);
-                if (!_markupPendingStart)
+                if (Tool == SchematicTool.Line)
+                {
+                    // Altium's line IS a polyline: every click adds a
+                    // vertex, a double-click completes it, and the
+                    // escape/right-click gesture finishes it too
+                    // (FinishPendingLine). Two-point lines still work
+                    // — double-click right away.
+                    if (_markupVertices == null)
+                    {
+                        _markupVertices = new List<GridPoint> { cell };
+                        _markupPendingStart = true;
+                    }
+                    else if (cell != _markupVertices[
+                        _markupVertices.Count - 1])
+                    {
+                        _markupVertices.Add(cell);
+                    }
+                    if (e.ClickCount >= 2 && _markupVertices.Count >= 2)
+                        FinishPendingLine();
+                }
+                else if (!_markupPendingStart)
                 {
                     _markupPendingStart = true;
                     _markupStartCell = cell;
                 }
                 else if (cell != _markupStartCell)
                 {
-                    SheetMarkupKind kind = Tool == SchematicTool.Line
-                        ? SheetMarkupKind.Line
-                        : SheetMarkupKind.Rectangle;
                     if (MarkupAddRequested != null)
                     {
-                        MarkupAddRequested(kind,
+                        MarkupAddRequested(SheetMarkupKind.Rectangle,
                             _markupStartCell.X, _markupStartCell.Y,
-                            cell.X, cell.Y, MarkupDashed);
+                            cell.X, cell.Y, MarkupDashed, null);
                     }
                     _markupPendingStart = false;
                 }
@@ -1285,7 +1383,8 @@ namespace Enf.OcsFFT.App.Controls
                 if (MarkupAddRequested != null)
                 {
                     MarkupAddRequested(SheetMarkupKind.Text,
-                        cell.X, cell.Y, cell.X + 3, cell.Y + 1, false);
+                        cell.X, cell.Y, cell.X + 3, cell.Y + 1, false,
+                        null);
                 }
                 Refresh();
                 e.Handled = true;

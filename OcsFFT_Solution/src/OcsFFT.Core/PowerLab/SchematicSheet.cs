@@ -932,6 +932,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         public SheetMarkup AddMarkup(SheetMarkupKind kind, int x, int y,
             int x2, int y2, bool dashed, string text)
         {
+            return AddMarkup(kind, x, y, x2, y2, dashed, text, null);
+        }
+
+        /// <summary>The full constructor: `points` carries a Line's
+        /// polyline vertices (null = the legacy two-point line); the
+        /// bounding box X/Y..X2/Y2 is derived from them so selection,
+        /// marquee and dragging work without knowing about points.</summary>
+        public SheetMarkup AddMarkup(SheetMarkupKind kind, int x, int y,
+            int x2, int y2, bool dashed, string text,
+            List<GridPoint> points)
+        {
             var m = new SheetMarkup
             {
                 Id = NextMarkupId(),
@@ -941,8 +952,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 X2 = x2,
                 Y2 = y2,
                 Dashed = dashed,
-                Text = text ?? string.Empty
+                Text = text ?? string.Empty,
+                Points = points != null && points.Count >= 2
+                    ? new List<GridPoint>(points) : null
             };
+            if (m.Points != null)
+            {
+                int minX = m.Points[0].X, maxX = m.Points[0].X;
+                int minY = m.Points[0].Y, maxY = m.Points[0].Y;
+                for (int i = 1; i < m.Points.Count; i++)
+                {
+                    if (m.Points[i].X < minX) minX = m.Points[i].X;
+                    if (m.Points[i].X > maxX) maxX = m.Points[i].X;
+                    if (m.Points[i].Y < minY) minY = m.Points[i].Y;
+                    if (m.Points[i].Y > maxY) maxY = m.Points[i].Y;
+                }
+                m.X = minX;
+                m.Y = minY;
+                m.X2 = maxX;
+                m.Y2 = maxY;
+            }
             Markups.Add(m);
             return m;
         }
@@ -1010,6 +1039,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             m.Y += dy;
             m.X2 += dx;
             m.Y2 += dy;
+            if (m.Points != null)
+            {
+                for (int i = 0; i < m.Points.Count; i++)
+                {
+                    m.Points[i] = new GridPoint(m.Points[i].X + dx,
+                        m.Points[i].Y + dy);
+                }
+            }
             return true;
         }
 
@@ -1018,6 +1055,26 @@ namespace Enf.OcsFFT.Core.PowerLab
             SheetMarkup m = FindMarkup(id);
             if (m == null) return false;
             return Markups.Remove(m);
+        }
+
+        /// <summary>Set a text note's height in device px at zoom 1
+        /// (0 returns to the 11 px default).</summary>
+        public bool SetMarkupTextHeight(string id, int heightPx)
+        {
+            SheetMarkup m = FindMarkup(id);
+            if (m == null || m.Kind != SheetMarkupKind.Text) return false;
+            m.TextHeight = heightPx < 0 ? 0 : heightPx;
+            return true;
+        }
+
+        /// <summary>Toggle a rectangle's solid fill (the Altium Fill
+        /// property).</summary>
+        public bool SetMarkupFill(string id, bool fill)
+        {
+            SheetMarkup m = FindMarkup(id);
+            if (m == null || m.Kind != SheetMarkupKind.Rectangle) return false;
+            m.Fill = fill;
+            return true;
         }
 
         /// <summary>Edit a text note's string; the hit box regrows from

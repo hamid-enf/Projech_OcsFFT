@@ -23,6 +23,8 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using Enf.OcsFFT.Core.Lab.Solver;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Core.PowerLab;
 
@@ -75,6 +77,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             _selectionHintDefault = SelectionHint.Text;
             SheetCanvas.MarkupDashed = DashedBox.IsChecked == true;
+            SheetCanvas.MarkupFill = FillBox.IsChecked == true;
 
             _doc = PowerLabDocument.CreateNew("Untitled");
 
@@ -432,11 +435,15 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnCanvasMarkupAddRequested(SheetMarkupKind kind,
-            int x, int y, int x2, int y2, bool dashed)
+            int x, int y, int x2, int y2, bool dashed,
+            List<GridPoint> points)
         {
             PushUndo();
             SheetMarkup markup = _doc.Sheet.AddMarkup(kind, x, y, x2, y2,
-                dashed, kind == SheetMarkupKind.Text ? "note" : string.Empty);
+                dashed, kind == SheetMarkupKind.Text ? "note" : string.Empty,
+                points);
+            if (kind == SheetMarkupKind.Rectangle)
+                markup.Fill = SheetCanvas.MarkupFill;
             _selectedComponentId = null;
             _selectedWireId = null;
             SheetCanvas.FreshMarkupSelection(markup.Id);
@@ -444,13 +451,21 @@ namespace Enf.OcsFFT.App.Views
             {
                 ShowMarkup(markup);
                 SetStatus("Text note added — type it in Properties "
-                    + "(double-click the note to re-edit).");
+                    + "(Size S/M/L/XL sets its height).");
+            }
+            else if (kind == SheetMarkupKind.Line)
+            {
+                HideSelection();
+                int vertices = markup.Points != null ? markup.Points.Count : 2;
+                SetStatus("Line placed with " + vertices.ToString(
+                    CultureInfo.InvariantCulture) + " vertices — click to "
+                    + "start the next, Esc leaves the tool.");
             }
             else
             {
                 HideSelection();
-                SetStatus("Added " + kind.ToString().ToLowerInvariant()
-                    + " (Dashed toggle sets the stroke).");
+                SetStatus("Added rectangle (Dashed sets the stroke, "
+                    + "Fill toggles the fill).");
             }
             MarkDirty();
             UpdateCounts();
@@ -496,6 +511,12 @@ namespace Enf.OcsFFT.App.Views
             MarkupContentBox.Visibility = isText
                 ? Visibility.Visible : Visibility.Collapsed;
             MarkupContentBox.Text = markup.Text ?? "";
+            if (isText)
+            {
+                int h = markup.TextHeight > 0 ? markup.TextHeight : 11;
+                MarkupSizeBox.SelectedIndex = h <= 9 ? 0
+                    : h <= 11 ? 1 : h <= 16 ? 2 : 3;
+            }
             _syncingPanel = false;
 
             if (isText) MarkupContentBox.Focus();
@@ -757,6 +778,15 @@ namespace Enf.OcsFFT.App.Views
                     if (_pendingPartId != null || HasWireStart
                         || SheetCanvas.MarkupPending)
                     {
+                        // Altium's gesture law: escape/right-click
+                        // COMPLETES a polyline that has vertices, then
+                        // a second one leaves the tool.
+                        if (SheetCanvas.FinishPendingLine())
+                        {
+                            SetStatus("Line placed — click for the next "
+                                + "one, Esc leaves the tool.");
+                            break;
+                        }
                         _pendingPartId = null;
                         ClearWireStart();
                         SheetCanvas.ClearMarkupPending();
@@ -1600,6 +1630,199 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             DcPanel.Visibility = index == (int)PowerLabAnalysisKind.DcSweep
                 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // -------------------------------------------------- graphics
+
+        /// <summary>Fill toggle: sets the default for NEW rectangles;
+        /// with a rectangle selected it flips THAT rectangle (the
+        /// Altium Fill property).</summary>
+        private void OnFillChanged(object sender, RoutedEventArgs e)
+        {
+            SheetCanvas.MarkupFill = FillBox.IsChecked == true;
+            string id = SheetCanvas.SelectedMarkupId;
+            if (string.IsNullOrEmpty(id)) return;
+            SheetMarkup m = _doc.Sheet.FindMarkup(id);
+            if (m == null || m.Kind != SheetMarkupKind.Rectangle) return;
+            PushUndo();
+            _doc.Sheet.SetMarkupFill(id, FillBox.IsChecked == true);
+            MarkDirty();
+            RefreshSheet();
+        }
+
+        /// <summary>Text height (Altium's Height property): S/M/L/XL.</summary>
+        private void OnMarkupSizeChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            var item = MarkupSizeBox.SelectedItem as ComboBoxItem;
+            if (item == null || item.Tag == null) return;
+            int height;
+            if (!int.TryParse(item.Tag.ToString(), out height)) return;
+            if (_doc.Sheet.SetMarkupTextHeight(
+                    SheetCanvas.SelectedMarkupId, height))
+            {
+                MarkDirty();
+                RefreshSheet();
+            }
+        }
+
+        // ------------------------------------------------ simulation
+
+        // The engine round's controls, in the top dock: one Play/Stop
+        // toggle, one Pause, one speed cycle (x1/x10/x100/x1000), one
+        // display time-unit field (default seconds — its value is what
+        // the speed multiplies into the simulation clock).
+        private DispatcherTimer _simTimer;
+        private PowerLabSimulationEngine _simEngine;
+        private int _simSpeed = 1;
+        private double _simUnitSeconds = 1.0;
+        private string _simUnitLabel = "s";
+        private bool _simPaused;
+        private static readonly int[] SimSpeeds = { 1, 10, 100, 1000 };
+
+        private void OnSimPlayStop(object sender, RoutedEventArgs e)
+        {
+            if (_simTimer != null && _simTimer.IsEnabled)
+            {
+                StopSimulation();
+                return;
+            }
+            StartSimulation();
+        }
+
+        private void StartSimulation()
+        {
+            try
+            {
+                NetlistResult deck = NetlistBuilder.Build(_doc.Sheet,
+                    null, "simulation");
+                _simEngine = PowerLabSimulationEngine.Create(
+                    _doc.Sheet, _doc.Ambient, deck);
+                _simEngine.Reset();
+            }
+            catch (Exception ex)
+            {
+                _simEngine = null;
+                SetStatus("Simulation could not start: " + ex.Message);
+                return;
+            }
+            if (_simEngine.Faulted)
+            {
+                SetStatus(_simEngine.FailureDetail);
+                _simEngine = null;
+                return;
+            }
+            _simPaused = false;
+            SimPauseButton.Content = "\u23f8";
+            SimPlayButton.Content = "\u25a0";
+            if (_simTimer == null)
+            {
+                _simTimer = new DispatcherTimer(
+                    DispatcherPriority.Background);
+                _simTimer.Interval = TimeSpan.FromMilliseconds(33);
+                _simTimer.Tick += OnSimTick;
+            }
+            _simTimer.Start();
+            SetStatus("Simulation running \u2014 Play stops it, Pause "
+                + "freezes the clock, Speed multiplies the unit field.");
+            RefreshSheet();
+        }
+
+        private void StopSimulation()
+        {
+            if (_simTimer != null) _simTimer.Stop();
+            _simEngine = null;
+            _simPaused = false;
+            SimPlayButton.Content = "\u25b6";
+            SimPauseButton.Content = "\u23f8";
+            SimClockText.Text = "t = 0 " + _simUnitLabel;
+            SetStatus("Simulation stopped \u2014 Play starts a fresh run.");
+            RefreshSheet();
+        }
+
+        private void OnSimPause(object sender, RoutedEventArgs e)
+        {
+            if (_simEngine == null)
+            {
+                SetStatus("Nothing to pause \u2014 press Play first.");
+                return;
+            }
+            _simPaused = !_simPaused;
+            SimPauseButton.Content = _simPaused ? "\u25b6" : "\u23f8";
+            SetStatus(_simPaused
+                ? "Paused at t = " + BenchPlaybackClock.FormatTime(
+                    _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel)
+                : "Resumed.");
+        }
+
+        private void OnSimSpeed(object sender, RoutedEventArgs e)
+        {
+            int index = 0;
+            for (int i = 0; i < SimSpeeds.Length; i++)
+            {
+                if (SimSpeeds[i] == _simSpeed) { index = (i + 1) % SimSpeeds.Length; break; }
+            }
+            _simSpeed = SimSpeeds[index];
+            SimSpeedButton.Content = "\u00d7" + _simSpeed.ToString(
+                CultureInfo.InvariantCulture);
+            SetStatus("Simulation speed \u00d7" + _simSpeed.ToString(
+                CultureInfo.InvariantCulture)
+                + " \u2014 each tick advances "
+                + _simSpeed.ToString(CultureInfo.InvariantCulture)
+                + " \u00d7 the time-unit field.");
+        }
+
+        private void OnSimUnitChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            var item = SimUnitBox.SelectedItem as ComboBoxItem;
+            if (item == null || item.Tag == null) return;
+            string tag = item.Tag.ToString();
+            if (tag == "s") { _simUnitSeconds = 1.0; _simUnitLabel = "s"; }
+            else if (tag == "ms") { _simUnitSeconds = 1e-3; _simUnitLabel = "ms"; }
+            else if (tag == "us") { _simUnitSeconds = 1e-6; _simUnitLabel = "\u00b5s"; }
+            else if (tag == "ns") { _simUnitSeconds = 1e-9; _simUnitLabel = "ns"; }
+            else if (tag == "ps") { _simUnitSeconds = 1e-12; _simUnitLabel = "ps"; }
+            // The unit combo raises SelectionChanged while the XAML is
+            // still being built — the clock may not exist yet.
+            if (SimClockText == null) return;
+            if (_simEngine != null)
+            {
+                SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
+                    _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
+            }
+            else
+            {
+                SimClockText.Text = "t = 0 " + _simUnitLabel;
+            }
+        }
+
+        private void OnSimTick(object sender, EventArgs e)
+        {
+            if (_simEngine == null || _simPaused) return;
+            _simEngine.Step(_simUnitSeconds * _simSpeed);
+            SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
+                _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
+            if (_simEngine.Faulted)
+            {
+                if (_simTimer != null) _simTimer.Stop();
+                SimPlayButton.Content = "\u25b6";
+                SetStatus("Simulation faulted \u2014 " + _simEngine.FailureDetail);
+                return;
+            }
+            // A melted wire is a physical open: the sheet's thermal
+            // authority already set Broken, the canvas draws the cut,
+            // and the run KEEPS GOING (the owner's melt rule).
+            List<string> melted = _simEngine.TakeBrokenWires();
+            if (melted.Count > 0)
+            {
+                MarkDirty();
+                UpdateCounts();
+                SetStatus("Wire " + melted[0] + " melted and opened "
+                    + "\u2014 the simulation keeps running.");
+            }
+            RefreshSheet();
         }
 
         private void LoadAmbientToUi()

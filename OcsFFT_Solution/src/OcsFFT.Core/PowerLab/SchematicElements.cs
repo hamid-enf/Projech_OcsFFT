@@ -175,6 +175,21 @@ namespace Enf.OcsFFT.Core.PowerLab
         public bool Dashed { get; set; }
         public string Text { get; set; }
 
+        /// <summary>Polyline vertices for a Line (Altium's line IS a
+        /// polyline): [start, …, end]. Null/empty = the legacy
+        /// two-point line stored in X/Y..X2/Y2. The box fields always
+        /// hold the bounding box so hit-testing and marquee keep
+        /// working unchanged.</summary>
+        public List<GridPoint> Points { get; set; }
+
+        /// <summary>Rectangle solid fill (the Altium Fill property);
+        /// false = hollow outline.</summary>
+        public bool Fill { get; set; }
+
+        /// <summary>Text height in device px at zoom 1 (0 = the 11 px
+        /// default) — Altium's Height property for a text string.</summary>
+        public int TextHeight { get; set; }
+
         public SheetMarkup()
         {
             Text = string.Empty;

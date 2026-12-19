@@ -38,6 +38,8 @@ namespace Enf.OcsFFT.Core
             RouterWalksAroundForeignBodies();
             WirePhysicsHoldsTheContract();
             WireJunctionsInterlock();
+            SimulationEngineRunsThePhysics();
+            GraphicsMatchAltium();
         }
 
         // -------------------------------------------------------------- 1
@@ -1172,6 +1174,214 @@ namespace Enf.OcsFFT.Core
                 snap.SnapCellToElectrical(new GridPoint(100, 100), null)
                     == new GridPoint(100, 100),
                 "a cell far from everything does not move");
+        }
+
+        // ------------------------------------------------------------- 17
+
+        /// <summary>The engine round: the simulation engine solves the
+        /// DC divider, drives a SINE source exactly, inherits the
+        /// project ambient (temperature + humidity), grows wire stress
+        /// WITH TIME, melts a wire open without stopping the run, and
+        /// consumes the SPICE deck as its reference. Efficiency: a
+        /// resistive circuit costs ONE LU factorization per step.</summary>
+        private static void SimulationEngineRunsThePhysics()
+        {
+            // The fixture: V1 = 12 V, R1 = R2 = 1 k, ground return.
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 20, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            v1.Value = "12";
+            r1.Value = "1000";
+            r2.Value = "1000";
+            sheet.AddWire(WireEndpoint.OnPin(v1.Id, "pos"),
+                WireEndpoint.OnPin(r1.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r2.Id, "2"),
+                WireEndpoint.OnPin(g1.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(v1.Id, "neg"),
+                WireEndpoint.OnPin(g1.Id, "g"));
+
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            NetlistResult deck = NetlistBuilder.Build(sheet, null, "engine");
+            PowerLabSimulationEngine eng = PowerLabSimulationEngine.Create(
+                sheet, amb, deck);
+            SelfTestHost.Check(eng != null && !eng.Faulted,
+                "the engine builds from the sheet without fault");
+
+            // The deck is CONSUMED: every R/C/L/V/I line matches an
+            // engine element with the same value.
+            bool mismatch = false;
+            for (int i = 0; i < eng.Warnings.Count; i++)
+            {
+                if (eng.Warnings[i].Contains("differs from the deck")
+                    || eng.Warnings[i].Contains("no engine element"))
+                    mismatch = true;
+            }
+            SelfTestHost.Check(!mismatch,
+                "every deck R/C/L/V/I line matches the engine");
+
+            // DC solve: the midpoint of 1k/1k off 12 V reads ~6 V —
+            // and a resistive circuit costs exactly ONE factorization.
+            eng.Reset();
+            eng.Step(1.0);
+            double mid = eng.NodeVoltageV(r1.Id + ".2");
+            SelfTestHost.Check(!double.IsNaN(mid)
+                && Math.Abs(mid - 6.0) < 0.02,
+                "the divider midpoint solves to ~6 V");
+            SelfTestHost.Check(eng.SolveCount == 1,
+                "a resistive step is ONE solve (the efficiency law)");
+
+            // Ambient inheritance: 25 C / 50 %RH flow in from the
+            // document; a hot, humid document flows in too.
+            SelfTestHost.Check(
+                eng.AmbientTemperatureC == 25.0
+                && eng.AmbientHumidityPercent == 50.0,
+                "the engine inherits the project ambient");
+            AmbientConditions hot = AmbientConditions.CreateStandard();
+            hot.TemperatureC = 40.0;
+            hot.HumidityPercent = 100.0;
+            PowerLabSimulationEngine hotEng =
+                PowerLabSimulationEngine.Create(sheet, hot, null);
+            SelfTestHost.Check(
+                hotEng.AmbientTemperatureC == 40.0
+                && hotEng.AmbientHumidityPercent == 100.0,
+                "temperature and humidity both reach the engine");
+            string wireId = sheet.Wires[1].Id;
+            double r50 = eng.WireResistanceOhm(wireId);
+            double rHot = hotEng.WireResistanceOhm(wireId);
+            SelfTestHost.Check(!double.IsNaN(r50) && rHot > r50,
+                "a hotter ambient raises the wire resistance");
+            AmbientConditions humid = AmbientConditions.CreateStandard();
+            humid.HumidityPercent = 100.0;
+            PowerLabSimulationEngine humEng =
+                PowerLabSimulationEngine.Create(sheet, humid, null);
+            double r100 = humEng.WireResistanceOhm(wireId);
+            SelfTestHost.Check(Math.Abs(r100 / r50 - 1.02) < 1e-6,
+                "100 %RH raises resistance by the documented 2 %");
+
+            // SINE: the source's own value syntax drives V(t) exactly —
+            // a quarter period of 1 kHz is the peak.
+            v1.Value = "SINE(0 5 1k)";
+            PowerLabSimulationEngine sine = PowerLabSimulationEngine.Create(
+                sheet, amb, NetlistBuilder.Build(sheet, null, "sine"));
+            sine.Reset();
+            sine.Step(0.00025);
+            double peak = sine.NodeVoltageV(v1.Id + ".pos");
+            SelfTestHost.Check(!double.IsNaN(peak)
+                && Math.Abs(peak - 5.0) < 0.02,
+                "a SINE source peaks at its amplitude on schedule");
+            v1.Value = "12";
+
+            // TIME matters: under a healthy load the wire's stress
+            // grows monotonically (round-6's thermal law on engine
+            // time, not wall-clock time).
+            var warm = new SchematicSheet();
+            SchematicComponent wv = warm.AddComponent("vsource", 0, 0);
+            SchematicComponent wr = warm.AddComponent("resistor", 10, 0);
+            SchematicComponent wg = warm.AddComponent("gnd", 0, 6);
+            wv.Value = "12";
+            wr.Value = "100";
+            SchematicWire feed = warm.AddWire(
+                WireEndpoint.OnPin(wv.Id, "pos"),
+                WireEndpoint.OnPin(wr.Id, "1"));
+            warm.AddWire(WireEndpoint.OnPin(wr.Id, "2"),
+                WireEndpoint.OnPin(wg.Id, "g"));
+            warm.AddWire(WireEndpoint.OnPin(wv.Id, "neg"),
+                WireEndpoint.OnPin(wg.Id, "g"));
+            PowerLabSimulationEngine warmEng =
+                PowerLabSimulationEngine.Create(warm, amb, null);
+            warmEng.Reset();
+            warmEng.Step(10.0);
+            double s10 = warmEng.WireStress(feed.Id);
+            warmEng.Step(20.0);
+            double s30 = warmEng.WireStress(feed.Id);
+            SelfTestHost.Check(s10 > 0.0 && s30 > s10,
+                "wire stress grows with simulated time under load");
+
+            // MELT: a 12 A feed opens the wire — and the run KEEPS
+            // GOING (the owner's melt rule: pause-like, not a stop).
+            var melt = new SchematicSheet();
+            SchematicComponent mv = melt.AddComponent("vsource", 0, 0);
+            SchematicComponent mr = melt.AddComponent("resistor", 10, 0);
+            SchematicComponent mg = melt.AddComponent("gnd", 0, 6);
+            mv.Value = "12";
+            mr.Value = "1";
+            SchematicWire feed2 = melt.AddWire(
+                WireEndpoint.OnPin(mv.Id, "pos"),
+                WireEndpoint.OnPin(mr.Id, "1"));
+            melt.AddWire(WireEndpoint.OnPin(mr.Id, "2"),
+                WireEndpoint.OnPin(mg.Id, "g"));
+            melt.AddWire(WireEndpoint.OnPin(mv.Id, "neg"),
+                WireEndpoint.OnPin(mg.Id, "g"));
+            PowerLabSimulationEngine meltEng =
+                PowerLabSimulationEngine.Create(melt, amb, null);
+            meltEng.Reset();
+            meltEng.Step(6.0);
+            List<string> cut = meltEng.TakeBrokenWires();
+            // The WHOLE feed path carries the 12 A, so every wire on
+            // it melts in the same sub-step — the feed is the one we
+            // named, so assert it among the cut.
+            SelfTestHost.Check(cut.Contains(feed2.Id)
+                && meltEng.WireState(feed2.Id) == WireThermalState.Broken,
+                "a sustained overcurrent melts the wire open");
+            SelfTestHost.Check(!meltEng.Faulted
+                && Math.Abs(meltEng.TimeSeconds - 6.0) < 1e-9,
+                "the run keeps going after the melt (t = 6 s)");
+            SelfTestHost.Check(meltEng.WireCurrentA(feed2.Id) == 0.0,
+                "the melted wire conducts nothing");
+
+            // The waveform history lands exactly on the clock.
+            SelfTestHost.Check(eng.SampleCount >= 2
+                && Math.Abs(eng.SampleTimeSeconds(eng.SampleCount - 1)
+                    - eng.TimeSeconds) < 1e-9,
+                "waveform samples land on the simulation clock");
+        }
+
+        // ------------------------------------------------------------- 18
+
+        /// <summary>The graphics mini-task (Altium research): a Line
+        /// IS a polyline (vertices + bounding box, moved as one), a
+        /// Rectangle carries the Fill property, a Text carries its
+        /// Height.</summary>
+        private static void GraphicsMatchAltium()
+        {
+            var sheet = new SchematicSheet();
+            var pts = new List<GridPoint>
+            {
+                new GridPoint(0, 0), new GridPoint(10, 0),
+                new GridPoint(10, 5)
+            };
+            SheetMarkup line = sheet.AddMarkup(SheetMarkupKind.Line,
+                0, 0, 10, 5, false, string.Empty, pts);
+            SelfTestHost.Check(line.Points != null && line.Points.Count == 3,
+                "a line stores its polyline vertices");
+            SelfTestHost.Check(line.X == 0 && line.Y == 0
+                && line.X2 == 10 && line.Y2 == 5,
+                "the line's bounding box matches its vertices");
+            sheet.MoveMarkup(line.Id, 2, 3);
+            SelfTestHost.Check(
+                line.Points[2].X == 12 && line.Points[2].Y == 8
+                && line.X2 == 12 && line.Y2 == 8,
+                "moving the line moves every vertex with it");
+
+            SheetMarkup rect = sheet.AddMarkup(SheetMarkupKind.Rectangle,
+                0, 0, 4, 4, false, string.Empty);
+            SelfTestHost.Check(!rect.Fill,
+                "a rectangle starts hollow");
+            sheet.SetMarkupFill(rect.Id, true);
+            SelfTestHost.Check(rect.Fill,
+                "the Fill property toggles on");
+
+            SheetMarkup text = sheet.AddMarkup(SheetMarkupKind.Text,
+                0, 0, 3, 1, false, "note");
+            SelfTestHost.Check(text.TextHeight == 0,
+                "text starts at the default height");
+            sheet.SetMarkupTextHeight(text.Id, 16);
+            SelfTestHost.Check(text.TextHeight == 16,
+                "text height follows the Size property");
         }
 
         private static SchematicSheet BuildRcDivider()

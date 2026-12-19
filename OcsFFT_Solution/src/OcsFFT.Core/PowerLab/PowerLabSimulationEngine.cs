@@ -1,0 +1,1207 @@
+// =====================================================================
+// PowerLabSimulationEngine — the simulation engine round.
+//
+// What this is: the Power Lab's transient engine. The owner's contract
+// for this round, in his words: implement the engine with full
+// accuracy, use efficient commands from the start so there are minimal
+// time bottlenecks and less load on the system; Play/Stop, Pause,
+// speed (x1/x10/x100/x1000) and a display time-unit field (default
+// seconds) whose value multiplies into the speed; and every part and
+// wire INHERITS the project-wide temperature and humidity — the wire
+// heats itself over time from its own current, humidity has a small
+// but real effect, and TIME is part of the model (a wire carrying
+// current for a while warms up and can fail).
+//
+// Topology (deliberately finer than the SPICE deck): the deck unions
+// wires into ideal nets, but a real wire is copper with resistance.
+// So the engine's vertices are CELLS — every component pin, every free
+// wire end, every tap point — and each wire is split into resistive
+// sub-edges between the vertices that sit on its path. Two pins that
+// touch are one vertex; a pin lying on a wire body splits that wire,
+// exactly the T-tap law the netlist asserts. Components (R/C/L/V/I)
+// stamp between their own pin cells. The deck is CONSUMED as the
+// reference: Create() cross-checks every R/C/L/V/I line of the
+// NetlistResult (same refs, same values after the same SPICE suffix
+// parser) and reads the .temp echo for the ambient.
+//
+// Solve: modified nodal analysis per sub-step with backward-Euler
+// companions for C and L (no branch unknowns for L — its companion is
+// a conductance h/L plus the history current), voltage-source branch
+// rows, DenseLu factorization. Efficiency choices, up front as the
+// owner asked:
+//   * topology and row indices are computed ONCE in Create();
+//   * purely resistive circuits solve ONCE per Step (no sub-stepping
+//     beyond the thermal cap);
+//   * sub-steps are capped (MaxSubstepsPerStep) so one timer tick can
+//     never blow the frame budget — a starved engine falls behind the
+//     wall clock honestly instead of stalling the UI;
+//   * the step ceiling h is the smallest of: the caller's dt, the
+//     thermal cap (3 s = ThermalTimeConstantS/10, keeps the explicit
+//     thermal Euler stable and accurate), tau/4 for the fastest R-C or
+//     L/R time constant built from COMPONENT values (parasitic wire
+//     R is not a time constant), and 1/(20 f) for the fastest sine
+//     source (20 samples per cycle).
+//
+// Thermal loop (round-6 contract, consumed here): every wire carries
+// a stress that follows PowerLabWirePhysics.ThermalStep with the
+// engine's own sub-step dt — sustained overcurrent grows it past 0.6
+// (Stressed), 0.9 (Overload) and 1.0 (Broken = a real open: the edge
+// stops conducting, the simulation KEEPS RUNNING, exactly the owner's
+// melt-and-pause-like rule). The wire's temperature for its R(T) is
+// ambient + stress x DefaultTemperatureRiseC (at stress 1.0 the wire
+// is at the IPC rating's 10 C rise — the documented anchor), and
+// humidity enters through ResistanceOhm's HumidityMultiplier (small,
+// real, never dropped).
+//
+// Waveforms: every Step appends one sample (time, all vertex
+// voltages, every wire's current and stress) into a bounded history —
+// the shared ingestion the scope and plots will read next round.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Solver;
+
+namespace Enf.OcsFFT.Core.PowerLab
+{
+    public sealed class PowerLabSimulationEngine
+    {
+        // ---------------------------------------------- efficiency knobs
+
+        /// <summary>One Step() never runs more sub-steps than this —
+        /// the per-tick work is bounded no matter what dt the speed
+        /// button produces (the engine falls behind honestly rather
+        /// than stalling the UI thread).</summary>
+        public const int MaxSubstepsPerStep = 512;
+
+        /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
+        /// — keeps the explicit thermal Euler both stable and accurate
+        /// (10 % of the time constant per step).</summary>
+        public const double MaxThermalStepSeconds =
+            PowerLabWirePhysics.ThermalTimeConstantS / 10.0;
+
+        /// <summary>Samples kept in the waveform history (bounded —
+        /// the owner's "no bottlenecks" rule; the oldest fall off).</summary>
+        public const int MaxSamples = 4096;
+
+        // ----------------------------------------------------- topology
+
+        private sealed class Vertex
+        {
+            public string Key;          // "x,y" cell key
+            public string DisplayName;  // "R1.1" when a pin sits here
+            public int Row = -1;        // matrix row (-1 = datum/unused)
+            public bool Used;           // stamped by copper or a part
+        }
+
+        private sealed class WireSub
+        {
+            public int A;
+            public int B;
+            public double LengthMm;
+        }
+
+        private sealed class WireEdge
+        {
+            public string WireId;
+            public double DiameterMils;
+            public readonly List<WireSub> Subs = new List<WireSub>();
+            // Stress and Broken LIVE ON THE SHEET WIRE
+            // (SchematicWire.ThermalStress / .Broken): the sheet's
+            // AdvanceWireThermals is the single thermal authority —
+            // the WirePanel reads it, the netlist honours it, and the
+            // engine only feeds it the currents it solved for.
+        }
+
+        private sealed class ElR { public int A, B; public double Ohm; }
+        private sealed class ElC { public int A, B; public double Farad; public double Vprev; }
+        private sealed class ElL { public int A, B; public double Henry; public double Iprev; }
+        private sealed class ElV
+        {
+            public int A, B;
+            public double Dc;
+            public double Offset;
+            public double Amp;
+            public double FreqHz;
+            public bool Sine;
+        }
+        private sealed class ElI { public int A, B; public double Amp; }
+
+        private readonly List<Vertex> _vertices = new List<Vertex>();
+        private readonly Dictionary<string, int> _vertexByKey =
+            new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _vertexByPin =
+            new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly List<WireEdge> _wires = new List<WireEdge>();
+        private readonly List<ElR> _rs = new List<ElR>();
+        private readonly List<ElC> _cs = new List<ElC>();
+        private readonly List<ElL> _ls = new List<ElL>();
+        private readonly List<ElV> _vs = new List<ElV>();
+        private readonly List<ElI> _is = new List<ElI>();
+
+        private int _datumVertex;         // reference cell (ground pin or fallback)
+        private int _rows;                // voltage rows (non-datum vertices)
+        private int _branches;            // voltage-source branch rows
+        private SchematicSheet _sheet;    // thermal authority + diameters
+        private readonly List<string> _pendingBroken = new List<string>();
+
+        // -------------------------------------------------------- state
+
+        /// <summary>Simulation time in seconds.</summary>
+        public double TimeSeconds { get; private set; }
+
+        /// <summary>The project-wide conditions this run inherited —
+        /// temperature feeds R(T) and the thermal rating, humidity the
+        /// documented multiplier. Snapshotted at Create().</summary>
+        public double AmbientTemperatureC { get; private set; }
+        public double AmbientHumidityPercent { get; private set; }
+
+        /// <summary>LU factorizations performed — the honest work
+        /// counter for the efficiency claim.</summary>
+        public long SolveCount { get; private set; }
+
+        /// <summary>Set when the solver refuses a singular matrix; the
+        /// engine stops stepping and says why.</summary>
+        public bool Faulted { get; private set; }
+        public string FailureDetail { get; private set; } = "";
+
+        /// <summary>Honest build warnings (unsupported parts, missing
+        /// ground, deck mismatches) — the deck's warnings plus the
+        /// engine's own.</summary>
+        public List<string> Warnings { get; } = new List<string>();
+
+        // ---------------------------------------------------- waveforms
+
+        private readonly List<double> _sampleTime = new List<double>();
+        private readonly List<double[]> _sampleVolts = new List<double[]>();
+        private readonly List<double[]> _sampleCurrents = new List<double[]>();
+        private readonly List<double[]> _sampleStress = new List<double[]>();
+
+        /// <summary>Stable orders for the waveform arrays (scope
+        /// ingestion reads these names to label its channels).</summary>
+        public string[] VertexNames { get; private set; } = Array.Empty<string>();
+        public string[] WireIds { get; private set; } = Array.Empty<string>();
+
+        public int SampleCount { get { return _sampleTime.Count; } }
+
+        public double SampleTimeSeconds(int i) { return _sampleTime[i]; }
+        public double[] SampleVoltages(int i) { return _sampleVolts[i]; }
+        public double[] SampleCurrents(int i) { return _sampleCurrents[i]; }
+        public double[] SampleStresses(int i) { return _sampleStress[i]; }
+
+        // ------------------------------------------------------- create
+
+        private PowerLabSimulationEngine() { }
+
+        /// <summary>Build the engine from the sheet. `deck` may be
+        /// null (no cross-check); when present every R/C/L/V/I line is
+        /// matched against the engine's elements — the SPICE deck the
+        /// builder promises is the reference this engine consumes.</summary>
+        public static PowerLabSimulationEngine Create(SchematicSheet sheet,
+            AmbientConditions ambient, NetlistResult deck)
+        {
+            if (sheet == null) throw new ArgumentNullException("sheet");
+            var eng = new PowerLabSimulationEngine();
+            eng._sheet = sheet;
+            eng.AmbientTemperatureC = ambient != null
+                ? ambient.TemperatureC
+                : AmbientConditions.StandardTemperatureC;
+            eng.AmbientHumidityPercent = ambient != null
+                ? ambient.HumidityPercent
+                : AmbientConditions.StandardHumidityPercent;
+            eng._datumVertex = -1;
+
+            // -- 1. vertices: every component pin cell and every free
+            //    wire-end cell, keyed BY CELL so touching points are
+            //    one vertex (the physical junction law).
+            for (int c = 0; c < sheet.Components.Count; c++)
+            {
+                SchematicComponent comp = sheet.Components[c];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null || part.Pins == null) continue;
+                for (int p = 0; p < part.Pins.Length; p++)
+                {
+                    double wx, wy;
+                    if (!comp.TryPinWorld(part, part.Pins[p].Id,
+                            out wx, out wy)) continue;
+                    GridPoint cell = PowerLabGeometry.Snap(wx, wy);
+                    int vi = eng.VertexFor(cell, comp.Id + "."
+                        + part.Pins[p].Id);
+                    if (part.Id == "gnd" && eng._datumVertex < 0)
+                        eng._datumVertex = vi;
+                }
+            }
+            for (int w = 0; w < sheet.Wires.Count; w++)
+            {
+                SchematicWire wire = sheet.Wires[w];
+                if (wire.Broken) continue;
+                double wx, wy;
+                if (wire.Start != null
+                    && sheet.TryResolveEndpoint(wire.Start, out wx, out wy))
+                {
+                    eng.VertexFor(PowerLabGeometry.Snap(wx, wy), null);
+                }
+                if (wire.End != null
+                    && sheet.TryResolveEndpoint(wire.End, out wx, out wy))
+                {
+                    eng.VertexFor(PowerLabGeometry.Snap(wx, wy), null);
+                }
+            }
+            if (eng._vertices.Count == 0)
+            {
+                eng.Warnings.Add("the sheet has no pins or wire ends — nothing to simulate");
+                eng._rows = 0;
+                eng._branches = 0;
+                eng.Reset();
+                return eng;
+            }
+            if (eng._datumVertex < 0)
+            {
+                // No ground symbol: the deck warns too ("SPICE needs
+                // node 0"). Fall back to the first vertex so the math
+                // still has a datum instead of a singular matrix.
+                eng._datumVertex = 0;
+                eng.Warnings.Add("no ground symbol — vertex '"
+                    + eng._vertices[0].Key + "' used as the 0 V reference");
+            }
+
+            // -- 2. wire sub-edges: split each wire's path at every
+            //    vertex cell that sits on it (endpoints, pin-on-segment
+            //    taps, free-end taps) — the fine copper model.
+            for (int w = 0; w < sheet.Wires.Count; w++)
+            {
+                SchematicWire wire = sheet.Wires[w];
+                if (wire.Broken || wire.Points == null
+                    || wire.Points.Count < 2) continue;
+                var edge = new WireEdge
+                {
+                    WireId = wire.Id,
+                    DiameterMils = sheet.WireDiameterMils(wire)
+                };
+                eng.SplitWire(wire.Points, edge);
+                if (edge.Subs.Count > 0) eng._wires.Add(edge);
+            }
+
+            // -- 3. component elements: R/C/L/V/I between their pins.
+            for (int c = 0; c < sheet.Components.Count; c++)
+            {
+                SchematicComponent comp = sheet.Components[c];
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null) continue;
+                if (part.EmitsNothing) continue;      // gnd: datum only
+                if (string.IsNullOrEmpty(part.SpiceTemplate))
+                {
+                    eng.Warnings.Add(comp.Id + ": no netlist template yet — not simulated");
+                    continue;
+                }
+                char letter = part.SpiceTemplate[0];
+                if (letter != 'R' && letter != 'C' && letter != 'L'
+                    && letter != 'V' && letter != 'I')
+                {
+                    eng.Warnings.Add(comp.Id + ": element type '"
+                        + letter + "' is not modelled by the engine yet");
+                    continue;
+                }
+                if (part.Pins == null || part.Pins.Length != 2)
+                {
+                    eng.Warnings.Add(comp.Id + ": needs exactly two pins");
+                    continue;
+                }
+                double ax, ay, bx, by;
+                if (!comp.TryPinWorld(part, part.Pins[0].Id, out ax, out ay)
+                    || !comp.TryPinWorld(part, part.Pins[1].Id, out bx, out by))
+                    continue;
+                int va = eng.VertexFor(PowerLabGeometry.Snap(ax, ay),
+                    comp.Id + "." + part.Pins[0].Id);
+                int vb = eng.VertexFor(PowerLabGeometry.Snap(bx, by),
+                    comp.Id + "." + part.Pins[1].Id);
+                if (va == vb)
+                {
+                    eng.Warnings.Add(comp.Id + ": both pins land on the same cell — skipped");
+                    continue;
+                }
+                eng._vertices[va].Used = true;
+                eng._vertices[vb].Used = true;
+                string value = comp.Value;
+                if (string.IsNullOrWhiteSpace(value)) value = part.DefaultValue;
+                if (string.IsNullOrWhiteSpace(value)) value = "0";
+
+                if (letter == 'R')
+                {
+                    double ohm = ParseSpiceValue(value);
+                    if (double.IsNaN(ohm)) { ohm = 0.0; eng.Warnings.Add(comp.Id + ": bad resistance '" + value + "' — 0 used"); }
+                    eng._rs.Add(new ElR { A = va, B = vb, Ohm = ohm });
+                }
+                else if (letter == 'C')
+                {
+                    double f = ParseSpiceValue(value);
+                    if (double.IsNaN(f)) { f = 0.0; eng.Warnings.Add(comp.Id + ": bad capacitance '" + value + "' — 0 used"); }
+                    eng._cs.Add(new ElC { A = va, B = vb, Farad = f });
+                }
+                else if (letter == 'L')
+                {
+                    double h = ParseSpiceValue(value);
+                    if (double.IsNaN(h)) { h = 0.0; eng.Warnings.Add(comp.Id + ": bad inductance '" + value + "' — 0 used"); }
+                    eng._ls.Add(new ElL { A = va, B = vb, Henry = h });
+                }
+                else if (letter == 'V')
+                {
+                    var el = new ElV { A = va, B = vb };
+                    ParseSourceValue(value, el);
+                    eng._vs.Add(el);
+                }
+                else // I
+                {
+                    double a = ParseSpiceValue(value);
+                    if (double.IsNaN(a)) { a = 0.0; eng.Warnings.Add(comp.Id + ": bad current '" + value + "' — 0 used"); }
+                    eng._is.Add(new ElI { A = va, B = vb, Amp = a });
+                }
+            }
+
+            // -- 4. rows: every USED vertex except the datum. An
+            //    unused pin (an unsupported part, a broken wire's end)
+            //    gets no row — an all-zero row would be a singular
+            //    matrix, and it is honestly not simulated anyway.
+            for (int v = 0; v < eng._vertices.Count; v++)
+            {
+                if (v == eng._datumVertex)
+                {
+                    eng._vertices[v].Row = -1;
+                    continue;
+                }
+                eng._vertices[v].Row =
+                    eng._vertices[v].Used ? eng._rows++ : -1;
+            }
+            eng._branches = eng._vs.Count;
+
+            // -- 5. name arrays for waveform consumers.
+            var names = new string[eng._vertices.Count];
+            for (int v = 0; v < eng._vertices.Count; v++)
+                names[v] = eng._vertices[v].DisplayName ?? eng._vertices[v].Key;
+            eng.VertexNames = names;
+            var ids = new string[eng._wires.Count];
+            for (int w = 0; w < eng._wires.Count; w++)
+                ids[w] = eng._wires[w].WireId;
+            eng.WireIds = ids;
+
+            // -- 6. the deck is the reference: consume it.
+            if (deck != null && deck.ElementLines != null)
+            {
+                for (int i = 0; i < deck.ElementLines.Count; i++)
+                {
+                    string line = deck.ElementLines[i];
+                    if (string.IsNullOrEmpty(line)) continue;
+                    char t0 = line[0];
+                    if (t0 == '*' || t0 == '.') continue;
+                    if (t0 != 'R' && t0 != 'C' && t0 != 'L'
+                        && t0 != 'V' && t0 != 'I') continue;
+                    List<string> tokens = Tokenize(line);
+                    if (tokens.Count < 4) continue;
+                    string compId = tokens[0];
+                    string deckValue = ExtractDeckValue(tokens);
+                    if (!eng.HasComponent(compId))
+                        eng.Warnings.Add("deck line '" + compId
+                            + "' has no engine element");
+                    else if (!eng.ValueMatches(compId, deckValue))
+                        eng.Warnings.Add(compId + ": engine value differs from the deck ('"
+                            + deckValue + "')");
+                }
+                if (!string.IsNullOrEmpty(deck.TemperatureDirective))
+                {
+                    double deckTemp = ParseDeckTemp(deck.TemperatureDirective);
+                    if (!double.IsNaN(deckTemp)
+                        && Math.Abs(deckTemp - eng.AmbientTemperatureC) > 1e-9)
+                        eng.Warnings.Add("deck .temp "
+                            + deckTemp.ToString(CultureInfo.InvariantCulture)
+                            + " differs from the document ambient "
+                            + eng.AmbientTemperatureC.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+
+            eng.Reset();
+            return eng;
+        }
+
+        // ------------------------------------------------------ build helpers
+
+        private int VertexFor(GridPoint cell, string pinName)
+        {
+            string key = CellKey(cell);
+            int vi;
+            if (!_vertexByKey.TryGetValue(key, out vi))
+            {
+                vi = _vertices.Count;
+                _vertices.Add(new Vertex { Key = key, DisplayName = pinName });
+                _vertexByKey[key] = vi;
+            }
+            else if (pinName != null && _vertices[vi].DisplayName == null)
+            {
+                _vertices[vi].DisplayName = pinName;
+            }
+            if (pinName != null && !_vertexByPin.ContainsKey(pinName))
+                _vertexByPin[pinName] = vi;
+            return vi;
+        }
+
+        private static string CellKey(GridPoint c)
+        {
+            return c.X.ToString(CultureInfo.InvariantCulture) + ","
+                + c.Y.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Split the wire's path at every vertex cell lying on
+        /// it; each piece becomes a resistive sub-edge with its real
+        /// length. A tap in the middle is a real junction: the copper
+        /// on both sides keeps its own length and resistance.</summary>
+        private void SplitWire(List<GridPoint> path, WireEdge edge)
+        {
+            // Position of each vertex cell along the path (cell units).
+            var attach = new List<KeyValuePair<double, int>>(); // pos -> vertex
+            double cum = 0.0;
+            for (int s = 0; s + 1 < path.Count; s++)
+            {
+                GridPoint a = path[s];
+                GridPoint b = path[s + 1];
+                double segLen = Math.Sqrt(
+                    (double)(b.X - a.X) * (b.X - a.X)
+                    + (double)(b.Y - a.Y) * (b.Y - a.Y));
+                for (int v = 0; v < _vertices.Count; v++)
+                {
+                    GridPoint cell = KeyToCell(_vertices[v].Key);
+                    if (!OnSegment(cell, a, b)) continue;
+                    double at = cum + Math.Sqrt(
+                        (double)(cell.X - a.X) * (cell.X - a.X)
+                        + (double)(cell.Y - a.Y) * (cell.Y - a.Y));
+                    attach.Add(new KeyValuePair<double, int>(at, v));
+                }
+                cum += segLen;
+            }
+            if (attach.Count < 2) return;
+            attach.Sort(delegate(KeyValuePair<double, int> p,
+                KeyValuePair<double, int> q)
+            {
+                return p.Key.CompareTo(q.Key);
+            });
+
+            // Consecutive attachment points define the sub-paths.
+            for (int i = 0; i + 1 < attach.Count; i++)
+            {
+                double p0 = attach[i].Key;
+                double p1 = attach[i + 1].Key;
+                if (p1 - p0 < 1e-9) continue;
+                List<GridPoint> cells = CellsBetween(path, p0, p1);
+                if (cells == null || cells.Count < 2) continue;
+                double lenMm = PowerLabWirePhysics.LengthMm(cells);
+                if (lenMm <= 0.0) continue;
+                edge.Subs.Add(new WireSub
+                {
+                    A = attach[i].Value,
+                    B = attach[i + 1].Value,
+                    LengthMm = lenMm
+                });
+                _vertices[attach[i].Value].Used = true;
+                _vertices[attach[i + 1].Value].Used = true;
+            }
+        }
+
+        /// <summary>The path cells strictly between two path positions
+        /// (positions land on vertices or mid-segment taps).</summary>
+        private static List<GridPoint> CellsBetween(List<GridPoint> path,
+            double p0, double p1)
+        {
+            var cells = new List<GridPoint>();
+            double cum = 0.0;
+            bool started = false;
+            for (int s = 0; s + 1 < path.Count; s++)
+            {
+                GridPoint a = path[s];
+                GridPoint b = path[s + 1];
+                double segLen = Math.Sqrt(
+                    (double)(b.X - a.X) * (b.X - a.X)
+                    + (double)(b.Y - a.Y) * (b.Y - a.Y));
+                double segEnd = cum + segLen;
+                if (!started)
+                {
+                    // p0 lands in [cum, segEnd] — start the slice here
+                    // (on the vertex, or mid-segment at a tap cell).
+                    if (p0 >= cum - 1e-9 && p0 <= segEnd + 1e-9)
+                    {
+                        cells.Add(p0 >= segEnd - 1e-9
+                            ? b : CellAt(a, b, p0 - cum));
+                        started = true;
+                        if (p1 <= segEnd + 1e-9)
+                        {
+                            cells.Add(p1 >= segEnd - 1e-9
+                                ? b : CellAt(a, b, p1 - cum));
+                            break;
+                        }
+                    }
+                }
+                else if (p1 <= segEnd + 1e-9)
+                {
+                    cells.Add(p1 >= segEnd - 1e-9
+                        ? b : CellAt(a, b, p1 - cum));
+                    break;
+                }
+                else
+                {
+                    cells.Add(b);
+                }
+                cum = segEnd;
+            }
+            // De-duplicate consecutive repeats (a tap cell can equal a
+            // path vertex).
+            for (int i = cells.Count - 1; i > 0; i--)
+            {
+                if (cells[i].X == cells[i - 1].X
+                    && cells[i].Y == cells[i - 1].Y)
+                    cells.RemoveAt(i);
+            }
+            return cells;
+        }
+
+        private static GridPoint CellAt(GridPoint a, GridPoint b,
+            double distFromA)
+        {
+            double len = Math.Sqrt(
+                (double)(b.X - a.X) * (b.X - a.X)
+                + (double)(b.Y - a.Y) * (b.Y - a.Y));
+            if (len < 1e-12) return a;
+            double t = distFromA / len;
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            return PowerLabGeometry.Snap(a.X + (b.X - a.X) * t,
+                a.Y + (b.Y - a.Y) * t);
+        }
+
+        private static bool OnSegment(GridPoint p, GridPoint a, GridPoint b)
+        {
+            return PowerLabGeometry.PointOnSegment(p.X, p.Y,
+                a.X, a.Y, b.X, b.Y, 1e-9);
+        }
+
+        private static GridPoint KeyToCell(string key)
+        {
+            string[] parts = key.Split(',');
+            return new GridPoint(
+                int.Parse(parts[0], CultureInfo.InvariantCulture),
+                int.Parse(parts[1], CultureInfo.InvariantCulture));
+        }
+
+        // ------------------------------------------------------ deck parsing
+
+        /// <summary>SPICE value with suffixes: 1k, 4.7u, 10meg, 2.2n…
+        /// NaN when the text is not a number.</summary>
+        public static double ParseSpiceValue(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return double.NaN;
+            string s = text.Trim();
+            double mult = 1.0;
+            string lower = s.ToLowerInvariant();
+            if (lower.EndsWith("meg", StringComparison.Ordinal))
+            {
+                mult = 1e6;
+                s = s.Substring(0, s.Length - 3);
+            }
+            else
+            {
+                char last = s[s.Length - 1];
+                switch (last)
+                {
+                    case 't': case 'T': mult = 1e12; break;
+                    case 'g': case 'G': mult = 1e9; break;
+                    case 'k': case 'K': mult = 1e3; break;
+                    case 'm': case 'M': mult = 1e-3; break;
+                    case 'u': case 'U': mult = 1e-6; break;
+                    case 'n': case 'N': mult = 1e-9; break;
+                    case 'p': case 'P': mult = 1e-12; break;
+                    case 'f': case 'F': mult = 1e-15; break;
+                    default: break;
+                }
+                if (mult != 1.0) s = s.Substring(0, s.Length - 1);
+            }
+            double value;
+            if (!double.TryParse(s, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value))
+                return double.NaN;
+            return value * mult;
+        }
+
+        private static void ParseSourceValue(string value, ElV el)
+        {
+            string v = value.Trim();
+            if (v.StartsWith("SINE", StringComparison.OrdinalIgnoreCase)
+                && v.IndexOf('(') >= 0)
+            {
+                int open = v.IndexOf('(');
+                int close = v.LastIndexOf(')');
+                string inner = close > open
+                    ? v.Substring(open + 1, close - open - 1) : "";
+                string[] parts = inner.Split(new char[] { ' ', '\t' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                el.Sine = true;
+                el.Offset = parts.Length > 0 ? ParseNumberOrZero(parts[0]) : 0.0;
+                el.Amp = parts.Length > 1 ? ParseNumberOrZero(parts[1]) : 1.0;
+                el.FreqHz = parts.Length > 2 ? ParseNumberOrZero(parts[2]) : 50.0;
+                el.Dc = 0.0;
+                return;
+            }
+            if (v.StartsWith("DC", StringComparison.OrdinalIgnoreCase))
+                v = v.Substring(2).Trim();
+            el.Sine = false;
+            el.Dc = ParseNumberOrZero(v);
+        }
+
+        private static double ParseNumberOrZero(string s)
+        {
+            double d = ParseSpiceValue(s);
+            return double.IsNaN(d) ? 0.0 : d;
+        }
+
+        /// <summary>Whitespace tokenizer that keeps SPICE's parenthesised
+        /// groups ("SINE(0 5 1k)") as ONE token.</summary>
+        private static List<string> Tokenize(string line)
+        {
+            var tokens = new List<string>();
+            var buf = new System.Text.StringBuilder();
+            int depth = 0;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char ch = line[i];
+                if (ch == '(') depth++;
+                if (ch == ')') depth = Math.Max(0, depth - 1);
+                if ((ch == ' ' || ch == '\t') && depth == 0)
+                {
+                    if (buf.Length > 0) { tokens.Add(buf.ToString()); buf.Clear(); }
+                    continue;
+                }
+                buf.Append(ch);
+            }
+            if (buf.Length > 0) tokens.Add(buf.ToString());
+            return tokens;
+        }
+
+        private static string ExtractDeckValue(List<string> tokens)
+        {
+            // R/C/L: last token. V/I: token after "DC", else the
+            // SINE(...) group, else the last token.
+            for (int i = 2; i < tokens.Count; i++)
+            {
+                if (tokens[i].Equals("DC", StringComparison.OrdinalIgnoreCase)
+                    && i + 1 < tokens.Count)
+                    return tokens[i + 1];
+            }
+            for (int i = 2; i < tokens.Count; i++)
+            {
+                if (tokens[i].StartsWith("SINE",
+                    StringComparison.OrdinalIgnoreCase))
+                    return tokens[i];
+            }
+            return tokens[tokens.Count - 1];
+        }
+
+        private static double ParseDeckTemp(string directive)
+        {
+            List<string> tokens = Tokenize(directive);
+            for (int i = 0; i + 1 < tokens.Count; i++)
+            {
+                if (tokens[i] == ".temp")
+                    return ParseNumberOrZero(tokens[i + 1]);
+            }
+            return double.NaN;
+        }
+
+        private bool HasComponent(string compId)
+        {
+            for (int v = 0; v < _vertices.Count; v++)
+            {
+                string n = _vertices[v].DisplayName;
+                if (n != null && n.StartsWith(compId + ".",
+                        StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool ValueMatches(string compId, string deckValue)
+        {
+            double deck = ParseSpiceValue(deckValue);
+            if (double.IsNaN(deck)) return false;
+            double engine = double.NaN;
+            for (int i = 0; i < _rs.Count; i++)
+                if (PinOwned(_rs[i].A, compId)) { engine = _rs[i].Ohm; break; }
+            if (double.IsNaN(engine))
+                for (int i = 0; i < _cs.Count; i++)
+                    if (PinOwned(_cs[i].A, compId)) { engine = _cs[i].Farad; break; }
+            if (double.IsNaN(engine))
+                for (int i = 0; i < _ls.Count; i++)
+                    if (PinOwned(_ls[i].A, compId)) { engine = _ls[i].Henry; break; }
+            if (double.IsNaN(engine))
+                for (int i = 0; i < _vs.Count; i++)
+                    if (PinOwned(_vs[i].A, compId))
+                    {
+                        engine = _vs[i].Sine
+                            ? _vs[i].Amp : _vs[i].Dc;
+                        break;
+                    }
+            if (double.IsNaN(engine))
+                for (int i = 0; i < _is.Count; i++)
+                    if (PinOwned(_is[i].A, compId)) { engine = _is[i].Amp; break; }
+            if (double.IsNaN(engine)) return false;
+            // A SINE deck value compares as a source, not a number.
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                if (!PinOwned(_vs[i].A, compId)) continue;
+                var deckSource = new ElV();
+                ParseSourceValue(deckValue, deckSource);
+                ElV eng = _vs[i];
+                if (deckSource.Sine != eng.Sine) return false;
+                if (eng.Sine)
+                {
+                    return Near(deckSource.Offset, eng.Offset)
+                        && Near(deckSource.Amp, eng.Amp)
+                        && Near(deckSource.FreqHz, eng.FreqHz);
+                }
+                return Near(deckSource.Dc, eng.Dc);
+            }
+            return Math.Abs(engine - deck)
+                <= 1e-12 * Math.Max(1.0, Math.Abs(deck));
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b)
+                <= 1e-9 * Math.Max(1.0, Math.Abs(b));
+        }
+
+        private bool PinOwned(int vertex, string compId)
+        {
+            if (vertex < 0 || vertex >= _vertices.Count) return false;
+            string n = _vertices[vertex].DisplayName;
+            return n != null
+                && n.StartsWith(compId + ".", StringComparison.Ordinal);
+        }
+
+        // ------------------------------------------------------ control
+
+        /// <summary>Rewind to t = 0: zero electrical histories, wires
+        /// back to virgin stress, waveform history cleared.</summary>
+        public void Reset()
+        {
+            TimeSeconds = 0;
+            SolveCount = 0;
+            Faulted = false;
+            FailureDetail = "";
+            _lastX = null;
+            for (int i = 0; i < _cs.Count; i++) _cs[i].Vprev = 0;
+            for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
+            _pendingBroken.Clear();
+            // A fresh run starts from virgin copper: the sheet's
+            // per-wire stress is zeroed for the wires this engine
+            // drives (their Broken flag is authoritative and only the
+            // melt path sets it).
+            if (_sheet != null)
+            {
+                for (int i = 0; i < _wires.Count; i++)
+                {
+                    SchematicWire w = _sheet.FindWire(_wires[i].WireId);
+                    if (w != null) w.ThermalStress = 0;
+                }
+            }
+            _sampleTime.Clear();
+            _sampleVolts.Clear();
+            _sampleCurrents.Clear();
+            _sampleStress.Clear();
+            RecordSample();
+        }
+
+        /// <summary>Advance the simulation by dtSeconds of SIMULATED
+        /// time (the speed button multiplies the unit field into this).
+        /// Bounded work: at most MaxSubstepsPerStep LU solves.</summary>
+        public void Step(double dtSeconds)
+        {
+            if (Faulted) return;
+            if (double.IsNaN(dtSeconds) || dtSeconds <= 0.0) return;
+            int total = _rows + _branches;
+            if (total == 0)
+            {
+                TimeSeconds += dtSeconds;
+                RecordSample();
+                return;
+            }
+
+            double h = ChooseStep(dtSeconds);
+            int steps = (int)Math.Ceiling(dtSeconds / h - 1e-9);
+            if (steps < 1) steps = 1;
+            if (steps > MaxSubstepsPerStep) steps = MaxSubstepsPerStep;
+            // Uniform sub-steps that land EXACTLY on dtSeconds — the
+            // simulation clock never drifts from the requested time.
+            h = dtSeconds / steps;
+
+            var a = new double[total, total];
+            var b = new double[total];
+            var lu = new DenseLu(total);
+            var x = new double[total];
+
+            for (int step = 0; step < steps && !Faulted; step++)
+            {
+                Array.Clear(a, 0, a.Length);
+                Array.Clear(b, 0, b.Length);
+                Stamp(a, b, h);
+                lu.SetMatrix(a);
+                lu.Factor();
+                SolveCount++;
+                if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                {
+                    Faulted = true;
+                    FailureDetail = "the circuit matrix is singular at t = "
+                        + TimeSeconds.ToString(CultureInfo.InvariantCulture)
+                        + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                        + ") — check for a voltage loop with no resistance";
+                    break;
+                }
+                double[] solved = lu.Solve(b);
+                if (solved == null)
+                {
+                    Faulted = true;
+                    FailureDetail = "the solver returned no solution at t = "
+                        + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                    break;
+                }
+                Array.Copy(solved, x, total);
+                CommitHistory(x, h);
+                AdvanceThermal(h);
+                TimeSeconds += h;
+            }
+            RecordSample();
+        }
+
+        /// <summary>The sub-step ceiling: the caller's dt, the thermal
+        /// cap, tau/4 of the fastest COMPONENT time constant, and
+        /// 1/(20 f) of the fastest sine — whichever is smallest.</summary>
+        private double ChooseStep(double dt)
+        {
+            double h = Math.Min(dt, MaxThermalStepSeconds);
+            double minR = double.MaxValue;
+            for (int i = 0; i < _rs.Count; i++)
+                if (_rs[i].Ohm > 0 && _rs[i].Ohm < minR) minR = _rs[i].Ohm;
+            if (minR == double.MaxValue) minR = 1.0;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                if (_cs[i].Farad <= 0) continue;
+                double tau = minR * _cs[i].Farad;
+                if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                if (_ls[i].Henry <= 0) continue;
+                double tau = _ls[i].Henry / minR;
+                if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
+            }
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                if (!_vs[i].Sine || _vs[i].FreqHz <= 0) continue;
+                double hs = 1.0 / (20.0 * _vs[i].FreqHz);
+                if (hs < h) h = hs;
+            }
+            if (h < 1e-12) h = 1e-12;
+            return h;
+        }
+
+        // ------------------------------------------------------ stamping
+
+        private void Stamp(double[,] a, double[] b, double h)
+        {
+            // Copper: wire sub-edges at their current temperature.
+            for (int w = 0; w < _wires.Count; w++)
+            {
+                WireEdge edge = _wires[w];
+                if (EdgeBroken(edge)) continue;
+                double temp = WireTemperatureC(edge);
+                for (int s = 0; s < edge.Subs.Count; s++)
+                {
+                    WireSub sub = edge.Subs[s];
+                    double r = PowerLabWirePhysics.ResistanceOhm(
+                        sub.LengthMm, edge.DiameterMils, temp,
+                        AmbientHumidityPercent);
+                    if (r <= 0) r = 1e-12;
+                    StampG(a, sub.A, sub.B, 1.0 / r);
+                }
+            }
+
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                double r = _rs[i].Ohm;
+                if (r <= 0) r = 1e-12;
+                StampG(a, _rs[i].A, _rs[i].B, 1.0 / r);
+            }
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                ElC c = _cs[i];
+                if (c.Farad <= 0) continue;
+                double g = c.Farad / h;
+                StampG(a, c.A, c.B, g);
+                // i = g (v_a - v_b) - g * v_prev  ->  the constant part
+                // is INJECTED at a and taken from b.
+                double dPrev = Volts(c.A) - Volts(c.B);
+                double inject = g * dPrev;
+                AddRhs(b, c.A, inject);
+                AddRhs(b, c.B, -inject);
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                ElL l = _ls[i];
+                if (l.Henry <= 0) continue;
+                double g = h / l.Henry;
+                StampG(a, l.A, l.B, g);
+                // i = g (v_a - v_b) + Iprev : history leaves a.
+                AddRhs(b, l.A, -l.Iprev);
+                AddRhs(b, l.B, l.Iprev);
+            }
+            for (int i = 0; i < _is.Count; i++)
+            {
+                AddRhs(b, _is[i].A, -_is[i].Amp);
+                AddRhs(b, _is[i].B, _is[i].Amp);
+            }
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                ElV v = _vs[i];
+                int row = _rows + i;
+                int ra = RowOf(v.A);
+                int rb = RowOf(v.B);
+                if (ra >= 0) { a[ra, row] += 1.0; a[row, ra] += 1.0; }
+                if (rb >= 0) { a[rb, row] -= 1.0; a[row, rb] -= 1.0; }
+                // Backward Euler is implicit at the END of the step:
+                // the source is evaluated at t + h, so the committed
+                // sample lands exactly on TimeSeconds.
+                b[row] = SourceVolts(v, TimeSeconds + h);
+            }
+        }
+
+        private static double SourceVolts(ElV v, double t)
+        {
+            if (!v.Sine) return v.Dc;
+            return v.Offset + v.Amp
+                * Math.Sin(2.0 * Math.PI * v.FreqHz * t);
+        }
+
+        private void StampG(double[,] a, int va, int vb, double g)
+        {
+            int ra = RowOf(va);
+            int rb = RowOf(vb);
+            if (ra >= 0) a[ra, ra] += g;
+            if (rb >= 0) a[rb, rb] += g;
+            if (ra >= 0 && rb >= 0)
+            {
+                a[ra, rb] -= g;
+                a[rb, ra] -= g;
+            }
+        }
+
+        private void AddRhs(double[] b, int vertex, double current)
+        {
+            // current = injected INTO the node. The datum's KCL is the
+            // one we dropped, and unused vertices have no row — both
+            // read as Row -1 and contribute nothing.
+            int row = RowOf(vertex);
+            if (row < 0) return;
+            b[row] += current;
+        }
+
+        private int RowOf(int vertex)
+        {
+            return _vertices[vertex].Row;
+        }
+
+        /// <summary>Solved voltage at a vertex (datum reads 0).</summary>
+        private double Volts(int vertex)
+        {
+            int row = RowOf(vertex);
+            if (row < 0) return 0.0;
+            return _lastX != null ? _lastX[row] : 0.0;
+        }
+
+        private double[] _lastX;
+
+        private void CommitHistory(double[] x, double h)
+        {
+            _lastX = x;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                ElC c = _cs[i];
+                if (c.Farad <= 0) continue;
+                c.Vprev = Volts(c.A) - Volts(c.B);
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                ElL l = _ls[i];
+                if (l.Henry <= 0) continue;
+                double g = h / l.Henry;
+                l.Iprev = g * (Volts(l.A) - Volts(l.B)) + l.Iprev;
+            }
+        }
+
+        // ------------------------------------------------------ thermal
+
+        /// <summary>The wire's temperature for R(T): ambient plus the
+        /// stress scaled to the IPC rating's temperature rise (stress
+        /// 1.0 = the documented 10 C rise anchor).</summary>
+        public double WireTemperatureC(WireEdge edge)
+        {
+            return AmbientTemperatureC + WireStress(edge.WireId)
+                * PowerLabWirePhysics.DefaultTemperatureRiseC;
+        }
+
+        /// <summary>Feed the solved currents into the SHEET's thermal
+        /// authority (AdvanceWireThermals — one model, one state, the
+        /// same one the WirePanel displays). The hottest sub-segment
+        /// drives each wire: a wire fails where it is worst loaded.
+        /// A melt opens the wire; the run KEEPS GOING.</summary>
+        private void AdvanceThermal(double h)
+        {
+            if (_sheet == null) return;
+            var peaks = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (int w = 0; w < _wires.Count; w++)
+            {
+                WireEdge edge = _wires[w];
+                if (EdgeBroken(edge)) continue;
+                double peak = 0.0;
+                for (int s = 0; s < edge.Subs.Count; s++)
+                {
+                    WireSub sub = edge.Subs[s];
+                    double r = PowerLabWirePhysics.ResistanceOhm(
+                        sub.LengthMm, edge.DiameterMils,
+                        WireTemperatureC(edge), AmbientHumidityPercent);
+                    if (r <= 0) continue;
+                    double i = (Volts(sub.A) - Volts(sub.B)) / r;
+                    if (Math.Abs(i) > peak) peak = Math.Abs(i);
+                }
+                peaks[edge.WireId] = peak;
+            }
+            List<string> melted = _sheet.AdvanceWireThermals(h,
+                AmbientTemperatureC, AmbientHumidityPercent,
+                delegate(SchematicWire sw)
+                {
+                    double c;
+                    return peaks.TryGetValue(sw.Id, out c) ? c : 0.0;
+                });
+            for (int i = 0; i < melted.Count; i++)
+                _pendingBroken.Add(melted[i]);
+        }
+
+        private bool EdgeBroken(WireEdge edge)
+        {
+            if (_sheet == null) return false;
+            SchematicWire w = _sheet.FindWire(edge.WireId);
+            return w == null || w.Broken;
+        }
+
+        // ------------------------------------------------------ readouts
+
+        /// <summary>Voltage at a vertex, addressed by pin name
+        /// ("R1.2") or cell key ("x,y"). Missing = NaN.</summary>
+        public double NodeVoltageV(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return double.NaN;
+            int vi;
+            if (_vertexByPin.TryGetValue(name, out vi)) return Volts(vi);
+            if (_vertexByKey.TryGetValue(name, out vi)) return Volts(vi);
+            return double.NaN;
+        }
+
+        /// <summary>Current through the wire's first sub-segment (the
+        /// end attached to the start endpoint); 0 for a broken wire.</summary>
+        public double WireCurrentA(string wireId)
+        {
+            WireEdge edge = FindWire(wireId);
+            if (edge == null || EdgeBroken(edge) || edge.Subs.Count == 0)
+                return 0.0;
+            WireSub sub = edge.Subs[0];
+            double r = PowerLabWirePhysics.ResistanceOhm(
+                sub.LengthMm, edge.DiameterMils,
+                WireTemperatureC(edge), AmbientHumidityPercent);
+            if (r <= 0) return 0.0;
+            return (Volts(sub.A) - Volts(sub.B)) / r;
+        }
+
+        /// <summary>Total series resistance of the wire at its current
+        /// temperature and the document humidity.</summary>
+        public double WireResistanceOhm(string wireId)
+        {
+            WireEdge edge = FindWire(wireId);
+            if (edge == null) return double.NaN;
+            double total = 0;
+            double temp = WireTemperatureC(edge);
+            for (int s = 0; s < edge.Subs.Count; s++)
+            {
+                total += PowerLabWirePhysics.ResistanceOhm(
+                    edge.Subs[s].LengthMm, edge.DiameterMils, temp,
+                    AmbientHumidityPercent);
+            }
+            return total;
+        }
+
+        public double WireStress(string wireId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicWire w = _sheet.FindWire(wireId);
+            return w == null ? double.NaN : w.ThermalStress;
+        }
+
+        public WireThermalState WireState(string wireId)
+        {
+            if (_sheet == null) return WireThermalState.Ok;
+            SchematicWire w = _sheet.FindWire(wireId);
+            return w == null ? WireThermalState.Ok
+                : PowerLabWirePhysics.StateFrom(w.ThermalStress);
+        }
+
+        /// <summary>Wires that melted since the last call (consumed
+        /// once — the window applies the cut to the sheet).</summary>
+        public List<string> TakeBrokenWires()
+        {
+            var broken = new List<string>();
+            for (int i = 0; i < _pendingBroken.Count; i++)
+                broken.Add(_pendingBroken[i]);
+            _pendingBroken.Clear();
+            return broken;
+        }
+
+        private WireEdge FindWire(string wireId)
+        {
+            for (int i = 0; i < _wires.Count; i++)
+                if (_wires[i].WireId == wireId) return _wires[i];
+            return null;
+        }
+
+        // ------------------------------------------------------ samples
+
+        private void RecordSample()
+        {
+            var volts = new double[_vertices.Count];
+            for (int v = 0; v < _vertices.Count; v++)
+                volts[v] = Volts(v);
+            var currents = new double[_wires.Count];
+            var stress = new double[_wires.Count];
+            for (int w = 0; w < _wires.Count; w++)
+            {
+                currents[w] = WireCurrentA(_wires[w].WireId);
+                stress[w] = WireStress(_wires[w].WireId);
+                if (double.IsNaN(stress[w])) stress[w] = 0.0;
+            }
+            _sampleTime.Add(TimeSeconds);
+            _sampleVolts.Add(volts);
+            _sampleCurrents.Add(currents);
+            _sampleStress.Add(stress);
+            if (_sampleTime.Count > MaxSamples)
+            {
+                int drop = MaxSamples / 4;
+                _sampleTime.RemoveRange(0, drop);
+                _sampleVolts.RemoveRange(0, drop);
+                _sampleCurrents.RemoveRange(0, drop);
+                _sampleStress.RemoveRange(0, drop);
+            }
+        }
+    }
+}

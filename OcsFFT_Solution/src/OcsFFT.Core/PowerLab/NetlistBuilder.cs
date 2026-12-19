@@ -487,6 +487,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
                 line = line.Replace("{value}", value);
+                // A source may carry SPICE's own SINE(...) syntax —
+                // then the template's "DC " marker must not prefix it
+                // ("DC SINE(...)" is not a deck anybody can parse).
+                if (value.StartsWith("SINE", System.StringComparison.OrdinalIgnoreCase))
+                    line = line.Replace("DC SINE", "SINE");
                 result.ElementLines.Add(line);
 
                 if (!string.IsNullOrEmpty(part.ModelNote))
