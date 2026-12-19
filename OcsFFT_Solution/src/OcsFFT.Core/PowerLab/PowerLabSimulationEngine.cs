@@ -1047,7 +1047,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>The wire's temperature for R(T): ambient plus the
         /// stress scaled to the IPC rating's temperature rise (stress
         /// 1.0 = the documented 10 C rise anchor).</summary>
-        public double WireTemperatureC(WireEdge edge)
+        // private: takes the private WireEdge (CS0051) — readouts go
+        // through the wire-id overloads below.
+        private double WireTemperatureC(WireEdge edge)
         {
             return AmbientTemperatureC + WireStress(edge.WireId)
                 * PowerLabWirePhysics.DefaultTemperatureRiseC;
