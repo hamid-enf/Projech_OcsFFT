@@ -716,13 +716,14 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(r2.Id, "2"),
                 WireEndpoint.OnPin(r3.Id, "1"));
             int legD;
-            SchematicWire hitD = sheet.FindWireSegmentAt(30, 0, 1.0, out legD);
+            SchematicWire hitD = sheet.FindWireSegmentAt(35, 0, 1.0, out legD);
             SelfTestHost.Check(hitD == direct, "the direct wire hits");
             SelfTestHost.Check(!sheet.IsWireLegMovable(direct.Id, legD),
                 "a pin-to-pin leg is fully pinned — not draggable");
             SelfTestHost.Check(!sheet.DragWireSegment(direct.Id, legD, 5, 0),
                 "dragging a pinned leg refuses instead of detaching");
-            SelfTestHost.Check(direct.Points.Count == 2
+            SelfTestHost.Check(direct.Start.X == 23 && direct.Start.Y == 10
+                && direct.End.X == 37 && direct.End.Y == 0
                 && direct.Start.Attached && direct.End.Attached,
                 "the pinned wire did not move at all");
         }
