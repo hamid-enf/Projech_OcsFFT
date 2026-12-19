@@ -201,6 +201,8 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.WireSelected += OnCanvasWireSelected;
             SheetCanvas.ComponentDragStarted += OnCanvasDragStarted;
             SheetCanvas.ComponentDragEnded += OnCanvasDragEnded;
+            SheetCanvas.DesignatorDragStarted += OnCanvasDesignatorDragStarted;
+            SheetCanvas.DesignatorDragEnded += OnCanvasDesignatorDragEnded;
             SheetCanvas.CursorCellChanged += OnCanvasCursorCell;
             SheetCanvas.ShortcutInvoked += OnCanvasShortcut;
             SheetCanvas.WireDragStarted += OnCanvasWireDragStarted;
@@ -989,6 +991,7 @@ namespace Enf.OcsFFT.App.Views
 
             _syncingPanel = true;
             DesignatorText.Text = component.Designator;
+            DesignatorVisibleBox.IsChecked = component.DesignatorVisible;
             PartNameText.Text = part != null
                 ? part.Name + "  (" + part.Category + ")"
                 : "unknown part: " + component.PartId;
@@ -1030,6 +1033,45 @@ namespace Enf.OcsFFT.App.Views
             WirePanel.Visibility = Visibility.Collapsed;
             SelectionHint.Visibility = Visibility.Visible;
             if (_selectionHintDefault != null) SelectionHint.Text = _selectionHintDefault;
+        }
+
+        private void OnDesignatorVisibleChanged(object sender, RoutedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp = _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return;
+            bool show = DesignatorVisibleBox.IsChecked == true;
+            if (comp.DesignatorVisible == show) return;
+            comp.DesignatorVisible = show;
+            MarkDirty();
+            SheetCanvas.Refresh();
+        }
+
+        private void OnDesignatorReset(object sender, RoutedEventArgs e)
+        {
+            if (_selectedComponentId == null) return;
+            SchematicComponent comp = _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return;
+            if (comp.DesignatorDx == 0.0 && comp.DesignatorDy == 0.0) return;
+            PushUndo();
+            comp.DesignatorDx = 0.0;
+            comp.DesignatorDy = 0.0;
+            MarkDirty();
+            SheetCanvas.Refresh();
+            SetStatus("Designator " + comp.Designator + " reset above the part.");
+        }
+
+        private void OnCanvasDesignatorDragStarted(SchematicComponent component)
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasDesignatorDragEnded(SchematicComponent component)
+        {
+            MarkDirty();
+            UpdateCounts();
+            if (_selectedComponentId == component.Id) ShowSelection(component);
+            SetStatus("Designator " + component.Designator + " repositioned.");
         }
 
         private void OnValueChanged(object sender, TextChangedEventArgs e)
@@ -1689,6 +1731,10 @@ namespace Enf.OcsFFT.App.Views
         private double _simUnitSeconds = 1.0;
         private string _simUnitLabel = "s";
         private bool _simPaused;
+        // Wall-clock anchor for honest playback: every tick advances
+        // by the REAL seconds since the previous tick (a fixed
+        // per-tick step ran fast whenever the dispatcher lagged).
+        private long _simLastTickTimestamp;
         private static readonly int[] SimSpeeds = { 1, 10, 100, 1000 };
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
@@ -1734,8 +1780,10 @@ namespace Enf.OcsFFT.App.Views
                 _simTimer.Tick += OnSimTick;
             }
             _simTimer.Start();
+            _simLastTickTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             SetStatus("Simulation running \u2014 Play stops it, Pause "
-                + "freezes the clock, Speed multiplies the unit field.");
+                + "freezes the clock, Speed multiplies the unit field "
+                + "into each real second.");
             RefreshSheet();
         }
 
@@ -1778,9 +1826,9 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture);
             SetStatus("Simulation speed \u00d7" + _simSpeed.ToString(
                 CultureInfo.InvariantCulture)
-                + " \u2014 each tick advances "
+                + " \u2014 simulated time advances "
                 + _simSpeed.ToString(CultureInfo.InvariantCulture)
-                + " \u00d7 the time-unit field.");
+                + " \u00d7 the time-unit field per real second.");
         }
 
         private void OnSimUnitChanged(object sender,
@@ -1843,8 +1891,23 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSimTick(object sender, EventArgs e)
         {
+            // Wall-clock honesty: advance by the REAL seconds since
+            // the last tick. The old fixed per-tick step advanced a
+            // whole unit every ~33 ms tick — whenever the dispatcher
+            // fell behind (Background priority under load) the clock
+            // ran many times faster than real time. Speed multiplies
+            // the unit field into a PER-REAL-SECOND rate: at ×1 with
+            // the unit on seconds, one real second = one simulated
+            // second, exactly. The 2 s ceiling keeps a long system
+            // sleep from freezing the UI on catch-up.
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            double elapsed = (now - _simLastTickTimestamp)
+                / (double)System.Diagnostics.Stopwatch.Frequency;
+            _simLastTickTimestamp = now;
             if (_simEngine == null || _simPaused) return;
-            _simEngine.Step(_simUnitSeconds * _simSpeed);
+            if (!(elapsed > 0.0)) return;
+            if (elapsed > 2.0) elapsed = 2.0;
+            _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             if (_simEngine.Faulted)

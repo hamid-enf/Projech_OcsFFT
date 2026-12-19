@@ -1505,9 +1505,13 @@ namespace Enf.OcsFFT.Core
             SchematicComponent d1g = dual.AddComponent("gnd", 0, 6);
             d1v.Value = "12";
             d1r.Value = "1000";
+            SchematicComponent d1b = dual.AddComponent("resistor", 20, 0);
+            d1b.Value = "1000";
             dual.AddWire(WireEndpoint.OnPin(d1v.Id, "pos"),
                 WireEndpoint.OnPin(d1r.Id, "1"));
             dual.AddWire(WireEndpoint.OnPin(d1r.Id, "2"),
+                WireEndpoint.OnPin(d1b.Id, "1"));
+            dual.AddWire(WireEndpoint.OnPin(d1b.Id, "2"),
                 WireEndpoint.OnPin(d1g.Id, "g"));
             dual.AddWire(WireEndpoint.OnPin(d1v.Id, "neg"),
                 WireEndpoint.OnPin(d1g.Id, "g"));
@@ -1516,9 +1520,13 @@ namespace Enf.OcsFFT.Core
             SchematicComponent d2g = dual.AddComponent("gnd", 40, 6);
             d2v.Value = "12";
             d2r.Value = "1000";
+            SchematicComponent d2b = dual.AddComponent("resistor", 60, 0);
+            d2b.Value = "1000";
             dual.AddWire(WireEndpoint.OnPin(d2v.Id, "pos"),
                 WireEndpoint.OnPin(d2r.Id, "1"));
             dual.AddWire(WireEndpoint.OnPin(d2r.Id, "2"),
+                WireEndpoint.OnPin(d2b.Id, "1"));
+            dual.AddWire(WireEndpoint.OnPin(d2b.Id, "2"),
                 WireEndpoint.OnPin(d2g.Id, "g"));
             dual.AddWire(WireEndpoint.OnPin(d2v.Id, "neg"),
                 WireEndpoint.OnPin(d2g.Id, "g"));
@@ -1535,7 +1543,11 @@ namespace Enf.OcsFFT.Core
             double mid2 = dualEng.NodeVoltageV(d2r.Id + ".2");
             SelfTestHost.Check(Math.Abs(mid1 - 6.0) < 0.02
                 && Math.Abs(mid2 - 6.0) < 0.02,
-                "both isolated domains solve their own 6 V midpoint");
+                "both isolated domains solve their own 6 V midpoint ("
+                + mid1.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + " V / "
+                + mid2.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + " V)");
 
             // 3) the deck keeps the domains apart: exactly ONE SPICE
             //    node 0, and the second domain's elements never
@@ -1587,9 +1599,13 @@ namespace Enf.OcsFFT.Core
             SchematicComponent m2r = mixed.AddComponent("resistor", 50, 0);
             m2v.Value = "12";
             m2r.Value = "1000";
+            SchematicComponent m2b = mixed.AddComponent("resistor", 60, 0);
+            m2b.Value = "1000";
             mixed.AddWire(WireEndpoint.OnPin(m2v.Id, "pos"),
                 WireEndpoint.OnPin(m2r.Id, "1"));
             mixed.AddWire(WireEndpoint.OnPin(m2r.Id, "2"),
+                WireEndpoint.OnPin(m2b.Id, "1"));
+            mixed.AddWire(WireEndpoint.OnPin(m2b.Id, "2"),
                 WireEndpoint.OnPin(m2v.Id, "neg"));
             PowerLabSimulationEngine mixedEng =
                 PowerLabSimulationEngine.Create(mixed, amb, null);
@@ -1602,19 +1618,33 @@ namespace Enf.OcsFFT.Core
             double bare = mixedEng.NodeVoltageV(m2r.Id + ".2");
             SelfTestHost.Check(!mixedEng.Faulted && islandWarned
                 && Math.Abs(Math.Abs(bare) - 6.0) < 0.02,
-                "a groundless island solves on a warned local reference");
+                "a groundless island solves on a warned local reference (mid = "
+                + bare.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + " V)");
 
             // 5) a short across the source: the source holds its 12 V
-            //    and a huge current takes the low-resistance path.
+            //    and a huge current takes the low-resistance path — the
+            //    wire runs in PARALLEL with the load, cornered under the
+            //    part so no component pin lands mid-path (a mid-path
+            //    pin would split the wire into sub-segments and the
+            //    first sub-segment would read a zero voltage drop).
             var sc = new SchematicSheet();
             SchematicComponent scv = sc.AddComponent("vsource", 0, 0);
+            SchematicComponent scl = sc.AddComponent("resistor", 10, 0);
             SchematicComponent scg = sc.AddComponent("gnd", 0, 6);
             scv.Value = "12";
-            SchematicWire bridge = sc.AddWire(
-                WireEndpoint.OnPin(scv.Id, "pos"),
+            scl.Value = "10";
+            sc.AddWire(WireEndpoint.OnPin(scv.Id, "pos"),
+                WireEndpoint.OnPin(scl.Id, "1"));
+            sc.AddWire(WireEndpoint.OnPin(scl.Id, "2"),
                 WireEndpoint.OnPin(scv.Id, "neg"));
             sc.AddWire(WireEndpoint.OnPin(scv.Id, "neg"),
                 WireEndpoint.OnPin(scg.Id, "g"));
+            var shortCorners = new List<GridPoint> {
+                new GridPoint(10, 4) };
+            SchematicWire bridge = sc.AddWire(
+                WireEndpoint.OnPin(scv.Id, "pos"),
+                WireEndpoint.OnPin(scl.Id, "2"), shortCorners);
             PowerLabSimulationEngine scEng =
                 PowerLabSimulationEngine.Create(sc, amb, null);
             scEng.Reset();
@@ -1622,9 +1652,17 @@ namespace Enf.OcsFFT.Core
             double vp = scEng.NodeVoltageV(scv.Id + ".pos");
             double vn = scEng.NodeVoltageV(scv.Id + ".neg");
             double shortAmps = scEng.WireCurrentA(bridge.Id);
+            string shortWhy = scEng.Faulted
+                ? " — FAULTED: " + scEng.FailureDetail
+                : " (vp-vn="
+                + (vp - vn).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + " V, "
+                + shortAmps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                + " A)";
             SelfTestHost.Check(!scEng.Faulted
                 && Math.Abs((vp - vn) - 12.0) < 0.1 && shortAmps > 10.0,
-                "a short across the source: 12 V holds, >10 A takes the short");
+                "a short across the source: 12 V holds, >10 A takes the short"
+                + shortWhy);
 
             // 6) least-resistance law: 1 Ω in parallel with 1 kΩ —
             //    the small resistor's feed carries ~1000× the current.

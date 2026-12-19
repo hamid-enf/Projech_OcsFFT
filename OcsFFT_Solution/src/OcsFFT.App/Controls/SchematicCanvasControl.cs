@@ -298,6 +298,14 @@ namespace Enf.OcsFFT.App.Controls
         public List<string> SelectedWireIds { get; } = new List<string>();
         private bool _dragRaised;
         private string _dragComponentId;
+        // --- designator TEXT drag (round-13: per-part hide/show +
+        // free, unsnapped placement so R1/C1 never sits in the way) ---
+        private string _dragDesignatorId;
+        private bool _dragDesignatorRaised;
+        private double _dragDesignatorOx;
+        private double _dragDesignatorOy;
+        private double _dragDesignatorStartWorldX;
+        private double _dragDesignatorStartWorldY;
         private Point _dragStartScreen;
 
         private bool _spaceDown;
@@ -316,6 +324,12 @@ namespace Enf.OcsFFT.App.Controls
         /// window pushes its undo snapshot here.</summary>
         public event Action<SchematicComponent> ComponentDragStarted;
         public event Action<SchematicComponent> ComponentDragEnded;
+        /// <summary>The designator TEXT was grabbed to move it —
+        /// the window pushes its undo snapshot here (round-13).</summary>
+        public event Action<SchematicComponent> DesignatorDragStarted;
+        /// <summary>The designator text drop finished — the window
+        /// marks the document dirty (round-13).</summary>
+        public event Action<SchematicComponent> DesignatorDragEnded;
         public event Action<string> WireSelected;
         /// <summary>A pin was clicked (wire tool start/finish, or inspection).</summary>
         public event Action<string, string> PinActivated;
@@ -1188,9 +1202,18 @@ namespace Enf.OcsFFT.App.Controls
                 Point topLeft = WorldToScreen(minX, minY);
                 Point bottomRight = WorldToScreen(maxX, maxY);
 
-                FormattedText designator = MakeText(comp.Designator, 11, TextBrush());
-                double dx = (topLeft.X + bottomRight.X) / 2 - designator.Width / 2;
-                dc.DrawText(designator, new Point(dx, topLeft.Y - designator.Height - 4));
+                // The designator is hideable per part (Properties) and
+                // draggable on the sheet (round-13); accent while the
+                // part is selected so the grab target reads clearly.
+                FormattedText designator;
+                Point designatorAt;
+                if (comp.DesignatorVisible
+                    && DesignatorLayout(comp,
+                        IsSelected(comp.Id) ? AccentBrush() : TextBrush(),
+                        out designator, out designatorAt))
+                {
+                    dc.DrawText(designator, designatorAt);
+                }
 
                 if (!string.IsNullOrEmpty(comp.Value))
                 {
@@ -1199,6 +1222,53 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawText(value, new Point(vx, bottomRight.Y + 3));
                 }
             }
+        }
+
+        /// <summary>Where a part's designator text sits: centered above
+        /// the part's bounds plus the part's dragged offset (cells).
+        /// Drawing and hit-testing SHARE this so the grab target is
+        /// exactly the painted glyphs. With the default offset (0,0)
+        /// the position is byte-identical to the original layout.</summary>
+        private bool DesignatorLayout(SchematicComponent comp, Brush brush,
+            out FormattedText text, out Point topLeft)
+        {
+            text = null;
+            topLeft = new Point(0, 0);
+            if (comp == null || string.IsNullOrEmpty(comp.Designator))
+                return false;
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null) return false;
+            double minX, minY, maxX, maxY;
+            SchematicSheet.GetWorldBounds(comp, part, out minX, out minY,
+                out maxX, out maxY);
+            text = MakeText(comp.Designator, 11, brush);
+            if (text == null) return false;
+            Point anchor = WorldToScreen(
+                (minX + maxX) / 2.0 + comp.DesignatorDx,
+                minY + comp.DesignatorDy);
+            topLeft = new Point(anchor.X - text.Width / 2.0,
+                anchor.Y - text.Height - 4.0);
+            return true;
+        }
+
+        /// <summary>The part whose designator text contains the point
+        /// (topmost paint order first), or null.</summary>
+        private SchematicComponent DesignatorAt(Point p)
+        {
+            if (Sheet == null) return null;
+            for (int i = Sheet.Components.Count - 1; i >= 0; i--)
+            {
+                SchematicComponent comp = Sheet.Components[i];
+                if (comp == null || !comp.DesignatorVisible) continue;
+                FormattedText text;
+                Point at;
+                if (!DesignatorLayout(comp, TextBrush(), out text, out at))
+                    continue;
+                var rect = new Rect(at, new Size(text.Width, text.Height));
+                rect.Inflate(4.0, 4.0);
+                if (rect.Contains(p)) return comp;
+            }
+            return null;
         }
 
         private void DrawWirePreview(DrawingContext dc)
@@ -1465,6 +1535,32 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 e.Handled = true;
                 return;
+            }
+
+            // The designator TEXT is its own grab target (round-13):
+            // clicking it selects the part and drags just the text —
+            // free and unsnapped, so R1/C1 can be tucked out of the
+            // way. Electrical pins still win the pixel (pin hit ran
+            // above); wires win over text (electrical first).
+            if (Tool == SchematicTool.Select)
+            {
+                SchematicComponent desComp = DesignatorAt(p);
+                if (desComp != null)
+                {
+                    if (!IsSelected(desComp.Id))
+                        FreshComponentSelection(desComp.Id);
+                    _dragDesignatorId = desComp.Id;
+                    _dragDesignatorRaised = false;
+                    _dragDesignatorOx = desComp.DesignatorDx;
+                    _dragDesignatorOy = desComp.DesignatorDy;
+                    _dragDesignatorStartWorldX = wx;
+                    _dragDesignatorStartWorldY = wy;
+                    if (ComponentSelected != null) ComponentSelected(desComp);
+                    CaptureMouse();
+                    Refresh();
+                    e.Handled = true;
+                    return;
+                }
             }
 
             SchematicComponent comp = Sheet.FindComponentAt(wx, wy, ToleranceCells);
@@ -1808,6 +1904,48 @@ namespace Enf.OcsFFT.App.Controls
                     Refresh();
             }
 
+            // The designator-text drag: free placement (no cell
+            // snap), ONE part's text — the body never moves from here.
+            if (_dragDesignatorId != null)
+            {
+                SchematicComponent desComp =
+                    _isLeftDown ? Sheet.FindComponent(_dragDesignatorId) : null;
+                if (desComp == null)
+                {
+                    _dragDesignatorId = null;
+                    _dragDesignatorRaised = false;
+                }
+                else
+                {
+                    double adx = p.X - _dragStartScreen.X;
+                    double ady = p.Y - _dragStartScreen.Y;
+                    if (!_dragDesignatorRaised
+                        && (adx * adx + ady * ady) > 9.0)
+                    {
+                        _dragDesignatorRaised = true;
+                        if (DesignatorDragStarted != null)
+                            DesignatorDragStarted(desComp);
+                    }
+                    if (_dragDesignatorRaised)
+                    {
+                        double dwx, dwy;
+                        ScreenToWorld(p, out dwx, out dwy);
+                        double nx = _dragDesignatorOx
+                            + (dwx - _dragDesignatorStartWorldX);
+                        double ny = _dragDesignatorOy
+                            + (dwy - _dragDesignatorStartWorldY);
+                        if (nx != desComp.DesignatorDx
+                            || ny != desComp.DesignatorDy)
+                        {
+                            desComp.DesignatorDx = nx;
+                            desComp.DesignatorDy = ny;
+                            Refresh();
+                        }
+                    }
+                }
+                if (_dragDesignatorId != null) return;
+            }
+
             // The group-move runs for ANY selected kind — a selection
             // that is only graphics or only wires used to be dead
             // here because the gate demanded a component (round-11).
@@ -1908,6 +2046,20 @@ namespace Enf.OcsFFT.App.Controls
             // mode after the first pan.
             _isPanning = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
+
+            if (_dragDesignatorId != null)
+            {
+                bool desMoved = _dragDesignatorRaised;
+                string desId = _dragDesignatorId;
+                _dragDesignatorId = null;
+                _dragDesignatorRaised = false;
+                if (desMoved && Sheet != null
+                    && DesignatorDragEnded != null)
+                {
+                    SchematicComponent desComp = Sheet.FindComponent(desId);
+                    if (desComp != null) DesignatorDragEnded(desComp);
+                }
+            }
 
             if (_isDragging)
             {

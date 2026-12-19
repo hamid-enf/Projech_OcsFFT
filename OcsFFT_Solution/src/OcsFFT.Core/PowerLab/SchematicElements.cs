@@ -33,6 +33,19 @@ namespace Enf.OcsFFT.Core.PowerLab
         public int Rotation { get; set; }
         public bool Mirrored { get; set; }
 
+        /// <summary>Show this instance's designator text (R1/C1) on
+        /// the sheet. Per-part, persisted with the document — the
+        /// Properties checkbox toggles it (round-13).</summary>
+        public bool DesignatorVisible { get; set; } = true;
+
+        /// <summary>Where the designator text sits, as an offset from
+        /// its default spot above the part, in cells (fractional — the
+        /// text is dragged freely so it never sits in the way). The
+        /// offset is RELATIVE, so the text travels with the part on
+        /// every move, rotate and mirror.</summary>
+        public double DesignatorDx { get; set; }
+        public double DesignatorDy { get; set; }
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)
