@@ -1949,3 +1949,63 @@ NOT VERIFIED (owner's Windows box): solution build, self-test (Power
 NEXT: engine round on research M1 (ngspice subprocess spike) unless the
   owner sends more sheet feedback first.
 ================================================================================
+
+================================================================================
+ROUND 5 (2026-09-27, continuation-26)
+WIRE ROUTER v2 (the main ask — "the wire still jumps"):
+  - PowerLabGrid.Route45 is now an octile A* on the cell grid: eight
+    moves, diagonal cost sqrt(2), admissible octile heuristic, turn
+    penalty, fixed neighbour order + (f, seq) tie-breaks = byte-stable
+    output for identical input. The OLD diagonal-first greedy survives
+    as the guaranteed fallback when the search box walls the goal in.
+  - Asymmetric turn price (0.5 into a straight, 1.0 into a diagonal):
+    both candidate shapes have identical segment counts, so a uniform
+    fee cannot separate them — the asymmetry is what pins the classic
+    diagonal-first shape the proof tests assert ((0,0)->(5,3) bends at
+    (3,3), (0,0)->(-2,-5) at (-2,-2)). Verified by a python mirror of
+    the exact C# algorithm: all 5 proofs PASS, 300 random pairs legal
+    with 0 cases exceeding greedy bend count, deterministic reruns.
+  - Obstacles: SchematicSheet.BuildWireObstacles = every FOREIGN
+    component's world box inflated by one cell (own two parts free);
+    AddWire + RebuildWire route through it, and the canvas preview now
+    goes through Sheet.RoutePreviewChain with the same set — preview
+    and committed path agree (no jump on the final click).
+  - Test 14 RouterWalksAroundForeignBodies: r1..r3..r2 in a row, the
+    wire must detour (4+ vertices), never enter the middle part's
+    inflated box, every segment 0/45/90.
+MENU BAR (owner's spec): the flat button row is replaced by a real
+  <Menu> — File (Settings... via the shared SettingsDialog/App.Config,
+  New/Open/Ctrl+N/O/S), Edit (Undo/Redo), Tools (Select/Wire/Line/
+  Rectangle/Text + Dashed check + Rotate/Mirror/Delete with
+  InputGestureText hints). All x:Names kept, so UpdateToolButtons /
+  UpdateUndoRedoButtons / DashedBox.IsChecked compile unchanged.
+AUTO-SELECT: finishing a wire (target-pin click) now calls
+  SetTool(Select) — right-click and Esc already did; Select stays the
+  default tool.
+DATA-STREAM ARCHITECTURE (research doc section 13, Citations -> 14):
+  verified ingestion point = OcsFFT.Transport (ITransport/TcpStreamSource/
+  EnfDevice + SimulatedEnfBoard) -> PlanarAcquisitionContracts
+  (ChannelLinearMap affine calibration, planar store) -> existing
+  OscilloscopeWindow/Spectrogram/FFT consumers. Three sources table
+  (hardware / ENF sim board / Power Lab sim as new producer), 3 probes
+  = 3 channels, sim start injects like the ENF board, NO scope
+  redesign; Maspat noted as a future drop-in consumer.
+VALIDATION: tree-sitter 0 on all six code files; XAML well-formed;
+  BOM+LF preserved on every touched file; scoped git diff --check
+  clean; targeted gates MINE=0 across 19 checks in 4 batches (shadowing
+  CS0136, accessibility, members-outside-type, duplicate fields,
+  interface members, type-usings 16, BCL 5 repo-wide but none mine,
+  string-literals, selftest-registration, duplicate signatures,
+  fixture/test-class helpers, XAML wellformed/single-child/grid-mixed/
+  window-style/text, static-receiver CS0103 228 repo-wide none mine,
+  const-instance, control-chars); post-patch re-run of the fast trio
+  clean.
+NOT VERIFIED (owner's Windows box): solution build, self-test
+  (Power Lab 13 -> 14 sections, expect 825/0), smoke: wire now bends
+  AROUND a part instead of slicing it, preview path == final path,
+  finishing a wire lands on Select, File/Edit/Tools menu drives every
+  action, File > Settings opens the app dialog, right-click during a
+  wire exits to Select.
+NEXT: engine round on research M1 (ngspice subprocess spike) unless
+  the owner sends router/menu feedback first.
+================================================================================

@@ -530,7 +530,12 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 MarkDirty();
-                SetStatus("Wire " + wire.Id + " drawn.");
+                // The owner's rule: finishing a wire drops back to the
+                // Select tool automatically — no trip through the menu
+                // to keep editing. (Right-click / Esc already leave the
+                // Wire tool the same way.)
+                SetTool(SchematicTool.Select);
+                SetStatus("Wire " + wire.Id + " drawn — Select tool.");
             }
             RefreshSheet();
         }
@@ -1029,6 +1034,19 @@ namespace Enf.OcsFFT.App.Views
             _doc = result.Document;
             AdoptDocument();
             SetStatus("State restored.");
+        }
+
+        /// <summary>File &#8250; Settings — the app-wide settings
+        /// dialog the main window opens; AppConfig travels on App.</summary>
+        private void OnOpenSettings(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app == null) return;
+            var dialog = new Dialogs.SettingsDialog(app.Config)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
         }
 
         private void OnUndo(object sender, RoutedEventArgs e)

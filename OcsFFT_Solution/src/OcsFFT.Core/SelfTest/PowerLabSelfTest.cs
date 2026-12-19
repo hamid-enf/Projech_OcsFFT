@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
             WireCornersSurviveRebinding();
             WireLegEditingNeverDetachesPins();
             SheetGraphicsRoundTrip();
+            RouterWalksAroundForeignBodies();
         }
 
         // -------------------------------------------------------------- 1
@@ -774,6 +775,61 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 loaded.Document.Sheet.Markups[1].Text == "hello",
                 "text content intact after the load");
+        }
+
+        // -------------------------------------------------------------- 14
+
+        /// <summary>The octile router walks AROUND a foreign body: a
+        /// wire whose straight line would cut through a third part
+        /// detours with legal 45/90 segments and never enters that
+        /// part's inflated box — the fix for wires that "jump" and
+        /// slice through parts.</summary>
+        private static void RouterWalksAroundForeignBodies()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent r1 = sheet.AddComponent("resistor", 0, 0);
+            SchematicComponent r3 = sheet.AddComponent("resistor", 8, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, 0);
+            SchematicWire wire = sheet.AddWire(
+                WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"),
+                null);
+            SelfTestHost.Check(
+                wire != null && wire.Points.Count >= 4,
+                "the wire detours around the middle resistor");
+
+            // The middle part's inflated obstacle box (the router's
+            // blocked cells): world bounds floored/ceiled, then ±1.
+            LibraryPart part = PowerLabLibrary.Find("resistor");
+            double minX, minY, maxX, maxY;
+            SchematicSheet.GetWorldBounds(r3, part, out minX, out minY,
+                out maxX, out maxY);
+            int x0 = (int)Math.Floor(minX) - 1;
+            int y0 = (int)Math.Floor(minY) - 1;
+            int x1 = (int)Math.Ceiling(maxX) + 1;
+            int y1 = (int)Math.Ceiling(maxY) + 1;
+            bool inside = false;
+            bool anglesLegal = true;
+            for (int i = 0; i < wire.Points.Count; i++)
+            {
+                GridPoint p = wire.Points[i];
+                if (p.X >= x0 && p.X <= x1 && p.Y >= y0 && p.Y <= y1)
+                    inside = true;
+                if (i + 1 < wire.Points.Count)
+                {
+                    int dx = wire.Points[i + 1].X - p.X;
+                    int dy = wire.Points[i + 1].Y - p.Y;
+                    if (!(dx == 0 || dy == 0
+                        || Math.Abs(dx) == Math.Abs(dy)))
+                    {
+                        anglesLegal = false;
+                    }
+                }
+            }
+            SelfTestHost.Check(!inside,
+                "no wire point enters the middle part's body cells");
+            SelfTestHost.Check(anglesLegal,
+                "the detour keeps every segment at 0/45/90 degrees");
         }
 
         private static SchematicSheet BuildRcDivider()

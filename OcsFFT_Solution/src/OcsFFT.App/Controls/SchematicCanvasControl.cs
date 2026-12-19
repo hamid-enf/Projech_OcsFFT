@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / SchematicCanvasControl.cs
 // ---------------------------------------------------------------------
 // The Power Lab's schematic surface: a code-drawn (OnRender) 2D canvas
@@ -876,7 +876,8 @@ namespace Enf.OcsFFT.App.Controls
             for (int i = 0; i < WireCorners.Count; i++)
                 anchors.Add(WireCorners[i]);
             anchors.Add(_hoverCell);
-            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+            List<GridPoint> path = Sheet.RoutePreviewChain(anchors,
+                WireStartComponentId, null);
 
             var pen = new Pen(AccentBrush(), 1.6);
             pen.DashStyle = DashStyles.Dash;

@@ -381,7 +381,68 @@ converted through the current rate — at ×1 that is literally events per
 real second. Animation (§11) reads the same record, so dots, scope and
 event list can never disagree with each other or with the engine.
 
-## 13. Citations
+## 13. Real-time data-stream architecture (three sources, one contract)
+
+The owner's requirement (round 5): the Power Lab simulation must NOT
+become a second oscilloscope. Its three probes are three CHANNELS that
+enter the program through the SAME ingestion point where hardware /
+internet data already enters — exactly like the ENF simulation board
+does today. Start the simulation and a standardized stream appears that
+the EXISTING scope and FFT analyzer consume unchanged.
+
+### 13.1 The existing ingestion point (verified against the tree)
+
+- `OcsFFT.Transport` — the transport layer: `ITransport`,
+  `SerialPortTransport`, `TcpStreamSource` (the internet/TCP ingress),
+  `EnfDevice` (ReliableUdp framing), and `SimulatedEnfBoard` — the ENF
+  simulation board that already injects a synthetic device stream at
+  the transport level (the pattern to copy).
+- `OcsFFT.Core.Acquisition.PlanarAcquisitionContracts` — the
+  hardware-independent STANDARD: `SampleCodeFormat`,
+  `ChannelLinearMap` (exact affine calibration y = slope·c + intercept
+  that commutes with min/max/sum aggregates), planar pyramid storage in
+  `PlanarAcquisitionStore`.
+- Consumers already reading that contract: `OscilloscopeWindow.LiveFft`,
+  `SpectrogramWindow`, the FFT analyzer — the scope is NOT redesigned;
+  it keeps consuming frames from the same store.
+
+### 13.2 Three sources, one stream
+
+| # | Source | Status |
+|---|--------|--------|
+| 1 | External hardware board (`EnfDevice` over UDP / Serial / TCP) | exists |
+| 2 | ENF simulation board (`SimulatedEnfBoard`, transport-level fake device) | exists |
+| 3 | **Power Lab simulation** (this project) | becomes a producer |
+
+Each source emits frames that satisfy the planar contract: per-channel
+`ChannelLinearMap`, sample rate + time base, calibrated sample codes.
+A source selector at the acquisition boundary picks the active
+producer; every consumer downstream (scope, FFT, spectrogram, logging)
+sees ONE standardized stream and needs no source-specific code.
+
+### 13.3 Power Lab as producer (design for the next round)
+
+- The simulation's **3 probes = 3 channels** (probe A/B/C ↔ channel
+  0/1/2) — the probes behave exactly like scope probes.
+- On **StartSimulation** the engine begins emitting frames into the
+  same store the transport writes to (`PlanarAcquisitionStore`, via the
+  same call path the simulated ENF board uses); on stop, the producer
+  detaches and the stop flows through the existing
+  `AcquisitionStopReason`.
+- Time base: simulation time ↔ wall time through the rate architecture
+  of §12 (rate multiplier), so the scope's real-time view and the
+  simulation share one clock story.
+- No oscilloscope redesign: the scope simply sees three live channels;
+  zoom/decimation/metrology keep working on the standardized record.
+
+### 13.4 Note on "ماسپات"
+
+The owner mentioned the standardized stream may also affect/feed
+«ماسپات». The contract makes any consumer a drop-in, but no
+Maspat-specific work is scheduled in round 5 — recorded here so the
+follow-up round can pick it up.
+
+## 14. Citations
 
 1. Tektronix — *Real-Time Versus Equivalent-Time Sampling* (application
    note): https://www.tek.com/en/documents/application-note/real-time-versus-equivalent-time-sampling

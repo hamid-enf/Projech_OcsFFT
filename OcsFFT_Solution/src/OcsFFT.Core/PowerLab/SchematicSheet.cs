@@ -302,7 +302,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int i = 0; i < corners.Count; i++)
                     wire.Corners.Add(corners[i]);
             }
-            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors,
+                BuildWireObstacles(wire));
             for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);
             // Two pins on the SAME cell (abutting parts) collapse the
             // path to one point — store it twice so the document stays
@@ -411,7 +412,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             List<GridPoint> anchors = BuildWireAnchors(wire);
             if (anchors == null || anchors.Count == 0) return;
 
-            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors);
+            List<GridPoint> path = PowerLabGeometry.Route45Chain(anchors,
+                BuildWireObstacles(wire));
             wire.Points.Clear();
             for (int i = 0; i < path.Count; i++) wire.Points.Add(path[i]);
             if (wire.Points.Count < 2)
@@ -419,6 +421,60 @@ namespace Enf.OcsFFT.Core.PowerLab
                 GridPoint only = anchors[0];
                 while (wire.Points.Count < 2) wire.Points.Add(only);
             }
+        }
+
+        /// <summary>Foreign component bodies as router obstacle cells:
+        /// every part's world box inflated by one cell, EXCEPT the two
+        /// parts this wire connects — a wire may hug its own parts, and
+        /// it must never cut through a neighbour's body.</summary>
+        private HashSet<GridPoint> BuildWireObstacles(SchematicWire wire)
+        {
+            string ownA = wire.Start != null ? wire.Start.ComponentId : null;
+            string ownB = wire.End != null ? wire.End.ComponentId : null;
+            return BuildObstaclesExcluding(ownA, ownB);
+        }
+
+        /// <summary>The obstacle set for the router: all foreign bodies,
+        /// the wire's own two parts left free. Also serves the canvas
+        /// preview (RoutePreviewChain) so preview and committed path
+        /// agree — no jump on the final click.</summary>
+        private HashSet<GridPoint> BuildObstaclesExcluding(string ownA,
+            string ownB)
+        {
+            var blocked = new HashSet<GridPoint>();
+            for (int i = 0; i < Components.Count; i++)
+            {
+                SchematicComponent comp = Components[i];
+                if (comp == null || comp.Id == ownA || comp.Id == ownB)
+                    continue;
+                LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+                if (part == null) continue;
+                double minX, minY, maxX, maxY;
+                GetWorldBounds(comp, part, out minX, out minY,
+                    out maxX, out maxY);
+                int x0 = (int)Math.Floor(minX) - 1;
+                int y0 = (int)Math.Floor(minY) - 1;
+                int x1 = (int)Math.Ceiling(maxX) + 1;
+                int y1 = (int)Math.Ceiling(maxY) + 1;
+                for (int x = x0; x <= x1; x++)
+                {
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        blocked.Add(new GridPoint(x, y));
+                    }
+                }
+            }
+            return blocked;
+        }
+
+        /// <summary>Obstacle-aware chain for the live wire preview —
+        /// the dashed line takes the exact path the committed wire will
+        /// store, so nothing "jumps" on the final click.</summary>
+        public List<GridPoint> RoutePreviewChain(IList<GridPoint> anchors,
+            string ownA, string ownB)
+        {
+            return PowerLabGeometry.Route45Chain(anchors,
+                BuildObstaclesExcluding(ownA, ownB));
         }
 
         /// <summary>The anchor list routing goes through: resolved
