@@ -26,6 +26,25 @@ namespace Enf.OcsFFT.App.Services
         private const int Capacity = 1 << 16;   // 3.2 s per channel
         private static readonly Ring[] Channels = new Ring[3];
 
+        // The Power Lab window sets this while its simulation feeds
+        // (Play..Stop — Pause keeps it true: the bench is attached,
+        // just not advancing). The scope's Run latches onto the ring
+        // while it is set; when it clears, scope Run goes back to the
+        // standard board path.
+        private static volatile bool _simRunning;
+
+        /// <summary>True while the Power Lab simulation owns a feed.</summary>
+        public static bool IsLive()
+        {
+            return _simRunning;
+        }
+
+        /// <summary>Play/Stop hook from the Power Lab window.</summary>
+        public static void SetSimRunning(bool running)
+        {
+            _simRunning = running;
+        }
+
         private sealed class Ring : ISampleSource
         {
             private readonly object _gate = new object();

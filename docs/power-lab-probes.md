@@ -1,4 +1,4 @@
-# Power Lab — Oscilloscope probes CH1–CH3 (round-28)
+﻿# Power Lab — Oscilloscope probes CH1–CH3 (round-28)
 
 Owner brief: max 3 scope channels; add CH1/CH2/CH3 as parts next to
 the meters with oscilloscope-style icons, each with **2 probe ends +
@@ -52,6 +52,21 @@ window:
    hardware run owns, so the scope WINDOW draws the probe trace too;
 4. on Stop: detaches the trace, closes the hub run we own (a
    hardware-owned run is left alone).
+
+**Scope Run while the bench sim runs (the latch):** pressing Run in
+the Oscilloscope with the Power Lab simulation live no longer
+refuses for a missing board — `TryBuildSources` sees
+`PowerLabScopeSource.IsLive()` (set on Play, cleared on Stop;
+Pause keeps it — the bench is attached, just not advancing) and
+latches the enabled channels straight onto the probe ring at the
+feed's own 20 kHz grid: no COM-port error, no firewall prompt, and
+the standard board path stays byte-identical for every run when the
+sim is not live (Triggered remains board-only — its raw-grid window
+law). The scope's own guarded tap run then owns the hub (its drain
+re-feeds the rings from the same ring, through the channel front
+end), so the analyzers keep exactly one copy of the data; when the
+scope stops, the bench re-takes an unguarded run so the analyzers
+never go dark mid-sim.
 
 ## Tests
 

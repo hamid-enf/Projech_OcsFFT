@@ -4430,17 +4430,26 @@ namespace Enf.OcsFFT.App.Views
             _probeT.Clear(); _probeV1.Clear();
             _probeV2.Clear(); _probeV3.Clear();
             _scopeRunStarted = false;
-            var now = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
-            if (now == null || !now.Running)
-            {
-                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, 20000.0,
-                    "rolling", 0,
-                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default,
-                    new[] { "V", "V", "V" });
-                _scopeRunStarted = true;
-            }
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(true);
+            EnsureScopeHubRun();
             if (_simEngine != null)
                 _simEngine.ProbeTrace = CollectProbe;
+        }
+
+        /// <summary>Keep an unguarded hub run alive while the bench
+        /// feeds: if no run is live (first tick, or the scope just
+        /// stopped its own), the analyzers must not go dark. A
+        /// scope-owned run (producer lease) is left alone — its drain
+        /// feeds the same rings from our chart source.</summary>
+        private void EnsureScopeHubRun()
+        {
+            var now = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+            if (now != null && now.Running) return;
+            Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, 20000.0,
+                "rolling", 0,
+                Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default,
+                new[] { "V", "V", "V" });
+            _scopeRunStarted = true;
         }
 
         private void CollectProbe(double t, double v1, double v2, double v3)
@@ -4475,6 +4484,7 @@ namespace Enf.OcsFFT.App.Views
             if (len < 2) len = 2;
             if (len > 4096) len = 4096;
             double step = (t1 - t0) / (len - 1);
+            EnsureScopeHubRun();
             FeedProbeChannel(0, _probeV1, t0, step, len);
             FeedProbeChannel(1, _probeV2, t0, step, len);
             FeedProbeChannel(2, _probeV3, t0, step, len);
@@ -4512,6 +4522,7 @@ namespace Enf.OcsFFT.App.Views
         private void ScopeFeedStop()
         {
             if (_simEngine != null) _simEngine.ProbeTrace = null;
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(false);
             if (_scopeRunStarted)
             {
                 _scopeRunStarted = false;

@@ -410,9 +410,17 @@ namespace Enf.OcsFFT.Core
                 + " V" + Diag(e) + ")");
 
             double vp = e.ProbeVoltage(0);
-            SelfTestHost.Check(Math.Abs(vp - vrProbe) < 1e-6,
+            // The label bus leads are REAL wires: the resistor's pin
+            // sits behind a lead carrying the mA main current while
+            // the probe's tip sits behind a lead carrying only its
+            // own uA — the two therefore differ by the lead drop
+            // (~1 mV here). The contract: the probe reads the LOAD
+            // voltage at ITS OWN tip/clip, differential.
+            SelfTestHost.Check(Math.Abs(vp - vrProbe) < 0.01,
                 "the probe reads DIFFERENTIAL tip minus clip across"
-                + " the part (vp=" + vp.ToString("0.0000",
+                + " the part, at its own connections (vp=" + vp.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V, vr=" + vrProbe.ToString("0.0000",
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " V)");
 
@@ -454,8 +462,9 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(18, PowerLabLibrary.All.Length,
-                "the Power Lab ships eighteen initial parts");
+            SelfTestHost.CheckEqual(21, PowerLabLibrary.All.Length,
+                "the Power Lab ships twenty-one initial parts"
+                + " (18 stock + CH1-CH3 scope probes)");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 

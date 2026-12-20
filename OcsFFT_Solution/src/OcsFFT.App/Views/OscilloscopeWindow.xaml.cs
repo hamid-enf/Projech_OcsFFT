@@ -12435,6 +12435,44 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
 
+            // Round-28 (his bench verdict — «زمانی که این شبیه‌سازی
+            // داخلی اجرا میشه اسکوپ باید چفت بشه روی موتور داخلش»):
+            // while the Power Lab simulation feeds, its probe ring IS
+            // real data — the bench engine's solved node voltages, not
+            // a fabricated shape (R253-c untouched: no synthetic
+            // source exists in this window; the ring carries what the
+            // engine computed). Latch the enabled channels onto it and
+            // run WITHOUT touching the board: no COM-port refusal, no
+            // firewall prompt, the standard hardware path below stays
+            // byte-identical for every run when the sim is not live.
+            // Triggered stays board-only (its window counts live on
+            // the raw grid — the R270 law).
+            if (!forTriggered && Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive())
+            {
+                for (int simCh = 0; simCh < _sources.Length; simCh++)
+                    _sources[simCh] = _enable[simCh].IsChecked == true
+                        ? Enf.OcsFFT.App.Services.PowerLabScopeSource.TryGet(simCh)
+                        : null;
+                _decimFactor = 1;
+                _activeSampleRate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+                _runRequestedHz = _activeSampleRate;
+                _runXferFamily = Enf.OcsFFT.Core.Signals.WireFamily.None;
+                _runXferK = 1;
+                _acqRateHz = 0;
+                if (_decimators != null)
+                {
+                    for (int simDch = 0; simDch < _decimators.Length; simDch++)
+                    {
+                        if (_decimators[simDch] != null) _decimators[simDch].Reset();
+                    }
+                }
+                Log.Info("Run start (rolling): Power Lab simulation feed"
+                    + " — " + _enabledCount.ToString(CultureInfo.InvariantCulture)
+                    + " ch @ " + FormatRate(_activeSampleRate)
+                    + " (probe grid, engine-solved data; no board required)");
+                return true;
+            }
+
             double boardEffGrid = double.NaN;   // R282: the ENF session's effective grid (the echo's word)
             if (enfChannels.Count > 0)
             {
