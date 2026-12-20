@@ -2732,6 +2732,14 @@ namespace Enf.OcsFFT.App.Controls
                         lcell = SnapLabelToWire(lcell);
                         if (lcell.X != dragLab.X || lcell.Y != dragLab.Y)
                         {
+                            // Round-20: the wire rides the probe — a
+                            // free end, a corner, or a straight run at
+                            // the old cell follows the pad (the
+                            // owner's kinematic stickiness).
+                            GridPoint prevCell =
+                                new GridPoint(dragLab.X, dragLab.Y);
+                            if (Sheet != null)
+                                Sheet.MoveWireNode(prevCell, lcell);
                             dragLab.X = lcell.X;
                             dragLab.Y = lcell.Y;
                             Refresh();

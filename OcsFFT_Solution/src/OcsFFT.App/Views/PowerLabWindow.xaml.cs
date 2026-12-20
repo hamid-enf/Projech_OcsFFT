@@ -1202,16 +1202,21 @@ namespace Enf.OcsFFT.App.Views
 
         // ---------------------------------------------------- the cube
         private bool _cubeDrag;
+        private int _cubeMode;    // 1 = rotate (right), 2 = zoom (left)
         private Point _cubeLast;
+        private double _cubeDist = 11.0;
+        private PerspectiveCamera _cubeCam;
         private readonly AxisAngleRotation3D _cubeRotY =
-            new AxisAngleRotation3D(new Vector3D(0, 1, 0), 35);
+            new AxisAngleRotation3D(new Vector3D(0, 1, 0), 45);
         private readonly AxisAngleRotation3D _cubeRotX =
-            new AxisAngleRotation3D(new Vector3D(1, 0, 0), -20);
+            new AxisAngleRotation3D(new Vector3D(1, 0, 0), -22);
 
         private void OnCubeMouseDown(object sender,
             MouseButtonEventArgs e)
         {
             _cubeDrag = true;
+            // Owner's split: LEFT drag = zoom, RIGHT drag = rotate.
+            _cubeMode = e.ChangedButton == MouseButton.Left ? 2 : 1;
             _cubeLast = e.GetPosition(CubeBorder);
             CubeBorder.CaptureMouse();
             e.Handled = true;
@@ -1221,6 +1226,7 @@ namespace Enf.OcsFFT.App.Views
             MouseButtonEventArgs e)
         {
             _cubeDrag = false;
+            _cubeMode = 0;
             if (CubeBorder.IsMouseCaptured)
                 CubeBorder.ReleaseMouseCapture();
             e.Handled = true;
@@ -1233,10 +1239,42 @@ namespace Enf.OcsFFT.App.Views
             double dx = p.X - _cubeLast.X;
             double dy = p.Y - _cubeLast.Y;
             _cubeLast = p;
-            _cubeRotY.Angle += dx * 0.6;
-            _cubeRotX.Angle = Math.Max(-80.0,
-                Math.Min(80.0, _cubeRotX.Angle + dy * 0.6));
+            if (_cubeMode == 2)
+            {
+                _cubeDist = Math.Max(6.0,
+                    Math.Min(22.0, _cubeDist + dy * 0.06));
+                UpdateCubeCamera();
+            }
+            else
+            {
+                _cubeRotY.Angle += dx * 0.6;
+                _cubeRotX.Angle = Math.Max(-80.0,
+                    Math.Min(80.0, _cubeRotX.Angle + dy * 0.6));
+            }
             e.Handled = true;
+        }
+
+        private void OnCubeWheel(object sender,
+            MouseWheelEventArgs e)
+        {
+            _cubeDist = Math.Max(6.0,
+                Math.Min(22.0, _cubeDist - e.Delta * 0.012));
+            UpdateCubeCamera();
+            e.Handled = true;
+        }
+
+        /// <summary>Pull the camera back along a slight top angle —
+        /// the part sits smaller in the frame (the owner: «زومش
+        /// زیاده») and the elevation makes the depth read as a solid,
+        /// not a flat rectangle.</summary>
+        private void UpdateCubeCamera()
+        {
+            if (_cubeCam == null) return;
+            _cubeCam.Position = new Point3D(0,
+                _cubeDist * 0.16, -_cubeDist);
+            _cubeCam.LookDirection = new Vector3D(0,
+                -_cubeDist * 0.16, _cubeDist);
+            _cubeCam.UpDirection = new Vector3D(0, 1, 0);
         }
 
         private static readonly Brush[] BandColors =
@@ -1357,12 +1395,13 @@ namespace Enf.OcsFFT.App.Views
                 CubeHint.Visibility = Visibility.Visible;
                 return;
             }
-            var cam = new PerspectiveCamera();
-            cam.Position = new Point3D(0, 1.0, -7.5);
-            cam.LookDirection = new Vector3D(0, -0.15, 1);
-            cam.UpDirection = new Vector3D(0, 1, 0);
-            cam.FieldOfView = 38;
-            PartCube.Camera = cam;
+            if (_cubeCam == null)
+            {
+                _cubeCam = new PerspectiveCamera();
+                _cubeCam.FieldOfView = 32;
+            }
+            PartCube.Camera = _cubeCam;
+            UpdateCubeCamera();
 
             var lights = new Model3DGroup();
             lights.Children.Add(new AmbientLight(Colors.White));

@@ -404,6 +404,94 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
         }
 
+        /// <summary>Round-20: a probe pad dragged away takes the wire
+        /// node WITH it — the kinematic half of probe↔wire stickiness
+        /// (the owner: «وقتی پراپ جابجا میشه سیم هم باهاش جابجا بشه»).
+        /// Free endpoints and user corners at the cell move; a pad on
+        /// a straight run grows a new corner so the path follows.
+        /// Pin-attached ends never move — the component owns them.
+        /// Every touched wire is fully re-derived (RebuildWire), so
+        /// Route45 legality holds. Returns true if any wire moved.</summary>
+        public bool MoveWireNode(GridPoint from, GridPoint to)
+        {
+            if (from.X == to.X && from.Y == to.Y) return false;
+            bool changed = false;
+            for (int i = 0; i < Wires.Count; i++)
+            {
+                SchematicWire w = Wires[i];
+                if (w == null || w.Points == null) continue;
+                bool hit = false;
+                if (w.Start != null && !w.Start.Attached
+                    && w.Start.X == from.X && w.Start.Y == from.Y)
+                {
+                    w.Start.X = to.X;
+                    w.Start.Y = to.Y;
+                    hit = true;
+                }
+                if (w.End != null && !w.End.Attached
+                    && w.End.X == from.X && w.End.Y == from.Y)
+                {
+                    w.End.X = to.X;
+                    w.End.Y = to.Y;
+                    hit = true;
+                }
+                if (w.Corners != null)
+                {
+                    for (int c = 0; c < w.Corners.Count; c++)
+                    {
+                        if (w.Corners[c].X == from.X
+                            && w.Corners[c].Y == from.Y)
+                        {
+                            w.Corners[c] = new GridPoint(to.X, to.Y);
+                            hit = true;
+                        }
+                    }
+                }
+                if (!hit)
+                {
+                    // The pad sits on a STRAIGHT run of this wire:
+                    // grow a corner at the new cell so the path
+                    // follows the probe (cable-like behaviour).
+                    int idx = w.Points.IndexOf(from);
+                    if (idx >= 0)
+                    {
+                        int pos = 0;
+                        if (w.Corners != null)
+                        {
+                            for (int k = 0; k < idx; k++)
+                            {
+                                for (int c = 0; c < w.Corners.Count; c++)
+                                {
+                                    if (w.Corners[c].X == w.Points[k].X
+                                        && w.Corners[c].Y == w.Points[k].Y)
+                                    {
+                                        pos = c + 1;
+                                        break;
+                                    }
+                                }
+                            }
+                            w.Corners.Insert(pos,
+                                new GridPoint(to.X, to.Y));
+                        }
+                        else
+                        {
+                            w.Corners = new List<GridPoint>
+                            {
+                                new GridPoint(to.X, to.Y)
+                            };
+                        }
+                        hit = true;
+                    }
+                }
+                if (hit)
+                {
+                    RebuildWire(w);
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
         private void RebindEnd(SchematicWire wire, WireEndpoint end, bool isFirst)
         {
             if (end == null || !end.Attached || end.ComponentId == null) return;

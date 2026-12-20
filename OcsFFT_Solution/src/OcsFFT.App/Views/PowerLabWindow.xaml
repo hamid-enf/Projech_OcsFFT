@@ -1420,7 +1420,8 @@
                                             MouseRightButtonDown="OnCubeMouseDown"
                                             MouseRightButtonUp="OnCubeMouseUp"
                                             MouseMove="OnCubeMouseMove"
-                                            ToolTip="Drag with either mouse button — rotate the 3D part">
+                                            MouseWheel="OnCubeWheel"
+                                            ToolTip="Left drag or wheel = zoom · right drag = rotate">
                                         <Grid>
                                             <Viewport3D x:Name="PartCube" />
                                             <TextBlock x:Name="CubeHint"
