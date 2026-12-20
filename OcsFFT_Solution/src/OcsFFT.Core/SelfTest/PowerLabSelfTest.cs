@@ -53,6 +53,97 @@ namespace Enf.OcsFFT.Core
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
             InductorReality();
+            ExamplesAreWellFormed();
+        }
+
+        /// <summary>Round-27: the built-in example circuits (the
+        /// owner's RC / RL / RCL benches) are well-formed sheets —
+        /// documented part counts, a sine source, the right number of
+        /// voltmeters, and every net label sitting on a real pin cell
+        /// with the two same-text labels the engine needs to bridge
+        /// the net.</summary>
+        private static void ExamplesAreWellFormed()
+        {
+            string[] ids = { "RC", "RL", "RCL" };
+            int[] partCounts = { 6, 6, 7 };
+            int[] meterCounts = { 1, 1, 2 };
+            for (int k = 0; k < ids.Length; k++)
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate(ids[k], sheet);
+                SelfTestHost.Check(sheet.Components.Count == partCounts[k],
+                    ids[k] + " example carries the documented parts ("
+                    + sheet.Components.Count.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + ")");
+
+                int meters = 0;
+                bool sine = false;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent comp = sheet.Components[i];
+                    if (comp.PartId == "voltmeter") meters++;
+                    if (comp.PartId == "vsource" && comp.Value != null
+                        && comp.Value.StartsWith("SINE"))
+                        sine = true;
+                }
+                SelfTestHost.Check(sine,
+                    ids[k] + " example drives a SINE source");
+                SelfTestHost.Check(meters == meterCounts[k],
+                    ids[k] + " example reads its reactive part ("
+                    + meters.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " voltmeters)");
+
+                // Every label must sit on a real pin cell (the engine
+                // only forms a net from labels it finds at vertices),
+                // and each net needs its two same-text labels.
+                var perText = new Dictionary<string, int>();
+                int onPin = 0;
+                for (int li = 0; li < sheet.Labels.Count; li++)
+                {
+                    NetLabel label = sheet.Labels[li];
+                    if (label.Text == null) continue;
+                    perText[label.Text] =
+                        (perText.ContainsKey(label.Text)
+                            ? perText[label.Text] : 0) + 1;
+                    for (int c = 0; c < sheet.Components.Count; c++)
+                    {
+                        SchematicComponent lcomp = sheet.Components[c];
+                        LibraryPart part =
+                            PowerLabLibrary.Find(lcomp.PartId);
+                        if (part == null || part.Pins == null) continue;
+                        bool hit = false;
+                        for (int p = 0; p < part.Pins.Length; p++)
+                        {
+                            double wx, wy;
+                            if (lcomp.TryPinWorld(part, part.Pins[p].Id,
+                                    out wx, out wy)
+                                && Math.Abs(wx - label.X) < 1e-9
+                                && Math.Abs(wy - label.Y) < 1e-9)
+                            {
+                                hit = true;
+                                break;
+                            }
+                        }
+                        if (hit) { onPin++; break; }
+                    }
+                }
+                SelfTestHost.Check(onPin == sheet.Labels.Count,
+                    ids[k] + " example labels all sit on pin cells ("
+                    + onPin.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + "/" + sheet.Labels.Count.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + ")");
+                bool bridges = true;
+                foreach (KeyValuePair<string, int> kv in perText)
+                {
+                    if (kv.Value < 2) bridges = false;
+                }
+                SelfTestHost.Check(bridges,
+                    ids[k] + " example nets all carry their two labels");
+            }
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions

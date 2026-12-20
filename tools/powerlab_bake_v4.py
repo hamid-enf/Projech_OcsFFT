@@ -59,6 +59,9 @@ CAP_MODELS = {
 IND_MODELS = {
     "L6-8-3": "L6-8-3.glb",
     "IND10x12": "Inductor 10x12.glb",
+    # Round-27: the third THT body (the small 6.9x3.3 mm drum that
+    # sat unextracted in step_ind/) + the shielded SMD slug.
+    "IND7x3": "Inductor.glb",
     "DR0608": "DR0608.glb",
 }
 

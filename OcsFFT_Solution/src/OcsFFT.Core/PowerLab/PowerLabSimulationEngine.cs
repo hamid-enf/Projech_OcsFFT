@@ -129,7 +129,17 @@ namespace Enf.OcsFFT.Core.PowerLab
           // Round-23 parasitics: series lead/body inductance (H) and
           // parallel body capacitance (F) — both model-driven, both
           // stamped every sub-step; IPrev is the L companion history.
-          public double LsH; public double CpF; public double IPrev; }
+          public double LsH; public double CpF; public double IPrev;
+          // Round-27: AC-honest burn state. A waveform's INSTANTANEOUS
+          // peak is 2x its average, so judging the crest burned a 1/4 W
+          // part on every AC half-cycle (his RCL bench). When the
+          // part's voltage has flipped sign recently the burn law
+          // compares a 20 ms average; pure DC keeps the exact
+          // instantaneous law the burn self-tests are calibrated on.
+          public double AvgW;
+          public double LastDvSign;
+          public double LastFlipT;
+          public bool Flipped; }
         private sealed class ElC
         {
             public int A, B;
@@ -1321,6 +1331,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _cs[i].PLast = 0;
             }
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
+            // Round-27: burn state restarts clean — a stale average
+            // or a stale flip record from the previous run must not
+            // misjudge a fresh circuit's first sub-steps.
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                _rs[i].AvgW = 0;
+                _rs[i].LastDvSign = 0;
+                _rs[i].LastFlipT = 0;
+                _rs[i].Flipped = false;
+            }
             _pendingBroken.Clear();
             _pendingBurned.Clear();
             // A fresh run starts from virgin copper: the sheet's
@@ -1494,7 +1514,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 AdvanceComponentThermals(h);
-                DetectBurns();
+                DetectBurns(h);
                 TimeSeconds += h;
             }
             RecordSample();
@@ -2513,7 +2533,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// never burns (the suite's nominal resistors stay ideal).
         /// State lands on the SHEET component; the stamp loop reads it
         /// live, exactly like wire Broken.</summary>
-        private void DetectBurns()
+        /// <param name="h">Round-27: the sub-step just taken (s) —
+        /// drives the resistor burn power's fuse-style smoothing.</param>
+        private void DetectBurns(double h)
         {
             if (_sheet == null) return;
             // Round-24 capacitors: over the rated DC voltage (either
@@ -2555,7 +2577,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                     continue;
                 if (r.Ohm <= 0.0) continue;
                 double dv = Volts(r.A) - Volts(r.B);
-                double p = dv * dv / r.Ohm;
+                // Round-27: fuse-style burn power. The raw crest is
+                // instant power; a real body averages it over tens of
+                // milliseconds, so an AC sine judged on its CREST
+                // burned a 1/4 W part twice per cycle while the true
+                // average was legal. The 20 ms average keeps DC
+                // burns inside the self-test's Step(0.01)x2 and
+                // Step(0.5) windows and makes AC honest: burn only
+                // when the WAVEFORM's average exceeds the rating.
+                double pInst = dv * dv / r.Ohm;
+                // Track the sign of the voltage across the part: a
+                // recent flip means an alternating waveform is driving
+                // it (the AC case he hit — the CREST of a sine is 2x
+                // its true average). No flip ever = pure DC, judged
+                // instantaneously exactly as the burn tests expect.
+                double blend = h / 0.02;
+                if (blend > 1.0) blend = 1.0;
+                if (blend < 0.0) blend = 0.0;
+                r.AvgW += (pInst - r.AvgW) * blend;
+                double sign = dv > 0.0 ? 1.0 : (dv < 0.0 ? -1.0 : 0.0);
+                if (sign != 0.0)
+                {
+                    if (r.LastDvSign != 0.0 && sign != r.LastDvSign)
+                    {
+                        r.LastFlipT = TimeSeconds;
+                        r.Flipped = true;
+                    }
+                    r.LastDvSign = sign;
+                }
+                bool alternating = r.Flipped
+                    && TimeSeconds - r.LastFlipT < 0.05;
+                double p = alternating ? r.AvgW : pInst;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);

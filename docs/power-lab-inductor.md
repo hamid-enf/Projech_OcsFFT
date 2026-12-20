@@ -59,11 +59,13 @@ Extracted from `PASSIVE_THD.PCBLIB` (zlib STEP streams matched by
 |---|---|---|
 | `L6-8-3` | `User Library-L6-8-3.STEP` | THT drum core (default) |
 | `IND10x12` | `User Library-Inductor 10x12 (200 mils).STEP` | THT power can |
+| `IND7x3` | `Inductor.STEP` (round-27 bake) | THT mini drum, 6.9 × 3.3 mm |
 | `DR0608` | `Coilcraft-DR0608-DEFAULT.STEP` | SMD shielded power slug |
 
-SMD chip inductors reuse the chip bodies (`0603`/`0805`/`1206`) — a
-chip is a chip. `Model3D` is only honoured when it comes from the
-inductor lists (the shared default `0207` would preview a resistor).
+SMD chip inductors reuse the chip bodies (`0402`/`0603`/`0805`/
+`1206`/`1210`) — a chip is a chip. `Model3D` is only honoured when
+it comes from the inductor lists (the shared default `0207` would
+preview a resistor).
 
 ## Tests
 

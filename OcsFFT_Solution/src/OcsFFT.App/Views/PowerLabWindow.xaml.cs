@@ -75,6 +75,11 @@ namespace Enf.OcsFFT.App.Views
 
         private readonly List<CategoryEntry> _categories = new List<CategoryEntry>();
         private readonly List<LibraryEntry> _library = new List<LibraryEntry>();
+        // Round-27: the EXAMPLES branch of the library tree — one
+        // button per built-in bench (RC / RL / RCL), filtered by the
+        // search box like every other entry.
+        private readonly List<Button> _exampleButtons = new List<Button>();
+        private Expander _exampleNode;
 
         public PowerLabWindow()
         {
@@ -108,6 +113,8 @@ namespace Enf.OcsFFT.App.Views
             LibraryPanel.Children.Clear();
             _categories.Clear();
             _library.Clear();
+            _exampleButtons.Clear();   // round-27: rebuilt below
+            _exampleNode = null;
 
             for (int c = 0; c < PowerLabLibrary.Categories.Length; c++)
             {
@@ -162,6 +169,46 @@ namespace Enf.OcsFFT.App.Views
                 LibraryPanel.Children.Add(node);
                 _categories.Add(entry);
             }
+
+            // Round-27: the EXAMPLES branch — the owner's RC / RL /
+            // RCL benches pre-wired with source, meters and ground,
+            // one click to load ("کجای صفحه" — he left placement to
+            // me: the library tree's own branch, next to the parts).
+            var exHeader = new TextBlock
+            {
+                Text = "EXAMPLES",
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = TryFindResource("Brush.Accent") as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.SteelBlue,
+                Margin = new Thickness(2, 2, 0, 2)
+            };
+            _exampleNode = new Expander
+            {
+                IsExpanded = true,
+                Margin = new Thickness(0, 3, 0, 0),
+                Header = exHeader
+            };
+            var exRow = new WrapPanel();
+            for (int exi = 0; exi < PowerLabExamples.Ids.Length; exi++)
+            {
+                string exId = PowerLabExamples.Ids[exi];
+                var exButton = new Button
+                {
+                    Content = PowerLabExamples.LabelOf(exId),
+                    Tag = exId,
+                    ToolTip = PowerLabExamples.DescriptionOf(exId),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    FontSize = 11,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                exButton.Click += OnExampleClicked;
+                exRow.Children.Add(exButton);
+                _exampleButtons.Add(exButton);
+            }
+            _exampleNode.Content = exRow;
+            LibraryPanel.Children.Add(_exampleNode);
         }
 
         private void OnLibraryPartClicked(object sender, RoutedEventArgs e)
@@ -209,6 +256,30 @@ namespace Enf.OcsFFT.App.Views
                 // A hit while searching opens its branch at once.
                 if (any && query.Length > 0)
                     category.Node.IsExpanded = true;
+            }
+
+            // Round-27: the EXAMPLES branch filters on its own labels
+            // (its buttons carry no LibraryEntry).
+            bool exAny = false;
+            for (int i = 0; i < _exampleButtons.Count; i++)
+            {
+                string text = (_exampleButtons[i].Content ?? "")
+                    .ToString() ?? "";
+                string exId = i < PowerLabExamples.Ids.Length
+                    ? PowerLabExamples.Ids[i] : "";
+                bool exMatch = query.Length == 0
+                    || text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || exId.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                _exampleButtons[i].Visibility = exMatch
+                    ? Visibility.Visible : Visibility.Collapsed;
+                if (exMatch) exAny = true;
+            }
+            if (_exampleNode != null)
+            {
+                _exampleNode.Visibility = exAny
+                    ? Visibility.Visible : Visibility.Collapsed;
+                if (exAny && query.Length > 0)
+                    _exampleNode.IsExpanded = true;
             }
         }
 
@@ -1179,10 +1250,13 @@ namespace Enf.OcsFFT.App.Views
             { "0402", "0603", "0805", "1206" };
         // Round-25: inductor models (ChilaBoard STEP) — SMD chips
         // share the chip bodies, DR0608 is the shielded power slug.
+        // Round-27: the family is completed — IND7x3 is the small
+        // THT drum body baked this round, and the 0402 / 1210 chip
+        // bodies join the SMD list (a chip is a chip).
         private static readonly string[] IndThtModels =
-            { "L6-8-3", "IND10x12" };
+            { "L6-8-3", "IND10x12", "IND7x3" };
         private static readonly string[] IndSmdModels =
-            { "0603", "0805", "1206", "DR0608" };
+            { "0402", "0603", "0805", "1206", "1210", "DR0608" };
         private string _modelListMount;
 
         private static double StandardWatt(string model)
@@ -4046,6 +4120,45 @@ namespace Enf.OcsFFT.App.Views
             AdoptDocument();
             SetTool(SchematicTool.Select);
             SetStatus("New sheet.");
+        }
+
+        /// <summary>Round-27: load a built-in example circuit (the
+        /// owner's RC / RL / RCL benches) — same dirty-document guard
+        /// as New, then the example sheet is adopted as a fresh
+        /// untitled document ready for Play.</summary>
+        private void OnExampleClicked(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            if (button == null) return;
+            string id = button.Tag as string;
+            if (string.IsNullOrEmpty(id)) return;
+
+            if (_dirty
+                && MessageBox.Show(this,
+                    "Load the " + id + " example and replace the current sheet?",
+                    "Power Lab — examples",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question)
+                    != MessageBoxResult.Yes)
+                return;
+
+            _doc = PowerLabDocument.CreateNew(PowerLabExamples.TitleOf(id));
+            PowerLabExamples.Populate(id, _doc.Sheet);
+            _filePath = null;
+            _dirty = true;   // an example is unsaved content — New must
+                            // confirm before dropping it
+            _selectedComponentId = null;
+            _selectedWireId = null;
+            _pendingPartId = null;
+            SheetCanvas.SelectOnly(null);
+            SheetCanvas.SelectedWireId = null;
+            SheetCanvas.PendingPartId = null;
+            HideSelection();
+            _undo.Clear();
+            _redo.Clear();
+            AdoptDocument();
+            SetTool(SchematicTool.Select);
+            SetStatus("Loaded example " + id
+                + " — press Play to run its test series");
         }
 
         private void OnOpenDocument(object sender, RoutedEventArgs e)
