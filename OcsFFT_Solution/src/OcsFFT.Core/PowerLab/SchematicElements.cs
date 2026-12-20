@@ -150,12 +150,21 @@ namespace Enf.OcsFFT.Core.PowerLab
         // «خطای سوختگی» enters the game. Model3D is the ChilaBoard 3D
         // id that later resolves to the STEP model: schematic and 3D
         // stay the same part, one identity.
-        public string Mount { get; set; } = "";
+        // Round-21: a FRESH resistor is a real standard part — axial
+        // 0207 body, 1/4 W. It burns the moment dissipation passes
+        // rating x (1 - tolerance); the owner's «وات نداره» is closed.
+        public string Mount { get; set; } = "DIP";
         public int BandCount { get; set; } = 4;
         public double TolerancePercent { get; set; } = 5.0;
-        public string Model3D { get; set; } = "";
-        public double RatedPowerW { get; set; } = 0.0;
+        public string Model3D { get; set; } = "0207";
+        public double RatedPowerW { get; set; } = 0.25;
         public bool Burned { get; set; }
+
+        /// <summary>Body temperature in °C — runtime memory: rises
+        /// with dissipation, cools toward ambient, survives Pause,
+        /// resets with a full Stop (fresh engine). Never persisted.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public double ThermalTempC { get; set; } = 25.0;
 
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>

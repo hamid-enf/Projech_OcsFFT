@@ -47,6 +47,28 @@ namespace Enf.OcsFFT.Core
             ProbesBridgeNetsWithHonestLeadWire();
             VariableSourcesSweepAndObeySliders();
             CurrentLimitClampsLikeABenchSupply();
+            ResistorsBurnOnRealRatings();
+        }
+
+        /// <summary>Round-21: the physics fixtures ask IDEAL questions
+        /// (limits, meters, melt) — every resistor gets lab-grade
+        /// power here so the new REAL burn (standard 1/4 W fresh
+        /// part) never fires inside them. The burn contract gets its
+        /// own test below, with real ratings.</summary>
+        private static PowerLabSimulationEngine TestCreate(
+            SchematicSheet sheet, AmbientConditions ambient,
+            NetlistResult deck)
+        {
+            if (sheet != null)
+            {
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c != null && c.PartId == "resistor")
+                        c.RatedPowerW = 1000.0;
+                }
+            }
+            return PowerLabSimulationEngine.Create(sheet, ambient, deck);
         }
 
         // -------------------------------------------------------------- 1
@@ -1224,7 +1246,7 @@ namespace Enf.OcsFFT.Core
 
             AmbientConditions amb = AmbientConditions.CreateStandard();
             NetlistResult deck = NetlistBuilder.Build(sheet, null, "engine");
-            PowerLabSimulationEngine eng = PowerLabSimulationEngine.Create(
+            PowerLabSimulationEngine eng = TestCreate(
                 sheet, amb, deck);
             SelfTestHost.Check(eng != null && !eng.Faulted,
                 "the engine builds from the sheet without fault");
@@ -1262,7 +1284,7 @@ namespace Enf.OcsFFT.Core
             hot.TemperatureC = 40.0;
             hot.HumidityPercent = 100.0;
             PowerLabSimulationEngine hotEng =
-                PowerLabSimulationEngine.Create(sheet, hot, null);
+                TestCreate(sheet, hot, null);
             SelfTestHost.Check(
                 hotEng.AmbientTemperatureC == 40.0
                 && hotEng.AmbientHumidityPercent == 100.0,
@@ -1275,7 +1297,7 @@ namespace Enf.OcsFFT.Core
             AmbientConditions humid = AmbientConditions.CreateStandard();
             humid.HumidityPercent = 100.0;
             PowerLabSimulationEngine humEng =
-                PowerLabSimulationEngine.Create(sheet, humid, null);
+                TestCreate(sheet, humid, null);
             double r100 = humEng.WireResistanceOhm(wireId);
             SelfTestHost.Check(Math.Abs(r100 / r50 - 1.02) < 1e-6,
                 "100 %RH raises resistance by the documented 2 %");
@@ -1283,7 +1305,7 @@ namespace Enf.OcsFFT.Core
             // SINE: the source's own value syntax drives V(t) exactly —
             // a quarter period of 1 kHz is the peak.
             v1.Value = "SINE(0 5 1k)";
-            PowerLabSimulationEngine sine = PowerLabSimulationEngine.Create(
+            PowerLabSimulationEngine sine = TestCreate(
                 sheet, amb, NetlistBuilder.Build(sheet, null, "sine"));
             sine.Reset();
             sine.Step(0.00025);
@@ -1310,7 +1332,7 @@ namespace Enf.OcsFFT.Core
             warm.AddWire(WireEndpoint.OnPin(wv.Id, "neg"),
                 WireEndpoint.OnPin(wg.Id, "g"));
             PowerLabSimulationEngine warmEng =
-                PowerLabSimulationEngine.Create(warm, amb, null);
+                TestCreate(warm, amb, null);
             warmEng.Reset();
             warmEng.Step(10.0);
             double s10 = warmEng.WireStress(feed.Id);
@@ -1335,7 +1357,7 @@ namespace Enf.OcsFFT.Core
             melt.AddWire(WireEndpoint.OnPin(mv.Id, "neg"),
                 WireEndpoint.OnPin(mg.Id, "g"));
             PowerLabSimulationEngine meltEng =
-                PowerLabSimulationEngine.Create(melt, amb, null);
+                TestCreate(melt, amb, null);
             meltEng.Reset();
             meltEng.Step(6.0);
             List<string> cut = meltEng.TakeBrokenWires();
@@ -1547,7 +1569,7 @@ namespace Enf.OcsFFT.Core
             dual.AddWire(WireEndpoint.OnPin(d2v.Id, "neg"),
                 WireEndpoint.OnPin(d2g.Id, "g"));
             PowerLabSimulationEngine dualEng =
-                PowerLabSimulationEngine.Create(dual, amb, null);
+                TestCreate(dual, amb, null);
             dualEng.Reset();
             dualEng.Step(1.0);
             double g1 = dualEng.NodeVoltageV(d1g.Id + ".g");
@@ -1624,7 +1646,7 @@ namespace Enf.OcsFFT.Core
             mixed.AddWire(WireEndpoint.OnPin(m2b.Id, "2"),
                 WireEndpoint.OnPin(m2v.Id, "neg"));
             PowerLabSimulationEngine mixedEng =
-                PowerLabSimulationEngine.Create(mixed, amb, null);
+                TestCreate(mixed, amb, null);
             mixedEng.Reset();
             mixedEng.Step(1.0);
             bool islandWarned = false;
@@ -1662,7 +1684,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(scv.Id, "pos"),
                 WireEndpoint.OnPin(scl.Id, "2"), shortCorners);
             PowerLabSimulationEngine scEng =
-                PowerLabSimulationEngine.Create(sc, amb, null);
+                TestCreate(sc, amb, null);
             scEng.Reset();
             scEng.Step(1e-4);
             double vp = scEng.NodeVoltageV(scv.Id + ".pos");
@@ -1706,7 +1728,7 @@ namespace Enf.OcsFFT.Core
             par.AddWire(WireEndpoint.OnPin(pv.Id, "neg"),
                 WireEndpoint.OnPin(pg.Id, "g"));
             PowerLabSimulationEngine parEng =
-                PowerLabSimulationEngine.Create(par, amb, null);
+                TestCreate(par, amb, null);
             parEng.Reset();
             parEng.Step(0.1);
             double iBig = parEng.WireCurrentA(feedB.Id);
@@ -1737,7 +1759,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(h2.Id, "1"),
                 WireEndpoint.OnPin(h2.Id, "2"));
             PowerLabSimulationEngine shrEng =
-                PowerLabSimulationEngine.Create(shr, amb, null);
+                TestCreate(shr, amb, null);
             shrEng.Reset();
             shrEng.Step(0.1);
             double h2a = shrEng.NodeVoltageV(h2.Id + ".1");
@@ -1785,7 +1807,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceRpOhm = 0.1;
             sv.SourceRnOhm = 0.1;
             PowerLabSimulationEngine eng =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng.Reset();
             eng.Step(1.0);
             double vp = eng.NodeVoltageV(sv.Id + ".pos");
@@ -1804,7 +1826,7 @@ namespace Enf.OcsFFT.Core
             AmbientConditions hot = AmbientConditions.CreateStandard();
             hot.TemperatureC = 60.0;
             PowerLabSimulationEngine hotEng =
-                PowerLabSimulationEngine.Create(sheet, hot, null);
+                TestCreate(sheet, hot, null);
             hotEng.Reset();
             hotEng.Step(1.0);
             double hotV = hotEng.NodeVoltageV(sv.Id + ".pos")
@@ -1821,7 +1843,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceTempcoPpm = 0.0;
             sv.SourceNoise = 0.05;
             PowerLabSimulationEngine noisy =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             noisy.Reset();
             double minV = double.MaxValue;
             double maxV = double.MinValue;
@@ -1842,7 +1864,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceRipple = 1.0;
             sv.SourceRippleHz = 50.0;
             PowerLabSimulationEngine rip =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             rip.Reset();
             minV = double.MaxValue;
             maxV = double.MinValue;
@@ -1871,7 +1893,7 @@ namespace Enf.OcsFFT.Core
             ac.AddWire(WireEndpoint.OnPin(ci.Id, "neg"),
                 WireEndpoint.OnPin(cg.Id, "g"));
             PowerLabSimulationEngine ace =
-                PowerLabSimulationEngine.Create(ac, amb, null);
+                TestCreate(ac, amb, null);
             ace.Reset();
             double rmin = double.MaxValue;
             double rmax = double.MinValue;
@@ -1895,7 +1917,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceNoise = 0.0001;
             sv.SourceLeakOhm = 10.0;
             PowerLabSimulationEngine dry =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             dry.Reset();
             dry.Step(1.0);
             double vdry = dry.NodeVoltageV(sv.Id + ".pos")
@@ -1903,7 +1925,7 @@ namespace Enf.OcsFFT.Core
             AmbientConditions wetAmb = AmbientConditions.CreateStandard();
             wetAmb.HumidityPercent = 100.0;
             PowerLabSimulationEngine wet =
-                PowerLabSimulationEngine.Create(sheet, wetAmb, null);
+                TestCreate(sheet, wetAmb, null);
             wet.Reset();
             wet.Step(1.0);
             double vwet = wet.NodeVoltageV(sv.Id + ".pos")
@@ -1943,7 +1965,7 @@ namespace Enf.OcsFFT.Core
             bare.AddWire(WireEndpoint.OnPin(bsv.Id, "neg"),
                 WireEndpoint.OnPin(bsg.Id, "g"));
             PowerLabSimulationEngine bareEng =
-                PowerLabSimulationEngine.Create(bare, amb, null);
+                TestCreate(bare, amb, null);
             bareEng.Reset();
             bareEng.Step(1.0);
             double vBase = bareEng.NodeVoltageV(bsr.Id + ".1")
@@ -1968,7 +1990,7 @@ namespace Enf.OcsFFT.Core
             loaded.AddWire(WireEndpoint.OnPin(lvm.Id, "2"),
                 WireEndpoint.OnPin(lsr.Id, "2"));
             PowerLabSimulationEngine loadEng =
-                PowerLabSimulationEngine.Create(loaded, amb, null);
+                TestCreate(loaded, amb, null);
             loadEng.Reset();
             loadEng.Step(1.0);
             double vLoad = loadEng.NodeVoltageV(lsr.Id + ".1")
@@ -2003,7 +2025,7 @@ namespace Enf.OcsFFT.Core
             s2.AddWire(WireEndpoint.OnPin(ssv.Id, "neg"),
                 WireEndpoint.OnPin(sgg.Id, "g"));
             PowerLabSimulationEngine s2Eng =
-                PowerLabSimulationEngine.Create(s2, amb, null);
+                TestCreate(s2, amb, null);
             s2Eng.Reset();
             s2Eng.Step(1.0);
             double vAm = s2Eng.NodeVoltageV(sam.Id + ".1")
@@ -2056,7 +2078,7 @@ namespace Enf.OcsFFT.Core
             right.LengthMm = 100.0;
 
             PowerLabSimulationEngine eng =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng.Reset();
             eng.Step(1.0);
             double vR = eng.NodeVoltageV(sr.Id + ".1")
@@ -2075,7 +2097,7 @@ namespace Enf.OcsFFT.Core
             // A DIFFERENT name must NOT connect.
             right.Text = "B";
             PowerLabSimulationEngine eng2 =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng2.Reset();
             eng2.Step(1.0);
             double vR2 = eng2.NodeVoltageV(sr.Id + ".1")
@@ -2088,7 +2110,7 @@ namespace Enf.OcsFFT.Core
             // no double lead, no fault.
             sheet.AddLabel("A", 11, 0);
             PowerLabSimulationEngine eng3 =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng3.Reset();
             eng3.Step(1.0);
             double vR3 = eng3.NodeVoltageV(sr.Id + ".1")
@@ -2137,7 +2159,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceVarAuto = false;
             sv.SourceVarValue = 5.0;
             PowerLabSimulationEngine eng =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng.Reset();
             eng.Step(1.0);
             double v1 = eng.NodeVoltageV(sv.Id + ".pos")
@@ -2181,7 +2203,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceVarValue = 5.0;
             sv.SourceVarFreqHz = 50.0;
             PowerLabSimulationEngine engAc =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             engAc.Reset();
             engAc.Step(0.005);
             double v50 = Math.Abs(engAc.NodeVoltageV(sv.Id + ".pos")
@@ -2226,7 +2248,7 @@ namespace Enf.OcsFFT.Core
             sv.SourceCurrentLimited = true;
             sv.SourceCurrentLimitA = 1.0;
             PowerLabSimulationEngine eng =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng.Reset();
             eng.Step(1.0);
             double vClamped = eng.NodeVoltageV(sr.Id + ".1")
@@ -2240,7 +2262,7 @@ namespace Enf.OcsFFT.Core
             // (2) Limit OFF: the full12 V drives the1 ohm load.
             sv.SourceCurrentLimited = false;
             PowerLabSimulationEngine free =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             free.Reset();
             free.Step(1.0);
             double vFree = free.NodeVoltageV(sr.Id + ".1")
@@ -2285,7 +2307,7 @@ namespace Enf.OcsFFT.Core
             ac.AddWire(WireEndpoint.OnPin(ci.Id, "neg"),
                 WireEndpoint.OnPin(cg.Id, "g"));
             PowerLabSimulationEngine ace =
-                PowerLabSimulationEngine.Create(ac, amb, null);
+                TestCreate(ac, amb, null);
             ace.Reset();
             double peak = 0.0;
             for (int i = 0; i < 40; i++)
@@ -2326,13 +2348,89 @@ namespace Enf.OcsFFT.Core
             s.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
                 WireEndpoint.OnPin(g.Id, "g"));
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(s, amb, null);
+                TestCreate(s, amb, null);
             e.Reset();
             e.Step(1.0);
             faulted = e.Faulted;
             detail = e.FailureDetail ?? "";
             return e.NodeVoltageV(r.Id + ".1")
                 - e.NodeVoltageV(r.Id + ".2");
+        }
+
+        // ------------------------------------------------------- 26
+        /// <summary>Round-21: the REAL burn contract — a fresh part
+        /// is a standard axial 1/4 W resistor, over-dissipation burns
+        /// it open, a lab-grade twin survives AND heats up (thermal
+        /// memory), and a full Stop's Reset returns body heat to
+        /// ambient (the owner's memory contract).</summary>
+        private static void ResistorsBurnOnRealRatings()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            var sheet = new SchematicSheet();
+            SchematicComponent bv = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent br = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent bg = sheet.AddComponent("gnd", 0, 6);
+            bv.Value = "12";
+            br.Value = "10";
+            bv.SourceNoise = 0.0;
+            bv.SourceRipple = 0.0;
+            sheet.AddWire(WireEndpoint.OnPin(bv.Id, "pos"),
+                WireEndpoint.OnPin(br.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(br.Id, "2"),
+                WireEndpoint.OnPin(bg.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(bv.Id, "neg"),
+                WireEndpoint.OnPin(bg.Id, "g"));
+
+            SelfTestHost.Check(Math.Abs(br.RatedPowerW - 0.25) < 1e-9
+                && br.Mount == "DIP" && br.Model3D == "0207",
+                "a fresh resistor is a standard axial 1/4 W part");
+
+            PowerLabSimulationEngine hot = PowerLabSimulationEngine.Create(
+                sheet, amb, null);
+            hot.Reset();
+            hot.Step(0.5);
+            SelfTestHost.Check(br.Burned,
+                "14.4 W into a 1/4 W resistor burns it open");
+            double idle = Math.Abs(hot.ComponentCurrentA(bv.Id));
+            SelfTestHost.Check(idle < 0.01,
+                "a burned resistor opens the circuit (source idles, "
+                + idle.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " A)");
+
+            var twinSheet = new SchematicSheet();
+            SchematicComponent tv = twinSheet.AddComponent("vsource", 0, 0);
+            SchematicComponent tr = twinSheet.AddComponent("resistor", 10, 0);
+            SchematicComponent tg = twinSheet.AddComponent("gnd", 0, 6);
+            tv.Value = "12";
+            tr.Value = "10";
+            tr.RatedPowerW = 100.0;
+            tv.SourceNoise = 0.0;
+            tv.SourceRipple = 0.0;
+            twinSheet.AddWire(WireEndpoint.OnPin(tv.Id, "pos"),
+                WireEndpoint.OnPin(tr.Id, "1"));
+            twinSheet.AddWire(WireEndpoint.OnPin(tr.Id, "2"),
+                WireEndpoint.OnPin(tg.Id, "g"));
+            twinSheet.AddWire(WireEndpoint.OnPin(tv.Id, "neg"),
+                WireEndpoint.OnPin(tg.Id, "g"));
+            PowerLabSimulationEngine twin = PowerLabSimulationEngine.Create(
+                twinSheet, amb, null);
+            twin.Reset();
+            twin.Step(0.5);
+            SelfTestHost.Check(!tr.Burned,
+                "a 100 W rating survives the same 14.4 W");
+            SelfTestHost.Check(tr.ThermalTempC
+                > amb.TemperatureC + 5.0,
+                "the surviving body heats up (memory in the making, "
+                + tr.ThermalTempC.ToString("0.0",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " C)");
+
+            twin.Reset();
+            SelfTestHost.Check(Math.Abs(tr.ThermalTempC
+                - amb.TemperatureC) < 1e-6,
+                "a full Stop's Reset returns body heat to ambient");
         }
 
         private static SchematicSheet BuildRcDivider()

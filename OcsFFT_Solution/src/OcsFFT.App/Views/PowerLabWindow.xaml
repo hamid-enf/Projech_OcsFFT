@@ -73,6 +73,11 @@
                                VerticalAlignment="Center" FontSize="10.5"
                                Foreground="{DynamicResource Brush.TextDim}"
                                Text="t = 0 s" />
+                    <TextBlock x:Name="ThermalText" Margin="10,0,0,0"
+                               VerticalAlignment="Center" FontSize="10.5"
+                               Foreground="{DynamicResource Brush.Text}"
+                               Text=""
+                               ToolTip="Live temperatures (°C): hottest wire and hottest part — heat memory survives Pause; only a full Stop resets it" />
                     <Button x:Name="ValidateButton" Width="62"
                             Height="24" Padding="0" FontSize="11"
                             HorizontalContentAlignment="Center"
@@ -1354,9 +1359,10 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
@@ -1368,7 +1374,7 @@
                                                   x:Name="MountBox" Width="140"
                                                   Margin="6,0,6,4" FontSize="11"
                                                   SelectionChanged="OnMountChanged"
-                                                  ToolTip="DIP (through-hole) or SMD — picks the physical model and its power rating">
+                                                  ToolTip="DIP (through-hole) or SMD — picks the physical family">
                                             <ComboBoxItem Content="(not chosen)" />
                                             <ComboBoxItem Content="DIP (through-hole)" />
                                             <ComboBoxItem Content="SMD" />
@@ -1405,6 +1411,38 @@
                                             <ComboBoxItem Content="20 %" />
                                         </ComboBox>
                                         <TextBlock Grid.Row="1" Grid.Column="2"
+                                                   x:Name="WattLabel" Text="Power"
+                                                   FontSize="11" Margin="4,0,0,4"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <ComboBox Grid.Row="1" Grid.Column="3"
+                                                  x:Name="WattBox" Margin="6,0,0,4"
+                                                  FontSize="11"
+                                                  SelectionChanged="OnWattChanged"
+                                                  ToolTip="Standard IEC power ratings only — the part's burn threshold (rating x (1 - tolerance))">
+                                            <ComboBoxItem Content="1/20 W" />
+                                            <ComboBoxItem Content="1/16 W" />
+                                            <ComboBoxItem Content="1/10 W" />
+                                            <ComboBoxItem Content="1/8 W" />
+                                            <ComboBoxItem Content="1/4 W" />
+                                            <ComboBoxItem Content="1/2 W" />
+                                            <ComboBoxItem Content="3/4 W" />
+                                            <ComboBoxItem Content="1 W" />
+                                            <ComboBoxItem Content="2 W" />
+                                            <ComboBoxItem Content="3 W" />
+                                            <ComboBoxItem Content="5 W" />
+                                        </ComboBox>
+                                        <TextBlock Grid.Row="2" Grid.Column="0"
+                                                   x:Name="ModelLabel" Text="Model"
+                                                   FontSize="11" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <ComboBox Grid.Row="2" Grid.Column="1"
+                                                  x:Name="ModelBox" Margin="6,0,6,4"
+                                                  FontSize="11"
+                                                  SelectionChanged="OnModelChanged"
+                                                  ToolTip="Standard package — its own graphic, its own capacity (ChilaBoard naming)" />
+                                        <TextBlock Grid.Row="2" Grid.Column="2"
+                                                   Grid.ColumnSpan="2"
                                                    x:Name="RatingText" Text=""
                                                    FontSize="10.5" Margin="4,0,0,4"
                                                    VerticalAlignment="Center"

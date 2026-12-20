@@ -1128,6 +1128,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SchematicWire w = _sheet.FindWire(_wires[i].WireId);
                     if (w != null) w.ThermalStress = 0;
                 }
+                // Round-21 memory contract: a full Stop (fresh engine
+                // + Reset) returns every part body to ambient — heat
+                // memory lives exactly as long as the run does.
+                for (int i = 0; i < _sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = _sheet.Components[i];
+                    if (c != null) c.ThermalTempC = AmbientTemperatureC;
+                }
             }
             _sampleTime.Clear();
             _sampleVolts.Clear();
@@ -1222,6 +1230,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (Faulted) break;
                 CommitHistory(x, h);
                 AdvanceThermal(h);
+                AdvanceComponentThermals(h);
                 DetectBurns();
                 TimeSeconds += h;
             }
@@ -1900,6 +1909,55 @@ namespace Enf.OcsFFT.Core.PowerLab
                 burned.Add(_pendingBurned[i]);
             _pendingBurned.Clear();
             return burned;
+        }
+
+        /// <summary>Round-21: the hottest LIVE wire edge in °C — the
+        /// runtime temperature readout the owner wants in view.</summary>
+        public double MaxWireTemperatureC
+        {
+            get
+            {
+                double max = AmbientTemperatureC;
+                if (_sheet == null) return max;
+                for (int i = 0; i < _wires.Count; i++)
+                {
+                    WireEdge edge = _wires[i];
+                    if (EdgeBroken(edge)) continue;
+                    double tc = WireTemperatureC(edge);
+                    if (tc > max) max = tc;
+                }
+                return max;
+            }
+        }
+
+        /// <summary>Round-21 component body heat with MEMORY: first-
+        /// order rise toward ambient + P·Rth (60 °C/W small body,
+        /// 8 s time constant), cooling back when idle. It survives
+        /// Pause (same engine) and resets with a full Stop — exactly
+        /// the owner's memory contract. A burned part carries no
+        /// current, so it only cools.</summary>
+        private void AdvanceComponentThermals(double h)
+        {
+            if (_sheet == null) return;
+            const double rth = 60.0;
+            const double tau = 8.0;
+            double step = h / tau;
+            if (step > 1.0) step = 1.0;
+            if (step <= 0.0) return;
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR er = _rs[i];
+                SchematicComponent c = er.Comp;
+                if (c == null || er.Ohm <= 0.0) continue;
+                double p = 0.0;
+                if (!c.Burned)
+                {
+                    double dv = Volts(er.A) - Volts(er.B);
+                    p = dv * dv / er.Ohm;
+                }
+                double target = AmbientTemperatureC + p * rth;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
         }
 
         private WireEdge FindWire(string wireId)

@@ -1096,10 +1096,37 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // ============================ physical part (round-19)
+        // ============================ physical part (round-19/21)
 
         private static readonly double[] TolValues =
             { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0 };
+
+        // Round-21: STANDARD packages only — the user cannot type
+        // nonsense. Every model carries its own graphic AND its own
+        // capacity (ChilaBoard-style naming: chip codes for SMD,
+        // DIN axial bodies for through-hole).
+        private static readonly string[] SmdModels =
+            { "0201", "0402", "0603", "0805", "1206", "1210", "2010", "2512" };
+        private static readonly double[] SmdWatts =
+            { 0.05, 0.0625, 0.1, 0.125, 0.25, 0.5, 0.75, 1.0 };
+        private static readonly string[] ThtModels =
+            { "0204", "0207", "0207/10", "0207/13", "0411", "0515" };
+        private static readonly double[] ThtWatts =
+            { 0.125, 0.25, 0.5, 1.0, 2.0, 3.0 };
+        private static readonly double[] WattValues =
+            { 0.05, 0.0625, 0.1, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 5.0 };
+        private static readonly string[] NoModels = new string[0];
+        private string _modelListMount;
+
+        private static double StandardWatt(string model)
+        {
+            if (string.IsNullOrEmpty(model)) return 0.0;
+            for (int i = 0; i < SmdModels.Length; i++)
+                if (SmdModels[i] == model) return SmdWatts[i];
+            for (int i = 0; i < ThtModels.Length; i++)
+                if (ThtModels[i] == model) return ThtWatts[i];
+            return 0.0;
+        }
 
         private void SyncPhysicalPanel(SchematicComponent comp)
         {
@@ -1110,10 +1137,35 @@ namespace Enf.OcsFFT.App.Views
             BandBox.Visibility = rv;
             TolLabel.Visibility = rv;
             TolBox.Visibility = rv;
+            WattLabel.Visibility = rv;
+            WattBox.Visibility = rv;
+            ModelLabel.Visibility = rv;
+            ModelBox.Visibility = rv;
             if (comp == null) return;
             string mount = comp.Mount ?? "";
             MountBox.SelectedIndex =
                 mount == "DIP" ? 1 : mount == "SMD" ? 2 : 0;
+
+            // Model list follows the mount (rebuilt only on change so
+            // the selection is not clobbered every sync).
+            string listMount = mount == "SMD" ? "SMD"
+                : mount == "DIP" ? "DIP" : "";
+            if (_modelListMount != listMount)
+            {
+                ModelBox.Items.Clear();
+                string[] models = listMount == "SMD" ? SmdModels
+                    : listMount == "DIP" ? ThtModels : NoModels;
+                for (int i = 0; i < models.Length; i++)
+                    ModelBox.Items.Add(models[i]);
+                _modelListMount = listMount;
+            }
+            if (ModelBox.Items.Count > 0)
+            {
+                string[] cur = listMount == "SMD" ? SmdModels : ThtModels;
+                int mi = Array.IndexOf(cur, comp.Model3D ?? "");
+                ModelBox.SelectedIndex = mi >= 0 ? mi : 0;
+            }
+
             BandBox.SelectedIndex = comp.BandCount == 5 ? 1 : 0;
             int ti = 5;   // 5 % default
             for (int i = 0; i < TolValues.Length; i++)
@@ -1125,10 +1177,21 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             TolBox.SelectedIndex = ti;
-            RatingText.Text = comp.RatedPowerW > 0.0
-                ? PowerLabGeometry.FormatEngineering(
-                    comp.RatedPowerW, "W") + " rating"
-                : "no rating — pick a mount";
+
+            int wi = -1;
+            for (int i = 0; i < WattValues.Length; i++)
+            {
+                if (Math.Abs(WattValues[i] - comp.RatedPowerW) < 1e-9)
+                {
+                    wi = i;
+                    break;
+                }
+            }
+            if (wi >= 0) WattBox.SelectedIndex = wi;
+            RatingText.Text = PowerLabGeometry.FormatEngineering(
+                comp.RatedPowerW, "W") + " · "
+                + (string.IsNullOrEmpty(comp.Model3D)
+                    ? "no model" : comp.Model3D);
         }
 
         private SchematicComponent PhysicalComp()
@@ -1146,20 +1209,72 @@ namespace Enf.OcsFFT.App.Views
             if (comp == null) return;
             int idx = MountBox.SelectedIndex;
             string mount = idx == 1 ? "DIP" : idx == 2 ? "SMD" : "";
-            double rating = idx == 1 ? 0.25 : idx == 2 ? 0.125 : 0.0;
-            if ((comp.Mount ?? "") == mount
-                && Math.Abs(comp.RatedPowerW - rating) < 1e-12) return;
+            if ((comp.Mount ?? "") == mount) return;
             PushUndo();
             comp.Mount = mount;
-            comp.RatedPowerW = rating;
+            // A family pick lands on its STANDARD default model, and
+            // the model sets the standard capacity (round-21).
+            string defModel = mount == "SMD" ? "0805"
+                : mount == "DIP" ? "0207" : "";
+            comp.Model3D = defModel;
+            comp.RatedPowerW = StandardWatt(defModel);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
             SetStatus(mount.Length == 0
-                ? "Mount cleared — no rating, no burn."
-                : comp.Designator + ": " + mount + " mounted, "
-                    + rating.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " W rating — tolerance scales the burn threshold.");
+                ? "Mount cleared — no model, no rating, no burn."
+                : comp.Designator + ": " + mount + ", model "
+                    + defModel + " ("
+                    + PowerLabGeometry.FormatEngineering(
+                        comp.RatedPowerW, "W")
+                    + " standard rating).");
+        }
+
+        private void OnModelChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || comp.PartId != "resistor") return;
+            string model = ModelBox.SelectedItem as string;
+            if (string.IsNullOrEmpty(model)
+                || model == comp.Model3D) return;
+            PushUndo();
+            comp.Model3D = model;
+            comp.RatedPowerW = StandardWatt(model);
+            MarkDirty();
+            SyncPhysicalPanel(comp);
+            BuildCube(comp);
+            SetStatus(comp.Designator + ": model " + model
+                + " — its own graphic, its standard "
+                + PowerLabGeometry.FormatEngineering(
+                    comp.RatedPowerW, "W")
+                + " capacity sets the burn threshold.");
+        }
+
+        private void OnWattChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || comp.PartId != "resistor") return;
+            int idx = WattBox.SelectedIndex;
+            if (idx < 0 || idx >= WattValues.Length) return;
+            double w = WattValues[idx];
+            if (Math.Abs(comp.RatedPowerW - w) < 1e-12) return;
+            PushUndo();
+            comp.RatedPowerW = w;
+            MarkDirty();
+            RatingText.Text = PowerLabGeometry.FormatEngineering(
+                comp.RatedPowerW, "W") + " · "
+                + (string.IsNullOrEmpty(comp.Model3D)
+                    ? "no model" : comp.Model3D);
+            SetStatus(comp.Designator + ": "
+                + PowerLabGeometry.FormatEngineering(w, "W")
+                + " standard rating — burns above "
+                + PowerLabGeometry.FormatEngineering(
+                    w * (1.0 - comp.TolerancePercent / 100.0), "W")
+                + ".");
         }
 
         private void OnBandChanged(object sender,
@@ -1293,6 +1408,37 @@ namespace Enf.OcsFFT.App.Views
             Brushes.Silver    // 11 multiplier x0.01 / tol 10 %
         };
 
+        // Standard package dimensions (mm) — the graphic follows the
+        // CHOSEN model, so a 1206 never pretends to be a 0402.
+        private static void SmdDims(string m,
+            out double l, out double w, out double h)
+        {
+            switch (m)
+            {
+                case "0201": l = 0.6; w = 0.3; h = 0.3; break;
+                case "0402": l = 1.0; w = 0.5; h = 0.5; break;
+                case "0603": l = 1.6; w = 0.8; h = 0.8; break;
+                case "1206": l = 3.2; w = 1.6; h = 0.55; break;
+                case "1210": l = 3.2; w = 2.5; h = 0.55; break;
+                case "2010": l = 5.0; w = 2.5; h = 0.55; break;
+                case "2512": l = 6.3; w = 3.2; h = 0.55; break;
+                default: l = 2.0; w = 1.25; h = 0.6; break;  // 0805
+            }
+        }
+
+        private static void ThtDims(string m, out double l, out double d)
+        {
+            switch (m)
+            {
+                case "0204": l = 4.0; d = 1.8; break;
+                case "0207/10": l = 10.0; d = 3.5; break;
+                case "0207/13": l = 13.0; d = 5.0; break;
+                case "0411": l = 11.0; d = 4.0; break;
+                case "0515": l = 15.0; d = 5.0; break;
+                default: l = 6.3; d = 2.5; break;        // 0207
+            }
+        }
+
         /// <summary>Value + band count + tolerance → the color-code
         /// band brushes (digits, multiplier, tolerance band).</summary>
         private static List<Brush> ResistorBandBrushes(SchematicComponent comp)
@@ -1414,33 +1560,54 @@ namespace Enf.OcsFFT.App.Views
             string mount = comp.Mount ?? "";
             if (isResistor && mount == "SMD")
             {
-                body.Children.Add(BoxModel(0, 0, 0, 2.0, 0.9, 0.8,
+                // Chip: the CHOSEN package's real dimensions (mm ×
+                // 0.42) — a 2512 is visibly twice a 0603.
+                string smdModel = string.IsNullOrEmpty(comp.Model3D)
+                    ? "0805" : comp.Model3D;
+                double sl, sw, sh;
+                SmdDims(smdModel, out sl, out sw, out sh);
+                const double sk = 0.42;
+                double bl = sl * sk, bw = sw * sk, bh = sh * sk;
+                body.Children.Add(BoxModel(0, 0, 0, bl, bh, bw,
                     Brushes.Black));
-                body.Children.Add(BoxModel(-0.95, 0, 0, 0.3, 0.94, 0.84,
-                    Brushes.Silver));
-                body.Children.Add(BoxModel(0.95, 0, 0, 0.3, 0.94, 0.84,
-                    Brushes.Silver));
+                double capL = Math.Min(bl * 0.26, 0.5);
+                body.Children.Add(BoxModel(-(bl - capL) / 2, 0, 0,
+                    capL, bh * 1.05, bw * 1.05, Brushes.Silver));
+                body.Children.Add(BoxModel((bl - capL) / 2, 0, 0,
+                    capL, bh * 1.05, bw * 1.05, Brushes.Silver));
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else if (isResistor)
             {
-                // DIP/THT body + color bands + tinned leads. The
-                // bands ARE the value: same code as the real part.
-                body.Children.Add(BoxModel(0, 0, 0, 3.4, 1.2, 1.2,
-                    Brushes.Bisque));
+                // Axial THT: the CHOSEN DIN body's real dimensions,
+                // color bands from value+tolerance, tinned leads to
+                // the standard 10 mm pin span (1 cell = 5/3 mm).
+                string thtModel = string.IsNullOrEmpty(comp.Model3D)
+                    ? "0207" : comp.Model3D;
+                double tl, td;
+                ThtDims(thtModel, out tl, out td);
+                const double tk = 0.42;
+                double bodyL = tl * tk, bodyD = td * tk;
+                body.Children.Add(BoxModel(0, 0, 0,
+                    bodyL, bodyD, bodyD, Brushes.Bisque));
                 List<Brush> bands = ResistorBandBrushes(comp);
                 int n = bands.Count;
+                double bandW = Math.Max(0.16, bodyL * 0.1);
+                double span = bodyL * 0.72;
                 for (int i = 0; i < n; i++)
                 {
                     double bx = n == 1 ? 0.0
-                        : -1.1 + i * (2.2 / (n - 1));
+                        : -span / 2 + i * (span / (n - 1));
                     body.Children.Add(BoxModel(bx, 0, 0,
-                        0.26, 1.26, 1.26, bands[i]));
+                        bandW, bodyD * 1.06, bodyD * 1.06, bands[i]));
                 }
-                body.Children.Add(BoxModel(-2.45, 0, 0,
-                    1.5, 0.16, 0.16, Brushes.Silver));
-                body.Children.Add(BoxModel(2.45, 0, 0,
-                    1.5, 0.16, 0.16, Brushes.Silver));
+                double leadLen = Math.Max(0.5, (3.6 - bodyL) / 2);
+                body.Children.Add(BoxModel(
+                    -(bodyL + leadLen) / 2, 0, 0,
+                    leadLen, 0.16, 0.16, Brushes.Silver));
+                body.Children.Add(BoxModel(
+                    (bodyL + leadLen) / 2, 0, 0,
+                    leadLen, 0.16, 0.16, Brushes.Silver));
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -3408,7 +3575,9 @@ namespace Enf.OcsFFT.App.Views
             SimPlayButton.Content = "\u25b6";
             SimPauseButton.Content = "\u23f8";
             SimClockText.Text = "t = 0 " + _simUnitLabel;
-            SetStatus("Simulation stopped \u2014 Play starts a fresh run.");
+            if (ThermalText != null) ThermalText.Text = "";
+            SetStatus("Simulation stopped \u2014 Play starts a fresh run "
+                + "(heat and state memory reset).");
             RefreshSheet();
         }
 
@@ -3424,6 +3593,8 @@ namespace Enf.OcsFFT.App.Views
             SetStatus(_simPaused
                 ? "Paused at t = " + BenchPlaybackClock.FormatTime(
                     _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel)
+                    + " \u2014 memory KEPT (heat, caps, inductors "
+                    + "persist; only a full Stop resets)."
                 : "Resumed.");
         }
 
@@ -3523,6 +3694,7 @@ namespace Enf.OcsFFT.App.Views
             _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
+            UpdateThermalText();
             if (_simEngine.Faulted)
             {
                 if (_simTimer != null) _simTimer.Stop();
@@ -3553,6 +3725,40 @@ namespace Enf.OcsFFT.App.Views
             FollowAutoSweep();
             UpdateMeterReadout();
             RefreshSheet();
+        }
+
+        /// <summary>Round-21: the always-in-view temperature line —
+        /// hottest wire edge + hottest part body, updated every tick
+        /// (the owner: «کاربر ببینه دما داره چطور میره بالا»).</summary>
+        private void UpdateThermalText()
+        {
+            if (ThermalText == null || _simEngine == null) return;
+            double wireT = _simEngine.MaxWireTemperatureC;
+            string hottest = null;
+            double hottestT = double.MinValue;
+            if (_doc != null)
+            {
+                for (int i = 0; i < _doc.Sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = _doc.Sheet.Components[i];
+                    if (c == null) continue;
+                    if (c.ThermalTempC > hottestT)
+                    {
+                        hottestT = c.ThermalTempC;
+                        hottest = c.Designator;
+                    }
+                }
+            }
+            double ambT = _doc != null
+                ? _doc.Ambient.TemperatureC : 25.0;
+            string part = hottest != null && hottestT > ambT + 0.5
+                ? "  ·  " + hottest + " "
+                    + hottestT.ToString("0.0",
+                        CultureInfo.InvariantCulture) + " °C"
+                : "";
+            ThermalText.Text = "wire "
+                + wireT.ToString("0.0", CultureInfo.InvariantCulture)
+                + " °C" + part;
         }
 
         private void LoadAmbientToUi()
