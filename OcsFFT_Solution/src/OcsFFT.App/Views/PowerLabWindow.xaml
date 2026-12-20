@@ -1551,6 +1551,8 @@
                                             <ComboBoxItem Content="2 W" />
                                             <ComboBoxItem Content="3 W" />
                                             <ComboBoxItem Content="5 W" />
+                                            <ComboBoxItem Content="10 W" />
+                                            <ComboBoxItem Content="20 W" />
                                         </ComboBox>
                                         <TextBlock Grid.Row="2" Grid.Column="0"
                                                    x:Name="ModelLabel" Text="Model"

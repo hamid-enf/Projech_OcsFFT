@@ -1169,7 +1169,8 @@ namespace Enf.OcsFFT.App.Views
         private static readonly double[] ThtWatts =
             { 0.125, 0.25, 0.5, 1.0, 2.0, 3.0 };
         private static readonly double[] WattValues =
-            { 0.05, 0.0625, 0.1, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 5.0 };
+            { 0.05, 0.0625, 0.1, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 3.0,
+              5.0, 10.0, 20.0 };
         private static readonly string[] NoModels = new string[0];
         // Round-24: capacitor families (ChilaBoard STEP names).
         private static readonly string[] CapThtModels =
@@ -1979,11 +1980,13 @@ namespace Enf.OcsFFT.App.Views
             Rect3D ext = body.Bounds;
             double largest = Math.Max(ext.SizeX,
                 Math.Max(ext.SizeY, ext.SizeZ));
-            // Round-25: start MORE zoomed-out (the owner opens the
-            // preview and must not have to wheel out first).
+            // Round-26: the owner walked the fit back — ×2.6+2 put
+            // the camera too far out ("zoom out SMALLER, don't make
+            // the models bigger"): ×1.7+1 sits closer while keeping
+            // the round-25 start-framed behaviour.
             if (largest > 0.01)
                 _cubeFit = Math.Max(4.0,
-                    Math.Min(60.0, largest * 2.6 + 2.0));
+                    Math.Min(60.0, largest * 1.7 + 1.0));
             _cubeDist = _cubeFit;
             UpdateCubeCamera();
 
