@@ -1071,6 +1071,24 @@ namespace Enf.OcsFFT.App.Views
             if (isBjt)
                 BetaBox.Text = component.BetaHfe.ToString("0.#",
                     CultureInfo.InvariantCulture);
+            bool isCap = component.PartId == "cap"
+                || component.PartId == "cap-pol";
+            CapRow.Visibility = isCap
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isCap)
+            {
+                int ti = component.CapType == "Electrolytic" ? 1
+                    : component.CapType == "Tantalum" ? 2 : 0;
+                CapTypeBox.SelectedIndex = ti;
+                CapEsrBox.Text = component.CapEsrOhm.ToString("0.####",
+                    CultureInfo.InvariantCulture);
+                CapRatedBox.Text = component.RatedVoltageV.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+                CapLeakBox.Text = component.CapLeakOhm.ToString("0.###E+0",
+                    CultureInfo.InvariantCulture);
+                CapMaxTBox.Text = component.CapMaxTempC.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+            }
             ConfigureSourcePanel(component);
             ConfigureMeterPanel(component);
             SyncPhysicalPanel(component);
@@ -2429,6 +2447,7 @@ namespace Enf.OcsFFT.App.Views
                 SchematicComponent c = _doc.Sheet.Components[i];
                 if (c == null || !c.Burned) continue;
                 c.Burned = false;
+                c.FailedShort = false;   // round-24: Repair reseals
                 burned++;
             }
             bool wasRunning = _simTimer != null && _simTimer.IsEnabled;
@@ -2996,6 +3015,140 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("hFE = "
                 + d.ToString("0.#", CultureInfo.InvariantCulture)
                 + " — live in the solver (Ic follows it this instant).");
+        }
+
+        // ==================== round-24: capacitor reality ===========
+
+        private SchematicComponent CapComp()
+        {
+            if (_syncingPanel || _selectedComponentId == null)
+                return null;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return null;
+            return (comp.PartId == "cap" || comp.PartId == "cap-pol")
+                ? comp : null;
+        }
+
+        /// <summary>Type presets — the parasitic numbers a real
+        /// Ceramic / Electrolytic / Tantalum part ships with.</summary>
+        private void OnCapTypeChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            SchematicComponent comp = CapComp();
+            if (comp == null) return;
+            ComboBoxItem item = CapTypeBox.SelectedItem as ComboBoxItem;
+            string type = item != null ? item.Content as string : null;
+            if (type == null) type = "Ceramic";
+            if (type == "Electrolytic")
+            {
+                comp.CapEsrOhm = 0.15;
+                comp.CapEslH = 20e-9;
+                comp.CapLeakOhm = 1e6;
+                comp.RatedVoltageV = 25.0;
+                comp.CapTempcoPpm = -2000.0;
+                comp.CapMaxTempC = 105.0;
+            }
+            else if (type == "Tantalum")
+            {
+                comp.CapEsrOhm = 0.10;
+                comp.CapEslH = 1e-9;
+                comp.CapLeakOhm = 1e7;
+                comp.RatedVoltageV = 16.0;
+                comp.CapTempcoPpm = -100.0;
+                comp.CapMaxTempC = 125.0;
+            }
+            else
+            {
+                comp.CapEsrOhm = 0.05;
+                comp.CapEslH = 1e-9;
+                comp.CapLeakOhm = 1e9;
+                comp.RatedVoltageV = 50.0;
+                comp.CapTempcoPpm = 150.0;
+                comp.CapMaxTempC = 125.0;
+            }
+            comp.CapType = type;
+            CapEsrBox.Text = comp.CapEsrOhm.ToString("0.####",
+                CultureInfo.InvariantCulture);
+            CapRatedBox.Text = comp.RatedVoltageV.ToString("0.#",
+                CultureInfo.InvariantCulture);
+            CapLeakBox.Text = comp.CapLeakOhm.ToString("0.###E+0",
+                CultureInfo.InvariantCulture);
+            CapMaxTBox.Text = comp.CapMaxTempC.ToString("0.#",
+                CultureInfo.InvariantCulture);
+            MarkDirty();
+            SetStatus("cap type " + type
+                + " — ESR / leakage / rating presets applied live.");
+        }
+
+        private void OnCapEsrChanged(object sender, TextChangedEventArgs e)
+        {
+            SchematicComponent comp = CapComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(CapEsrBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.CapEsrOhm) < 1e-12) return;
+            comp.CapEsrOhm = d;
+            MarkDirty();
+            SetStatus("ESR = "
+                + d.ToString("0.####", CultureInfo.InvariantCulture)
+                + " Ω — live (inrush and heating follow it).");
+        }
+
+        private void OnCapRatedChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = CapComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(CapRatedBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d <= 0.0) return;
+            if (Math.Abs(d - comp.RatedVoltageV) < 1e-9) return;
+            comp.RatedVoltageV = d;
+            MarkDirty();
+            SetStatus("rated "
+                + d.ToString("0.#", CultureInfo.InvariantCulture)
+                + " V — over it the dielectric punctures (short).");
+        }
+
+        private void OnCapLeakChanged(object sender, TextChangedEventArgs e)
+        {
+            SchematicComponent comp = CapComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(CapLeakBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d <= 0.0) return;
+            if (Math.Abs(d - comp.CapLeakOhm) / comp.CapLeakOhm < 1e-9)
+                return;
+            comp.CapLeakOhm = d;
+            MarkDirty();
+            SetStatus("leakage "
+                + d.ToString("0.###E+0", CultureInfo.InvariantCulture)
+                + " Ω — live DC bleed.");
+        }
+
+        private void OnCapMaxTChanged(object sender, TextChangedEventArgs e)
+        {
+            SchematicComponent comp = CapComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(CapMaxTBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 25.0) d = 25.0;
+            if (Math.Abs(d - comp.CapMaxTempC) < 1e-9) return;
+            comp.CapMaxTempC = d;
+            MarkDirty();
+            SetStatus("max body temp "
+                + d.ToString("0.#", CultureInfo.InvariantCulture)
+                + " °C — over it the part fails open.");
         }
 
         private void OnRotate(object sender, RoutedEventArgs e)

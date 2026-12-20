@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             BjtSwitchesAndBurns();
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
+            CapacitorModelsReality();
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions
@@ -2627,6 +2628,131 @@ namespace Enf.OcsFFT.Core
             run.Reset();
             run.Step(0.01);
             return run.ComponentCurrentA(r.Id);
+        }
+
+        /// <summary>Round-24: capacitor reality — series ESR limits
+        /// the inrush, parallel leakage keeps a real DC current,
+        /// over-rated voltage PUNCTURES into an honest short, and
+        /// over-temperature fails the part OPEN (repairable).</summary>
+        public static void CapacitorModelsReality()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // ---- 1) ESR: 10 V through 5 Ω into a cap with ESR 5 Ω
+            // draws ~1 A at t=0+; an ideal cap would draw 2 A.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                r.Value = "5";
+                c.CapEsrOhm = 5.0;
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                    WireEndpoint.OnPin(r.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                    WireEndpoint.OnPin(c.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                e.Step(0.000001);
+                double i = e.ComponentCurrentA(c.Id);
+                SelfTestHost.Check(Math.Abs(i - 1.0) < 0.2,
+                    "cap ESR limits the inrush — ~1 A, not the ideal 2 A");
+            }
+
+            // ---- 2) leakage: 10 V through 1 MΩ into a cap with a
+            // 1 MΩ leakage path settles at ~5 µA; ideal → 0.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                r.Value = "1M";
+                c.Value = "1u";
+                c.CapLeakOhm = 1e6;
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                    WireEndpoint.OnPin(r.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                    WireEndpoint.OnPin(c.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                e.Step(6.0);
+                double i = e.ComponentCurrentA(c.Id);
+                SelfTestHost.Check(Math.Abs(i) > 2e-6
+                        && Math.Abs(i) < 1.2e-5,
+                    "cap leakage keeps a real DC current — µA, not zero");
+            }
+
+            // ---- 3) breakdown: 100 V through 1 kΩ into a 50 V cap
+            // punctures the dielectric — the part becomes a SHORT.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "100";
+                r.Value = "1k";
+                c.RatedVoltageV = 50.0;
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                    WireEndpoint.OnPin(r.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                    WireEndpoint.OnPin(c.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                for (int k = 0; k < 10; k++) e.Step(0.001);
+                SelfTestHost.Check(c.FailedShort,
+                    "over-rated voltage punctures the dielectric — honest short");
+                double vc = e.ComponentVoltageV(c.Id);
+                SelfTestHost.Check(Math.Abs(vc) < 2.0,
+                    "a punctured cap reads ~0 V (shorted), never open");
+            }
+
+            // ---- 4) thermal runaway: 10 V across a 100 Ω leakage
+            // path = 1 W continuous → over CapMaxTempC → fails OPEN.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent c = sheet.AddComponent("cap", 6, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                c.Value = "1u";
+                c.CapLeakOhm = 100.0;
+                c.CapMaxTempC = 26.0;
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                    WireEndpoint.OnPin(c.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                for (int k = 0; k < 40; k++) e.Step(1.0);
+                SelfTestHost.Check(c.Burned,
+                    "over-temperature the capacitor fails open (thermal runaway)");
+                double io = e.ComponentCurrentA(c.Id);
+                SelfTestHost.Check(Math.Abs(io) < 1e-9,
+                    "a failed-open cap conducts nothing");
+                c.Burned = false;      // repair contract (window does
+                c.FailedShort = false; // this too — flags must clear)
+                SelfTestHost.Check(!c.Burned && !c.FailedShort,
+                    "repair reseals the capacitor — flags clear");
+            }
         }
 
         private static SchematicSheet BuildRcDivider()

@@ -52,6 +52,29 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// small-signal figure. Old documents keep the default.</summary>
         public double BetaHfe { get; set; } = 100.0;
 
+        // ---- round-24: CAPACITOR reality (defaults = common X7R
+        // ceramic; the Type presets in the panel overwrite them).
+        /// <summary>Ceramic / Electrolytic / Tantalum — drives the
+        /// preset values and the graphic.</summary>
+        public string CapType { get; set; } = "Ceramic";
+        /// <summary>Equivalent series resistance, ohm.</summary>
+        public double CapEsrOhm { get; set; } = 0.05;
+        /// <summary>Equivalent series inductance, henry.</summary>
+        public double CapEslH { get; set; } = 1e-9;
+        /// <summary>DC leakage path, ohm (parallel).</summary>
+        public double CapLeakOhm { get; set; } = 1e9;
+        /// <summary>Rated DC voltage — over it the dielectric
+        /// punctures (honest short, round-24).</summary>
+        public double RatedVoltageV { get; set; } = 50.0;
+        /// <summary>Capacitance temperature coefficient, ppm/°C.</summary>
+        public double CapTempcoPpm { get; set; } = 150.0;
+        /// <summary>Maximum body temperature — over it the part
+        /// fails open (thermal runaway, round-24).</summary>
+        public double CapMaxTempC { get; set; } = 125.0;
+        /// <summary>Punctured dielectric (over-voltage / reverse):
+        /// the part is a SHORT now, not an open. Cleared by Repair.</summary>
+        public bool FailedShort { get; set; }
+
         // -------------------------------------------------------
         // Real-source physics (round-14): every source ships with
         // STANDARD non-ideal defaults — no ideal parts. All values

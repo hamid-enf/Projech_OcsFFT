@@ -130,7 +130,15 @@ namespace Enf.OcsFFT.Core.PowerLab
           // parallel body capacitance (F) — both model-driven, both
           // stamped every sub-step; IPrev is the L companion history.
           public double LsH; public double CpF; public double IPrev; }
-        private sealed class ElC { public int A, B; public double Farad; public double Vprev; }
+        private sealed class ElC
+        {
+            public int A, B;
+            public double Farad;
+            public double Vprev;   // capacitor state voltage (BE)
+            public double Iprev;   // round-24: series-branch current
+            public double PLast;   // round-24: last dissipated watt
+            public SchematicComponent Comp;
+        }
         private sealed class ElL { public int A, B; public double Henry; public double Iprev; }
         private sealed class ElV
         {
@@ -520,7 +528,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double f = ParseSpiceValue(value);
                     if (double.IsNaN(f)) { f = 0.0; eng.Warnings.Add(comp.Id + ": bad capacitance '" + value + "' — 0 used"); }
-                    eng._cs.Add(new ElC { A = va, B = vb, Farad = f });
+                    eng._cs.Add(new ElC
+                    {
+                        A = va, B = vb, Farad = f, Comp = comp
+                    });
                 }
                 else if (letter == 'L')
                 {
@@ -1227,7 +1238,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ^ (uint)(++_seedSerial * 2654435761u)
                 ^ (uint)Environment.TickCount;
             if (_noiseState == 0u) _noiseState = 0xA5A5A5A5u;
-            for (int i = 0; i < _cs.Count; i++) _cs[i].Vprev = 0;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                _cs[i].Vprev = 0;
+                _cs[i].Iprev = 0;
+                _cs[i].PLast = 0;
+            }
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
             _pendingBroken.Clear();
             _pendingBurned.Clear();
@@ -1531,14 +1547,39 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 ElC c = _cs[i];
                 if (c.Farad <= 0) continue;
-                double g = c.Farad / h;
+                SchematicComponent cc = c.Comp;
+                if (cc != null && cc.Burned)
+                    continue;            // round-24: failed open
+                if (cc != null && cc.FailedShort)
+                {
+                    // Round-24: a PUNCTURED dielectric is a short —
+                    // a honest few ohms, never an open.
+                    StampG(a, c.A, c.B, 2.0);
+                    continue;
+                }
+                // Round-24: real series branch esr + L·di/dt + C·dv/dt
+                // discretised backward-Euler; with ESR=ESL=0 this is
+                // bit-for-bit the old ideal-cap companion.
+                double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
+                double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
+                double leak = cc != null && cc.CapLeakOhm > 0.0
+                    ? 1.0 / cc.CapLeakOhm : 0.0;
+                double capF = c.Farad;
+                if (cc != null && cc.CapTempcoPpm != 0.0)
+                {
+                    capF *= 1.0 + cc.CapTempcoPpm
+                        * (cc.ThermalTempC - 25.0) * 1e-6;
+                    if (capF < 1e-18) capF = 1e-18;
+                }
+                double lh = esl > 0.0 ? esl / h : 0.0;
+                double g = 1.0 / (esr + lh + h / capF);
+                // history term: v_cap − (L/h)·i_prev — injected the
+                // same way the ideal cap did (signs preserved).
+                double inject = g * (c.Vprev - lh * c.Iprev);
                 StampG(a, c.A, c.B, g);
-                // i = g (v_a - v_b) - g * v_prev  ->  the constant part
-                // is INJECTED at a and taken from b.
-                double dPrev = Volts(c.A) - Volts(c.B);
-                double inject = g * dPrev;
                 AddRhs(b, c.A, inject);
                 AddRhs(b, c.B, -inject);
+                if (leak > 0.0) StampG(a, c.A, c.B, leak);
             }
             for (int i = 0; i < _ls.Count; i++)
             {
@@ -2096,6 +2137,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
+            // Round-24: live capacitor branch current (the last
+            // sub-step's companion current — ESR/ESL included).
+            if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            {
+                for (int i = 0; i < _cs.Count; i++)
+                    if (_cs[i].Comp == comp) return _cs[i].Iprev;
+                return double.NaN;
+            }
             LibraryPart part = PowerLabLibrary.Find(comp.PartId);
             if (part == null || part.SpiceTemplate == null
                 || part.SpiceTemplate.Length == 0
@@ -2159,6 +2208,31 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void DetectBurns()
         {
             if (_sheet == null) return;
+            // Round-24 capacitors: over the rated DC voltage (either
+            // polarity — reverse counts) the dielectric PUNCTURES and
+            // the part becomes a short; over its maximum body
+            // temperature it fails OPEN. Both are repairable.
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                ElC c = _cs[i];
+                SchematicComponent cc = c.Comp;
+                if (cc == null || cc.Burned || cc.FailedShort
+                    || c.Farad <= 0.0)
+                    continue;
+                double dv = Volts(c.A) - Volts(c.B);
+                double rated = cc.RatedVoltageV;
+                if (rated > 0.0 && Math.Abs(dv) > rated)
+                {
+                    cc.FailedShort = true;
+                    _pendingBurned.Add(cc.Id);
+                    continue;
+                }
+                if (cc.ThermalTempC > cc.CapMaxTempC)
+                {
+                    cc.Burned = true;
+                    _pendingBurned.Add(cc.Id);
+                }
+            }
             for (int i = 0; i < _rs.Count; i++)
             {
                 ElR r = _rs[i];
@@ -2243,6 +2317,54 @@ namespace Enf.OcsFFT.Core.PowerLab
             double step = h / tau;
             if (step > 1.0) step = 1.0;
             if (step <= 0.0) return;
+            // Round-24: the capacitor's own state (charge, ESR/ESL
+            // current) and its thermal memory — leakage + ESR losses
+            // heat the body toward ambient + P·Rth like everything
+            // else; Pause keeps it, Stop resets it.
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                ElC c = _cs[i];
+                if (c.Farad <= 0.0) continue;
+                SchematicComponent cc = c.Comp;
+                double vab = Volts(c.A) - Volts(c.B);
+                if (cc != null && cc.Burned)
+                {
+                    c.Iprev = 0.0;
+                    c.PLast = 0.0;
+                    continue;            // round-24: failed open
+                }
+                if (cc != null && cc.FailedShort)
+                {
+                    c.Vprev = vab;
+                    c.Iprev = vab * 2.0;
+                    c.PLast = vab * vab * 2.0;
+                    continue;
+                }
+                double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
+                double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
+                double leak = cc != null && cc.CapLeakOhm > 0.0
+                    ? 1.0 / cc.CapLeakOhm : 0.0;
+                double capF = c.Farad;
+                if (cc != null && cc.CapTempcoPpm != 0.0)
+                {
+                    capF *= 1.0 + cc.CapTempcoPpm
+                        * (cc.ThermalTempC - 25.0) * 1e-6;
+                    if (capF < 1e-18) capF = 1e-18;
+                }
+                double lh = esl > 0.0 ? esl / h : 0.0;
+                double g = 1.0 / (esr + lh + h / capF);
+                double hist = c.Vprev - lh * c.Iprev;
+                double cur = g * (vab - hist);
+                double p = cur * cur * esr + vab * vab * leak;
+                c.PLast = p;
+                if (cc != null && !cc.Burned)
+                {
+                    double target = AmbientTemperatureC + p * rth;
+                    cc.ThermalTempC += (target - cc.ThermalTempC) * step;
+                }
+                c.Vprev += cur * h / capF;
+                c.Iprev = cur;
+            }
             for (int i = 0; i < _rs.Count; i++)
             {
                 ElR er = _rs[i];

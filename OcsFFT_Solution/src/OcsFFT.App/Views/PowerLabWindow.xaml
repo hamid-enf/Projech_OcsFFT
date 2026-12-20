@@ -762,8 +762,8 @@
                                                    Margin="0,0,10,8" FontSize="11" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Brush.Text}" />
                                         <StackPanel Grid.Row="2" Grid.Column="1"
-                                                    Orientation="Horizontal"
                                                     Margin="0,0,0,8">
+                                            <StackPanel Orientation="Horizontal">
                                             <TextBox x:Name="ValueBox" Width="150" FontSize="14"
                                                      Padding="6,4"
                                                      TextChanged="OnValueChanged" />
@@ -779,6 +779,57 @@
                                                      Visibility="Collapsed"
                                                      TextChanged="OnBetaChanged"
                                                      ToolTip="BJT current gain — applied live while the simulation runs" />
+                                            </StackPanel>
+
+                                            <!-- Round-24: capacitor reality —
+                                                 type presets + the parasitic
+                                                 numbers, live in the solver. -->
+                                            <StackPanel Orientation="Horizontal"
+                                                        x:Name="CapRow"
+                                                        Visibility="Collapsed"
+                                                        Margin="0,5,0,0">
+                                                <TextBlock Text="CAP"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <ComboBox x:Name="CapTypeBox" Width="100"
+                                                          FontSize="11" Margin="0,0,10,0"
+                                                          SelectionChanged="OnCapTypeChanged"
+                                                          ToolTip="Dielectric type — sets ESR, ESL, leakage, rating, tempco, max temperature">
+                                                    <ComboBoxItem Content="Ceramic" />
+                                                    <ComboBoxItem Content="Electrolytic" />
+                                                    <ComboBoxItem Content="Tantalum" />
+                                                </ComboBox>
+                                                <TextBlock Text="ESR Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="CapEsrBox" Width="54"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnCapEsrChanged"
+                                                         ToolTip="Equivalent series resistance (ohm) — limits inrush and heats the part" />
+                                                <TextBlock Text="Vmax" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="CapRatedBox" Width="50"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnCapRatedChanged"
+                                                         ToolTip="Rated DC voltage — over it the dielectric punctures (short)" />
+                                                <TextBlock Text="Leak Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="CapLeakBox" Width="64"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnCapLeakChanged"
+                                                         ToolTip="DC leakage resistance in parallel (ohm)" />
+                                                <TextBlock Text="Tmax" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="CapMaxTBox" Width="46"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnCapMaxTChanged"
+                                                         ToolTip="Maximum body temperature °C — over it the part fails open" />
+                                            </StackPanel>
                                         </StackPanel>
 
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Position"
