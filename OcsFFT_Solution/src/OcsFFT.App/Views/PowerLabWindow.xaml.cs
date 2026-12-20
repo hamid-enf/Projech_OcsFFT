@@ -1329,6 +1329,10 @@ namespace Enf.OcsFFT.App.Views
         private int _cubeMode;    // 1 = rotate (right), 2 = zoom (left)
         private Point _cubeLast;
         private double _cubeDist = 11.0;
+        // Round-24: auto-fit distance of the CURRENT model — zoom
+        // range is relative to it so big packages (0515) always fit
+        // and fine zoom has room at both ends.
+        private double _cubeFit = 11.0;
         private PerspectiveCamera _cubeCam;
         private readonly AxisAngleRotation3D _cubeRotY =
             new AxisAngleRotation3D(new Vector3D(0, 1, 0), 45);
@@ -1365,8 +1369,9 @@ namespace Enf.OcsFFT.App.Views
             _cubeLast = p;
             if (_cubeMode == 2)
             {
-                _cubeDist = Math.Max(6.0,
-                    Math.Min(22.0, _cubeDist + dy * 0.06));
+                _cubeDist = Math.Max(_cubeFit * 0.35,
+                    Math.Min(_cubeFit * 3.2,
+                        _cubeDist + dy * 0.05));
                 UpdateCubeCamera();
             }
             else
@@ -1381,8 +1386,9 @@ namespace Enf.OcsFFT.App.Views
         private void OnCubeWheel(object sender,
             MouseWheelEventArgs e)
         {
-            _cubeDist = Math.Max(6.0,
-                Math.Min(22.0, _cubeDist - e.Delta * 0.012));
+            _cubeDist = Math.Max(_cubeFit * 0.35,
+                Math.Min(_cubeFit * 3.2,
+                    _cubeDist - e.Delta * 0.006));
             UpdateCubeCamera();
             e.Handled = true;
         }
@@ -1541,6 +1547,49 @@ namespace Enf.OcsFFT.App.Views
         /// a real color-coded DIP resistor, an SMD chip, or a
         /// placeholder block for parts whose ChilaBoard STEP model
         /// has not been imported yet (library phase, step by step).</summary>
+        /// <summary>Round-24: a smooth double-sided tube (axis +X)
+        /// for value bands on STEP bodies that ship without band
+        /// meshes — flush with the body, never a protruding box.</summary>
+        private static GeometryModel3D BandCylinder(double x0, double x1,
+            double radius, Brush brush)
+        {
+            const int seg = 24;
+            var mesh = new MeshGeometry3D();
+            for (int s = 0; s <= seg; s++)
+            {
+                double a = s * (2.0 * Math.PI) / seg;
+                double y = Math.Cos(a) * radius;
+                double z = Math.Sin(a) * radius;
+                mesh.Positions.Add(new Point3D(x0, y, z));
+                mesh.Positions.Add(new Point3D(x1, y, z));
+                var n = new Vector3D(0, Math.Cos(a), Math.Sin(a));
+                mesh.Normals.Add(n);
+                mesh.Normals.Add(n);
+            }
+            for (int s = 0; s < seg; s++)
+            {
+                int i0 = s * 2, i1 = i0 + 1, i2 = i0 + 2, i3 = i0 + 3;
+                // both windings: visible from either side
+                mesh.TriangleIndices.Add(i0);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i3);
+                mesh.TriangleIndices.Add(i0);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i3);
+                mesh.TriangleIndices.Add(i2);
+            }
+            mesh.Freeze();
+            var m = new GeometryModel3D(mesh,
+                new DiffuseMaterial(brush));
+            m.Freeze();
+            return m;
+        }
+
         private void BuildCube(SchematicComponent comp)
         {
             PartCube.Children.Clear();
@@ -1584,43 +1633,67 @@ namespace Enf.OcsFFT.App.Views
                 ? PowerLabCubeMeshes.Find(meshKey) : null;
             if (step != null)
             {
-                // Round-23: REAL ChilaBoard STEP geometry in the model's
-                // own colors (body, tinned leads, chip terminations);
-                // value bands are painted over axial bodies below.
+                // Round-24: REAL ChilaBoard STEP geometry in the model's
+                // own colors. THT value bands are the model's OWN band
+                // surfaces (bake v4 keeps them) recolored to the live
+                // value — flush with the body, in their real places,
+                // never protruding boxes (owner rejection, round-24).
+                List<Brush> valueBands = null;
+                Dictionary<int, int> bandRank = null;
+                if (isResistor && mount != "SMD")
+                {
+                    valueBands = ResistorBandBrushes(comp);
+                    if (step.Bands != null && step.Bands.Count > 0)
+                    {
+                        bandRank = new Dictionary<int, int>();
+                        for (int r = 0; r < step.Bands.Count; r++)
+                            if (r < valueBands.Count)
+                                bandRank[step.Bands[r]] = r;
+                    }
+                }
                 for (int gi = 0; gi < step.Groups.Count; gi++)
                 {
                     PowerLabCubeMeshes.Group g = step.Groups[gi];
+                    Color c = g.Color;
+                    int rank;
+                    if (bandRank != null
+                        && bandRank.TryGetValue(gi, out rank))
+                        c = ((SolidColorBrush)valueBands[rank]).Color;
                     var gm = new GeometryModel3D(g.Mesh,
-                        new DiffuseMaterial(
-                            new SolidColorBrush(g.Color)));
+                        new DiffuseMaterial(new SolidColorBrush(c)));
                     gm.Freeze();
                     body.Children.Add(gm);
                 }
-                if (isResistor && mount != "SMD")
+                if (isResistor && mount != "SMD"
+                    && (bandRank == null || bandRank.Count == 0)
+                    && valueBands != null)
                 {
+                    // STEP ships without separate bands (0204,
+                    // 0207/10): smooth cylinder rings hugging the
+                    // body — in place, flush, never cubes.
                     PowerLabCubeMeshData.BodySpan span;
                     if (PowerLabCubeMeshData.Bodies.TryGetValue(
                             meshKey, out span))
                     {
-                        List<Brush> bands = ResistorBandBrushes(comp);
-                        int n = bands.Count;
-                        double bodyL = (span.MaxX - span.MinX) * 0.42;
-                        double mid = (span.MinX + span.MaxX) * 0.5 * 0.42;
-                        double rad = span.Radius * 0.42;
-                        double bandW = Math.Max(0.16, bodyL * 0.1);
-                        double bandSpan = bodyL * 0.72;
-                        for (int i = 0; i < n; i++)
+                        const double kk = 0.42;
+                        double min = span.MinX * kk;
+                        double max = span.MaxX * kk;
+                        double rad = span.Radius * kk * 1.02;
+                        double len = max - min;
+                        double bw = Math.Max(0.08, len * 0.06);
+                        double x = min + len * 0.14;
+                        for (int i = 0;
+                             i < valueBands.Count
+                                 && x + bw <= min + len * 0.60;
+                             i++)
                         {
-                            double bx = n == 1 ? 0.0
-                                : -bandSpan / 2
-                                    + i * (bandSpan / (n - 1));
-                            body.Children.Add(BoxModel(mid + bx, 0, 0,
-                                bandW, rad * 2 * 1.06, rad * 2 * 1.06,
-                                bands[i]));
+                            body.Children.Add(
+                                BandCylinder(x, x + bw, rad,
+                                    valueBands[i]));
+                            x += bw * 2.2;
                         }
                     }
                 }
-                CubeHint.Text = "ChilaBoard STEP — " + meshKey;
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else if (isResistor && mount == "SMD")
@@ -1680,6 +1753,17 @@ namespace Enf.OcsFFT.App.Views
                 CubeHint.Text = "3D model: ChilaBoard import pending";
                 CubeHint.Visibility = Visibility.Visible;
             }
+            // Round-24: auto-frame — the camera distance fits the
+            // model's real extent (zoom steps stay fine around it).
+            Rect3D ext = body.Bounds;
+            double largest = Math.Max(ext.SizeX,
+                Math.Max(ext.SizeY, ext.SizeZ));
+            if (largest > 0.01)
+                _cubeFit = Math.Max(4.0,
+                    Math.Min(60.0, largest * 1.7 + 1.0));
+            _cubeDist = _cubeFit;
+            UpdateCubeCamera();
+
             var visual = new ModelVisual3D { Content = body };
             var xform = new Transform3DGroup();
             xform.Children.Add(new RotateTransform3D(_cubeRotX));

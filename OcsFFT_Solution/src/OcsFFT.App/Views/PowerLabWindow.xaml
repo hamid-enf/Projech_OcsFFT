@@ -764,8 +764,8 @@
                                         <StackPanel Grid.Row="2" Grid.Column="1"
                                                     Orientation="Horizontal"
                                                     Margin="0,0,0,8">
-                                            <TextBox x:Name="ValueBox" Width="150"
-                                                     Padding="6,4" FontSize="11"
+                                            <TextBox x:Name="ValueBox" Width="150" FontSize="14"
+                                                     Padding="6,4"
                                                      TextChanged="OnValueChanged" />
                                             <!-- Round-23: BJT gain — shown for
                                                  npn/pnp only, live in the solver. -->
@@ -1475,7 +1475,7 @@
                                                    Foreground="{DynamicResource Brush.TextDim}" />
                                     </Grid>
                                     <Border x:Name="CubeBorder" Margin="0,8,0,0"
-                                            Height="150" CornerRadius="6"
+                                            Height="210" CornerRadius="6"
                                             BorderThickness="1"
                                             BorderBrush="{DynamicResource Brush.Border}"
                                             Background="{DynamicResource Brush.SurfaceAlt}"

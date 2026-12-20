@@ -30,6 +30,11 @@ namespace Enf.OcsFFT.App.Views
         internal sealed class Model
         {
             public readonly List<Group> Groups = new List<Group>();
+
+            /// <summary>Round-24: the model's OWN colour-band surfaces
+            /// as group indices sorted left→right along +X (v4 bin).
+            /// Null/empty = the STEP has no separate band meshes.</summary>
+            public List<int> Bands;
         }
 
         private static Dictionary<string, Model> _models;
@@ -136,6 +141,23 @@ namespace Enf.OcsFFT.App.Views
                                 ? cols[mat] : Colors.Gray
                         };
                         model.Groups.Add(group);
+                    }
+                    // v4 trailer: band order (range indices L→R).
+                    // An older bin simply ends here.
+                    try
+                    {
+                        int nb = br.ReadInt32();
+                        if (nb > 0 && nb <= nranges)
+                        {
+                            var bl = new List<int>(nb);
+                            for (int bi = 0; bi < nb; bi++)
+                                bl.Add(br.ReadInt32());
+                            model.Bands = bl;
+                        }
+                    }
+                    catch (System.IO.EndOfStreamException)
+                    {
+                        // pre-v4 bin: no band metadata
                     }
                     map[key] = model;
                 }
