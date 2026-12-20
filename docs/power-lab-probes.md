@@ -53,6 +53,29 @@ window:
 4. on Stop: detaches the trace, closes the hub run we own (a
    hardware-owned run is left alone).
 
+**The internal session (Environment dock, round-28e):** the
+Environment tab carries the session's own facts — **data link**
+(`bench://powerlab` by default), **sample rate** (20 kS/s … 1 MS/s),
+**ADC bits** (8…16) and **data length** (1…10 s of scrollback) —
+the Instrument Studio *Open Session* pattern applied to the bench
+feed. Apply writes them to `PowerLabScopeSource`; the next
+Play/Run picks them up: the feed resamples the probe trace onto
+exactly that rate, the hub header declares that rate and ADC width
+(the analyzers' quantization/ENOB math reads real numbers, never
+0=unknown), the ring holds that much scrollback, and the scope's
+latch adopts the rate — including re-selecting TIME/DIV against
+it, because the dial-based auto pick (µs/div for a MS/s dial)
+leaves a 20 kS/s feed with ZERO samples in the window: the
+run-alive/blank-chart defect his bench hit.
+
+The latch also states the rest of the session honestly: the
+drain's per-tick budget rides the session grid (not the dial's
+fantasy), stale planar ownership from an earlier board run is
+cleared (planarBlockDrain skips plain sources — another blank
+class), the enabled channels start on **DC coupling** (the power-up
+AC default drains a DC source to a flat zero; switch live as
+always), and the ConfigHint/log name the link, rate and bits.
+
 **Scope Run while the bench sim runs (the latch):** pressing Run in
 the Oscilloscope with the Power Lab simulation live no longer
 refuses for a missing board — `TryBuildSources` sees

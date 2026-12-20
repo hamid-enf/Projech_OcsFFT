@@ -232,9 +232,18 @@ namespace Enf.OcsFFT.App.Views
 
         private void MaybeAutoTimeDivAtRun()
         {
+            AutoTimeDivForRate(SelectedSampleRate());
+        }
+
+        /// <summary>The ONE auto TIME/DIV selection, on whatever rate
+        /// names itself: the dial at a normal run edge, the SESSION
+        /// rate when the Power Lab bench feed latches (round-28e —
+        /// the window must contain the latched grid's real samples,
+        /// not the dial's fantasy).</summary>
+        private void AutoTimeDivForRate(double fs)
+        {
             if (!IsAutoTimeDivEnabled) return;
             if (SdivSlider == null) return;
-            double fs = SelectedSampleRate();
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double curSdiv = TimebaseSeconds;
             long curWindow = WindowSamplesAt(curSdiv, fs);
@@ -1369,6 +1378,11 @@ namespace Enf.OcsFFT.App.Views
         private const int MaxTeardownDefers = 3;
         private double[] _lastAutoSweepChunk; // F6: latest AUTO-sweep chunk on the trigger channel for feasibility diagnosis
         private bool _startBusyRefusal;   // R100: TryBuildSources' LAST refusal was the BUSY one (UI thread only — both callers are button paths); only that verdict re-asks the defer law
+        // Round-28e: set when the Power Lab bench feed latches (the
+        // Environment session's link/rate/bits line), appended to the
+        // run's ConfigHint so the operator can SEE which session the
+        // scope is riding; cleared at every TryBuildSources head.
+        private string _latchedSessionHint = "";
         // R654 (F5): DISPLAY HOLD — the display freezes, the acquisition
         // does not. Stop already froze the display and that is exactly why
         // the row stayed open: the only way to study a trace was to stop
@@ -7473,7 +7487,7 @@ namespace Enf.OcsFFT.App.Views
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
-            ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
+            ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint() + _latchedSessionHint;   // verified wire, not the checkbox request
             if (_runDevice != null && _runDeepRecordRequested && _runPlanarRecorder == null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording unavailable: ingress data is not being saved. See the log.");
@@ -12307,6 +12321,7 @@ namespace Enf.OcsFFT.App.Views
         private bool TryBuildSources(out string error, bool forTriggered)
         {
             error = null;
+            _latchedSessionHint = "";
             _runAcqCensusToken = "";   // R282am: no run, no law (set below once the gates pass)
             _runKernelClampNotice = "";  // R700: a fresh run carries no stale clamp
             _startBusyRefusal = false;   // R100: no refusal yet — only the BUSY arm below arms it
@@ -12466,10 +12481,59 @@ namespace Enf.OcsFFT.App.Views
                         if (_decimators[simDch] != null) _decimators[simDch].Reset();
                     }
                 }
+                // The drain budget rides the SESSION grid, not the
+                // dial: at a 1 MS/s dial and a 20 kS/s feed the old
+                // budget promised 16k samples/tick the ring could
+                // never deliver (stall accounting on a fantasy).
+                _pointsPerTick = StreamDrain.PointsPerTick(
+                    _activeSampleRate, TickIntervalMs);
+                // A stale planar state from an earlier board/sim run
+                // would route this run's pulls into the planar path
+                // (planarBlockDrain skips every plain source — the
+                // blank-chart class). This run is plain-source by
+                // construction: clear the planar ownership.
+                _runPlanarShadow = null;
+                _runPlanarLive = false;
+                _runPlanarSources.Clear();
+                _runPlanarSourcesFrozen = null;
+                _runFastMetrics = false;
+                _fastMetricsFeed = null;
+                _runPlanarFftTap = null;
+                _runPlanarStftTap = null;
+                // The power-up AC coupling drains a DC source to a
+                // flat zero — the classic "run is alive, screen is
+                // dead" for his DC bench (the R235 power-up default
+                // was chosen for board noise rails). The session
+                // starts on DC (the probe feeds true volts); switch
+                // to AC live as always.
+                for (int cc = 0; cc < _sources.Length; cc++)
+                {
+                    if (_sources[cc] == null) continue;
+                    ComboBox ccb = cc == 0 ? Ch1Coupling
+                        : cc == 1 ? Ch2Coupling : Ch3Coupling;
+                    if (ccb != null && ccb.SelectedIndex == 1)
+                        ccb.SelectedIndex = 0;   // AC -> DC (fires the existing push)
+                }
+                // THE BLANK-CHART ROOT: re-select TIME/DIV against
+                // the SESSION rate. The dial-based auto pick ran at
+                // the run edge (µs/div for a MS/s dial) — on a
+                // 20 kS/s feed its window held ZERO samples and the
+                // chart drew nothing while the run read as alive.
+                AutoTimeDivForRate(_activeSampleRate);
+                string sessionLink =
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionLink;
+                int sessionBits =
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionBits;
+                _latchedSessionHint = " · session " + sessionLink
+                    + " @ " + FormatRate(_activeSampleRate) + "S/s · "
+                    + sessionBits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit · Power Lab bench feed (no board)";
                 Log.Info("Run start (rolling): Power Lab simulation feed"
                     + " — " + _enabledCount.ToString(CultureInfo.InvariantCulture)
                     + " ch @ " + FormatRate(_activeSampleRate)
-                    + " (probe grid, engine-solved data; no board required)");
+                    + " · link " + sessionLink
+                    + " · " + sessionBits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit (probe grid, engine-solved data; no board required)");
                 return true;
             }
 

@@ -19,11 +19,78 @@ namespace Enf.OcsFFT.App.Services
     /// <summary>Live Power Lab probe streams as scope ISampleSources.</summary>
     public static class PowerLabScopeSource
     {
-        /// <summary>Trace grid rate — the same 20 kHz the hub run
-        /// declares, so chart timebase and analyzer math agree.</summary>
-        public const double RateHz = 20000.0;
+        // ---------------------------------------------------------- 
+        // The INTERNAL SCOPE SESSION (round-28e) — the Environment
+        // dock's settings, the Instrument Studio "Open Session"
+        // pattern applied to the bench feed: link, sample rate,
+        // ADC width and data length are the session's own facts and
+        // every consumer (the feed's resample grid, the hub header,
+        // the scope's latch) reads them from here. Session-only UI
+        // state, like the scope's dock box — nothing is serialized.
+        // ----------------------------------------------------------
 
-        private const int Capacity = 1 << 16;   // 3.2 s per channel
+        /// <summary>The session's sample rate — the feed resamples
+        /// the probe trace onto exactly this grid, the hub header
+        /// declares it, and the scope's latch adopts it (auto
+        /// TIME/DIV re-selects against it, so the window always
+        /// contains real samples).</summary>
+        public static double RateHz = 20000.0;
+
+        /// <summary>The session's ADC width in bits — the hub
+        /// header's ResolutionBits (the analyzers' quantization
+        /// floor / ENOB math reads it; 0 would mean unknown).</summary>
+        public static int SessionBits = 12;
+
+        /// <summary>The session's link label — shown in the scope's
+        /// hint and the run log, the sim:// analogue for the bench
+        /// feed.</summary>
+        public static string SessionLink = "bench://powerlab";
+
+        /// <summary>Data length: seconds of trace kept in the ring
+        /// (the scrollback the scope can pull).</summary>
+        public static double SessionBufferSeconds = 2.0;
+
+        /// <summary>Apply new session settings from the Environment
+        /// dock. Rebuilds the rings for the new rate/length — but
+        /// never under a live feed (the running scope keeps its
+        /// sources); the rebuild then happens at the next Play.</summary>
+        public static void ApplySession(double rateHz, int bits,
+            string link, double bufferSeconds)
+        {
+            // The sub-step trace carries <= 512 raw points per 33 ms
+            // tick; resampling beyond 1 MS/s would interpolate more
+            // than the engine solved — refused by name, not clamped
+            // silently (the R286t law).
+            if (rateHz >= 1000.0 && rateHz <= 1e6) RateHz = rateHz;
+            if (bits >= 8 && bits <= 16) SessionBits = bits;
+            if (!string.IsNullOrWhiteSpace(link)) SessionLink = link.Trim();
+            if (bufferSeconds >= 0.25 && bufferSeconds <= 60.0)
+                SessionBufferSeconds = bufferSeconds;
+            if (_simRunning) { _rebuildPending = true; return; }
+            RebuildRings();
+        }
+
+        private static volatile bool _rebuildPending;
+
+        private static void RebuildRings()
+        {
+            lock (Channels)
+            {
+                for (int i = 0; i < Channels.Length; i++)
+                    Channels[i] = null;   // recreated on next TryGet
+            }
+            _rebuildPending = false;
+        }
+
+        /// <summary>Ring capacity for the current session: rate x
+        /// data length, clamped to [64k, 1M] samples (0.5..8 MB).</summary>
+        private static int RingCapacityFor()
+        {
+            long want = (long)(RateHz * SessionBufferSeconds);
+            if (want < 1 << 16) want = 1 << 16;
+            if (want > 1 << 20) want = 1 << 20;
+            return (int)want;
+        }
         private static readonly Ring[] Channels = new Ring[3];
 
         // The Power Lab window sets this while its simulation feeds
@@ -43,16 +110,19 @@ namespace Enf.OcsFFT.App.Services
         public static void SetSimRunning(bool running)
         {
             _simRunning = running;
+            if (running && _rebuildPending) RebuildRings();
         }
 
         private sealed class Ring : ISampleSource
         {
             private readonly object _gate = new object();
-            private readonly double[] _buf = new double[Capacity];
+            private readonly double[] _buf;
             private int _read;
             private int _write;
             private int _count;
             private long _emitted;
+
+            public Ring() { _buf = new double[RingCapacityFor()]; }
 
             public double SampleRateHz { get { return RateHz; } }
             public long SamplesEmitted
@@ -65,12 +135,13 @@ namespace Enf.OcsFFT.App.Services
                 if (chunk == null || chunk.Length == 0) return;
                 lock (_gate)
                 {
+                    int cap = _buf.Length;
                     for (int i = 0; i < chunk.Length; i++)
                     {
                         _buf[_write] = chunk[i];
-                        _write = (_write + 1) % Capacity;
-                        if (_count < Capacity) _count++;
-                        else _read = (_read + 1) % Capacity;  // drop oldest
+                        _write = (_write + 1) % cap;
+                        if (_count < cap) _count++;
+                        else _read = (_read + 1) % cap;  // drop oldest
                     }
                 }
             }
@@ -86,7 +157,7 @@ namespace Enf.OcsFFT.App.Services
                     for (int i = 0; i < n; i++)
                     {
                         outv[i] = _buf[_read];
-                        _read = (_read + 1) % Capacity;
+                        _read = (_read + 1) % cap;
                     }
                     _count -= n;
                     _emitted += n;

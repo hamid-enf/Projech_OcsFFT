@@ -4445,10 +4445,16 @@ namespace Enf.OcsFFT.App.Views
         {
             var now = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
             if (now != null && now.Running) return;
-            Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, 20000.0,
-                "rolling", 0,
-                Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default,
-                new[] { "V", "V", "V" });
+            double rate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+            int bits = Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionBits;
+            // The session's own facts (the Environment dock): the
+            // header's rate and ADC width are what the analyzers'
+            // quantization/ENOB math reads — 0 would mean unknown.
+            var prov = new Enf.OcsFFT.Core.Signals.AcquisitionProvenance(
+                0, rate, rate, Enf.OcsFFT.Core.Signals.WireFamily.None,
+                1, Enf.OcsFFT.Core.Signals.AcquireMode.Sample, bits, 1, 0);
+            Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, rate,
+                "rolling", bits, prov, new[] { "V", "V", "V" });
             _scopeRunStarted = true;
         }
 
@@ -4480,9 +4486,11 @@ namespace Enf.OcsFFT.App.Views
                 _probeV2.Clear(); _probeV3.Clear();
                 return;
             }
-            int len = (int)Math.Round((t1 - t0) * 20000.0) + 1;
+            double sessionRate =
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+            int len = (int)Math.Round((t1 - t0) * sessionRate) + 1;
             if (len < 2) len = 2;
-            if (len > 4096) len = 4096;
+            if (len > 65536) len = 65536;
             double step = (t1 - t0) / (len - 1);
             EnsureScopeHubRun();
             FeedProbeChannel(0, _probeV1, t0, step, len);
@@ -4701,6 +4709,51 @@ namespace Enf.OcsFFT.App.Views
             HumidityBox.Text = PowerLabGeometry.FormatSpice(
                 _doc.Ambient.HumidityPercent);
             _syncingPanel = false;
+        }
+
+        /// <summary>Environment dock — the internal scope session's
+        /// link / sample rate / ADC width / data length (the
+        /// Instrument Studio Open Session pattern for the bench
+        /// feed). Applied immediately to the session settings; the
+        /// next Play/Run picks them up (a live feed keeps its grid
+        /// until it restarts — never a mid-run rate change).</summary>
+        private void OnScopeSessionApply(object sender, RoutedEventArgs e)
+        {
+            double rate;
+            switch (ScopeRateBox.SelectedIndex)
+            {
+                case 1: rate = 50e3; break;
+                case 2: rate = 100e3; break;
+                case 3: rate = 250e3; break;
+                case 4: rate = 1e6; break;
+                default: rate = 20e3; break;
+            }
+            int bits;
+            switch (ScopeBitsBox.SelectedIndex)
+            {
+                case 0: bits = 8; break;
+                case 1: bits = 10; break;
+                case 3: bits = 14; break;
+                case 4: bits = 16; break;
+                default: bits = 12; break;
+            }
+            double length;
+            switch (ScopeLenBox.SelectedIndex)
+            {
+                case 0: length = 1.0; break;
+                case 2: length = 5.0; break;
+                case 3: length = 10.0; break;
+                default: length = 2.0; break;
+            }
+            string link = ScopeLinkBox.Text;
+            if (string.IsNullOrWhiteSpace(link)) link = "bench://powerlab";
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.ApplySession(
+                rate, bits, link, length);
+            SetStatus("Scope session applied — " + link.Trim()
+                + " @ " + rate.ToString("0", CultureInfo.InvariantCulture)
+                + " S/s · " + bits.ToString(CultureInfo.InvariantCulture)
+                + "-bit · " + length.ToString("0.#", CultureInfo.InvariantCulture)
+                + " s scrollback (from the next Play/Run).");
         }
 
         private void OnAmbientChanged(object sender, TextChangedEventArgs e)

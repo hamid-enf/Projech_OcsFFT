@@ -1768,7 +1768,68 @@
                             <TextBlock Text="Defaults: 25 °C (the datasheet standard point) and 50 %RH (the standard reference average). The deck echoes these to the engine as .temp plus an honest comment."
                                        TextWrapping="Wrap" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}"
-                                       Margin="0,12,0,0"/>
+                                       Margin="0,12,0,14"/>
+                            <TextBlock Text="SCOPE SESSION (internal) — while the simulation runs, the Oscilloscope's Run latches onto this bench feed instead of the board: the Instrument Studio Open Session pattern, applied to PowerLab. Link, sample rate, ADC width and data length are the session's own facts (the feed resamples the probe trace onto exactly this rate; the scope re-selects its TIME/DIV against it). Applies from the next Play/Run."
+                                       TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Accent}"
+                                       Margin="0,0,0,8"/>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Data link"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,8"/>
+                                <TextBox x:Name="ScopeLinkBox" Grid.Column="1"
+                                         Margin="0,0,0,8" Text="bench://powerlab"/>
+                                <TextBlock Text="Sample rate" Grid.Row="1"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,8"/>
+                                <ComboBox x:Name="ScopeRateBox" Grid.Row="1" Grid.Column="1"
+                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
+                                    <ComboBoxItem Content="20 kS/s" IsSelected="True"/>
+                                    <ComboBoxItem Content="50 kS/s"/>
+                                    <ComboBoxItem Content="100 kS/s"/>
+                                    <ComboBoxItem Content="250 kS/s"/>
+                                    <ComboBoxItem Content="1 MS/s"/>
+                                </ComboBox>
+                                <TextBlock Text="ADC bits" Grid.Row="2"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,8"/>
+                                <ComboBox x:Name="ScopeBitsBox" Grid.Row="2" Grid.Column="1"
+                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
+                                    <ComboBoxItem Content="8"/>
+                                    <ComboBoxItem Content="10"/>
+                                    <ComboBoxItem Content="12" IsSelected="True"/>
+                                    <ComboBoxItem Content="14"/>
+                                    <ComboBoxItem Content="16"/>
+                                </ComboBox>
+                                <TextBlock Text="Data length (s)" Grid.Row="3"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,8"/>
+                                <ComboBox x:Name="ScopeLenBox" Grid.Row="3" Grid.Column="1"
+                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
+                                    <ComboBoxItem Content="1"/>
+                                    <ComboBoxItem Content="2" IsSelected="True"/>
+                                    <ComboBoxItem Content="5"/>
+                                    <ComboBoxItem Content="10"/>
+                                </ComboBox>
+                                <Button x:Name="ScopeSessionApplyButton" Grid.Row="4" Grid.Column="1"
+                                        Content="Apply session" HorizontalAlignment="Left"
+                                        Padding="12,3" Click="OnScopeSessionApply"/>
+                            </Grid>
+                            <TextBlock Text="Defaults: bench://powerlab · 20 kS/s · 12-bit · 2 s of scrollback. Triggered mode stays board-only; Rolling latches while the simulation feeds."
+                                       TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Margin="0,8,0,0"/>
                         </StackPanel>
                     </TabItem>
 
