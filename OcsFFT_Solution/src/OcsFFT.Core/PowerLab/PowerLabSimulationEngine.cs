@@ -137,6 +137,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Vprev;   // capacitor state voltage (BE)
             public double Iprev;   // round-24: series-branch current
             public double PLast;   // round-24: last dissipated watt
+            public double RthOhm;  // round-26: cached Thevenin (0 = not computed)
             public SchematicComponent Comp;
         }
         private sealed class ElL
@@ -144,6 +145,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int A, B;
             public double Henry;
             public double Iprev;
+            public double RthOhm;  // round-26: cached Thevenin (0 = not computed)
             public SchematicComponent Comp;   // round-25: live fields
         }
 
@@ -795,10 +797,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (tokens.Count < 4) continue;
                     string compId = tokens[0];
                     string deckValue = ExtractDeckValue(tokens);
-                    if (!eng.HasComponent(compId))
+                    // Round-26: an ideal AMMETER's deck line arrives
+                    // as "RAM1 …" (the R template's letter) while its
+                    // engine vertices are AM1.x — consume the
+                    // template letter stripped off instead of
+                    // spamming "deck line 'RAM1' has no engine
+                    // element" three times after Stop (his run).
+                    string engineId = compId;
+                    if (!eng.HasComponent(engineId) && compId.Length > 1
+                        && eng.HasComponent(compId.Substring(1)))
+                        engineId = compId.Substring(1);
+                    if (!eng.HasComponent(engineId))
                         eng.Warnings.Add("deck line '" + compId
                             + "' has no engine element");
-                    else if (!eng.ValueMatches(compId, deckValue))
+                    else if (!eng.ValueMatches(engineId, deckValue))
                         eng.Warnings.Add(compId + ": engine value differs from the deck ('"
                             + deckValue + "')");
                 }
@@ -1422,6 +1434,63 @@ namespace Enf.OcsFFT.Core.PowerLab
                     solvedStep = true;
                 }
                 if (Faulted) break;
+                // Round-26: a transistor sub-step iterates its own
+                // linearization to convergence BEFORE DetectBurns can
+                // see the transient. The single-shot map first
+                // overshoots — an unphysical −37 V collector on a 5 V
+                // rail — which tripped the 0.25 W burn law on switch-
+                // on and froze the part at 0 V / 0 A (his round-26
+                // BJT failure). Same re-solve pattern as the CC
+                // clamp, gated on having transistors: zero cost for
+                // plain R/C/L sheets.
+                if (_qs.Count > 0)
+                {
+                    for (int n = 0; n < 14; n++)
+                    {
+                        double delta = 0.0;
+                        Array.Clear(a, 0, a.Length);
+                        Array.Clear(b, 0, b.Length);
+                        _lastX = x;   // StampBjt linearizes from the fresh solve
+                        Stamp(a, b, h);
+                        lu.SetMatrix(a);
+                        try
+                        {
+                            lu.Factor();
+                        }
+                        catch (SingularMatrixException ex)
+                        {
+                            Faulted = true;
+                            FailureDetail = ex.Message;
+                            break;
+                        }
+                        SolveCount++;
+                        if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                        {
+                            Faulted = true;
+                            FailureDetail = "the circuit matrix is singular at t = "
+                                + TimeSeconds.ToString(CultureInfo.InvariantCulture)
+                                + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                                + ") — check for a voltage loop with no resistance";
+                            break;
+                        }
+                        double[] again = lu.Solve(b);
+                        if (again == null)
+                        {
+                            Faulted = true;
+                            FailureDetail = "the solver returned no solution at t = "
+                                + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                            break;
+                        }
+                        for (int k = 0; k < total; k++)
+                        {
+                            double d = Math.Abs(again[k] - x[k]);
+                            if (d > delta) delta = d;
+                        }
+                        Array.Copy(again, x, total);
+                        if (delta < 1e-7) break;
+                    }
+                }
+                if (Faulted) break;
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 AdvanceComponentThermals(h);
@@ -1429,6 +1498,53 @@ namespace Enf.OcsFFT.Core.PowerLab
                 TimeSeconds += h;
             }
             RecordSample();
+        }
+
+        /// <summary>Round-26: the resistance a passive sees in its
+        /// OWN loop — voltage sources killed (shorted through their
+        /// Rs), other caps/inductors/current sources left open, every
+        /// resistor and probe lead kept. ChooseStep's τ bound needs
+        /// this, not minR over all resistors: for an inductor a
+        /// smaller resistance means a LARGER τ and a LOOSER bound, so
+        /// a 10 Ω RL rise used to take one giant backward-Euler step
+        /// (i = 0.50 instead of 0.632) and the saturation fixture
+        /// read 0.85 A. Returns +∞ when the terminals have no
+        /// resistive path (the caller falls back to minR).</summary>
+        private double TheveninOhm(int va, int vb)
+        {
+            if (_rows <= 0) return double.PositiveInfinity;
+            int ra = RowOf(va);
+            int rb = RowOf(vb);
+            if (ra < 0 && rb < 0) return 0.0;
+            var g = new double[_rows, _rows];
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                // A 0 Ω lead (an ideal probe) is a SHORT — the same
+                // fallback the stamp uses for r <= 0.
+                double r = _rs[i].Ohm;
+                StampG(g, _rs[i].A, _rs[i].B, r > 0.0 ? 1.0 / r : 1e12);
+            }
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                double rs = _vs[i].RsPos + _vs[i].RsNeg;
+                StampG(g, _vs[i].A, _vs[i].B, rs > 0.0 ? 1.0 / rs : 1e9);
+            }
+            for (int gi = 0; gi < _rows; gi++) g[gi, gi] += GminSiemens;
+            var inj = new double[_rows];
+            if (ra >= 0) inj[ra] += 1.0;
+            if (rb >= 0) inj[rb] -= 1.0;
+            var lu = new DenseLu(_rows);
+            lu.SetMatrix(g);
+            try { lu.Factor(); }
+            catch (SingularMatrixException) { return double.PositiveInfinity; }
+            if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                return double.PositiveInfinity;
+            double[] sol = lu.Solve(inj);
+            if (sol == null) return double.PositiveInfinity;
+            double drop = (ra >= 0 ? sol[ra] : 0.0)
+                        - (rb >= 0 ? sol[rb] : 0.0);
+            return drop > 0.0 && !double.IsInfinity(drop)
+                ? drop : double.PositiveInfinity;
         }
 
         /// <summary>The sub-step ceiling: the caller's dt, the thermal
@@ -1443,23 +1559,33 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (minR == double.MaxValue) minR = 1.0;
             for (int i = 0; i < _cs.Count; i++)
             {
-                if (_cs[i].Farad <= 0) continue;
-                double tau = minR * _cs[i].Farad;
+                ElC c = _cs[i];
+                if (c.Farad <= 0) continue;
+                if (c.RthOhm <= 0.0)
+                    c.RthOhm = TheveninOhm(c.A, c.B);
+                double rC = c.RthOhm > 0.0 && !double.IsInfinity(c.RthOhm)
+                    ? c.RthOhm : minR;
+                double tau = rC * c.Farad;
                 if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
             }
             for (int i = 0; i < _ls.Count; i++)
             {
                 if (_ls[i].Henry <= 0) continue;
-                // Round-25: h ≤ τ/4 for BOTH candidate path
-                // resistances — minR (an external R in the path) and
-                // the winding's own DCR (always in the path) — so
-                // take the larger resistance as the bound.
-                double rL = minR;
+                // Round-25/26: h ≤ τ/4 where τ = L / max(R_th, DCR)
+                // — R_th is the winding's OWN loop resistance (round-
+                // 26; minR went the wrong way for an inductor: the
+                // smallest resistor anywhere is not the resistance in
+                // this loop, and a smaller R means a larger τ and a
+                // looser bound), and the DCR is always in the path.
                 ElL l = _ls[i];
+                if (l.RthOhm <= 0.0)
+                    l.RthOhm = TheveninOhm(l.A, l.B);
+                double rL = l.RthOhm > 0.0 && !double.IsInfinity(l.RthOhm)
+                    ? l.RthOhm : minR;
                 double dcr = l.Comp != null
                     ? Math.Abs(l.Comp.IndDcrOhm) : 0.0;
                 if (dcr > rL) rL = dcr;
-                double tau = _ls[i].Henry / rL;
+                double tau = l.Henry / rL;
                 if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
             }
             for (int i = 0; i < _vs.Count; i++)
@@ -1918,7 +2044,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vbex = vbe < -0.75 ? -0.75 : (vbe > 0.75 ? 0.75 : vbe);
             double vbcx = vbc < -0.75 ? -0.75 : (vbc > 0.75 ? 0.75 : vbc);
             const double isat = 1e-14;   // (NOT 'is' — reserved word!)
-            double bf = q.Comp != null && q.Comp.BetaHfe > 1.0
+            // Round-26: >= 1.0 (was > 1.0) — the hFE Properties field
+            // is set to exactly 1 in the self-test ("hFE=1 cuts Ic"),
+            // and β = 1 is a legitimate device state; the old strict
+            // comparison silently fell back to 100 and the check
+            // never saw the low-gain device.
+            double bf = q.Comp != null && q.Comp.BetaHfe >= 1.0
                 ? q.Comp.BetaHfe : 100.0;
             const double br = 1.0;
             double ef = Math.Exp(vbex / vt);
@@ -1987,12 +2118,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void CommitHistory(double[] x, double h)
         {
             _lastX = x;
-            for (int i = 0; i < _cs.Count; i++)
-            {
-                ElC c = _cs[i];
-                if (c.Farad <= 0) continue;
-                c.Vprev = Volts(c.A) - Volts(c.B);
-            }
+            // Round-26: the CAP's history is deliberately NOT touched
+            // here — AdvanceComponentThermals owns Vprev/Iprev (the BE
+            // state update Vprev += i·h/C plus the branch current the
+            // panel and the tests read). Committing the TERMINAL
+            // voltage instead made the very next Advance compute
+            // hist == vab, so the branch current was always ~0: the
+            // ESR-inrush test read 0 A, and a live cap heated on
+            // v²·leak only (his "thousandths of a degree").
             for (int i = 0; i < _ls.Count; i++)
             {
                 ElL l = _ls[i];
@@ -2413,6 +2546,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElR r = _rs[i];
                 SchematicComponent c = r.Comp;
                 if (c == null || c.Burned || c.RatedPowerW <= 0.0)
+                    continue;
+                // Round-26: an ideal INSTRUMENT never burns — the
+                // ammeter's 1 mΩ shunt is a meter, not a load (his
+                // live run: ammeters burned at 10 A because the
+                // default 0.25 W rating applied to the shunt).
+                if (c.PartId == "ammeter" || c.PartId == "voltmeter")
                     continue;
                 if (r.Ohm <= 0.0) continue;
                 double dv = Volts(r.A) - Volts(r.B);

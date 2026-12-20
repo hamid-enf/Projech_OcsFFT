@@ -1961,8 +1961,16 @@ namespace Enf.OcsFFT.Core
             SchematicComponent bsv = bare.AddComponent("vsource", 0, 0);
             SchematicComponent bsr = bare.AddComponent("resistor", 10, 0);
             SchematicComponent bsg = bare.AddComponent("gnd", 0, 6);
-            bsv.Value = "12";
-            bsr.Value = "10";
+                bsv.Value = "12";
+                bsr.Value = "10";
+                // Round-26: the loading comparison is cross-ENGINE,
+                // and each engine draws its own fresh noise stream
+                // (round-24's unique seed) — with the default 0.1 mV
+                // source noise the two 12 V rails differ by ~1e-4 V
+                // and the 1 µV bar could never hold. Silence the
+                // source noise here; the Johnson noise on the load
+                // (pA at a 1 s step) stays live.
+                bsv.SourceNoise = 0.0;
             bare.AddWire(WireEndpoint.OnPin(bsv.Id, "pos"),
                 WireEndpoint.OnPin(bsr.Id, "1"));
             bare.AddWire(WireEndpoint.OnPin(bsr.Id, "2"),
@@ -1982,8 +1990,9 @@ namespace Enf.OcsFFT.Core
             SchematicComponent lsg = loaded.AddComponent("gnd", 0, 6);
             SchematicComponent lvm =
                 loaded.AddComponent("voltmeter", 10, -5);
-            lsv.Value = "12";
-            lsr.Value = "10";
+                lsv.Value = "12";
+                lsr.Value = "10";
+                lsv.SourceNoise = 0.0;   // round-26: see bare engine above
             loaded.AddWire(WireEndpoint.OnPin(lsv.Id, "pos"),
                 WireEndpoint.OnPin(lsr.Id, "1"));
             loaded.AddWire(WireEndpoint.OnPin(lsr.Id, "2"),
@@ -2661,6 +2670,10 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "10";
                 r.Value = "5";
+                // Round-26: 10 V across 5 Ω is 5 W at t=0+ — a real
+                // fixture uses a power resistor, or DetectBurns opens
+                // the leg before the inrush is even read.
+                r.RatedPowerW = 20.0;
                 c.Value = "1m";
                 c.CapEsrOhm = 5.0;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
@@ -2728,6 +2741,11 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "100";
                 r.Value = "1k";
+                // Round-26: 100 V / 1 kΩ dissipates 9.6 W while the
+                // cap charges — the 0.25 W default opened the leg at
+                // the first sub-step and the cap froze at its first
+                // divider voltage (1.92 V), never reaching puncture.
+                r.RatedPowerW = 20.0;
                 c.RatedVoltageV = 50.0;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
                 sheet.AddLabel("VCC", 3, -4);   // r.1
@@ -2813,6 +2831,10 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "10";
                 r.Value = "10";
+                // Round-26: the 10 Ω leg stores ~4 W by t = τ — rate
+                // it like the power resistor a real rise test uses,
+                // or the burn law opens the leg mid-rise.
+                r.RatedPowerW = 10.0;
                 l.Value = "10m";
                 l.IndDcrOhm = 0.0;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
@@ -2849,6 +2871,13 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("GND", 9, 0);    // l.2
                 sheet.AddLabel("GND", 0, 3);    // v.neg
                 sheet.AddLabel("GND", 0, 6);    // g
+                // Round-26: IDEAL probes — four 10 mm label leads
+                // carry the track law (10 mil × 1 oz ≈ 19.8 mΩ each,
+                // 83 mΩ with the source Rs) and dragged the DC answer
+                // to 4.80 A; this fixture asserts the winding law
+                // itself (10 V / 2 Ω = 5 A).
+                for (int li = 0; li < sheet.Labels.Count; li++)
+                    sheet.Labels[li].LengthMm = 0.0;
                 PowerLabSimulationEngine e = PowerLabSimulationEngine
                     .Create(sheet, amb, null);
                 e.Step(0.05);
@@ -2876,6 +2905,10 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "10";
                 r.Value = "5";
+                // Round-26: the saturation rail pushes ~2 A through
+                // 5 Ω (≈20 W) — a power-rated leg, not the 0.25 W
+                // default that burned open before the knee was read.
+                r.RatedPowerW = 50.0;
                 l.Value = "1";
                 l.IndDcrOhm = 0.0;
                 l.IndIsatA = 1.0;
