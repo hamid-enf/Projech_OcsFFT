@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             InductorReality();
             ExamplesAreWellFormed();
             InductorFamiliesAreReal();
+            SpikesDoNotBurnButSustainedDoes();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -232,6 +233,97 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(
                 eng.ComponentShuntFarad(coil.Id) - 15e-12) < 1e-24,
                 "the engine reads the winding self-capacitance back");
+        }
+
+        /// <summary>Round-28 (the owner's spike brief): a one-sub-step
+        /// over-power SPIKE must not cook a healthy resistor, an AC
+        /// sine burns only on its TRUE average, a genuine SUSTAINED
+        /// excess still burns, and a wire current spike never melts
+        /// the track — spikes, LF/HF noise and glitches are detected
+        /// as transients, only continuous stress is real.</summary>
+        private static void SpikesDoNotBurnButSustainedDoes()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1)+(2) DC bench:10 V / 1 kΩ / 0.25 W = 0.1 W healthy.
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 10, 0);
+            SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+            v.Value = "10";
+            r.Value = "1000";
+            r.RatedPowerW = 0.25;
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            sheet.AddLabel("VCC", 0, -3);   // v.pos
+            sheet.AddLabel("VCC", 7, 0);    // r.1
+            sheet.AddLabel("GND", 13, 0);   // r.2
+            sheet.AddLabel("GND", 0, 3);    // v.neg
+            sheet.AddLabel("GND", 0, 6);    // g
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            e.Step(0.005);
+
+            // The SPIKE: one sub-step at 400 V = 160 W = 640x the
+            // rating (under the 1000x arcing class), then straight
+            // back — transients are detected, not obeyed.
+            v.Value = "400";
+            e.Step(0.005);
+            v.Value = "10";
+            e.Step(0.05);
+            SelfTestHost.Check(!r.Burned,
+                "a one-sub-step over-power spike does not burn a"
+                + " healthy resistor");
+
+            // SUSTAINED: 40 V = 1.6 W = 6.4x rating, held over the
+            // law's hold window — the rating still bites.
+            v.Value = "40";
+            e.Step(0.01);
+            SelfTestHost.Check(r.Burned,
+                "a sustained over-power still burns (the rating law)");
+
+            // (3) AC: a 10 V / 1 kHz sine into 1 kΩ dissipates a
+            // 0.05 W TRUE average against the 0.2375 W rating — the
+            // 0.1 W crests must not trip anything.
+            var ac = new SchematicSheet();
+            SchematicComponent av = ac.AddComponent("vsource", 0, 0);
+            SchematicComponent ar = ac.AddComponent("resistor", 10, 0);
+            SchematicComponent ag = ac.AddComponent("gnd", 0, 6);
+            av.Value = "SINE(0 10 1000)";
+            ar.Value = "1000";
+            ar.RatedPowerW = 0.25;
+            av.SourceNoise = 0.0;
+            av.SourceRipple = 0.0;
+            ac.AddLabel("VCC", 0, -3);
+            ac.AddLabel("VCC", 7, 0);
+            ac.AddLabel("GND", 13, 0);
+            ac.AddLabel("GND", 0, 3);
+            ac.AddLabel("GND", 0, 6);
+            PowerLabSimulationEngine ace =
+                PowerLabSimulationEngine.Create(ac, amb, null);
+            ace.Reset();
+            for (int i = 0; i < 50; i++) ace.Step(0.001);
+            SelfTestHost.Check(!ar.Burned,
+                "an AC sine below its true average never burns"
+                + " (crest-proof)");
+
+            // (4) WIRE: a30x current spike for 10 ms adds a bounded
+            // stress fraction — no melt. (The sustained3x melt is
+            // WirePhysicsHoldsTheContract's own contract.)
+            var ws = new SchematicSheet();
+            SchematicComponent w1 = ws.AddComponent("resistor", 0, 0);
+            SchematicComponent w2 = ws.AddComponent("resistor", 10, 0);
+            SchematicWire wire = ws.AddWire(
+                WireEndpoint.OnPin(w1.Id, "2"),
+                WireEndpoint.OnPin(w2.Id, "1"), null);
+            double cap = PowerLabWirePhysics.CurrentRatingA(
+                ws.WireDiameterMils(wire), 10.0, 25.0);
+            List<string> spiked = ws.AdvanceWireThermals(
+                0.01, 25.0, 50.0, delegate { return cap * 30.0; });
+            SelfTestHost.Check(wire != null && !wire.Broken
+                && spiked.Count == 0,
+                "a wire current spike does not melt the track");
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions

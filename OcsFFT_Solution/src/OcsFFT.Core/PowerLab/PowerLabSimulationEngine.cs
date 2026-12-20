@@ -130,13 +130,17 @@ namespace Enf.OcsFFT.Core.PowerLab
           // parallel body capacitance (F) — both model-driven, both
           // stamped every sub-step; IPrev is the L companion history.
           public double LsH; public double CpF; public double IPrev;
-          // Round-27: AC-honest burn state. A waveform's INSTANTANEOUS
-          // peak is 2x its average, so judging the crest burned a 1/4 W
-          // part on every AC half-cycle (his RCL bench). When the
-          // part's voltage has flipped sign recently the burn law
-          // compares a 20 ms average; pure DC keeps the exact
-          // instantaneous law the burn self-tests are calibrated on.
+          // Round-27/28: AC-honest + spike-proof burn state. A
+          // waveform's INSTANTANEOUS peak is 2x its average, and a
+          // numerical spike is orders of magnitude over rating for
+          // ONE sub-step — neither may burn a healthy part. The law
+          // (docs/power-lab-transients.md): a 20 ms average when the
+          // voltage flipped sign recently (alternating), a 5 ms
+          // average on steady DC, and the burn only after the average
+          // stays over the rating for a 10 ms HOLD — plus a 1000x
+          // instantaneous catastrophic threshold (arcing class).
           public double AvgW;
+          public double HoldS;
           public double LastDvSign;
           public double LastFlipT;
           public bool Flipped; }
@@ -1339,6 +1343,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _rs.Count; i++)
             {
                 _rs[i].AvgW = 0;
+                _rs[i].HoldS = 0;
                 _rs[i].LastDvSign = 0;
                 _rs[i].LastFlipT = 0;
                 _rs[i].Flipped = false;
@@ -2605,15 +2610,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // Step(0.5) windows and makes AC honest: burn only
                 // when the WAVEFORM's average exceeds the rating.
                 double pInst = dv * dv / r.Ohm;
-                // Track the sign of the voltage across the part: a
-                // recent flip means an alternating waveform is driving
-                // it (the AC case he hit — the CREST of a sine is 2x
-                // its true average). No flip ever = pure DC, judged
-                // instantaneously exactly as the burn tests expect.
-                double blend = h / 0.02;
-                if (blend > 1.0) blend = 1.0;
-                if (blend < 0.0) blend = 0.0;
-                r.AvgW += (pInst - r.AvgW) * blend;
+                // Round-28 spike/sustained law (the owner's brief):
+                // every part has an INSTANTANEOUS catastrophic
+                // threshold, but the RATING burns only on SUSTAINED
+                // over-power — spikes, HF noise and one-sub-step
+                // glitches must never cook a healthy part, while a
+                // genuine continuous excess must.
+                //
+                // * alternating (voltage flipped sign recently): a
+                //   20 ms average — a sine's crest is 2x its mean,
+                //   so the average is what the body feels;
+                // * steady DC: a 5 ms average — short enough that a
+                //   marginal DC excess (the BJT burn fixtures) still
+                //   burns inside its Step windows;
+                // * HOLD: the average must stay over the rating for
+                //   10 ms — one sub-step of glitch resets it to zero;
+                // * 1000x rating in ONE instant = arcing-class
+                //   catastrophe — burns immediately, no hold.
                 double sign = dv > 0.0 ? 1.0 : (dv < 0.0 ? -1.0 : 0.0);
                 if (sign != 0.0)
                 {
@@ -2626,11 +2639,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 bool alternating = r.Flipped
                     && TimeSeconds - r.LastFlipT < 0.05;
-                double p = alternating ? r.AvgW : pInst;
+                double tau = alternating ? 0.020 : 0.005;
+                double blend = h / tau;
+                if (blend > 1.0) blend = 1.0;
+                if (blend < 0.0) blend = 0.0;
+                r.AvgW += (pInst - r.AvgW) * blend;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
-                if (p > limit)
+                bool burned = pInst > limit * 1000.0;
+                if (r.AvgW > limit)
+                {
+                    r.HoldS += h;
+                    if (r.HoldS >= 0.010) burned = true;
+                }
+                else r.HoldS = 0.0;
+                if (burned)
                 {
                     c.Burned = true;
                     _pendingBurned.Add(c.Id);
