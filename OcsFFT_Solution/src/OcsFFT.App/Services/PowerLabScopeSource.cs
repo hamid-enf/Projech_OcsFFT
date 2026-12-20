@@ -166,10 +166,51 @@ namespace Enf.OcsFFT.App.Services
                 }
             }
 
+            /// <summary>The newest `count` samples, READ-ONLY: no
+            /// cursor moves, so a second observer (the AUTO sweep)
+            /// sees the same tail the drain is consuming without
+            /// punching a hole in it.</summary>
+            public double[] PeekLast(int count)
+            {
+                lock (_gate)
+                {
+                    if (count <= 0 || _count == 0) return new double[0];
+                    int take = count < _count ? count : _count;
+                    int cap = _buf.Length;
+                    var outv = new double[take];
+                    int src = (_read + _count - take + cap) % cap;
+                    for (int i = 0; i < take; i++)
+                        outv[i] = _buf[(src + i) % cap];
+                    return outv;
+                }
+            }
+
             public void Reset()
             {
                 lock (_gate) { _read = 0; _write = 0; _count = 0; }
             }
+        }
+
+        /// <summary>True when the scope's source IS this bench ring.
+        /// The ring has exactly ONE consuming cursor — the rolling
+        /// drain. AutoSweep must therefore peek instead of pull, or
+        /// its per-second window steals samples from the 60 Hz
+        /// display pull (the two readers fight and the chart goes
+        /// ragged).</summary>
+        public static bool IsBenchSource(ISampleSource source)
+        {
+            return source is Ring;
+        }
+
+        /// <summary>The LAST count samples of the channel's ring
+        /// WITHOUT consuming them — the non-destructive read for a
+        /// second observer (the AUTO sweep's window, the meters).</summary>
+        public static double[] Peek(int channel, int count)
+        {
+            if (channel < 0 || channel > 2 || count <= 0)
+                return new double[0];
+            Ring ring = Channels[channel];
+            return ring == null ? new double[0] : ring.PeekLast(count);
         }
 
         /// <summary>The chart-facing source for scope channel 0..2

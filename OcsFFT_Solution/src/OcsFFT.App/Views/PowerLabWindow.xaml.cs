@@ -4471,13 +4471,25 @@ namespace Enf.OcsFFT.App.Views
 
         private void ScopeFeedTick()
         {
-            int n = _probeT.Count;
-            if (n < 2 || _simEngine == null)
+            if (_simEngine == null)
             {
                 _probeT.Clear(); _probeV1.Clear();
                 _probeV2.Clear(); _probeV3.Clear();
                 return;
             }
+            int n = _probeT.Count;
+            // ONE sample per tick is the NORMAL case, not a degenerate
+            // one: a sheet with no discrete C/L takes h = dt (the
+            // probe's 10 pF rides its ElR, outside ChooseStep's
+            // capacitor list), so the engine does ONE sub-step per
+            // 33 ms tick and ProbeTrace fires exactly once. The old
+            // n < 2 clear threw that sample away on EVERY tick — the
+            // ring never received a byte while the clock ran and the
+            // scope screen stayed dead (round-29: "data comes but
+            // never enters the measurements"). KEEP the sample; the
+            // next tick completes the pair and the feed fires over
+            // the full inter-tick span — no gap, no fabrication.
+            if (n < 2) return;
             double t0 = _probeT[0];
             double t1 = _probeT[n - 1];
             if (!(t1 > t0))

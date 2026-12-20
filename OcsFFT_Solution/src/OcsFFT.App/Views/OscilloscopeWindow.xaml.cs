@@ -6380,6 +6380,19 @@ namespace Enf.OcsFFT.App.Views
                     if (discontinuity && (chunk.Length == 0 || _autoWireEnd[ch] < 0 || _autoWireEnd[ch] == wireStart))
                         MarkAutoDiscontinuity(ch);
                 }
+                else if (Enf.OcsFFT.App.Services.PowerLabScopeSource
+                    .IsBenchSource(_sources[ch]))
+                {
+                    // The bench ring has ONE consuming cursor — the
+                    // rolling drain. AUTO reads the same tail
+                    // non-destructively (peek): its per-second window
+                    // must never steal samples from the 60 Hz display
+                    // pull, and both readers then describe the SAME
+                    // waveform (the hardware-planar law, emulated).
+                    wireStart = -1;
+                    chunk = Enf.OcsFFT.App.Services.PowerLabScopeSource
+                        .Peek(ch, rawRequest);
+                }
                 else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);
                 bool probeAuto = trace != null && trace.ProbeDue(10, ch);
                 if (probeAuto)
