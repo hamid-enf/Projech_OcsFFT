@@ -1,0 +1,70 @@
+# Power Lab — Oscilloscope probes CH1–CH3 (round-28)
+
+Owner brief: max 3 scope channels; add CH1/CH2/CH3 as parts next to
+the meters with oscilloscope-style icons, each with **2 probe ends +
+its own GND** so a measurement is DIFFERENTIAL across a part (never
+vs. the main clip); the probes must act like real probes (R and C
+loading); and the probe output must enter the data engine **exactly
+where the ethernet data enters** — feeding the scope, the spectrum
+analyzer and every section.
+
+## The parts
+
+`CH1 Probe` / `CH2 Probe` / `CH3 Probe` live in the **Meters**
+category next to the voltmeter/ammeter (PowerLabLibrary). Pin 1 =
+**tip (T)**, pin 2 = **clip (C)** — clip channel N's ground to the
+other side of the part and the reading is genuinely differential
+(`ProbeVoltage = tip − clip`, engine readback from the solved node
+potentials).
+
+## Probe physics (never ideal)
+
+Each probe is a real load, stamped by the engine's `ch` branch:
+
+| Element | Value | Why |
+|---|---|---|
+| tip resistance | **1 MΩ** (the part's `1meg` value) | the x1 probe's input resistance — it measurably loads a high-Z node (the self-test proves a divider shifts by ~2.5 mV with the probe clipped) |
+| body capacitance | **10 pF tip-to-clip** (`CpF`, stamped every sub-step like every other shunt) | the probe cable's capacitance — at HF it is the probe's dominant load |
+| lead inductance | 0 (forced) | a probe lead is not a component body |
+
+The branch lives in the engine's normal `_rs` list, so the spike
+burn law, thermal readbacks and the companion stamps all apply to it
+without special cases.
+
+## Where the data enters (the ethernet law)
+
+Per sub-step the engine fires `ProbeTrace(t, v1, v2, v3)` — the
+solved tip−clip volts of all three probes. On Play the Power Lab
+window:
+
+1. starts an **unguarded ScopeTapHub run** (3 channels, 20 kHz,
+   rolling, volts) **only when no hardware scope run owns the hub**
+   (`ScopeTapHub.CanMutate`'s own law — a real board run is never
+   displaced);
+2. collects the sub-step trace (≤ 512 samples per 33 ms tick),
+   resamples it onto a **uniform 20 kHz grid** (linear interpolation
+   — the analyzers need a known `fs`), and calls
+   `ScopeTapHub.FeedChunk(ch, chunk, new ScopeChannel())` — the SAME
+   feed entry the ethernet acquisition uses, so the spectrum
+   analyzer, FFT/STFT windows and every hub consumer see the bench;
+3. also writes `PowerLabScopeSource` — the chart-facing twin: the
+   Oscilloscope window's AUTO sweep attaches it for any channel no
+   hardware run owns, so the scope WINDOW draws the probe trace too;
+4. on Stop: detaches the trace, closes the hub run we own (a
+   hardware-owned run is left alone).
+
+## Tests
+
+`PowerLabSelfTest.ProbePartsLoadAndTrace()`:
+
+1. a 1 k / 1 k divider reads 5.000 V bare and ~4.9975 V with CH1
+   clipped across the load — **the probe loads** (an ideal probe
+   would read identical);
+2. `ProbeVoltage(0)` equals the load voltage — **differential
+   tip−clip**;
+3. `ComponentShuntFarad(ch1) == 10 pF` — **the body C is stamped**;
+4. the per-sub-step trace fires and its last sample equals the
+   terminal voltage — **the scope feed has real data**.
+
+The window-side hub feeding is UI plumbing (Core self-tests cannot
+reference App) — covered by the owner's Windows run.

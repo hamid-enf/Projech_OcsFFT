@@ -548,6 +548,57 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // ------------------------------------------------- scope probes
+            // Round-28 (the owner's probe brief): CH1..CH3 are real
+            // oscilloscope PROBES — each with its OWN ground clip, so
+            // two probes give a differential measurement across a part
+            // (never vs. the main clip). The probe LOADS like a real
+            // x1 probe: 1 MΩ in parallel with ~10 pF (the engine stamps
+            // both — see PowerLabSimulationEngine's ch branch), and the
+            // tip/clip voltage is what feeds the ScopeTapHub where the
+            // ethernet data enters (scope + spectrum + every analyzer).
+            for (int chi = 1; chi <= 3; chi++)
+            {
+                string cid = "ch" + chi;
+                parts.Add(new LibraryPart
+                {
+                    Id = cid,
+                    Name = "CH" + chi + " Probe",
+                    Category = "Meters",
+                    Designator = "CH" + chi,
+                    Description = "Oscilloscope probe CH" + chi
+                        + " — 1 MΩ // 10 pF loading, own ground clip"
+                        + " (differential: clip it to the part's OTHER"
+                        + " side). Tip = pin 1, clip = pin 2. Feeds"
+                        + " Scope channel " + chi + " live.",
+                    DefaultValue = "1meg",
+                    SpiceTemplate = "R1meg",
+                    EmitsNothing = false,
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("1", "T", -3, 0, PinElectricalType.Passive),
+                        new PartPin("2", "C", 3, 0, PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        // a probe body: tip lead, barrel, and a small
+                        // screen with a waveform zigzag
+                        SymbolPrimitive.Line(-3, 0, -2.2, 0),
+                        SymbolPrimitive.Circle(-1.4, 0, 0.8),
+                        SymbolPrimitive.Line(-0.6, 0, 0, 0),
+                        SymbolPrimitive.Line(0, -1.6, 0, 1.6),
+                        SymbolPrimitive.Line(0, -1.6, 2.4, -1.6),
+                        SymbolPrimitive.Line(2.4, -1.6, 2.4, 1.6),
+                        SymbolPrimitive.Line(2.4, 1.6, 0, 1.6),
+                        SymbolPrimitive.Line(0, 0.6, 0.5, -0.6),
+                        SymbolPrimitive.Line(0.5, -0.6, 1.1, 0.6),
+                        SymbolPrimitive.Line(1.1, 0.6, 1.7, -0.6),
+                        SymbolPrimitive.Line(1.7, -0.6, 2.4, 0),
+                        SymbolPrimitive.Line(2.4, 0, 3, 0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "ammeter",

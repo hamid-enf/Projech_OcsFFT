@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core
             ExamplesAreWellFormed();
             InductorFamiliesAreReal();
             SpikesDoNotBurnButSustainedDoes();
+            ProbePartsLoadAndTrace();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -324,6 +325,108 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(wire != null && !wire.Broken
                 && spiked.Count == 0,
                 "a wire current spike does not melt the track");
+        }
+
+        /// <summary>Round-28 (the owner's probe brief): CH1..CH3 are
+        /// REAL probes — 1 MΩ // 10 pF loading that measurably moves
+        /// the circuit, a differential tip−clip reading, and a
+        /// per-sub-step trace the scope feed consumes.</summary>
+        private static void ProbePartsLoadAndTrace()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // Reference bench WITHOUT the probe: 10 V through a
+            // 1 kΩ series leg into a 1 kΩ load — the load sits at
+            // exactly 5.000 V (an ideal source shows no loading on a
+            // lone resistor, so the bench is a DIVIDER).
+            var bare = new SchematicSheet();
+            SchematicComponent bv = bare.AddComponent("vsource", 0, 0);
+            SchematicComponent bs = bare.AddComponent("resistor", 6, -4);
+            SchematicComponent br = bare.AddComponent("resistor", 12, 0);
+            SchematicComponent bg = bare.AddComponent("gnd", 0, 6);
+            bv.Value = "10";
+            bs.Value = "1000";
+            br.Value = "1000";
+            bv.SourceNoise = 0.0;
+            bv.SourceRipple = 0.0;
+            bare.AddLabel("VCC", 0, -3);
+            bare.AddLabel("VCC", 3, -4);
+            bare.AddLabel("MID", 9, -4);
+            bare.AddLabel("MID", 9, 0);
+            bare.AddLabel("GND", 15, 0);
+            bare.AddLabel("GND", 0, 3);
+            bare.AddLabel("GND", 0, 6);
+            PowerLabSimulationEngine e1 =
+                PowerLabSimulationEngine.Create(bare, amb, null);
+            e1.Reset();
+            e1.Step(0.01);
+            double vrBare = e1.ComponentVoltageV(br.Id);
+
+            // Same divider with CH1 clipped ACROSS the load.
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rs = sheet.AddComponent("resistor", 6, -4);
+            SchematicComponent r = sheet.AddComponent("resistor", 12, 0);
+            SchematicComponent ch = sheet.AddComponent("ch1", 6, 6);
+            SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+            v.Value = "10";
+            rs.Value = "1000";
+            r.Value = "1000";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            sheet.AddLabel("VCC", 0, -3);   // v.pos
+            sheet.AddLabel("VCC", 3, -4);   // rs.1
+            sheet.AddLabel("MID", 9, -4);   // rs.2
+            sheet.AddLabel("MID", 9, 0);    // r.1
+            sheet.AddLabel("GND", 15, 0);   // r.2
+            sheet.AddLabel("MID", 3, 6);    // probe tip  (load top)
+            sheet.AddLabel("GND", 9, 6);    // probe clip (load bottom)
+            sheet.AddLabel("GND", 0, 3);    // v.neg
+            sheet.AddLabel("GND", 0, 6);    // g
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            int traceCount = 0;
+            double lastTrace = double.NaN;
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                traceCount++;
+                lastTrace = p1;
+            };
+            e.Reset();
+            e.Step(0.01);
+            double vrProbe = e.ComponentVoltageV(r.Id);
+
+            // The 1 MΩ probe pulls the node down by a few mV — that
+            // shift IS the loading contract (an ideal probe would
+            // read identical).
+            double shift = vrBare - vrProbe;
+            SelfTestHost.Check(shift > 0.001 && shift < 0.01,
+                "the probe LOADS the circuit like a real 1 MΩ probe"
+                + " (shift=" + shift.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V, bare=" + vrBare.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V" + Diag(e) + ")");
+
+            double vp = e.ProbeVoltage(0);
+            SelfTestHost.Check(Math.Abs(vp - vrProbe) < 1e-6,
+                "the probe reads DIFFERENTIAL tip minus clip across"
+                + " the part (vp=" + vp.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V)");
+
+            SelfTestHost.Check(Math.Abs(
+                e.ComponentShuntFarad(ch.Id) - 10e-12) < 1e-24,
+                "the probe's 10 pF body capacitance is stamped");
+
+            SelfTestHost.Check(traceCount > 0
+                && !double.IsNaN(lastTrace)
+                && Math.Abs(lastTrace - vrProbe) < 1e-3,
+                "the per-sub-step probe trace fires for the scope"
+                + " feed (n=" + traceCount.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + ")");
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions

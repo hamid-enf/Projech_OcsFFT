@@ -4355,6 +4355,18 @@ namespace Enf.OcsFFT.App.Views
         // per-tick step ran fast whenever the dispatcher lagged).
         private long _simLastTickTimestamp;
         private static readonly int[] SimSpeeds = { 1, 10, 100, 1000 };
+        // Round-28 scope feed: per-tick probe trace buffers, plus the
+        // hub-run ownership flag (we start/stop the plain hub run only
+        // when no hardware scope run owns it).
+        private bool _scopeRunStarted;
+        private readonly System.Collections.Generic.List<double> _probeT
+            = new System.Collections.Generic.List<double>();
+        private readonly System.Collections.Generic.List<double> _probeV1
+            = new System.Collections.Generic.List<double>();
+        private readonly System.Collections.Generic.List<double> _probeV2
+            = new System.Collections.Generic.List<double>();
+        private readonly System.Collections.Generic.List<double> _probeV3
+            = new System.Collections.Generic.List<double>();
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
         {
@@ -4400,15 +4412,120 @@ namespace Enf.OcsFFT.App.Views
             }
             _simTimer.Start();
             _simLastTickTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            ScopeFeedStart();
             SetStatus("Simulation running \u2014 Play stops it, Pause "
                 + "freezes the clock, Speed multiplies the unit field "
                 + "into each real second.");
             RefreshSheet();
         }
 
+        // ------------- round-28: probe feed into ScopeTapHub --------
+        // The probes' sub-step trace is resampled to a uniform 20 kHz
+        // grid per tick and fed to the SAME hub the ethernet data
+        // enters — the scope, the spectrum analyzer and every analyzer
+        // section read it. We own the plain hub run only while no
+        // hardware scope run does (ScopeTapHub.CanMutate's law).
+        private void ScopeFeedStart()
+        {
+            _probeT.Clear(); _probeV1.Clear();
+            _probeV2.Clear(); _probeV3.Clear();
+            _scopeRunStarted = false;
+            var now = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+            if (now == null || !now.Running)
+            {
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, 20000.0,
+                    "rolling", 0,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default,
+                    new[] { "V", "V", "V" });
+                _scopeRunStarted = true;
+            }
+            if (_simEngine != null)
+                _simEngine.ProbeTrace = CollectProbe;
+        }
+
+        private void CollectProbe(double t, double v1, double v2, double v3)
+        {
+            // One Step() is capped at 512 sub-steps — 4096 is a
+            // generous bound for a single 33 ms tick.
+            if (_probeT.Count >= 4096) return;
+            _probeT.Add(t);
+            _probeV1.Add(v1);
+            _probeV2.Add(v2);
+            _probeV3.Add(v3);
+        }
+
+        private void ScopeFeedTick()
+        {
+            int n = _probeT.Count;
+            if (n < 2 || _simEngine == null)
+            {
+                _probeT.Clear(); _probeV1.Clear();
+                _probeV2.Clear(); _probeV3.Clear();
+                return;
+            }
+            double t0 = _probeT[0];
+            double t1 = _probeT[n - 1];
+            if (!(t1 > t0))
+            {
+                _probeT.Clear(); _probeV1.Clear();
+                _probeV2.Clear(); _probeV3.Clear();
+                return;
+            }
+            int len = (int)Math.Round((t1 - t0) * 20000.0) + 1;
+            if (len < 2) len = 2;
+            if (len > 4096) len = 4096;
+            double step = (t1 - t0) / (len - 1);
+            FeedProbeChannel(0, _probeV1, t0, step, len);
+            FeedProbeChannel(1, _probeV2, t0, step, len);
+            FeedProbeChannel(2, _probeV3, t0, step, len);
+            _probeT.Clear(); _probeV1.Clear();
+            _probeV2.Clear(); _probeV3.Clear();
+        }
+
+        private void FeedProbeChannel(int ch,
+            System.Collections.Generic.List<double> vals,
+            double t0, double step, int len)
+        {
+            double[] chunk = new double[len];
+            int j = 0;
+            for (int i = 0; i < len; i++)
+            {
+                double t = t0 + i * step;
+                while (j + 1 < _probeT.Count && _probeT[j + 1] < t) j++;
+                double v;
+                if (j + 1 >= _probeT.Count) v = vals[vals.Count - 1];
+                else
+                {
+                    double ta = _probeT[j], tb = _probeT[j + 1];
+                    double va = vals[j], vb = vals[j + 1];
+                    v = tb > ta
+                        ? va + (vb - va) * ((t - ta) / (tb - ta))
+                        : va;
+                }
+                chunk[i] = v;
+            }
+            Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk,
+                new Enf.OcsFFT.Core.Signals.ScopeChannel());
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
+        }
+
+        private void ScopeFeedStop()
+        {
+            if (_simEngine != null) _simEngine.ProbeTrace = null;
+            if (_scopeRunStarted)
+            {
+                _scopeRunStarted = false;
+                try { Enf.OcsFFT.App.Services.ScopeTapHub.RunStopped(); }
+                catch (System.Exception) { }
+            }
+            _probeT.Clear(); _probeV1.Clear();
+            _probeV2.Clear(); _probeV3.Clear();
+        }
+
         private void StopSimulation()
         {
             if (_simTimer != null) _simTimer.Stop();
+            ScopeFeedStop();
             _simEngine = null;
             _simPaused = false;
             SimPlayButton.Content = "\u25b6";
@@ -4530,6 +4647,7 @@ namespace Enf.OcsFFT.App.Views
             if (!(elapsed > 0.0)) return;
             if (elapsed > 2.0) elapsed = 2.0;
             _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
+            ScopeFeedTick();
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             if (_simEngine.Faulted)

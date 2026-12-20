@@ -6339,6 +6339,12 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetScopeDataTrace(trace);
             for (int ch = 0; ch < _sources.Length; ch++)
             {
+                // Round-28: a channel no hardware run owns may still
+                // carry the Power Lab's live probe stream — attach it
+                // so AUTO sweeps the bench instead of clearing.
+                if (_sources[ch] == null)
+                    _sources[ch] = Enf.OcsFFT.App.Services
+                        .PowerLabScopeSource.TryGet(ch);
                 if (_sources[ch] == null)
                 {
                     RetireMissingTriggeredChannel(ch);

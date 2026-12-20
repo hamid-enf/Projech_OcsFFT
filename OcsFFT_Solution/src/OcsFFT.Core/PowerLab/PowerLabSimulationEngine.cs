@@ -256,6 +256,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<WireEdge> _wires = new List<WireEdge>();
         private static int _seedSerial;   // unique noise seeds (round-24)
         private readonly List<ElR> _rs = new List<ElR>();
+        // Round-28 scope probes: the CH1..CH3 branches (each a real
+        // 1 MΩ // 10 pF probe load) — they ARE the trace tap.
+        private readonly ElR[] _chProbes = new ElR[3];
+        /// <summary>Per-sub-step probe trace (t, v1, v2, v3) in volts.
+        /// The Power Lab window subscribes and feeds ScopeTapHub with
+        /// it — the same hub the ethernet data enters, so the scope,
+        /// the spectrum analyzer and every analyzer section see the
+        /// bench. Null = nobody listening (zero cost).</summary>
+        public Action<double, double, double, double> ProbeTrace;
         private readonly List<ElC> _cs = new List<ElC>();
         private readonly List<ElQ> _qs = new List<ElQ>();
         private readonly List<ElL> _ls = new List<ElL>();
@@ -578,6 +587,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                     }
                     eng._rs.Add(elr);
+                    int probeCh = ProbeChannelIndex(comp.PartId);
+                    if (probeCh >= 0)
+                    {
+                        // A PROBE is a real load, never an ideal open:
+                        // the Value above stamps the 1 MΩ tip, and the
+                        // body capacitance of a x1 probe (~10 pF) sits
+                        // tip-to-clip. The branch doubles as the trace
+                        // tap the scope feed reads.
+                        elr.LsH = 0.0;
+                        elr.CpF = 10e-12;
+                        eng._chProbes[probeCh] = elr;
+                    }
                 }
                 else if (letter == 'C')
                 {
@@ -1523,6 +1544,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 AdvanceComponentThermals(h);
                 DetectBurns(h);
                 TimeSeconds += h;
+                Action<double, double, double, double> trace = ProbeTrace;
+                if (trace != null)
+                {
+                    double pv1 = 0.0, pv2 = 0.0, pv3 = 0.0;
+                    if (_chProbes[0] != null)
+                        pv1 = Volts(_chProbes[0].A) - Volts(_chProbes[0].B);
+                    if (_chProbes[1] != null)
+                        pv2 = Volts(_chProbes[1].A) - Volts(_chProbes[1].B);
+                    if (_chProbes[2] != null)
+                        pv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
+                    trace(TimeSeconds, pv1, pv2, pv3);
+                }
             }
             RecordSample();
         }
@@ -2350,6 +2383,27 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int li = 0; li < _ls.Count; li++)
                 if (_ls[li].Comp == c) return _ls[li].CpF;
             return 0.0;
+        }
+
+        /// <summary>"ch1".."ch3" → 0..2, anything else → -1.</summary>
+        private static int ProbeChannelIndex(string partId)
+        {
+            if (string.IsNullOrEmpty(partId) || partId.Length != 3) return -1;
+            if (partId[0] != 'c' || partId[1] != 'h') return -1;
+            int idx = partId[2] - '1';
+            return (idx >= 0 && idx <= 2) ? idx : -1;
+        }
+
+        /// <summary>The live probe reading: TIP minus CLIP, exactly
+        /// what a differential probe across the part measures (never
+        /// vs. the main ground clip). Reads back from the solved node
+        /// potentials, zero when that channel has no probe.</summary>
+        public double ProbeVoltage(int channel)
+        {
+            if (channel < 0 || channel > 2) return 0.0;
+            ElR p = _chProbes[channel];
+            if (p == null) return 0.0;
+            return Volts(p.A) - Volts(p.B);
         }
 
         /// <summary>Round-17: current through a component — Ohm's law
