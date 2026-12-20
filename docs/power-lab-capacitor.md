@@ -32,9 +32,41 @@ ideal-cap companion**, so every pre-round-24 fixture keeps its result.
 | Switching | state (`V_cap`, `i`) every sub-step | charge/discharge/ripple follow the solve |
 | Repair | window Repair | clears `Burned` **and** `FailedShort` |
 
-Live readbacks: `ComponentCurrentA` returns the branch current (last
-sub-step companion current, ESR/ESL included); `ComponentVoltageV`
-returns the terminal voltage.
+Live readbacks: `ComponentCurrentA` returns the **total** branch
+current — last sub-step series companion current (ESR/ESL included)
+**plus** the parallel leakage conductance (at DC steady the series
+term is 0 and the leak IS the current); `ComponentVoltageV` returns
+the terminal voltage; `ComponentPowerW` returns the **dissipated**
+watts (`i²·ESR + V²/leak + tanδ·|v·i|`) — never the reactive V·I.
+
+## Families (round-25)
+
+The **CAP** dropdown carries five real families. Each preset is a
+datasheet-typical behaviour set (ESR, ESL, leakage, rated voltage,
+tempco, max temperature, tan δ) applied live — the solver reads the
+fields every sub-step, so pros and cons play out in real time. The
+user's capacitance (`Value`) and `Vmax` are never overwritten by a
+family switch.
+
+| Family | ESR | ESL | Leak | Vmax | tempco | Tmax | tan δ | Character |
+|---|---|---|---|---|---|---|---|---|
+| Ceramic (عدسی) | 0.05 Ω | 1 nH | 1 GΩ | 50 V | +150 ppm/°C | 125 °C | 0.025 | cheap, fast, GΩ insulation; C drifts with bias/temperature (X7R) |
+| Film (پلیستری, polyester) | 0.20 Ω | 5 nH | 5 GΩ | 63 V | −200 ppm/°C | 85 °C | 0.005 | non-polar, self-healing, best insulation; larger per µF |
+| Polymer (پلیمری) | 0.01 Ω | 3 nH | 20 MΩ | 16 V | −400 ppm/°C | 105 °C | 0.02 | lowest ESR (mΩ) → almost no ripple heat; costly, low voltage, leakier |
+| Electrolytic (الکترولیتی) | 0.15 Ω | 20 nH | 1 MΩ | 25 V | −2000 ppm/°C | 105 °C | 0.10 | cheapest big C; leakiest, dries out, strongest drift |
+| Tantalum solid (جامد) | 0.10 Ω | 1 nH | 10 MΩ | 16 V | −100 ppm/°C | 125 °C | 0.05 | stable, compact, low ESR; surge-sensitive, fails SHORT |
+
+`tanδ` heat is `tanδ·|v·i|` in the state loop (0 = off for legacy
+fixtures); new capacitors default to the ceramic value (0.025).
+
+### Value parsing (round-25)
+
+`ParseSpiceValue` accepts human spellings: `µ`/`μ` (micro sign and
+Greek mu), a trailing `F` after a scale suffix (`10uF`, `100nF`),
+and `Ω`/`ohm`. Each of these used to fall through to `NaN` and the
+caller kept **0 F** — an open circuit: zero current, zero heat,
+voltage just follows the source (the live-run complaint). Bare
+`10f` stays femto (SPICE law).
 
 ## Panel (live, no restart)
 

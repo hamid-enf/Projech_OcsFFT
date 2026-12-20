@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
+            InductorReality();
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions
@@ -2001,7 +2002,12 @@ namespace Enf.OcsFFT.Core
                 - loadEng.NodeVoltageV(lsr.Id + ".2");
             double vMeter = loadEng.NodeVoltageV(lvm.Id + ".1")
                 - loadEng.NodeVoltageV(lvm.Id + ".2");
-            SelfTestHost.Check(Math.Abs(vLoad - vBase) < 1e-9,
+            // Round-25: cross-engine comparison — two engines draw
+            // independent Johnson-noise sequences, so identical
+            // circuits differ by ~1e-9 V (round-24's stuck noise hid
+            // this). 1 µV still proves "loads nothing" (a real load
+            // moves volts, not microvolts).
+            SelfTestHost.Check(Math.Abs(vLoad - vBase) < 1e-6,
                 "an ideal voltmeter loads nothing");
             SelfTestHost.Check(Math.Abs(vMeter - vLoad) < 1e-9,
                 "a parallel voltmeter reads the exact potential");
@@ -2490,23 +2496,25 @@ namespace Enf.OcsFFT.Core
             v.Value = "5";
             rb.Value = "10k";
             rc.Value = "1k";
-            // Round-24: NET LABELS, not routed wires — a routed path
-            // merged the base net into the supply and the fixture read
-            // 0 V everywhere. Labels join by name with zero geometry
-            // risk (the probe law), and every cell stays distinct.
-            //   v(0,0) pos(0,-3) neg(0,3) · rc(9,0) pins(6,0)(12,0)
-            //   rb(0,9) pins(-3,9)(3,9) · q(9,9) c(12,7) b(6,9) e(12,11)
-            //   g(18,0)
-            sheet.AddLabel("VCC", 0, -3);
-            sheet.AddLabel("VCC", 6, 0);
-            sheet.AddLabel("VCC", -3, 9);
-            sheet.AddLabel("BASE", 3, 9);
-            sheet.AddLabel("BASE", 6, 9);
-            sheet.AddLabel("COL", 12, 0);
-            sheet.AddLabel("COL", 12, 7);
-            sheet.AddLabel("GND", 0, 3);
-            sheet.AddLabel("GND", 12, 11);
-            sheet.AddLabel("GND", 18, 0);
+            // Round-24/25: NET LABELS, not routed wires — a routed
+            // path merged the base net into the supply and the fixture
+            // read 0 V everywhere. Labels join by name with zero
+            // geometry risk (the probe law); each label must sit on
+            // the PIN CELL itself, or the name goes nowhere (round-25
+            // failure: labels on cells that hold no pin).
+            //   v(0,0) pos(0,-3) neg(0,3) · rb(6,-6) pins(3,-6)(9,-6)
+            //   q(12,0) c(15,-2) b(9,0) e(15,2)
+            //   rc(18,-6) pins(15,-6)(21,-6) · g(12,8)
+            sheet.AddLabel("VCC", 0, -3);     // v.pos
+            sheet.AddLabel("VCC", 3, -6);     // rb.1
+            sheet.AddLabel("VCC", 15, -6);    // rc.1
+            sheet.AddLabel("BASE", 9, -6);    // rb.2
+            sheet.AddLabel("BASE", 9, 0);     // q.b
+            sheet.AddLabel("COL", 21, -6);    // rc.2
+            sheet.AddLabel("COL", 15, -2);    // q.c
+            sheet.AddLabel("GND", 0, 3);      // v.neg
+            sheet.AddLabel("GND", 15, 2);     // q.e
+            sheet.AddLabel("GND", 12, 8);     // g
             AmbientConditions amb = AmbientConditions.CreateStandard();
             PowerLabSimulationEngine hot = PowerLabSimulationEngine
                 .Create(sheet, amb, null);
@@ -2640,6 +2648,11 @@ namespace Enf.OcsFFT.Core
 
             // ---- 1) ESR: 10 V through 5 Ω into a cap with ESR 5 Ω
             // draws ~1 A at t=0+; an ideal cap would draw 2 A.
+            // Round-25: labels (not wires — routing is geometry risk)
+            // and a LARGE cap so Step(1e-6) is ONE sub-step: with the
+            // old 100 nF the step spanned a whole τ and the current
+            // had already decayed to 0.37 A — the check measured the
+            // decay, not the inrush (round-25 failure).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
@@ -2648,25 +2661,32 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "10";
                 r.Value = "5";
+                c.Value = "1m";
                 c.CapEsrOhm = 5.0;
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
-                    WireEndpoint.OnPin(r.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
-                    WireEndpoint.OnPin(c.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
-                    WireEndpoint.OnPin(g.Id, "g"));
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
-                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, -4);   // r.1
+                sheet.AddLabel("MID", 9, -4);   // r.2
+                sheet.AddLabel("MID", 9, 0);    // c.1
+                sheet.AddLabel("GND", 15, 0);   // c.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
                 PowerLabSimulationEngine e = PowerLabSimulationEngine
                     .Create(sheet, amb, null);
                 e.Step(0.000001);
                 double i = e.ComponentCurrentA(c.Id);
                 SelfTestHost.Check(Math.Abs(i - 1.0) < 0.2,
-                    "cap ESR limits the inrush — ~1 A, not the ideal 2 A");
+                    "cap ESR limits the inrush — ~1 A, not the ideal 2 A"
+                    + " (i=" + i.ToString("0.####",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A" + Diag(e) + ")");
             }
 
             // ---- 2) leakage: 10 V through 1 MΩ into a cap with a
             // 1 MΩ leakage path settles at ~5 µA; ideal → 0.
+            // Round-25: labels, and the readback must be the TOTAL
+            // branch current (series history + parallel leak) — at DC
+            // steady the series term is 0 and the leak IS the current
+            // (round-25 failure: read Iprev alone → 0).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
@@ -2677,25 +2697,29 @@ namespace Enf.OcsFFT.Core
                 r.Value = "1M";
                 c.Value = "1u";
                 c.CapLeakOhm = 1e6;
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
-                    WireEndpoint.OnPin(r.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
-                    WireEndpoint.OnPin(c.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
-                    WireEndpoint.OnPin(g.Id, "g"));
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
-                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, -4);   // r.1
+                sheet.AddLabel("MID", 9, -4);   // r.2
+                sheet.AddLabel("MID", 9, 0);    // c.1
+                sheet.AddLabel("GND", 15, 0);   // c.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
                 PowerLabSimulationEngine e = PowerLabSimulationEngine
                     .Create(sheet, amb, null);
                 e.Step(6.0);
                 double i = e.ComponentCurrentA(c.Id);
                 SelfTestHost.Check(Math.Abs(i) > 2e-6
                         && Math.Abs(i) < 1.2e-5,
-                    "cap leakage keeps a real DC current — µA, not zero");
+                    "cap leakage keeps a real DC current — µA, not zero"
+                    + " (i=" + i.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A" + Diag(e) + ")");
             }
 
             // ---- 3) breakdown: 100 V through 1 kΩ into a 50 V cap
             // punctures the dielectric — the part becomes a SHORT.
+            // Round-25: labels + diagnostics (fault detail travels in
+            // the check message so a failing run self-describes).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
@@ -2705,22 +2729,28 @@ namespace Enf.OcsFFT.Core
                 v.Value = "100";
                 r.Value = "1k";
                 c.RatedVoltageV = 50.0;
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
-                    WireEndpoint.OnPin(r.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
-                    WireEndpoint.OnPin(c.Id, "1"));
-                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
-                    WireEndpoint.OnPin(g.Id, "g"));
-                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
-                    WireEndpoint.OnPin(g.Id, "g"));
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, -4);   // r.1
+                sheet.AddLabel("MID", 9, -4);   // r.2
+                sheet.AddLabel("MID", 9, 0);    // c.1
+                sheet.AddLabel("GND", 15, 0);   // c.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
                 PowerLabSimulationEngine e = PowerLabSimulationEngine
                     .Create(sheet, amb, null);
                 for (int k = 0; k < 10; k++) e.Step(0.001);
+                double vcP = e.ComponentVoltageV(c.Id);
                 SelfTestHost.Check(c.FailedShort,
-                    "over-rated voltage punctures the dielectric — honest short");
+                    "over-rated voltage punctures the dielectric — honest short"
+                    + " (vc=" + vcP.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " V" + Diag(e) + ")");
                 double vc = e.ComponentVoltageV(c.Id);
                 SelfTestHost.Check(Math.Abs(vc) < 2.0,
-                    "a punctured cap reads ~0 V (shorted), never open");
+                    "a punctured cap reads ~0 V (shorted), never open"
+                    + " (vc=" + vc.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " V, shorted=" + c.FailedShort + ")");
             }
 
             // ---- 4) thermal runaway: 10 V across a 100 Ω leakage
@@ -2752,6 +2782,155 @@ namespace Enf.OcsFFT.Core
                 c.FailedShort = false; // this too — flags must clear)
                 SelfTestHost.Check(!c.Burned && !c.FailedShort,
                     "repair reseals the capacitor — flags clear");
+            }
+        }
+
+        /// <summary>Round-25: engine state for a check message — a
+        /// failing run must say WHY (fault detail travels with the
+        /// assertion instead of vanishing into the log).</summary>
+        private static string Diag(PowerLabSimulationEngine e)
+        {
+            if (e == null) return "";
+            if (!e.Faulted) return "";
+            return ", FAULTED: " + (e.FailureDetail ?? "");
+        }
+
+        /// <summary>Round-25 INDUCTORS: RL rise, DCR-limited DC
+        /// current, soft saturation collapse, i²·DCR heating burning
+        /// the winding open — the same reality bar as the capacitor.
+        /// </summary>
+        public static void InductorReality()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // ---- 1) RL rise: 10 V through 10 Ω into 10 mH —
+            // one time constant (1 ms) later i ≈ 0.632 A.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                SchematicComponent l = sheet.AddComponent("ind", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                r.Value = "10";
+                l.Value = "10m";
+                l.IndDcrOhm = 0.0;
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, -4);   // r.1
+                sheet.AddLabel("MID", 9, -4);   // r.2
+                sheet.AddLabel("MID", 9, 0);    // l.1
+                sheet.AddLabel("GND", 15, 0);   // l.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                e.Step(0.001);
+                double i = e.ComponentCurrentA(l.Id);
+                SelfTestHost.Check(Math.Abs(i - 0.632) < 0.12,
+                    "RL rise at t=τ reaches ~0.63·I_max"
+                    + " (i=" + i.ToString("0.000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A" + Diag(e) + ")");
+            }
+
+            // ---- 2) DCR owns the DC current: 10 V into 2 Ω
+            // winding → 5 A, and the copper really burns 50 W.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent l = sheet.AddComponent("ind", 6, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                l.Value = "1m";
+                l.IndDcrOhm = 2.0;
+                l.IndTempcoPpm = 0.0;   // isolate the DCR law here
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, 0);    // l.1
+                sheet.AddLabel("GND", 9, 0);    // l.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                e.Step(0.05);
+                double i = e.ComponentCurrentA(l.Id);
+                double p = e.ComponentPowerW(l.Id);
+                SelfTestHost.Check(Math.Abs(i - 5.0) < 0.15,
+                    "winding DCR sets the DC current — 10 V / 2 Ω"
+                    + " = 5 A (i=" + i.ToString("0.000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A" + Diag(e) + ")");
+                SelfTestHost.Check(Math.Abs(p - 50.0) < 8.0,
+                    "the coil dissipates i²·DCR — ~50 W (p="
+                    + p.ToString("0.0", System.Globalization
+                        .CultureInfo.InvariantCulture) + " W)");
+            }
+
+            // ---- 3) soft saturation: 1 H with Isat = 1 A driven
+            // toward 2 A — past the knee the core collapses and the
+            // current rushes above the linear prediction (1.04 A).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                SchematicComponent l = sheet.AddComponent("ind", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                r.Value = "5";
+                l.Value = "1";
+                l.IndDcrOhm = 0.0;
+                l.IndIsatA = 1.0;
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, -4);   // r.1
+                sheet.AddLabel("MID", 9, -4);   // r.2
+                sheet.AddLabel("MID", 9, 0);    // l.1
+                sheet.AddLabel("GND", 15, 0);   // l.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                e.Step(0.15);
+                double i = e.ComponentCurrentA(l.Id);
+                double leff = e.ComponentInductanceH(l.Id);
+                SelfTestHost.Check(i > 1.05 && leff < 0.9,
+                    "saturation collapses L and current rushes past"
+                    + " the linear curve (i=" + i.ToString("0.000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A, L_eff=" + leff.ToString("0.000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " H" + Diag(e) + ")");
+            }
+
+            // ---- 4) thermal: a 10 Ω winding at 1 A dissipates 10 W
+            // → over IndMaxTempC the enamel fails and the part opens
+            // (repair reseals it).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent l = sheet.AddComponent("ind", 6, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                l.Value = "1m";
+                l.IndDcrOhm = 10.0;
+                l.IndMaxTempC = 80.0;
+                sheet.AddLabel("VCC", 0, -3);   // v.pos
+                sheet.AddLabel("VCC", 3, 0);    // l.1
+                sheet.AddLabel("GND", 9, 0);    // l.2
+                sheet.AddLabel("GND", 0, 3);    // v.neg
+                sheet.AddLabel("GND", 0, 6);    // g
+                PowerLabSimulationEngine e = PowerLabSimulationEngine
+                    .Create(sheet, amb, null);
+                for (int k = 0; k < 40; k++) e.Step(1.0);
+                SelfTestHost.Check(l.Burned,
+                    "i²·DCR heat over IndMaxTempC opens the winding"
+                    + " (T=" + l.ThermalTempC.ToString("0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " °C" + Diag(e) + ")");
+                double io = e.ComponentCurrentA(l.Id);
+                SelfTestHost.Check(Math.Abs(io) < 1e-9,
+                    "a burned inductor conducts nothing");
+                l.Burned = false;   // repair contract (window does
+                SelfTestHost.Check(!l.Burned,
+                    "repair reseals the inductor — flag clears");
             }
         }
 

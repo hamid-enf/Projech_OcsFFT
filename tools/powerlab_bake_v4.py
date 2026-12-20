@@ -38,6 +38,7 @@ STEP_DIRS = [
     os.path.join(ROOT, "external", "step_smd"),
     os.path.join(ROOT, "external", "step_to"),
     os.path.join(ROOT, "external", "step_caps"),
+    os.path.join(ROOT, "external", "step_ind"),
 ]
 
 # Round-24: capacitor models extracted from PASSIVE_THD.PCBLIB
@@ -52,6 +53,15 @@ CAP_MODELS = {
     "EL10x16": "EL10x16.glb",
     "EL10x25": "EL10x25.glb",
 }
+# Round-25: inductor models extracted from PASSIVE_THD.PCBLIB
+# (zlib STEP streams matched by FILE_NAME). SMD chip inductors
+# reuse the resistor chip keys (a chip is a chip).
+IND_MODELS = {
+    "L6-8-3": "L6-8-3.glb",
+    "IND10x12": "Inductor 10x12.glb",
+    "DR0608": "DR0608.glb",
+}
+
 OUT_BIN = os.path.join(
     ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
     "powerlab_meshes.bin")
@@ -526,6 +536,19 @@ def main():
         models.append(m)
         bands = ",".join(str(ri) for ri in m["band_ranges"]) or "-"
         print("cap %-9s nv=%5d nt=%5d bands[%s]"
+              % (name, len(m["verts"]), len(m["tris"]) // 3, bands))
+
+    # round-25 inductors
+    for name in sorted(IND_MODELS):
+        glb = find_glb(IND_MODELS[name])
+        if glb is None:
+            print("MISSING ind glb:", name, IND_MODELS[name],
+                  file=sys.stderr)
+            continue
+        m = build_model(name, glb)
+        models.append(m)
+        bands = ",".join(str(ri) for ri in m["band_ranges"]) or "-"
+        print("ind %-9s nv=%5d nt=%5d bands[%s]"
               % (name, len(m["verts"]), len(m["tris"]) // 3, bands))
 
     # 2010 chip (UI offers it) = 2512 geometry scaled to the 2010 body

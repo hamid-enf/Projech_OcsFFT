@@ -139,7 +139,45 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double PLast;   // round-24: last dissipated watt
             public SchematicComponent Comp;
         }
-        private sealed class ElL { public int A, B; public double Henry; public double Iprev; }
+        private sealed class ElL
+        {
+            public int A, B;
+            public double Henry;
+            public double Iprev;
+            public SchematicComponent Comp;   // round-25: live fields
+        }
+
+        /// <summary>Round-25: the inductor's companion conductance g
+        /// and history factor k — ONE implementation shared by the
+        /// stamp and the state commit (duplicated math is how the
+        /// two drift apart). Model: DCR in series, soft saturation
+        /// L/(1+(I/Isat)²); with DCR=0 and Isat off this is exactly
+        /// the old ideal-L pair (g=h/L, k=1).</summary>
+        private static void LCompanion(ElL l, double h,
+            out double g, out double k)
+        {
+            SchematicComponent cc = l.Comp;
+            double dcr = cc != null ? Math.Abs(cc.IndDcrOhm) : 0.0;
+            double isat = cc != null ? cc.IndIsatA : 0.0;
+            double leff = l.Henry;
+            if (isat > 0.0)
+            {
+                double x = Math.Abs(l.Iprev) / isat;
+                leff = l.Henry / (1.0 + x * x);
+                if (leff < l.Henry * 1e-4) leff = l.Henry * 1e-4;
+            }
+            if (leff <= 0.0) { g = 0.0; k = 1.0; return; }
+            if (dcr > 0.0)
+            {
+                g = 1.0 / (dcr + h / leff);
+                k = 1.0 - g * dcr;
+            }
+            else
+            {
+                g = h / leff;
+                k = 1.0;
+            }
+        }
         private sealed class ElV
         {
             public int A, B;
@@ -537,7 +575,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double h = ParseSpiceValue(value);
                     if (double.IsNaN(h)) { h = 0.0; eng.Warnings.Add(comp.Id + ": bad inductance '" + value + "' — 0 used"); }
-                    eng._ls.Add(new ElL { A = va, B = vb, Henry = h });
+                    eng._ls.Add(new ElL
+                    {
+                        A = va, B = vb, Henry = h, Comp = comp
+                    });
                 }
                 else if (letter == 'V')
                 {
@@ -971,6 +1012,29 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (string.IsNullOrWhiteSpace(text)) return double.NaN;
             string s = text.Trim();
+            // Round-25: HUMAN unit spellings must parse — µ/μ (micro
+            // sign / Greek mu), a trailing F after a scale suffix
+            // ("10uF", "100nF"), Ω/ohm. Each of these used to fall
+            // through to NaN and the caller silently kept 0: a 0 F
+            // capacitor is an OPEN — zero current, zero heat, voltage
+            // just follows the source (the live-run complaint).
+            if (s.IndexOf('\u00b5') >= 0 || s.IndexOf('\u03bc') >= 0)
+                s = s.Replace('\u00b5', 'u').Replace('\u03bc', 'u');
+            if (s.EndsWith("\u03a9", StringComparison.Ordinal))
+                s = s.Substring(0, s.Length - 1);
+            else if (s.EndsWith("ohm", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(0, s.Length - 3);
+            if (s.Length >= 2)
+            {
+                char tail = s[s.Length - 1];
+                char prev = s[s.Length - 2];
+                if ((tail == 'F' || tail == 'f')
+                    && "uUnNpPmMkKgGtT".IndexOf(prev) >= 0)
+                {
+                    s = s.Substring(0, s.Length - 1);
+                }
+            }
+            if (s.Length == 0) return double.NaN;   // "Ω" alone, etc.
             double mult = 1.0;
             string lower = s.ToLowerInvariant();
             if (lower.EndsWith("meg", StringComparison.Ordinal))
@@ -1386,7 +1450,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _ls.Count; i++)
             {
                 if (_ls[i].Henry <= 0) continue;
-                double tau = _ls[i].Henry / minR;
+                // Round-25: h ≤ τ/4 for BOTH candidate path
+                // resistances — minR (an external R in the path) and
+                // the winding's own DCR (always in the path) — so
+                // take the larger resistance as the bound.
+                double rL = minR;
+                ElL l = _ls[i];
+                double dcr = l.Comp != null
+                    ? Math.Abs(l.Comp.IndDcrOhm) : 0.0;
+                if (dcr > rL) rL = dcr;
+                double tau = _ls[i].Henry / rL;
                 if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
             }
             for (int i = 0; i < _vs.Count; i++)
@@ -1585,11 +1658,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 ElL l = _ls[i];
                 if (l.Henry <= 0) continue;
-                double g = h / l.Henry;
+                if (l.Comp != null && l.Comp.Burned) continue; // open
+                double g, k;
+                LCompanion(l, h, out g, out k);
                 StampG(a, l.A, l.B, g);
-                // i = g (v_a - v_b) + Iprev : history leaves a.
-                AddRhs(b, l.A, -l.Iprev);
-                AddRhs(b, l.B, l.Iprev);
+                // i = g (v_a - v_b) + k·Iprev : history leaves a.
+                // Round-25: k/g carry DCR + soft saturation; with
+                // DCR=0, Isat off they equal the old ideal pair.
+                AddRhs(b, l.A, -k * l.Iprev);
+                AddRhs(b, l.B, k * l.Iprev);
             }
             for (int i = 0; i < _is.Count; i++)
             {
@@ -1920,8 +1997,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 ElL l = _ls[i];
                 if (l.Henry <= 0) continue;
-                double g = h / l.Henry;
-                l.Iprev = g * (Volts(l.A) - Volts(l.B)) + l.Iprev;
+                if (l.Comp != null && l.Comp.Burned)
+                {
+                    l.Iprev = 0.0;      // round-25: failed open
+                    continue;
+                }
+                double g, k;
+                LCompanion(l, h, out g, out k);
+                l.Iprev = g * (Volts(l.A) - Volts(l.B)) + k * l.Iprev;
             }
         }
 
@@ -2137,12 +2220,33 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
-            // Round-24: live capacitor branch current (the last
-            // sub-step's companion current — ESR/ESL included).
+            // Round-25: the winding's branch current (companion
+            // history — DCR and saturation already in it).
+            if (comp.PartId == "ind")
+            {
+                for (int i = 0; i < _ls.Count; i++)
+                    if (_ls[i].Comp == comp) return _ls[i].Iprev;
+                return double.NaN;
+            }
+            // Round-24/25: live capacitor branch current — the TOTAL
+            // through the part: the last sub-step's series companion
+            // current (ESR/ESL included) PLUS the parallel leakage
+            // conductance (round-25: at DC steady the series term is
+            // 0 while the leak carries the real current — reading the
+            // history alone showed 0 µA on the live panel).
             if (comp.PartId == "cap" || comp.PartId == "cap-pol")
             {
                 for (int i = 0; i < _cs.Count; i++)
-                    if (_cs[i].Comp == comp) return _cs[i].Iprev;
+                {
+                    if (_cs[i].Comp != comp) continue;
+                    if (comp.Burned) return 0.0;   // failed open
+                    if (comp.FailedShort)
+                        return _cs[i].Iprev;       // short current
+                    double vs = va - vb;
+                    double leak = comp.CapLeakOhm > 0.0
+                        ? 1.0 / comp.CapLeakOhm : 0.0;
+                    return _cs[i].Iprev + vs * leak;
+                }
                 return double.NaN;
             }
             LibraryPart part = PowerLabLibrary.Find(comp.PartId);
@@ -2155,6 +2259,73 @@ namespace Enf.OcsFFT.Core.PowerLab
             double ohm = ParseSpiceValue(value);
             if (double.IsNaN(ohm) || ohm <= 0.0) return double.NaN;
             return (va - vb) / ohm;
+        }
+
+        /// <summary>Round-25: watts the part actually DISSIPATES.
+        /// The live panel used |V·I| everywhere — for a capacitor
+        /// that is volt-amperes (mostly reactive at 50 Hz), not heat,
+        /// so a 10 µF cap showed watts it never burns. Capacitors
+        /// report the solver's own heat budget (I²·ESR + V²/leak +
+        /// tanδ·|V·I|); everything else keeps |V·I| (there it IS the
+        /// dissipation).</summary>
+        public double ComponentPowerW(string componentId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicComponent comp = _sheet.FindComponent(componentId);
+            if (comp == null) return double.NaN;
+            if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            {
+                for (int i = 0; i < _cs.Count; i++)
+                {
+                    if (_cs[i].Comp != comp) continue;
+                    if (comp.Burned) return 0.0;
+                    if (_cs[i].Farad <= 0.0) return 0.0;
+                    return _cs[i].PLast;
+                }
+                return double.NaN;
+            }
+            if (comp.PartId == "ind")
+            {
+                // The coil burns copper only: i²·DCR(with tempco) —
+                // the reactive V·I is stored, not dissipated.
+                for (int i = 0; i < _ls.Count; i++)
+                {
+                    if (_ls[i].Comp != comp) continue;
+                    if (comp.Burned) return 0.0;
+                    double dcr = Math.Abs(comp.IndDcrOhm)
+                        * (1.0 + comp.IndTempcoPpm
+                            * (comp.ThermalTempC - 25.0) * 1e-6);
+                    if (dcr < 0.0) dcr = 0.0;
+                    return _ls[i].Iprev * _ls[i].Iprev * dcr;
+                }
+                return double.NaN;
+            }
+            double v = ComponentVoltageV(componentId);
+            double i = ComponentCurrentA(componentId);
+            if (double.IsNaN(v) || double.IsNaN(i)) return double.NaN;
+            return Math.Abs(v * i);
+        }
+
+        /// <summary>Round-25: the inductor's EFFECTIVE inductance at
+        /// the last sub-step — soft saturation collapses it toward
+        /// air-core past Isat (the test and the panel read the real
+        /// number, not the nameplate).</summary>
+        public double ComponentInductanceH(string componentId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicComponent comp = _sheet.FindComponent(componentId);
+            if (comp == null) return double.NaN;
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                if (_ls[i].Comp != comp) continue;
+                double isat = comp.IndIsatA;
+                if (isat <= 0.0) return _ls[i].Henry;
+                double x = Math.Abs(_ls[i].Iprev) / isat;
+                double leff = _ls[i].Henry / (1.0 + x * x);
+                return leff < _ls[i].Henry * 1e-4
+                    ? _ls[i].Henry * 1e-4 : leff;
+            }
+            return double.NaN;
         }
 
         private bool TryComponentPins(string componentId,
@@ -2270,6 +2441,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _pendingBurned.Add(c.Id);
                 }
             }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                // Round-25: the winding fails OPEN when its enamel
+                // overheats — the heat comes from i²·DCR (with the
+                // copper tempco) in AdvanceComponentThermals, so the
+                // burn is earned by the run, not by a timer.
+                ElL l = _ls[i];
+                SchematicComponent lc = l.Comp;
+                if (lc == null || lc.Burned) continue;
+                if (lc.ThermalTempC > lc.IndMaxTempC)
+                {
+                    lc.Burned = true;
+                    _pendingBurned.Add(lc.Id);
+                }
+            }
         }
 
         /// <summary>Parts that burned since the last call (consumed
@@ -2355,7 +2541,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double g = 1.0 / (esr + lh + h / capF);
                 double hist = c.Vprev - lh * c.Iprev;
                 double cur = g * (vab - hist);
-                double p = cur * cur * esr + vab * vab * leak;
+                // Round-25: three honest heat sources — ohmic ESR,
+                // DC leakage, and the dielectric's tanδ AC loss
+                // (≈ tanδ·|v·i| for a sine; 0 when tanδ is unset).
+                double tand = cc != null ? Math.Abs(cc.CapTanDelta) : 0.0;
+                double p = cur * cur * esr + vab * vab * leak
+                    + tand * Math.Abs(vab * cur);
                 c.PLast = p;
                 if (cc != null && !cc.Burned)
                 {
@@ -2390,6 +2581,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                     : Math.Abs((Volts(q.C) - Volts(q.E)) * q.IcLast);
                 double target = AmbientTemperatureC + p * rth;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                // Round-25: the winding heats on i²·DCR — copper's
+                // +3900 ppm/°C makes DCR grow with heat (the real
+                // positive feedback of a coil), same Rth/τ law.
+                ElL l = _ls[i];
+                SchematicComponent lc = l.Comp;
+                if (lc == null || l.Henry <= 0.0) continue;
+                double dcr = Math.Abs(lc.IndDcrOhm);
+                double dcrT = dcr * (1.0 + lc.IndTempcoPpm
+                    * (lc.ThermalTempC - 25.0) * 1e-6);
+                if (dcrT < 0.0) dcrT = 0.0;
+                double p = lc.Burned
+                    ? 0.0 : l.Iprev * l.Iprev * dcrT;
+                double target = AmbientTemperatureC + p * rth;
+                lc.ThermalTempC += (target - lc.ThermalTempC) * step;
             }
         }
 

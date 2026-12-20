@@ -71,9 +71,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Maximum body temperature — over it the part
         /// fails open (thermal runaway, round-24).</summary>
         public double CapMaxTempC { get; set; } = 125.0;
+        /// <summary>Dissipation factor tan δ (round-25): the
+        /// dielectric's own AC loss — p ≈ tanδ·|v·i| heats the body
+        /// alongside I²·ESR and V²/leak. 0 = off (legacy fixtures);
+        /// the capacitor families set their real value (ceramic
+        /// ~0.025, film ~0.005, electrolytic ~0.10 …).</summary>
+        public double CapTanDelta { get; set; }
         /// <summary>Punctured dielectric (over-voltage / reverse):
         /// the part is a SHORT now, not an open. Cleared by Repair.</summary>
         public bool FailedShort { get; set; }
+
+        // -------------------------------------------------------
+        // Inductor reality (round-25): the coil's own datasheet
+        // numbers, read live by the solver — DCR heats the body,
+        // saturation collapses the inductance, over-temperature
+        // fails the winding open. All repairable like the rest.
+        // -------------------------------------------------------
+
+        /// <summary>Winding DC resistance (Ω) — i²·DCR heat and the
+        /// series drop that sets the real DC current.</summary>
+        public double IndDcrOhm { get; set; } = 0.1;
+        /// <summary>Saturation current (A) — past it the core
+        /// saturates and the inductance collapses toward air-core
+        /// (L / (1 + (I/Isat)²)), so current rushes up like the
+        /// real part.</summary>
+        public double IndIsatA { get; set; } = 2.0;
+        /// <summary>Continuous rated current (A) — the thermal law
+        /// (i²·DCR → body heat) is what actually burns it; this is
+        /// the datasheet number shown next to it.</summary>
+        public double IndIratedA { get; set; } = 1.0;
+        /// <summary>Copper winding tempco (ppm/°C, ~+3900 for Cu) —
+        /// DCR grows with heat, the positive feedback of a real coil.
+        /// </summary>
+        public double IndTempcoPpm { get; set; } = 3900.0;
+        /// <summary>Maximum winding temperature (°C) — over it the
+        /// enamel fails and the inductor opens (repairable).</summary>
+        public double IndMaxTempC { get; set; } = 125.0;
 
         // -------------------------------------------------------
         // Real-source physics (round-14): every source ships with

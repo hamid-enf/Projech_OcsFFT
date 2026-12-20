@@ -212,7 +212,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 X = x,
                 Y = y,
                 Rotation = 0,
-                Mirrored = false
+                Mirrored = false,
+                // Round-25: the shared "0207" default made every new
+                // part preview as a RESISTOR (capacitors showed a
+                // resistor body in 3D). Each family starts on its own
+                // model; null = "no chosen model" (the renderer picks
+                // the family default).
+                Model3D = part.Id == "cap" || part.Id == "cap-pol"
+                    ? "D5"
+                    : part.Id == "resistor"
+                        ? "0207"
+                        : null,
+                // New capacitors start on the ceramic family's real
+                // dielectric loss (round-25) — 0 would silently skip
+                // the heat physics the owner watches live.
+                CapTanDelta = part.Id == "cap" || part.Id == "cap-pol"
+                    ? 0.025
+                    : 0.0
             };
             Components.Add(comp);
             return comp;
