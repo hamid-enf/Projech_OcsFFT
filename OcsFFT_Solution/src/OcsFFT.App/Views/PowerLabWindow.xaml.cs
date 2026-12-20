@@ -23,6 +23,8 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Lab.Solver;
 using Enf.OcsFFT.App.Controls;
@@ -628,9 +630,24 @@ namespace Enf.OcsFFT.App.Views
                 if (hit) markupIds.Add(m.Id);
             }
 
+            // Round-19: the box takes PROBES too — several pads can
+            // be selected and deleted in one action (the owner's
+            // «پراپا سلکت نمیشن... دلیتشون کنم»).
+            var labelIds = new List<string>();
+            for (int i = 0; i < _doc.Sheet.Labels.Count; i++)
+            {
+                NetLabel lab = _doc.Sheet.Labels[i];
+                if (lab.X >= minX && lab.X <= maxX
+                    && lab.Y >= minY && lab.Y <= maxY)
+                {
+                    labelIds.Add(lab.Id);
+                }
+            }
+
             SheetCanvas.SelectMany(ids);
             SheetCanvas.SelectWireMany(wireIds);
             SheetCanvas.SelectMarkupMany(markupIds);
+            SheetCanvas.SelectLabelMany(labelIds);
             _selectedComponentId = ids.Count > 0 ? ids[0] : null;
             _selectedWireId = wireIds.Count > 0 ? wireIds[0] : null;
 
@@ -639,17 +656,29 @@ namespace Enf.OcsFFT.App.Views
                 + wireIds.Count.ToString(CultureInfo.InvariantCulture)
                 + " wire(s), "
                 + markupIds.Count.ToString(CultureInfo.InvariantCulture)
-                + " graphic(s)";
-            if (ids.Count + wireIds.Count + markupIds.Count == 0)
+                + " graphic(s), "
+                + labelIds.Count.ToString(CultureInfo.InvariantCulture)
+                + " probe(s)";
+            if (ids.Count + wireIds.Count + markupIds.Count
+                + labelIds.Count == 0)
             {
                 HideSelection();
                 SetStatus("Selection box empty — nothing to move.");
             }
-            else if (ids.Count == 1 && wireIds.Count == 0 && markupIds.Count == 0)
+            else if (ids.Count == 1 && wireIds.Count == 0
+                && markupIds.Count == 0 && labelIds.Count == 0)
             {
                 SchematicComponent only = _doc.Sheet.FindComponent(ids[0]);
                 if (only != null) ShowSelection(only);
                 SetStatus("1 component selected — drag it to move.");
+            }
+            else if (ids.Count == 0 && wireIds.Count == 0
+                && markupIds.Count == 0 && labelIds.Count == 1)
+            {
+                NetLabel onlyLab = _doc.Sheet.FindLabel(labelIds[0]);
+                if (onlyLab != null) ShowProbe(onlyLab);
+                SetStatus("1 probe selected — R rotates its head, "
+                    + "Delete removes it.");
             }
             else if (ids.Count >= 1)
             {
@@ -1034,7 +1063,9 @@ namespace Enf.OcsFFT.App.Views
             ValueBox.Text = component.Value ?? "";
             ConfigureSourcePanel(component);
             ConfigureMeterPanel(component);
+            SyncPhysicalPanel(component);
             _syncingPanel = false;
+            BuildCube(component);
 
             PositionText.Text = component.X.ToString(CultureInfo.InvariantCulture)
                 + ", " + component.Y.ToString(CultureInfo.InvariantCulture);
@@ -1062,6 +1093,330 @@ namespace Enf.OcsFFT.App.Views
                 ModelNoteText.Text = "This instance points at a part that is not in the "
                     + "catalog — it cannot be netlisted until the catalog is repaired.";
             }
+        }
+
+        // ============================ physical part (round-19)
+
+        private static readonly double[] TolValues =
+            { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0 };
+
+        private void SyncPhysicalPanel(SchematicComponent comp)
+        {
+            bool isResistor = comp != null && comp.PartId == "resistor";
+            Visibility rv = isResistor
+                ? Visibility.Visible : Visibility.Collapsed;
+            BandsLabel.Visibility = rv;
+            BandBox.Visibility = rv;
+            TolLabel.Visibility = rv;
+            TolBox.Visibility = rv;
+            if (comp == null) return;
+            string mount = comp.Mount ?? "";
+            MountBox.SelectedIndex =
+                mount == "DIP" ? 1 : mount == "SMD" ? 2 : 0;
+            BandBox.SelectedIndex = comp.BandCount == 5 ? 1 : 0;
+            int ti = 5;   // 5 % default
+            for (int i = 0; i < TolValues.Length; i++)
+            {
+                if (Math.Abs(TolValues[i] - comp.TolerancePercent) < 1e-9)
+                {
+                    ti = i;
+                    break;
+                }
+            }
+            TolBox.SelectedIndex = ti;
+            RatingText.Text = comp.RatedPowerW > 0.0
+                ? PowerLabGeometry.FormatEngineering(
+                    comp.RatedPowerW, "W") + " rating"
+                : "no rating — pick a mount";
+        }
+
+        private SchematicComponent PhysicalComp()
+        {
+            if (_doc == null || _selectedComponentId == null)
+                return null;
+            return _doc.Sheet.FindComponent(_selectedComponentId);
+        }
+
+        private void OnMountChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null) return;
+            int idx = MountBox.SelectedIndex;
+            string mount = idx == 1 ? "DIP" : idx == 2 ? "SMD" : "";
+            double rating = idx == 1 ? 0.25 : idx == 2 ? 0.125 : 0.0;
+            if ((comp.Mount ?? "") == mount
+                && Math.Abs(comp.RatedPowerW - rating) < 1e-12) return;
+            PushUndo();
+            comp.Mount = mount;
+            comp.RatedPowerW = rating;
+            MarkDirty();
+            SyncPhysicalPanel(comp);
+            BuildCube(comp);
+            SetStatus(mount.Length == 0
+                ? "Mount cleared — no rating, no burn."
+                : comp.Designator + ": " + mount + " mounted, "
+                    + rating.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " W rating — tolerance scales the burn threshold.");
+        }
+
+        private void OnBandChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || comp.PartId != "resistor") return;
+            int bands = BandBox.SelectedIndex == 1 ? 5 : 4;
+            if (comp.BandCount == bands) return;
+            PushUndo();
+            comp.BandCount = bands;
+            MarkDirty();
+            BuildCube(comp);
+            SetStatus(comp.Designator + ": "
+                + bands.ToString(CultureInfo.InvariantCulture)
+                + "-band color code.");
+        }
+
+        private void OnTolChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || comp.PartId != "resistor") return;
+            int idx = TolBox.SelectedIndex;
+            if (idx < 0 || idx >= TolValues.Length) return;
+            double tol = TolValues[idx];
+            if (Math.Abs(comp.TolerancePercent - tol) < 1e-12) return;
+            PushUndo();
+            comp.TolerancePercent = tol;
+            MarkDirty();
+            BuildCube(comp);
+            SetStatus(comp.Designator + ": tolerance "
+                + tol.ToString("0.##", CultureInfo.InvariantCulture)
+                + " % — burn at rating x (1 - "
+                + tol.ToString("0.##", CultureInfo.InvariantCulture)
+                + " %).");
+        }
+
+        // ---------------------------------------------------- the cube
+        private bool _cubeDrag;
+        private Point _cubeLast;
+        private readonly AxisAngleRotation3D _cubeRotY =
+            new AxisAngleRotation3D(new Vector3D(0, 1, 0), 35);
+        private readonly AxisAngleRotation3D _cubeRotX =
+            new AxisAngleRotation3D(new Vector3D(1, 0, 0), -20);
+
+        private void OnCubeMouseDown(object sender,
+            MouseButtonEventArgs e)
+        {
+            _cubeDrag = true;
+            _cubeLast = e.GetPosition(CubeBorder);
+            CubeBorder.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnCubeMouseUp(object sender,
+            MouseButtonEventArgs e)
+        {
+            _cubeDrag = false;
+            if (CubeBorder.IsMouseCaptured)
+                CubeBorder.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnCubeMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_cubeDrag) return;
+            Point p = e.GetPosition(CubeBorder);
+            double dx = p.X - _cubeLast.X;
+            double dy = p.Y - _cubeLast.Y;
+            _cubeLast = p;
+            _cubeRotY.Angle += dx * 0.6;
+            _cubeRotX.Angle = Math.Max(-80.0,
+                Math.Min(80.0, _cubeRotX.Angle + dy * 0.6));
+            e.Handled = true;
+        }
+
+        private static readonly Brush[] BandColors =
+        {
+            Brushes.Black,    // 0
+            Brushes.Brown,    // 1
+            Brushes.Red,      // 2
+            Brushes.Orange,   // 3
+            Brushes.Yellow,   // 4
+            Brushes.Green,    // 5
+            Brushes.Blue,     // 6
+            Brushes.Violet,   // 7
+            Brushes.Gray,     // 8
+            Brushes.White,    // 9
+            Brushes.Gold,     // 10 multiplier x0.1 / tol 5 %
+            Brushes.Silver    // 11 multiplier x0.01 / tol 10 %
+        };
+
+        /// <summary>Value + band count + tolerance → the color-code
+        /// band brushes (digits, multiplier, tolerance band).</summary>
+        private static List<Brush> ResistorBandBrushes(SchematicComponent comp)
+        {
+            var bands = new List<Brush>();
+            double ohm = PowerLabSimulationEngine.ParseSpiceValue(
+                comp.Value);
+            if (double.IsNaN(ohm) || ohm <= 0.0) ohm = 1000.0;
+            int digits = comp.BandCount == 5 ? 3 : 2;
+            int e = (int)Math.Floor(Math.Log10(ohm)) - (digits - 1);
+            double scaled = Math.Round(ohm / Math.Pow(10, e));
+            if (scaled >= Math.Pow(10, digits))
+            {
+                scaled /= 10.0;
+                e++;
+            }
+            int s = (int)scaled;
+            var digs = new int[digits];
+            for (int i = digits - 1; i >= 0; i--)
+            {
+                digs[i] = s % 10;
+                s /= 10;
+            }
+            for (int i = 0; i < digits; i++)
+                bands.Add(BandColors[digs[i]]);
+            // multiplier: 0..9 direct, -1 gold, -2 silver, clamp rest
+            int mi = e >= 0 && e <= 9 ? e : e == -1 ? 10 : e == -2 ? 11 : 9;
+            bands.Add(BandColors[mi]);
+            // tolerance band (20 % = no band on a 4-band code)
+            double tol = comp.TolerancePercent;
+            int ti = tol <= 0.1 ? 7 : tol <= 0.25 ? 6 : tol <= 0.5 ? 5
+                : tol <= 1.0 ? 1 : tol <= 2.0 ? 2 : tol <= 5.0 ? 10
+                : tol <= 10.0 ? 11 : -1;
+            if (ti >= 0) bands.Add(BandColors[ti]);
+            return bands;
+        }
+
+        private static void AddBox(MeshGeometry3D m,
+            double cx, double cy, double cz,
+            double sx, double sy, double sz)
+        {
+            double x0 = cx - sx / 2, x1 = cx + sx / 2;
+            double y0 = cy - sy / 2, y1 = cy + sy / 2;
+            double z0 = cz - sz / 2, z1 = cz + sz / 2;
+            var v = new[]
+            {
+                new Point3D(x0, y0, z0), new Point3D(x1, y0, z0),
+                new Point3D(x1, y1, z0), new Point3D(x0, y1, z0),
+                new Point3D(x0, y0, z1), new Point3D(x1, y0, z1),
+                new Point3D(x1, y1, z1), new Point3D(x0, y1, z1)
+            };
+            int[][] quads =
+            {
+                new[] { 0, 1, 2, 3 }, new[] { 5, 4, 7, 6 },
+                new[] { 4, 0, 3, 7 }, new[] { 1, 5, 6, 2 },
+                new[] { 3, 2, 6, 7 }, new[] { 4, 5, 1, 0 }
+            };
+            for (int q = 0; q < quads.Length; q++)
+            {
+                int[] c = quads[q];
+                int i0 = m.Positions.Count;
+                m.Positions.Add(v[c[0]]);
+                m.Positions.Add(v[c[1]]);
+                m.Positions.Add(v[c[2]]);
+                m.Positions.Add(v[c[0]]);
+                m.Positions.Add(v[c[2]]);
+                m.Positions.Add(v[c[3]]);
+                for (int k = 0; k < 6; k++) m.TriangleIndices.Add(i0 + k);
+                Vector3D u = v[c[1]] - v[c[0]];
+                Vector3D w = v[c[2]] - v[c[0]];
+                Vector3D n = Vector3D.CrossProduct(u, w);
+                if (n.LengthSquared < 1e-12) n = new Vector3D(0, 0, 1);
+                n.Normalize();
+                for (int k = 0; k < 6; k++) m.Normals.Add(n);
+            }
+        }
+
+        private static GeometryModel3D BoxModel(double cx, double cy,
+            double cz, double sx, double sy, double sz, Brush color)
+        {
+            var mesh = new MeshGeometry3D();
+            AddBox(mesh, cx, cy, cz, sx, sy, sz);
+            var mat = new MaterialGroup();
+            mat.Children.Add(new AmbientMaterial(color));
+            mat.Children.Add(new DiffuseMaterial(color));
+            return new GeometryModel3D(mesh, mat);
+        }
+
+        /// <summary>Rebuild the 3D preview for the selected part —
+        /// a real color-coded DIP resistor, an SMD chip, or a
+        /// placeholder block for parts whose ChilaBoard STEP model
+        /// has not been imported yet (library phase, step by step).</summary>
+        private void BuildCube(SchematicComponent comp)
+        {
+            PartCube.Children.Clear();
+            if (comp == null)
+            {
+                CubeHint.Text = "3D preview — choose a mount";
+                CubeHint.Visibility = Visibility.Visible;
+                return;
+            }
+            var cam = new PerspectiveCamera();
+            cam.Position = new Point3D(0, 1.0, -7.5);
+            cam.LookDirection = new Vector3D(0, -0.15, 1);
+            cam.UpDirection = new Vector3D(0, 1, 0);
+            cam.FieldOfView = 38;
+            PartCube.Camera = cam;
+
+            var lights = new Model3DGroup();
+            lights.Children.Add(new AmbientLight(Colors.White));
+            lights.Children.Add(new DirectionalLight(Colors.White,
+                new Vector3D(-1, -2, -1)));
+            PartCube.Children.Add(new ModelVisual3D { Content = lights });
+
+            var body = new Model3DGroup();
+            bool isResistor = comp.PartId == "resistor";
+            string mount = comp.Mount ?? "";
+            if (isResistor && mount == "SMD")
+            {
+                body.Children.Add(BoxModel(0, 0, 0, 2.0, 0.9, 0.8,
+                    Brushes.Black));
+                body.Children.Add(BoxModel(-0.95, 0, 0, 0.3, 0.94, 0.84,
+                    Brushes.Silver));
+                body.Children.Add(BoxModel(0.95, 0, 0, 0.3, 0.94, 0.84,
+                    Brushes.Silver));
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (isResistor)
+            {
+                // DIP/THT body + color bands + tinned leads. The
+                // bands ARE the value: same code as the real part.
+                body.Children.Add(BoxModel(0, 0, 0, 3.4, 1.2, 1.2,
+                    Brushes.Bisque));
+                List<Brush> bands = ResistorBandBrushes(comp);
+                int n = bands.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    double bx = n == 1 ? 0.0
+                        : -1.1 + i * (2.2 / (n - 1));
+                    body.Children.Add(BoxModel(bx, 0, 0,
+                        0.26, 1.26, 1.26, bands[i]));
+                }
+                body.Children.Add(BoxModel(-2.45, 0, 0,
+                    1.5, 0.16, 0.16, Brushes.Silver));
+                body.Children.Add(BoxModel(2.45, 0, 0,
+                    1.5, 0.16, 0.16, Brushes.Silver));
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                // Placeholder block for every other part until its
+                // ChilaBoard STEP model is imported (library phase).
+                body.Children.Add(BoxModel(0, 0, 0, 3.0, 1.6, 1.2,
+                    Brushes.SteelBlue));
+                CubeHint.Text = "3D model: ChilaBoard import pending";
+                CubeHint.Visibility = Visibility.Visible;
+            }
+            var visual = new ModelVisual3D { Content = body };
+            var xform = new Transform3DGroup();
+            xform.Children.Add(new RotateTransform3D(_cubeRotX));
+            xform.Children.Add(new RotateTransform3D(_cubeRotY));
+            visual.Transform = xform;
+            PartCube.Children.Add(visual);
         }
 
         // ============================ variable + limit (round-17)
@@ -1698,6 +2053,13 @@ namespace Enf.OcsFFT.App.Views
                 w.Broken = false;
                 w.ThermalStress = 0.0;
             }
+            for (int i = 0; i < _doc.Sheet.Components.Count; i++)
+            {
+                SchematicComponent c = _doc.Sheet.Components[i];
+                if (c == null || !c.Burned) continue;
+                c.Burned = false;
+                burned++;
+            }
             bool wasRunning = _simTimer != null && _simTimer.IsEnabled;
             if (burned > 0) PushUndo();
             MarkDirty();
@@ -2293,6 +2655,25 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
+            // Multi-probe selection (the marquee): turn every head.
+            if (SheetCanvas.SelectedLabelIds.Count > 1)
+            {
+                PushUndo();
+                for (int i = 0; i < SheetCanvas.SelectedLabelIds.Count; i++)
+                {
+                    NetLabel ml = _doc.Sheet.FindLabel(
+                        SheetCanvas.SelectedLabelIds[i]);
+                    if (ml != null)
+                    {
+                        ml.Rotation = (((ml.Rotation % 360) + 360) / 90 + 1)
+                            % 4 * 90;
+                    }
+                }
+                MarkDirty();
+                RefreshSheet();
+                SetStatus("Probe heads rotated.");
+                return;
+            }
             if (SheetCanvas.SelectedIds.Count > 1)
             {
                 PushUndo();
@@ -2382,10 +2763,17 @@ namespace Enf.OcsFFT.App.Views
             var markupIds = new List<string>();
             for (int i = 0; i < SheetCanvas.SelectedMarkupIds.Count; i++)
                 markupIds.Add(SheetCanvas.SelectedMarkupIds[i]);
-            string labelId = SheetCanvas.SelectedLabelId;
+            var labelIds = new List<string>();
+            if (SheetCanvas.SelectedLabelId != null)
+                labelIds.Add(SheetCanvas.SelectedLabelId);
+            for (int i = 0; i < SheetCanvas.SelectedLabelIds.Count; i++)
+            {
+                string lid = SheetCanvas.SelectedLabelIds[i];
+                if (!labelIds.Contains(lid)) labelIds.Add(lid);
+            }
 
             if (compIds.Count > 0 || wireIds.Count > 0
-                || markupIds.Count > 0 || labelId != null)
+                || markupIds.Count > 0 || labelIds.Count > 0)
             {
                 PushUndo();
                 int removed = 0;
@@ -2393,8 +2781,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_doc.Sheet.RemoveMarkup(markupIds[i])) removed++;
                 }
-                if (labelId != null && _doc.Sheet.RemoveLabel(labelId))
-                    removed++;
+                for (int i = 0; i < labelIds.Count; i++)
+                {
+                    if (_doc.Sheet.RemoveLabel(labelIds[i])) removed++;
+                }
                 for (int i = 0; i < wireIds.Count; i++)
                 {
                     if (_doc.Sheet.RemoveWire(wireIds[i])) removed++;
@@ -3109,6 +3499,14 @@ namespace Enf.OcsFFT.App.Views
                 UpdateCounts();
                 SetStatus("Wire " + melted[0] + " melted and opened "
                     + "\u2014 the simulation keeps running.");
+            }
+            List<string> burnt = _simEngine.TakeBurnedParts();
+            if (burnt.Count > 0)
+            {
+                MarkDirty();
+                UpdateCounts();
+                SetStatus("Part " + burnt[0] + " burned open (P over "
+                    + "rating x (1 - tolerance)) \u2014 Repair clears it.");
             }
             UpdateLivePanels();
             FollowAutoSweep();

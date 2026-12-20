@@ -140,6 +140,23 @@ namespace Enf.OcsFFT.Core.PowerLab
         public bool SourceCurrentLimited { get; set; }
         public double SourceCurrentLimitA { get; set; } = 1.0;
 
+        // ---------------------------------------------------------- round-19
+        // The PHYSICAL part behind the symbol (library phase, resistors
+        // first): Mount "" = not chosen yet — no rating, no burn (the
+        // test suite's nominal resistors stay ideal). Picking DIP/SMD
+        // gives the part its real power rating; the tolerance class
+        // scales the burn threshold with the worst-case weak part
+        // (P_limit = rating * (1 - tol)) — exactly where the owner's
+        // «خطای سوختگی» enters the game. Model3D is the ChilaBoard 3D
+        // id that later resolves to the STEP model: schematic and 3D
+        // stay the same part, one identity.
+        public string Mount { get; set; } = "";
+        public int BandCount { get; set; } = 4;
+        public double TolerancePercent { get; set; } = 5.0;
+        public string Model3D { get; set; } = "";
+        public double RatedPowerW { get; set; } = 0.0;
+        public bool Burned { get; set; }
+
         /// <summary>World position of one of this instance's pins, in cells.
         /// Needs the catalog part; returns false for an unknown part id.</summary>
         public bool TryPinWorld(LibraryPart part, string pinId, out double wx, out double wy)

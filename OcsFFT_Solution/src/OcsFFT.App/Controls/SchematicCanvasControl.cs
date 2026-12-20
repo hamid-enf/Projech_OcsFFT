@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / SchematicCanvasControl.cs
 // ---------------------------------------------------------------------
 // The Power Lab's schematic surface: a code-drawn (OnRender) 2D canvas
@@ -117,6 +117,28 @@ namespace Enf.OcsFFT.App.Controls
             SelectedComponentId = SelectedIds.Count > 0 ? SelectedIds[0] : null;
         }
 
+        /// <summary>The marquee's probe selection: the whole list
+        /// becomes the selection (one label also feeds the single
+        /// SelectedProbe panel path).</summary>
+        public void SelectLabelMany(List<string> ids)
+        {
+            SelectedLabelIds.Clear();
+            SelectedLabelId = null;
+            if (ids != null)
+            {
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(ids[i])
+                        && !SelectedLabelIds.Contains(ids[i]))
+                    {
+                        SelectedLabelIds.Add(ids[i]);
+                    }
+                }
+            }
+            if (SelectedLabelIds.Count == 1)
+                SelectedLabelId = SelectedLabelIds[0];
+        }
+
         public bool IsSelected(string id)
         {
             return id != null && SelectedIds.Contains(id);
@@ -144,6 +166,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
             SelectedLabelId = null;
+            SelectedLabelIds.Clear();
             _selectedWireLeg = -1;
         }
 
@@ -162,6 +185,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
             SelectedLabelId = null;
+            SelectedLabelIds.Clear();
         }
 
         public void FreshMarkupSelection(string id)
@@ -172,6 +196,7 @@ namespace Enf.OcsFFT.App.Controls
             if (!string.IsNullOrEmpty(id)) SelectedMarkupIds.Add(id);
             SelectedMarkupId = id;
             SelectedLabelId = null;
+            SelectedLabelIds.Clear();
             _selectedWireLeg = -1;
         }
 
@@ -183,6 +208,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
             SelectedLabelId = null;
+            SelectedLabelIds.Clear();
             _selectedWireLeg = -1;
         }
 
@@ -195,6 +221,7 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupIds.Clear();
             SelectedMarkupId = null;
             SelectedLabelId = id;
+            SelectedLabelIds.Clear();
             _selectedWireLeg = -1;
         }
 
@@ -277,6 +304,12 @@ namespace Enf.OcsFFT.App.Controls
         private bool _isDragging;
         private List<string> _dragIds;
         private Dictionary<string, GridPoint> _dragOrigins;
+        // Round-19: labels that sat ON a wire when a group drag
+        // started, keyed label -> wire. Every frame of the drag they
+        // are carried back onto that wire's live path — the pad never
+        // detaches from its wire while the circuit moves (the owner's
+        // «چفت بمونه توی سیم»).
+        private Dictionary<string, string> _labelWireAtStart;
 
         private bool _isWireDragging;
         private bool _wireDragRaised;
@@ -316,6 +349,10 @@ namespace Enf.OcsFFT.App.Controls
 
         /// <summary>The net label under the select tool (round-17).</summary>
         public string SelectedLabelId { get; set; }
+        // Round-19: the marquee box selects probes too — a list so
+        // several pads can be deleted (or rotated) in one action.
+        public readonly List<string> SelectedLabelIds =
+            new List<string>();
         public List<string> SelectedMarkupIds { get; } = new List<string>();
         /// <summary>Every wire the selection covers (click or marquee).
         /// A group move carries these with the components.</summary>
@@ -343,6 +380,7 @@ namespace Enf.OcsFFT.App.Controls
         private bool _dragLabelRaised;
         // --- floating source slider drag (round-18) ---
         private string _dragSliderId;
+        private bool _dragSliderFreq;   // which track is grabbed
         private Point _dragStartScreen;
 
         private bool _spaceDown;
@@ -1329,6 +1367,148 @@ namespace Enf.OcsFFT.App.Controls
             return Math.Max(2.5, 2.5 * zoom);
         }
 
+        // ---------------------------------------------------- round-19
+        // Geometry helper: distance from P to segment AB, reporting
+        // the closest point (qx,qy).
+        private static double DistToSegment(double px, double py,
+            double ax, double ay, double bx, double by,
+            out double qx, out double qy)
+        {
+            double dx = bx - ax, dy = by - ay;
+            double len2 = dx * dx + dy * dy;
+            double s = 0.0;
+            if (len2 > 1e-12)
+            {
+                s = ((px - ax) * dx + (py - ay) * dy) / len2;
+                if (s < 0.0) s = 0.0;
+                else if (s > 1.0) s = 1.0;
+            }
+            qx = ax + s * dx;
+            qy = ay + s * dy;
+            double ex = px - qx, ey = py - qy;
+            return Math.Sqrt(ex * ex + ey * ey);
+        }
+
+        /// <summary>Magnetic stickiness for a dragged probe pad: if
+        /// the pointer cell lies within 1.4 cells of any wire path,
+        /// the pad snaps ONTO the path (nearest point). Otherwise the
+        /// free cell stands — a probe placed in open space stays a
+        /// free probe.</summary>
+        private GridPoint SnapLabelToWire(GridPoint cell)
+        {
+            if (Sheet == null) return cell;
+            double best = 1.4;
+            double bx = cell.X, by = cell.Y;
+            bool found = false;
+            for (int w = 0; w < Sheet.Wires.Count; w++)
+            {
+                SchematicWire wire = Sheet.Wires[w];
+                if (wire.Points == null) continue;
+                for (int s = 0; s + 1 < wire.Points.Count; s++)
+                {
+                    double qx, qy;
+                    double d = DistToSegment(cell.X, cell.Y,
+                        wire.Points[s].X, wire.Points[s].Y,
+                        wire.Points[s + 1].X, wire.Points[s + 1].Y,
+                        out qx, out qy);
+                    if (d < best)
+                    {
+                        best = d;
+                        bx = qx;
+                        by = qy;
+                        found = true;
+                    }
+                }
+            }
+            if (!found) return cell;
+            return new GridPoint((int)Math.Round(bx),
+                (int)Math.Round(by));
+        }
+
+        /// <summary>At the first frame of a group drag: record every
+        /// label that currently sits on a wire path, paired with that
+        /// wire.</summary>
+        private void SnapshotAttachedLabels()
+        {
+            _labelWireAtStart = null;
+            if (Sheet == null) return;
+            for (int i = 0; i < Sheet.Labels.Count; i++)
+            {
+                NetLabel lab = Sheet.Labels[i];
+                for (int w = 0; w < Sheet.Wires.Count; w++)
+                {
+                    SchematicWire wire = Sheet.Wires[w];
+                    if (wire.Points == null) continue;
+                    bool on = false;
+                    for (int s = 0; s + 1 < wire.Points.Count; s++)
+                    {
+                        double qx, qy;
+                        double d = DistToSegment(lab.X, lab.Y,
+                            wire.Points[s].X, wire.Points[s].Y,
+                            wire.Points[s + 1].X, wire.Points[s + 1].Y,
+                            out qx, out qy);
+                        if (d <= 0.75) { on = true; break; }
+                    }
+                    if (on)
+                    {
+                        if (_labelWireAtStart == null)
+                        {
+                            _labelWireAtStart =
+                                new Dictionary<string, string>(
+                                    StringComparer.Ordinal);
+                        }
+                        _labelWireAtStart[lab.Id] = wire.Id;
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Every frame after the group moved: pull each
+        /// recorded label back onto its wire's LIVE path — the pad
+        /// rides the wire wherever the drag takes it.</summary>
+        private void CarryAttachedLabels()
+        {
+            if (_labelWireAtStart == null || Sheet == null) return;
+            foreach (KeyValuePair<string, string> pair
+                in _labelWireAtStart)
+            {
+                NetLabel lab = null;
+                for (int i = 0; i < Sheet.Labels.Count; i++)
+                {
+                    if (Sheet.Labels[i].Id == pair.Key)
+                    {
+                        lab = Sheet.Labels[i];
+                        break;
+                    }
+                }
+                if (lab == null) continue;
+                SchematicWire wire = Sheet.FindWire(pair.Value);
+                if (wire == null || wire.Points == null) continue;
+                double bestD = double.MaxValue;
+                int bx = lab.X, by = lab.Y;
+                for (int s = 0; s + 1 < wire.Points.Count; s++)
+                {
+                    double qx, qy;
+                    double d = DistToSegment(lab.X, lab.Y,
+                        wire.Points[s].X, wire.Points[s].Y,
+                        wire.Points[s + 1].X, wire.Points[s + 1].Y,
+                        out qx, out qy);
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        bx = (int)Math.Round(qx);
+                        by = (int)Math.Round(qy);
+                    }
+                }
+                if (bx != lab.X || by != lab.Y)
+                {
+                    lab.X = bx;
+                    lab.Y = by;
+                }
+            }
+        }
+
         private void DrawLabels(DrawingContext dc)
         {
             if (Sheet.Labels == null) return;
@@ -1343,7 +1523,8 @@ namespace Enf.OcsFFT.App.Controls
                 double rad = (label.Rotation % 360) * Math.PI / 180.0;
                 double dx = Math.Cos(rad);
                 double dy = Math.Sin(rad);
-                if (label.Id == SelectedLabelId)
+                if (label.Id == SelectedLabelId
+                    || SelectedLabelIds.Contains(label.Id))
                 {
                     dc.DrawEllipse(null, new Pen(accent, 1.5),
                         s, padR + 3.5, padR + 3.5);
@@ -1506,11 +1687,27 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>The compact live slider drawn beside a variable
         /// source — horizontal under the part, vertical when the part
         /// is turned (the rotation the owner asked for).</summary>
+        // Round-19: the value track grew (the owner: «زیر منبع
+        // کوچیک نسبتا») and an AC (SINE) source gets a FREQUENCY
+        // track right beside it — same grab, same live command.
+        private const double SliderFreqMin = 0.1;
+        private const double SliderFreqMax = 1000.0;
+
+        private static bool SourceSliderHasFreq(SchematicComponent comp)
+        {
+            if (comp == null || !comp.SourceVariable) return false;
+            return (comp.Value ?? "").Trim().StartsWith("SINE",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
         private bool SourceSliderLayout(SchematicComponent comp,
-            out Rect track, out double frac)
+            out Rect track, out Rect freqTrack, out double frac,
+            out double freqFrac)
         {
             track = Rect.Empty;
+            freqTrack = Rect.Empty;
             frac = 0.0;
+            freqFrac = 0.0;
             if (comp == null) return false;
             if (comp.PartId != "vsource" && comp.PartId != "isource")
                 return false;
@@ -1527,67 +1724,112 @@ namespace Enf.OcsFFT.App.Controls
                 ? (comp.SourceVarValue - comp.SourceVarMin) / span : 0.0;
             if (frac < 0.0) frac = 0.0;
             if (frac > 1.0) frac = 1.0;
+            freqFrac = (comp.SourceVarFreqHz - SliderFreqMin)
+                / (SliderFreqMax - SliderFreqMin);
+            if (freqFrac < 0.0) freqFrac = 0.0;
+            if (freqFrac > 1.0) freqFrac = 1.0;
             bool vertical = comp.Rotation == 90 || comp.Rotation == 270;
             double body = vertical ? Math.Abs(b.Y - a.Y) : Math.Abs(b.X - a.X);
-            double len = Math.Max(56.0, Math.Min(110.0, body * 0.9));
-            const double thick = 11.0;
+            // Bigger grips: horizontal 84–150 px; vertical (beside the
+            // source) 96–160 px TALL — the owner asked for the
+            // beside-source slider to stand taller.
+            double len = vertical
+                ? Math.Max(96.0, Math.Min(160.0, body * 0.9 + 20.0))
+                : Math.Max(84.0, Math.Min(150.0, body * 0.9 + 20.0));
+            double thick = vertical ? 14.0 : 13.0;
+            bool hasFreq = SourceSliderHasFreq(comp);
             if (!vertical)
             {
                 double cx = (a.X + b.X) / 2.0;
-                track = new Rect(cx - len / 2.0, b.Y + 7.0, len, thick);
+                track = new Rect(cx - len / 2.0, b.Y + 8.0, len, thick);
+                if (hasFreq)
+                {
+                    freqTrack = new Rect(cx - len / 2.0,
+                        track.Bottom + 5.0, len, thick);
+                }
             }
             else
             {
                 double cy = (a.Y + b.Y) / 2.0;
-                track = new Rect(b.X + 7.0, cy - len / 2.0, thick, len);
+                track = new Rect(b.X + 8.0, cy - len / 2.0, thick, len);
+                if (hasFreq)
+                {
+                    freqTrack = new Rect(track.Right + 5.0,
+                        cy - len / 2.0, thick, len);
+                }
             }
             return true;
         }
 
-        /// <summary>The variable source whose slider contains the
-        /// point (topmost paint order first), or null.</summary>
-        private SchematicComponent SourceSliderAt(Point p)
+        /// <summary>The variable source whose slider (value OR
+        /// frequency) contains the point, topmost paint order first.
+        /// onFreq reports WHICH track grabbed.</summary>
+        private SchematicComponent SourceSliderAt(Point p, out bool onFreq)
         {
+            onFreq = false;
             if (Sheet == null) return null;
             for (int i = Sheet.Components.Count - 1; i >= 0; i--)
             {
                 SchematicComponent comp = Sheet.Components[i];
-                Rect track;
-                double frac;
-                if (!SourceSliderLayout(comp, out track, out frac))
+                Rect track, freqTrack;
+                double frac, freqFrac;
+                if (!SourceSliderLayout(comp, out track, out freqTrack,
+                    out frac, out freqFrac))
+                {
                     continue;
+                }
                 Rect hit = track;
                 hit.Inflate(5.0, 5.0);
                 if (hit.Contains(p)) return comp;
+                if (!freqTrack.IsEmpty)
+                {
+                    Rect hitF = freqTrack;
+                    hitF.Inflate(5.0, 5.0);
+                    if (hitF.Contains(p))
+                    {
+                        onFreq = true;
+                        return comp;
+                    }
+                }
             }
             return null;
         }
 
-        /// <summary>Map the point onto the slider's 0..1 range and
-        /// command the source LIVE (a drag out of auto takes over
+        /// <summary>Map the point onto the grabbed track's 0..1 range
+        /// and command the source LIVE (a drag out of auto takes over
         /// as manual — the owner grabbed the wheel).</summary>
         private void ApplySourceSliderDrag(SchematicComponent comp,
-            Point p)
+            Point p, bool onFreq)
         {
-            Rect track;
-            double f;
-            if (!SourceSliderLayout(comp, out track, out f)) return;
+            Rect track, freqTrack;
+            double f0, f1;
+            if (!SourceSliderLayout(comp, out track, out freqTrack,
+                out f0, out f1)) return;
+            Rect active = onFreq && !freqTrack.IsEmpty ? freqTrack : track;
             double frac;
-            if (track.Height > track.Width)
+            if (active.Height > active.Width)
             {
-                frac = (p.Y - (track.Y + 4.0))
-                    / Math.Max(1.0, track.Height - 8.0);
+                frac = (p.Y - (active.Y + 4.0))
+                    / Math.Max(1.0, active.Height - 8.0);
             }
             else
             {
-                frac = (p.X - (track.X + 4.0))
-                    / Math.Max(1.0, track.Width - 8.0);
+                frac = (p.X - (active.X + 4.0))
+                    / Math.Max(1.0, active.Width - 8.0);
             }
             if (frac < 0.0) frac = 0.0;
             if (frac > 1.0) frac = 1.0;
-            double span = comp.SourceVarMax - comp.SourceVarMin;
-            comp.SourceVarValue = comp.SourceVarMin + frac * span;
-            if (comp.SourceVarAuto) comp.SourceVarAuto = false;
+            if (onFreq && !freqTrack.IsEmpty)
+            {
+                comp.SourceVarFreqHz = SliderFreqMin
+                    + frac * (SliderFreqMax - SliderFreqMin);
+            }
+            else
+            {
+                double span = comp.SourceVarMax - comp.SourceVarMin;
+                comp.SourceVarValue = comp.SourceVarMin + frac * span;
+                if (comp.SourceVarAuto) comp.SourceVarAuto = false;
+            }
         }
 
         private void DrawSourceSliders(DrawingContext dc)
@@ -1597,36 +1839,51 @@ namespace Enf.OcsFFT.App.Controls
             for (int i = 0; i < Sheet.Components.Count; i++)
             {
                 SchematicComponent comp = Sheet.Components[i];
-                Rect track;
-                double frac;
-                if (!SourceSliderLayout(comp, out track, out frac))
+                Rect track, freqTrack;
+                double frac, freqFrac;
+                if (!SourceSliderLayout(comp, out track, out freqTrack,
+                    out frac, out freqFrac))
+                {
                     continue;
-                bool vertical = track.Height > track.Width;
-                Rect fill = vertical
-                    ? new Rect(track.X, track.Y,
-                        track.Width, track.Height * frac)
-                    : new Rect(track.X, track.Y,
-                        track.Width * frac, track.Height);
-                dc.PushOpacity(0.35);
-                dc.DrawRectangle(accent, null, fill);
-                dc.Pop();
-                dc.DrawRoundedRectangle(MeterPillBg,
-                    new Pen(accent, 1.0), track, 5.0, 5.0);
-                Point knob = vertical
-                    ? new Point(track.X + track.Width / 2.0,
-                        track.Y + 4.0 + (track.Height - 8.0) * frac)
-                    : new Point(track.X + 4.0 + (track.Width - 8.0) * frac,
-                        track.Y + track.Height / 2.0);
-                dc.DrawEllipse(accent, null, knob, 4.0, 4.0);
+                }
                 string unit = comp.PartId == "isource" ? "A" : "V";
-                FormattedText val = MakeText(
+                DrawSourceSliderTrack(dc, track, frac, accent,
                     PowerLabGeometry.FormatEngineering(
-                        comp.SourceVarValue, unit), 9.5, accent);
-                Point tp = vertical
-                    ? new Point(track.Right + 5.0, track.Top - 1.0)
-                    : new Point(track.Right + 5.0, track.Y - 1.0);
-                dc.DrawText(val, tp);
+                        comp.SourceVarValue, unit));
+                if (!freqTrack.IsEmpty)
+                {
+                    DrawSourceSliderTrack(dc, freqTrack, freqFrac, accent,
+                        PowerLabGeometry.FormatEngineering(
+                            comp.SourceVarFreqHz, "Hz"));
+                }
             }
+        }
+
+        private void DrawSourceSliderTrack(DrawingContext dc,
+            Rect track, double frac, Brush accent, string label)
+        {
+            bool vertical = track.Height > track.Width;
+            Rect fill = vertical
+                ? new Rect(track.X, track.Y,
+                    track.Width, track.Height * frac)
+                : new Rect(track.X, track.Y,
+                    track.Width * frac, track.Height);
+            dc.PushOpacity(0.35);
+            dc.DrawRectangle(accent, null, fill);
+            dc.Pop();
+            dc.DrawRoundedRectangle(MeterPillBg,
+                new Pen(accent, 1.0), track, 5.0, 5.0);
+            Point knob = vertical
+                ? new Point(track.X + track.Width / 2.0,
+                    track.Y + 4.0 + (track.Height - 8.0) * frac)
+                : new Point(track.X + 4.0 + (track.Width - 8.0) * frac,
+                    track.Y + track.Height / 2.0);
+            dc.DrawEllipse(accent, null, knob, 4.5, 4.5);
+            FormattedText val = MakeText(label, 9.5, accent);
+            Point tp = vertical
+                ? new Point(track.X, track.Bottom + 2.0)
+                : new Point(track.Right + 5.0, track.Y - 1.0);
+            dc.DrawText(val, tp);
         }
 
         private void DrawWirePreview(DrawingContext dc)
@@ -1992,15 +2249,17 @@ namespace Enf.OcsFFT.App.Controls
             // (round-18) — drag it to command the source live.
             if (Tool == SchematicTool.Select)
             {
-                SchematicComponent sldComp = SourceSliderAt(p);
+                bool sldFreq;
+                SchematicComponent sldComp = SourceSliderAt(p, out sldFreq);
                 if (sldComp != null)
                 {
                     if (!IsSelected(sldComp.Id))
                         FreshComponentSelection(sldComp.Id);
                     _dragSliderId = sldComp.Id;
+                    _dragSliderFreq = sldFreq;
                     if (SliderDragStarted != null)
                         SliderDragStarted(sldComp);
-                    ApplySourceSliderDrag(sldComp, p);
+                    ApplySourceSliderDrag(sldComp, p, sldFreq);
                     CaptureMouse();
                     Refresh();
                     e.Handled = true;
@@ -2468,6 +2727,9 @@ namespace Enf.OcsFFT.App.Controls
                         double dlx, dly;
                         ScreenToWorld(p, out dlx, out dly);
                         GridPoint lcell = PowerLabGeometry.Snap(dlx, dly);
+                        // Magnetic stickiness: near a wire the pad
+                        // snaps ONTO the path (round-19).
+                        lcell = SnapLabelToWire(lcell);
                         if (lcell.X != dragLab.X || lcell.Y != dragLab.Y)
                         {
                             dragLab.X = lcell.X;
@@ -2490,7 +2752,7 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 else
                 {
-                    ApplySourceSliderDrag(sldc, p);
+                    ApplySourceSliderDrag(sldc, p, _dragSliderFreq);
                     Refresh();
                 }
                 return;
@@ -2519,6 +2781,9 @@ namespace Enf.OcsFFT.App.Controls
                     {
                         ShapeDragStarted();
                     }
+                    // Remember which labels ride which wire BEFORE
+                    // anything moves (round-19).
+                    SnapshotAttachedLabels();
                 }
                 if (_dragRaised)
                 {
@@ -2574,7 +2839,11 @@ namespace Enf.OcsFFT.App.Controls
                             any = true;
                         }
                     }
-                    if (any) Refresh();
+                    if (any)
+                    {
+                        CarryAttachedLabels();
+                        Refresh();
+                    }
                 }
             }
         }
@@ -2653,6 +2922,7 @@ namespace Enf.OcsFFT.App.Controls
                 _dragComponentId = null;
                 _dragIds = null;
                 _dragOrigins = null;
+                _labelWireAtStart = null;
                 List<string> shapeWires = _dragWireIds;
                 List<string> shapeMarkups = _dragMarkupIds;
                 _dragWireIds = null;

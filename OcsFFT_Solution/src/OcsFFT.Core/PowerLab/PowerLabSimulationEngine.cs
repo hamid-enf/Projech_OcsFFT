@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // PowerLabSimulationEngine — the simulation engine round.
 //
 // What this is: the Power Lab's transient engine. The owner's contract
@@ -123,7 +123,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             // engine only feeds it the currents it solved for.
         }
 
-        private sealed class ElR { public int A, B; public double Ohm; }
+        private sealed class ElR
+        { public int A, B; public double Ohm;
+          public SchematicComponent Comp; }   // live ref: burn reads it
         private sealed class ElC { public int A, B; public double Farad; public double Vprev; }
         private sealed class ElL { public int A, B; public double Henry; public double Iprev; }
         private sealed class ElV
@@ -404,7 +406,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double ohm = ParseSpiceValue(value);
                     if (double.IsNaN(ohm)) { ohm = 0.0; eng.Warnings.Add(comp.Id + ": bad resistance '" + value + "' — 0 used"); }
-                    eng._rs.Add(new ElR { A = va, B = vb, Ohm = ohm });
+                    eng._rs.Add(new ElR { A = va, B = vb, Ohm = ohm, Comp = comp });
                 }
                 else if (letter == 'C')
                 {
@@ -1114,6 +1116,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _cs.Count; i++) _cs[i].Vprev = 0;
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
             _pendingBroken.Clear();
+            _pendingBurned.Clear();
             // A fresh run starts from virgin copper: the sheet's
             // per-wire stress is zeroed for the wires this engine
             // drives (their Broken flag is authoritative and only the
@@ -1219,6 +1222,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (Faulted) break;
                 CommitHistory(x, h);
                 AdvanceThermal(h);
+                DetectBurns();
                 TimeSeconds += h;
             }
             RecordSample();
@@ -1352,6 +1356,10 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             for (int i = 0; i < _rs.Count; i++)
             {
+                // A burned resistor is a REAL open — the same live
+                // authority wire Broken has (sheet state read every
+                // stamp; the run keeps going).
+                if (_rs[i].Comp != null && _rs[i].Comp.Burned) continue;
                 double r = _rs[i].Ohm;
                 if (r <= 0) r = 1e-12;
                 StampG(a, _rs[i].A, _rs[i].B, 1.0 / r);
@@ -1848,6 +1856,50 @@ namespace Enf.OcsFFT.Core.PowerLab
                 broken.Add(_pendingBroken[i]);
             _pendingBroken.Clear();
             return broken;
+        }
+
+        private readonly List<string> _pendingBurned =
+            new List<string>();
+
+        /// <summary>Resistor burn (round-19): P = dv^2/R against the
+        /// part's rating scaled by its tolerance class — the
+        /// worst-case weak part (1 - tol). Rating 0 = not chosen yet =
+        /// never burns (the suite's nominal resistors stay ideal).
+        /// State lands on the SHEET component; the stamp loop reads it
+        /// live, exactly like wire Broken.</summary>
+        private void DetectBurns()
+        {
+            if (_sheet == null) return;
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR r = _rs[i];
+                SchematicComponent c = r.Comp;
+                if (c == null || c.Burned || c.RatedPowerW <= 0.0)
+                    continue;
+                if (r.Ohm <= 0.0) continue;
+                double dv = Volts(r.A) - Volts(r.B);
+                double p = dv * dv / r.Ohm;
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW * (1.0 - tol / 100.0);
+                if (p > limit)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+        }
+
+        /// <summary>Parts that burned since the last call (consumed
+        /// once — the window reports it; the sheet state is already
+        /// authoritative for the solver).</summary>
+        public List<string> TakeBurnedParts()
+        {
+            var burned = new List<string>();
+            for (int i = 0; i < _pendingBurned.Count; i++)
+                burned.Add(_pendingBurned[i]);
+            _pendingBurned.Clear();
+            return burned;
         }
 
         private WireEdge FindWire(string wireId)
