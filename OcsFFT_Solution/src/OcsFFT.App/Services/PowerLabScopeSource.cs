@@ -151,6 +151,7 @@ namespace Enf.OcsFFT.App.Services
                 if (count <= 0) return new double[0];
                 lock (_gate)
                 {
+                    int cap = _buf.Length;
                     int n = count < _count ? count : _count;
                     if (n <= 0) return new double[0];
                     var outv = new double[n];
