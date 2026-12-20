@@ -1075,10 +1075,38 @@ namespace Enf.OcsFFT.App.Views
                 || component.PartId == "cap-pol";
             CapRow.Visibility = isCap
                 ? Visibility.Visible : Visibility.Collapsed;
+            bool isIndW = component.PartId == "ind";
+            IndRow.Visibility = isIndW
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isIndW)
+            {
+                IndDcrBox.Text = component.IndDcrOhm.ToString("0.####",
+                    CultureInfo.InvariantCulture);
+                IndIsatBox.Text = component.IndIsatA.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                IndIratedBox.Text = component.IndIratedA.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                IndMaxTBox.Text = component.IndMaxTempC.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+            }
             if (isCap)
             {
-                int ti = component.CapType == "Electrolytic" ? 1
-                    : component.CapType == "Tantalum" ? 2 : 0;
+                // Round-25: five families — find the stored type by
+                // content (index ternaries went stale the moment the
+                // list grew).
+                int ti = 0;
+                for (int k = 0; k < CapTypeBox.Items.Count; k++)
+                {
+                    ComboBoxItem cbi =
+                        CapTypeBox.Items[k] as ComboBoxItem;
+                    string ct = cbi != null
+                        ? cbi.Content as string : null;
+                    if (ct != null && ct == component.CapType)
+                    {
+                        ti = k;
+                        break;
+                    }
+                }
                 CapTypeBox.SelectedIndex = ti;
                 CapEsrBox.Text = component.CapEsrOhm.ToString("0.####",
                     CultureInfo.InvariantCulture);
@@ -1148,6 +1176,12 @@ namespace Enf.OcsFFT.App.Views
             { "D5", "D6", "D8", "EL5x7", "EL6x7", "EL10x16", "EL10x25" };
         private static readonly string[] CapSmdModels =
             { "0402", "0603", "0805", "1206" };
+        // Round-25: inductor models (ChilaBoard STEP) — SMD chips
+        // share the chip bodies, DR0608 is the shielded power slug.
+        private static readonly string[] IndThtModels =
+            { "L6-8-3", "IND10x12" };
+        private static readonly string[] IndSmdModels =
+            { "0603", "0805", "1206", "DR0608" };
         private string _modelListMount;
 
         private static double StandardWatt(string model)
@@ -1165,6 +1199,7 @@ namespace Enf.OcsFFT.App.Views
             bool isResistor = comp != null && comp.PartId == "resistor";
             bool isCap = comp != null
                 && (comp.PartId == "cap" || comp.PartId == "cap-pol");
+            bool isInd = comp != null && comp.PartId == "ind";
             Visibility rv = isResistor
                 ? Visibility.Visible : Visibility.Collapsed;
             BandsLabel.Visibility = rv;
@@ -1173,7 +1208,7 @@ namespace Enf.OcsFFT.App.Views
             TolBox.Visibility = rv;
             WattLabel.Visibility = rv;
             WattBox.Visibility = rv;
-            Visibility mv = isResistor || isCap
+            Visibility mv = isResistor || isCap || isInd
                 ? Visibility.Visible : Visibility.Collapsed;
             ModelLabel.Visibility = mv;
             ModelBox.Visibility = mv;
@@ -1186,13 +1221,15 @@ namespace Enf.OcsFFT.App.Views
             // the selection is not clobbered every sync).
             string listMount = (mount == "SMD" ? "SMD"
                 : mount == "DIP" ? "DIP" : "")
-                + (isCap ? "-cap" : "");
+                + (isCap ? "-cap" : isInd ? "-ind" : "");
             if (_modelListMount != listMount)
             {
                 ModelBox.Items.Clear();
                 bool smd = mount == "SMD";
                 string[] models = isCap
                     ? (smd ? CapSmdModels : CapThtModels)
+                    : isInd
+                        ? (smd ? IndSmdModels : IndThtModels)
                     : smd ? SmdModels
                         : mount == "DIP" ? ThtModels : NoModels;
                 for (int i = 0; i < models.Length; i++)
@@ -1204,6 +1241,8 @@ namespace Enf.OcsFFT.App.Views
                 string[] cur;
                 if (isCap)
                     cur = mount == "SMD" ? CapSmdModels : CapThtModels;
+                else if (isInd)
+                    cur = mount == "SMD" ? IndSmdModels : IndThtModels;
                 else
                     cur = mount == "SMD" ? SmdModels : ThtModels;
                 int mi = Array.IndexOf(cur, comp.Model3D ?? "");
@@ -1248,6 +1287,15 @@ namespace Enf.OcsFFT.App.Views
                     + (string.IsNullOrEmpty(comp.Model3D)
                         ? "no model" : comp.Model3D);
             }
+            else if (isInd)
+            {
+                RatingText.Text = PowerLabGeometry.FormatEngineering(
+                    comp.IndDcrOhm, "Ω") + " DCR · Isat "
+                    + PowerLabGeometry.FormatEngineering(
+                        comp.IndIsatA, "A")
+                    + (string.IsNullOrEmpty(comp.Model3D)
+                        ? "" : " · " + comp.Model3D);
+            }
         }
 
         private SchematicComponent PhysicalComp()
@@ -1272,13 +1320,17 @@ namespace Enf.OcsFFT.App.Views
             // the model sets the standard capacity (round-21).
             bool capPart = comp.PartId == "cap"
                 || comp.PartId == "cap-pol";
+            bool indPart = comp.PartId == "ind";
             string defModel = capPart
                 ? (mount == "SMD" ? "0603"
                     : mount == "DIP" ? "D5" : "")
+                : indPart
+                ? (mount == "SMD" ? "0603"
+                    : mount == "DIP" ? "L6-8-3" : "")
                 : mount == "SMD" ? "0805"
                     : mount == "DIP" ? "0207" : "";
             comp.Model3D = defModel;
-            if (!capPart)
+            if (!capPart && !indPart)
                 comp.RatedPowerW = StandardWatt(defModel);
             MarkDirty();
             SyncPhysicalPanel(comp);
@@ -1288,6 +1340,14 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus(mount.Length == 0
                     ? "Mount cleared — no cap model."
                     : comp.Designator + ": " + mount + ", cap model "
+                        + defModel + " (ChilaBoard STEP).");
+                return;
+            }
+            if (indPart)
+            {
+                SetStatus(mount.Length == 0
+                    ? "Mount cleared — no inductor model."
+                    : comp.Designator + ": " + mount + ", inductor model "
                         + defModel + " (ChilaBoard STEP).");
                 return;
             }
@@ -1308,13 +1368,15 @@ namespace Enf.OcsFFT.App.Views
             if (comp == null) return;
             bool capPart = comp.PartId == "cap"
                 || comp.PartId == "cap-pol";
-            if (!capPart && comp.PartId != "resistor") return;
+            bool indPart = comp.PartId == "ind";
+            if (!capPart && !indPart
+                && comp.PartId != "resistor") return;
             string model = ModelBox.SelectedItem as string;
             if (string.IsNullOrEmpty(model)
                 || model == comp.Model3D) return;
             PushUndo();
             comp.Model3D = model;
-            if (!capPart)
+            if (!capPart && !indPart)
                 comp.RatedPowerW = StandardWatt(model);
             MarkDirty();
             SyncPhysicalPanel(comp);
@@ -1323,6 +1385,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 SetStatus(comp.Designator + ": cap model " + model
                     + " — ChilaBoard STEP graphic.");
+                return;
+            }
+            if (indPart)
+            {
+                SetStatus(comp.Designator + ": inductor model "
+                    + model + " — ChilaBoard STEP graphic.");
                 return;
             }
             SetStatus(comp.Designator + ": model " + model
@@ -1661,6 +1729,50 @@ namespace Enf.OcsFFT.App.Views
             return m;
         }
 
+        /// <summary>Round-25: the body's axial span (world X) and
+        /// radius from the model's own band-less triangles — silver
+        /// lead groups are skipped, so the rings land ON the body
+        /// whatever frame the mesh was baked in.</summary>
+        private static bool TryBodySpan(PowerLabCubeMeshes.Model step,
+            out double minX, out double maxX, out double radius)
+        {
+            minX = maxX = radius = 0.0;
+            if (step == null || step.Groups == null
+                || step.Groups.Count == 0) return false;
+            bool found = false;
+            for (int gi = 0; gi < step.Groups.Count; gi++)
+            {
+                PowerLabCubeMeshes.Group g = step.Groups[gi];
+                Color gc = g.Color;
+                bool lead = Math.Abs(gc.R - gc.G) < 14
+                    && Math.Abs(gc.G - gc.B) < 14
+                    && gc.R > 130;                 // silver / tinned
+                if (lead && step.Groups.Count > 1) continue;
+                MeshGeometry3D m = g.Mesh;
+                if (m == null || m.Positions.Count == 0) continue;
+                Int32Collection idx = m.TriangleIndices;
+                int n = idx.Count;
+                if (n == 0) continue;
+                double gMin = double.MaxValue, gMax = double.MinValue;
+                double gRad = 0.0;
+                for (int t = 0; t < n; t++)
+                {
+                    Point3D p = m.Positions[idx[t]];
+                    if (p.X < gMin) gMin = p.X;
+                    if (p.X > gMax) gMax = p.X;
+                    double rr = Math.Sqrt(p.Y * p.Y + p.Z * p.Z);
+                    if (rr > gRad) gRad = rr;
+                }
+                if (gMax <= gMin) continue;
+                if (!found || (gMax - gMin) > (maxX - minX))
+                {
+                    minX = gMin; maxX = gMax; radius = gRad;
+                }
+                found = true;
+            }
+            return found;
+        }
+
         private void BuildCube(SchematicComponent comp)
         {
             PartCube.Children.Clear();
@@ -1702,12 +1814,40 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (comp.PartId == "cap" || comp.PartId == "cap-pol")
             {
-                // Round-24: ChilaBoard capacitor STEP (THT disc/can);
-                // SMD chips share the chip bodies with resistors —
-                // a chip cap and a chip resistor look identical.
-                meshKey = string.IsNullOrEmpty(comp.Model3D)
-                    ? (mount == "SMD" ? "0603" : "D5")
-                    : comp.Model3D;
+                // Round-24/25: ChilaBoard capacitor STEP (THT disc/
+                // can); SMD chips share the chip bodies with
+                // resistors — a chip cap and a chip resistor look
+                // identical. Round-25: Model3D DEFAULTS to "0207"
+                // (a RESISTOR) for every new part, so a cap must
+                // only honour a model from the CAP lists — otherwise
+                // the preview showed a resistor (owner report).
+                string cm = comp.Model3D ?? "";
+                bool capModel = false;
+                for (int ci = 0; ci < CapThtModels.Length; ci++)
+                    if (CapThtModels[ci] == cm) { capModel = true; break; }
+                if (!capModel)
+                    for (int ci = 0; ci < CapSmdModels.Length; ci++)
+                        if (CapSmdModels[ci] == cm) { capModel = true; break; }
+                meshKey = capModel
+                    ? cm
+                    : (mount == "SMD" ? "0603" : "D5");
+            }
+            else if (comp.PartId == "ind")
+            {
+                // Round-25: real ChilaBoard inductor STEP — drum
+                // core / power can for THT, chip or shielded slug
+                // for SMD; only a model from the INDUCTOR lists
+                // counts (Model3D defaults elsewhere to "0207").
+                string im = comp.Model3D ?? "";
+                bool indModel = false;
+                for (int ci = 0; ci < IndThtModels.Length; ci++)
+                    if (IndThtModels[ci] == im) { indModel = true; break; }
+                if (!indModel)
+                    for (int ci = 0; ci < IndSmdModels.Length; ci++)
+                        if (IndSmdModels[ci] == im) { indModel = true; break; }
+                meshKey = indModel
+                    ? im
+                    : (mount == "SMD" ? "0603" : "L6-8-3");
             }
             PowerLabCubeMeshes.Model step = meshKey != null
                 ? PowerLabCubeMeshes.Find(meshKey) : null;
@@ -1751,20 +1891,21 @@ namespace Enf.OcsFFT.App.Views
                     // STEP ships without separate bands (0204,
                     // 0207/10): smooth cylinder rings hugging the
                     // body — in place, flush, never cubes.
-                    PowerLabCubeMeshData.BodySpan span;
-                    if (PowerLabCubeMeshData.Bodies.TryGetValue(
-                            meshKey, out span))
+                    // Round-25: derive the span from the model's OWN
+                    // triangles (skip the silver leads) — the Bodies
+                    // manifest spans are stale round-21 frames and
+                    // put the colours off the body (owner report:
+                    // "0204 colours not on the resistor").
+                    double bMin, bMax, bRad;
+                    if (TryBodySpan(step, out bMin, out bMax, out bRad))
                     {
-                        const double kk = 0.42;
-                        double min = span.MinX * kk;
-                        double max = span.MaxX * kk;
-                        double rad = span.Radius * kk * 1.02;
-                        double len = max - min;
+                        double len = bMax - bMin;
                         double bw = Math.Max(0.08, len * 0.06);
-                        double x = min + len * 0.14;
+                        double x = bMin + len * 0.14;
+                        double rad = bRad * 1.02;
                         for (int i = 0;
                              i < valueBands.Count
-                                 && x + bw <= min + len * 0.60;
+                                 && x + bw <= bMin + len * 0.60;
                              i++)
                         {
                             body.Children.Add(
@@ -1838,9 +1979,11 @@ namespace Enf.OcsFFT.App.Views
             Rect3D ext = body.Bounds;
             double largest = Math.Max(ext.SizeX,
                 Math.Max(ext.SizeY, ext.SizeZ));
+            // Round-25: start MORE zoomed-out (the owner opens the
+            // preview and must not have to wheel out first).
             if (largest > 0.01)
                 _cubeFit = Math.Max(4.0,
-                    Math.Min(60.0, largest * 1.7 + 1.0));
+                    Math.Min(60.0, largest * 2.6 + 2.0));
             _cubeDist = _cubeFit;
             UpdateCubeCamera();
 
@@ -2352,10 +2495,12 @@ namespace Enf.OcsFFT.App.Views
                     : PowerLabGeometry.FormatEngineering(v, "V");
                 CompLiveIText.Text = double.IsNaN(i) ? "\u2014"
                     : PowerLabGeometry.FormatEngineering(i, "A");
-                CompLivePText.Text = double.IsNaN(v)
-                    || double.IsNaN(i) ? "\u2014"
-                    : PowerLabGeometry.FormatEngineering(
-                        Math.Abs(v * i), "W");
+                // Round-25: DISSIPATED watts (capacitors: ESR +
+                // leakage + tan delta heat — not reactive V*I).
+                double pw = _simEngine.ComponentPowerW(
+                    _selectedComponentId);
+                CompLivePText.Text = double.IsNaN(pw) ? "\u2014"
+                    : PowerLabGeometry.FormatEngineering(pw, "W");
 
                 // Round-22: the part's own LIVE block carries its body
                 // temperature — the owner wants heat next to V/I/P in
@@ -3102,32 +3247,78 @@ namespace Enf.OcsFFT.App.Views
             ComboBoxItem item = CapTypeBox.SelectedItem as ComboBoxItem;
             string type = item != null ? item.Content as string : null;
             if (type == null) type = "Ceramic";
-            if (type == "Electrolytic")
+            // Round-25: FIVE real families (owner list) — ceramic
+            // disc, polyester film, conductive-polymer aluminum,
+            // aluminum electrolytic, solid tantalum. Each preset is
+            // the family's typical datasheet behaviour: the solver
+            // reads these fields live (ESR heat, leakage self-heating
+            // and DC current, tempco drift, puncture voltage, max
+            // body temperature). User-set capacitance (Value) and
+            // Vmax are never overwritten — only the family defaults.
+            if (type == "Film")
             {
+                // Polyester film: non-polar, self-healing, excellent
+                // insulation (GΩ), modest ESR, negative tempco.
+                comp.CapEsrOhm = 0.20;
+                comp.CapEslH = 5e-9;
+                comp.CapLeakOhm = 5e9;
+                comp.RatedVoltageV = 63.0;
+                comp.CapTempcoPpm = -200.0;
+                comp.CapMaxTempC = 85.0;
+                comp.CapTanDelta = 0.005;
+            }
+            else if (type == "Polymer")
+            {
+                // Conductive-polymer aluminum: the lowest ESR of the
+                // lot (mΩ-class → almost no ripple heating), higher
+                // leakage than film, low voltage ratings, 105 °C.
+                comp.CapEsrOhm = 0.01;
+                comp.CapEslH = 3e-9;
+                comp.CapLeakOhm = 2e7;
+                comp.RatedVoltageV = 16.0;
+                comp.CapTempcoPpm = -400.0;
+                comp.CapMaxTempC = 105.0;
+                comp.CapTanDelta = 0.02;
+            }
+            else if (type == "Electrolytic")
+            {
+                // Aluminum electrolytic: cheapest big capacitance —
+                // but the leakiest, biggest ESL, strongest negative
+                // tempco (−2000 ppm/°C) and it dries out at 105 °C.
                 comp.CapEsrOhm = 0.15;
                 comp.CapEslH = 20e-9;
                 comp.CapLeakOhm = 1e6;
                 comp.RatedVoltageV = 25.0;
                 comp.CapTempcoPpm = -2000.0;
                 comp.CapMaxTempC = 105.0;
+                comp.CapTanDelta = 0.10;
             }
             else if (type == "Tantalum")
             {
+                // Solid tantalum: stable and compact, low ESR for a
+                // polarized part — but surge-sensitive (derate 50 %)
+                // and it fails SHORT when stressed.
                 comp.CapEsrOhm = 0.10;
                 comp.CapEslH = 1e-9;
                 comp.CapLeakOhm = 1e7;
                 comp.RatedVoltageV = 16.0;
                 comp.CapTempcoPpm = -100.0;
                 comp.CapMaxTempC = 125.0;
+                comp.CapTanDelta = 0.05;
             }
             else
             {
+                // Ceramic disc (عدسی): very low ESR/ESL, GΩ leakage,
+                // +150 ppm/°C — but capacitance drifts with bias and
+                // temperature (X7R class).
+                type = "Ceramic";
                 comp.CapEsrOhm = 0.05;
                 comp.CapEslH = 1e-9;
                 comp.CapLeakOhm = 1e9;
                 comp.RatedVoltageV = 50.0;
                 comp.CapTempcoPpm = 150.0;
                 comp.CapMaxTempC = 125.0;
+                comp.CapTanDelta = 0.025;
             }
             comp.CapType = type;
             CapEsrBox.Text = comp.CapEsrOhm.ToString("0.####",
@@ -3139,8 +3330,38 @@ namespace Enf.OcsFFT.App.Views
             CapMaxTBox.Text = comp.CapMaxTempC.ToString("0.#",
                 CultureInfo.InvariantCulture);
             MarkDirty();
-            SetStatus("cap type " + type
-                + " — ESR / leakage / rating presets applied live.");
+            SetStatus("cap family " + type + CapFamilyHint(type)
+                + " — applied live.");
+        }
+
+        /// <summary>Round-25: the family's honest trade-off, in the
+        /// status line — typical capacitance range, what it is good
+        /// at, what it costs (real datasheet character).</summary>
+        private static string CapFamilyHint(string type)
+        {
+            switch (type)
+            {
+                case "Film":
+                    return ": typical 1 nF–4.7 µF / 63–630 V —"
+                        + " non-polar, self-healing, GΩ insulation;"
+                        + " larger and pricier per µF";
+                case "Polymer":
+                    return ": typical 1–1000 µF / 2.5–63 V —"
+                        + " lowest ESR (mΩ) so almost no ripple heat;"
+                        + " expensive, low voltage, leakier than film";
+                case "Electrolytic":
+                    return ": typical 1–10000 µF / 6.3–450 V —"
+                        + " cheapest big C; leakiest, dries out,"
+                        + " strong −2000 ppm/°C drift";
+                case "Tantalum":
+                    return ": typical 0.1–100 µF / 2.5–50 V —"
+                        + " stable, compact, low ESR; surge-sensitive,"
+                        + " fails SHORT under stress";
+                default:
+                    return ": typical 1 pF–100 µF / 12.5–1000 V —"
+                        + " cheap, fast, GΩ leakage; C drifts with"
+                        + " bias and temperature (X7R)";
+            }
         }
 
         private void OnCapEsrChanged(object sender, TextChangedEventArgs e)
@@ -3211,6 +3432,91 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("max body temp "
                 + d.ToString("0.#", CultureInfo.InvariantCulture)
                 + " °C — over it the part fails open.");
+        }
+
+        // ------------------------------------------------- inductor
+        // Round-25: the coil's datasheet fields, live — DCR heats,
+        // Isat collapses L, the thermal law burns the winding.
+
+        private SchematicComponent IndComp()
+        {
+            if (_syncingPanel || _selectedComponentId == null)
+                return null;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return null;
+            return comp.PartId == "ind" ? comp : null;
+        }
+
+        private void OnIndDcrChanged(object sender, TextChangedEventArgs e)
+        {
+            SchematicComponent comp = IndComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(IndDcrBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.IndDcrOhm) < 1e-12) return;
+            comp.IndDcrOhm = d;
+            MarkDirty();
+            SetStatus("winding DCR = "
+                + d.ToString("0.####", CultureInfo.InvariantCulture)
+                + " Ω — live (i²·DCR heat and DC current follow it).");
+        }
+
+        private void OnIndIsatChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = IndComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(IndIsatBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.IndIsatA) < 1e-12) return;
+            comp.IndIsatA = d;
+            MarkDirty();
+            SetStatus("saturation current = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " A — past it the core saturates and L collapses.");
+        }
+
+        private void OnIndIratedChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = IndComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(IndIratedBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.IndIratedA) < 1e-12) return;
+            comp.IndIratedA = d;
+            MarkDirty();
+            SetStatus("rated current = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " A — the continuous datasheet number.");
+        }
+
+        private void OnIndMaxTChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = IndComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(IndMaxTBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 25.0) d = 25.0;
+            if (Math.Abs(d - comp.IndMaxTempC) < 1e-9) return;
+            comp.IndMaxTempC = d;
+            MarkDirty();
+            SetStatus("max winding temp "
+                + d.ToString("0.#", CultureInfo.InvariantCulture)
+                + " °C — over it the enamel fails and the part opens.");
         }
 
         private void OnRotate(object sender, RoutedEventArgs e)

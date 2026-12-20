@@ -793,11 +793,13 @@
                                                            Margin="0,0,8,0"
                                                            VerticalAlignment="Center"
                                                            Foreground="{DynamicResource Brush.Accent}" />
-                                                <ComboBox x:Name="CapTypeBox" Width="100"
+                                                <ComboBox x:Name="CapTypeBox" Width="116"
                                                           FontSize="11" Margin="0,0,10,0"
                                                           SelectionChanged="OnCapTypeChanged"
-                                                          ToolTip="Dielectric type — sets ESR, ESL, leakage, rating, tempco, max temperature">
+                                                          ToolTip="Family (round-25): ceramic disc / polyester film / polymer / aluminum electrolytic / solid tantalum — each applies its own real ESR, ESL, leakage, rated voltage, tempco and max temperature, live in the solver">
                                                     <ComboBoxItem Content="Ceramic" />
+                                                    <ComboBoxItem Content="Film" />
+                                                    <ComboBoxItem Content="Polymer" />
                                                     <ComboBoxItem Content="Electrolytic" />
                                                     <ComboBoxItem Content="Tantalum" />
                                                 </ComboBox>
@@ -829,6 +831,47 @@
                                                          Padding="4,3" FontSize="11"
                                                          TextChanged="OnCapMaxTChanged"
                                                          ToolTip="Maximum body temperature °C — over it the part fails open" />
+                                            </StackPanel>
+                                            <!-- Round-25: inductor reality —
+                                                 DCR / saturation / rating / max
+                                                 temperature, live in the solver. -->
+                                            <StackPanel Orientation="Horizontal"
+                                                        x:Name="IndRow"
+                                                        Visibility="Collapsed"
+                                                        Margin="0,5,0,0">
+                                                <TextBlock Text="IND"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <TextBlock Text="DCR Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="IndDcrBox" Width="50"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnIndDcrChanged"
+                                                         ToolTip="Winding DC resistance (ohm) — i2-DCR heats the body and sets the real DC current" />
+                                                <TextBlock Text="Isat" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="IndIsatBox" Width="46"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnIndIsatChanged"
+                                                         ToolTip="Saturation current (A) — past it the core saturates and the inductance collapses" />
+                                                <TextBlock Text="Irated" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="IndIratedBox" Width="46"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnIndIratedChanged"
+                                                         ToolTip="Continuous rated current (A) — the thermal law is what actually burns it" />
+                                                <TextBlock Text="Tmax" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="IndMaxTBox" Width="46"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnIndMaxTChanged"
+                                                         ToolTip="Maximum winding temperature °C — over it the enamel fails and the part opens" />
                                             </StackPanel>
                                         </StackPanel>
 

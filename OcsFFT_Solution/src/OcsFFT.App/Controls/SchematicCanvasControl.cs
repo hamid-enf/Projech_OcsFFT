@@ -291,7 +291,11 @@ namespace Enf.OcsFFT.App.Controls
             SelectedMarkupId = SelectedMarkupIds.Count > 0 ? SelectedMarkupIds[0] : null;
         }
 
-        private double _zoom = 1.0;
+        // Round-25: start noticeably more zoomed-out — the owner
+        // opens a page and immediately reaches for the wheel (a full
+        // supply design must read at a glance). 0.6 ≈ 8.4 px/cell;
+        // wheel zoom range is unchanged.
+        private double _zoom = 0.6;
         private double _panX = 16.0;
         private double _panY = 10.0;
 
