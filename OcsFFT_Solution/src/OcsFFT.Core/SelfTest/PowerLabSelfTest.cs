@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             CapacitorModelsReality();
             InductorReality();
             ExamplesAreWellFormed();
+            InductorFamiliesAreReal();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -65,7 +66,9 @@ namespace Enf.OcsFFT.Core
         private static void ExamplesAreWellFormed()
         {
             string[] ids = { "RC", "RL", "RCL" };
-            int[] partCounts = { 6, 6, 7 };
+            // RCL = source + ammeter + R + C + L + gnd + TWO voltmeters
+            // (one across the capacitor, one across the inductor).
+            int[] partCounts = { 6, 6, 8 };
             int[] meterCounts = { 1, 1, 2 };
             for (int k = 0; k < ids.Length; k++)
             {
@@ -144,6 +147,91 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(bridges,
                     ids[k] + " example nets all carry their two labels");
             }
+        }
+
+        /// <summary>Round-28: the inductor shelf (the owner's brief) —
+        /// every shelf key carries a FULL physical family, the
+        /// families genuinely differ per model (his «همه یکی هن»
+        /// complaint), bigger chip packages carry less DCR (the
+        /// graphics/parameters consistency law), and Apply() stamps
+        /// the component the engine then reads back.</summary>
+        private static void InductorFamiliesAreReal()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            string[] keys = PowerLabInductorModels.AllKeys();
+            SelfTestHost.Check(keys.Length >= 30,
+                "the inductor shelf is the whole ChilaBoard set ("
+                + keys.Length.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " models)");
+            var seenDcr = new HashSet<double>();
+            var seenIsat = new HashSet<double>();
+            var seenMaxT = new HashSet<double>();
+            for (int k = 0; k < keys.Length; k++)
+            {
+                PowerLabInductorFamily f;
+                bool ok = PowerLabInductorModels.TryGet(keys[k], out f)
+                    && f.DcrOhm > 0.0 && f.IsatA > 0.0 && f.RatedA > 0.0
+                    && f.MaxTempC >= 100.0 && f.CpF > 0.0
+                    && f.RatedA <= f.IsatA;
+                SelfTestHost.Check(ok,
+                    keys[k] + " carries a full physical family");
+                if (f != null)
+                {
+                    seenDcr.Add(f.DcrOhm);
+                    seenIsat.Add(f.IsatA);
+                    seenMaxT.Add(f.MaxTempC);
+                }
+            }
+            SelfTestHost.Check(seenDcr.Count >= 20
+                    && seenIsat.Count >= 20 && seenMaxT.Count >= 3,
+                "the families DIFFER per model (DCR/Isat/MaxT are not"
+                + " one shared value) — DCR values: "
+                + seenDcr.Count.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+
+            // The graphics/parameters law: a bigger chip package has
+            // less winding resistance (more copper on the sheet).
+            PowerLabInductorFamily c0402, c0603, c0805, c1206, c1210;
+            PowerLabInductorModels.TryGet("IND0402", out c0402);
+            PowerLabInductorModels.TryGet("IND0603", out c0603);
+            PowerLabInductorModels.TryGet("IND0805", out c0805);
+            PowerLabInductorModels.TryGet("IND1206", out c1206);
+            PowerLabInductorModels.TryGet("IND1210", out c1210);
+            SelfTestHost.Check(c0402.DcrOhm > c0603.DcrOhm
+                && c0603.DcrOhm > c0805.DcrOhm
+                && c0805.DcrOhm > c1206.DcrOhm
+                && c1206.DcrOhm > c1210.DcrOhm,
+                "chip DCR falls as the package grows");
+
+            // Apply() stamps the component; the engine reads the
+            // winding capacitance back through the shunt law.
+            var sheet = new SchematicSheet();
+            SchematicComponent src = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent coil = sheet.AddComponent("ind", 10, 0);
+            SchematicComponent gnd = sheet.AddComponent("gnd", 0, 6);
+            src.Value = "1";
+            coil.Model3D = "XAL8080";
+            SelfTestHost.Check(PowerLabInductorModels.Apply(coil),
+                "Apply() accepts a shelf key");
+            SelfTestHost.Check(Math.Abs(coil.IndDcrOhm - 0.010) < 1e-12
+                && Math.Abs(coil.IndIsatA - 30.0) < 1e-12
+                && Math.Abs(coil.IndIratedA - 16.0) < 1e-12
+                && Math.Abs(coil.IndMaxTempC - 155.0) < 1e-12
+                && Math.Abs(coil.IndCpF - 15e-12) < 1e-24,
+                "XAL8080 parameters land on the component");
+            sheet.AddWire(WireEndpoint.OnPin(src.Id, "pos"),
+                WireEndpoint.OnPin(coil.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(coil.Id, "2"),
+                WireEndpoint.OnPin(gnd.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(src.Id, "neg"),
+                WireEndpoint.OnPin(gnd.Id, "g"));
+            PowerLabSimulationEngine eng =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            eng.Reset();
+            SelfTestHost.Check(Math.Abs(
+                eng.ComponentShuntFarad(coil.Id) - 15e-12) < 1e-24,
+                "the engine reads the winding self-capacitance back");
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions

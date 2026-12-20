@@ -107,6 +107,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Maximum winding temperature (°C) — over it the
         /// enamel fails and the inductor opens (repairable).</summary>
         public double IndMaxTempC { get; set; } = 125.0;
+        /// <summary>Winding self-capacitance (F, round-28) — the
+        /// parallel C that gives a real coil its self-resonant
+        /// frequency; above SRF it behaves like a capacitor. Applied
+        /// per model by PowerLabInductorModels.</summary>
+        public double IndCpF { get; set; } = 8e-12;
 
         // -------------------------------------------------------
         // Real-source physics (round-14): every source ships with

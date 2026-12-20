@@ -1248,15 +1248,14 @@ namespace Enf.OcsFFT.App.Views
             { "D5", "D6", "D8", "EL5x7", "EL6x7", "EL10x16", "EL10x25" };
         private static readonly string[] CapSmdModels =
             { "0402", "0603", "0805", "1206" };
-        // Round-25: inductor models (ChilaBoard STEP) — SMD chips
-        // share the chip bodies, DR0608 is the shielded power slug.
-        // Round-27: the family is completed — IND7x3 is the small
-        // THT drum body baked this round, and the 0402 / 1210 chip
-        // bodies join the SMD list (a chip is a chip).
+        // Round-28: the inductor shelf lives in Core — every
+        // ChilaBoard inductor STEP with its own parameter family
+        // (PowerLabInductorModels). The window and the self-test
+        // read the SAME lists.
         private static readonly string[] IndThtModels =
-            { "L6-8-3", "IND10x12", "IND7x3" };
+            PowerLabInductorModels.ThtKeys;
         private static readonly string[] IndSmdModels =
-            { "0402", "0603", "0805", "1206", "1210", "DR0608" };
+            PowerLabInductorModels.SmdKeys;
         private string _modelListMount;
 
         private static double StandardWatt(string model)
@@ -1321,6 +1320,15 @@ namespace Enf.OcsFFT.App.Views
                 else
                     cur = mount == "SMD" ? SmdModels : ThtModels;
                 int mi = Array.IndexOf(cur, comp.Model3D ?? "");
+                if (isInd && mi < 0)
+                {
+                    // A fresh inductor carries the shared "0207"
+                    // default — adopt the shelf's first key so the
+                    // graphic and the parameter family agree.
+                    comp.Model3D = cur.Length > 0 ? cur[0] : "";
+                    PowerLabInductorModels.Apply(comp);
+                    mi = Array.IndexOf(cur, comp.Model3D ?? "");
+                }
                 ModelBox.SelectedIndex = mi >= 0 ? mi : 0;
             }
 
@@ -1367,7 +1375,9 @@ namespace Enf.OcsFFT.App.Views
                 RatingText.Text = PowerLabGeometry.FormatEngineering(
                     comp.IndDcrOhm, "Ω") + " DCR · Isat "
                     + PowerLabGeometry.FormatEngineering(
-                        comp.IndIsatA, "A")
+                        comp.IndIsatA, "A") + " · Irated "
+                    + PowerLabGeometry.FormatEngineering(
+                        comp.IndIratedA, "A")
                     + (string.IsNullOrEmpty(comp.Model3D)
                         ? "" : " · " + comp.Model3D);
             }
@@ -1400,13 +1410,14 @@ namespace Enf.OcsFFT.App.Views
                 ? (mount == "SMD" ? "0603"
                     : mount == "DIP" ? "D5" : "")
                 : indPart
-                ? (mount == "SMD" ? "0603"
+                ? (mount == "SMD" ? "IND0603"
                     : mount == "DIP" ? "L6-8-3" : "")
                 : mount == "SMD" ? "0805"
                     : mount == "DIP" ? "0207" : "";
             comp.Model3D = defModel;
             if (!capPart && !indPart)
                 comp.RatedPowerW = StandardWatt(defModel);
+            if (indPart) PowerLabInductorModels.Apply(comp);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
@@ -1453,6 +1464,10 @@ namespace Enf.OcsFFT.App.Views
             comp.Model3D = model;
             if (!capPart && !indPart)
                 comp.RatedPowerW = StandardWatt(model);
+            // Round-28: the model picker IS the parameter picker —
+            // DCR / Isat / Irated / MaxT / winding CpF all follow
+            // the package you see.
+            bool indApplied = indPart && PowerLabInductorModels.Apply(comp);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
@@ -1465,7 +1480,10 @@ namespace Enf.OcsFFT.App.Views
             if (indPart)
             {
                 SetStatus(comp.Designator + ": inductor model "
-                    + model + " — ChilaBoard STEP graphic.");
+                    + model + (indApplied
+                        ? " — parameters applied (DCR · Isat · Irated"
+                            + " · MaxT · winding C)"
+                        : " — ChilaBoard STEP graphic."));
                 return;
             }
             SetStatus(comp.Designator + ": model " + model

@@ -49,23 +49,44 @@ the thermal law is what actually burns the part.
 `Value` is the inductance (`10m`, `10u`, `470u` — human spellings
 accepted, see the capacitor doc's parsing section).
 
-## Graphics (ChilaBoard)
+## Graphics + parameter families (ChilaBoard, round-28)
 
-Extracted from `PASSIVE_THD.PCBLIB` (zlib STEP streams matched by
-`FILE_NAME`), converted with cascadio, baked by
-`tools/powerlab_bake_v4.py`:
+Every inductor STEP in the ChilaBoard shelf is extracted (zlib
+streams matched by `FILE_NAME`), converted with cascadio and baked
+by `tools/powerlab_bake_v4.py` — the shelf is **38 models**: the
+whole PASSIVE_THD through-hole set and the whole PASSIVE_SMD
+inductor set. Nothing in either library is left behind.
 
-| Key | Source STEP | Use |
-|---|---|---|
-| `L6-8-3` | `User Library-L6-8-3.STEP` | THT drum core (default) |
-| `IND10x12` | `User Library-Inductor 10x12 (200 mils).STEP` | THT power can |
-| `IND7x3` | `Inductor.STEP` (round-27 bake) | THT mini drum, 6.9 × 3.3 mm |
-| `DR0608` | `Coilcraft-DR0608-DEFAULT.STEP` | SMD shielded power slug |
+**The consistency law (owner, round-28):** a model's physical
+parameters MUST match the graphic you see — a bigger package on the
+sheet really carries more copper. The single source of truth is
+`PowerLabInductorModels` (Core): the window's model lists, the
+parameter application on every model change, and the self-test all
+read the same table. Class-typical datasheet engineering values
+(documented ranges — not one part's PDF):
 
-SMD chip inductors reuse the chip bodies (`0402`/`0603`/`0805`/
-`1206`/`1210`) — a chip is a chip. `Model3D` is only honoured when
-it comes from the inductor lists (the shared default `0207` would
-preview a resistor).
+| Family | Keys | DCR | Isat | Irated | MaxT | winding C |
+|---|---|---|---|---|---|---|
+| THT drum/can | `L6-8-3` | 0.10 Ω | 2.0 A | 1.0 A | 125 °C | 8 pF |
+| | `IND10x12` | 0.055 Ω | 3.5 A | 2.0 A | 125 °C | 15 pF |
+| | `IND7x3` | 0.28 Ω | 0.9 A | 0.55 A | 125 °C | 3 pF |
+| Chip | `IND0402` → `IND1210` | 0.35 → 0.10 Ω | 0.35 → 1.3 A | 0.28 → 1.0 A | 125 °C | 0.3 → 1 pF |
+| | `IND4532` | 0.08 Ω | 2.2 A | 1.6 A | 125 °C | 1.5 pF |
+| SMD power | `DR0608` / `DR73` / `PulseRR` / `IND10x10` | 0.09 / 0.04 / 0.02 / 0.03 Ω | 2.6 / 6 / 10 / 8 A | 1.8 / 4 / 6.5 / 5 A | 130 °C | 3 / 6 / 10 / 8 pF |
+| | `LPD3015` / `LPD5030` / `LPS4018` / `SLC1175` | 0.13 / 0.047 / 0.12 / 0.075 Ω | 2.6 / 4.5 / 2.4 / 3.2 A | 2.0 / 3.5 / 1.8 / 2.2 A | 130 °C | 2 / 4 / 2.5 / 4 pF |
+| Coilcraft XAL | `XAL4014`…`XAL8080` (21 models) | 0.085 → 0.005 Ω by package | 5 → 36 A | 3 → 20 A | 155 °C | 3 → 26 pF |
+
+Copper's tempco (+3900 ppm/°C) is the SAME for every winding — that
+is physics, not an oversight; Isat, Irated, MaxT, DCR and the
+winding capacitance all differ per model.
+
+Model pickers honour only shelf keys (the shared default `0207`
+would preview a resistor); a fresh inductor adopts the shelf's
+first key the moment it is selected, so graphic and parameters
+always agree. The winding self-capacitance is stamped every
+sub-step (parallel `CpF` companion — the coil's self-resonance:
+above SRF it behaves like a capacitor) and reads back through
+`ComponentShuntFarad`.
 
 ## Tests
 
@@ -81,6 +102,17 @@ preview a resistor).
 4. **Thermal burn** — 10 Ω winding at 1 A = 10 W → over
    `IndMaxTempC` the winding opens (`Burned`), current reads 0,
    Repair clears the flag.
+
+`PowerLabSelfTest.InductorFamiliesAreReal()` (round-28):
+
+1. every shelf key carries a full family (DCR, Isat, Irated ≤ Isat,
+   MaxT ≥ 100 °C, winding C > 0);
+2. the families genuinely differ (≥ 20 distinct DCR/Isat values,
+   ≥ 3 MaxT values — the «همه یکی هن» complaint is pinned);
+3. chip DCR falls monotonically as the package grows (the
+   graphics/parameters law);
+4. `Apply()` stamps `XAL8080` onto a component and the engine reads
+   the winding capacitance back.
 
 Fixtures use **net labels** (the round-24/25 law): every label sits
 on the pin cell, same-name labels bridge through the probe bus.

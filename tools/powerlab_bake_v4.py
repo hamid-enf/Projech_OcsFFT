@@ -57,12 +57,47 @@ CAP_MODELS = {
 # (zlib STEP streams matched by FILE_NAME). SMD chip inductors
 # reuse the resistor chip keys (a chip is a chip).
 IND_MODELS = {
+    # --- THT (PASSIVE_THD: the whole through-hole inductor set) ---
     "L6-8-3": "L6-8-3.glb",
     "IND10x12": "Inductor 10x12.glb",
-    # Round-27: the third THT body (the small 6.9x3.3 mm drum that
-    # sat unextracted in step_ind/) + the shielded SMD slug.
     "IND7x3": "Inductor.glb",
+    # --- SMD chips (dedicated chip-inductor STEPs, one per package) ---
+    "IND0402": "032_User_Library-Chip_Inductor0402.step.glb",
+    "IND0603": "033_User_Library-Chip_Inductor0603.step.glb",
+    "IND0805": "User_Library-ind_0805.glb",
+    "IND1206": "User_Library-ind_1206.glb",
+    "IND1210": "036_User_Library-Chip_Inductor1210.step.glb",
+    "IND4532": "INDC4532X175N.glb",
+    # --- SMD power inductors (PASSIVE_SMD, round-28 extraction) ---
     "DR0608": "DR0608.glb",
+    "DR73": "Cooper_Bussman_DR73_Series_Inductor.glb",
+    "PulseRR": "Pulse_Inductor_RR.glb",
+    "IND10x10": "User_Library-10x10_SMT_Power_Inductor.glb",
+    "LPD3015": "Coilcraft-LPD3015.glb",
+    "LPD5030": "Coilcraft-LPD5030.glb",
+    "LPS4018": "Coilcraft-LPS4018.glb",
+    "SLC1175": "Coilcraft-SLC1175.glb",
+    "XAL1010": "Coilcraft-XAL1010.glb",
+    "XAL1030": "Coilcraft-XAL1030.glb",
+    "XAL1060": "Coilcraft-XAL1060.glb",
+    "XAL1350": "Coilcraft-XAL1350.glb",
+    "XAL1510-153": "Coilcraft-XAL1510-153.glb",
+    "XAL1513-153": "Coilcraft-XAL1513-153.glb",
+    "XAL1580-102": "Coilcraft-XAL1580-102.glb",
+    "XAL4014": "Coilcraft-XAL4014.glb",
+    "XAL4020": "Coilcraft-XAL4020.glb",
+    "XAL4030": "Coilcraft-XAL4030.glb",
+    "XAL4040": "Coilcraft-XAL4040.glb",
+    "XAL5020": "Coilcraft-XAL5020.glb",
+    "XAL5030": "Coilcraft-XAL5030.glb",
+    "XAL5050": "Coilcraft-XAL5050.glb",
+    "XAL6020": "Coilcraft-XAL6020.glb",
+    "XAL6030": "Coilcraft-XAL6030.glb",
+    "XAL6060": "Coilcraft-XAL6060.glb",
+    "XAL7020": "Coilcraft-XAL7020-331.glb",
+    "XAL7030": "Coilcraft-XAL7030-472.glb",
+    "XAL7070": "Coilcraft-XAL7070.glb",
+    "XAL8080": "Coilcraft-XAL8080.glb",
 }
 
 OUT_BIN = os.path.join(

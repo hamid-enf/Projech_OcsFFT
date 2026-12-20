@@ -156,6 +156,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Henry;
             public double Iprev;
             public double RthOhm;  // round-26: cached Thevenin (0 = not computed)
+            public double CpF;     // round-28: winding self-capacitance
             public SchematicComponent Comp;   // round-25: live fields
         }
 
@@ -589,7 +590,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (double.IsNaN(h)) { h = 0.0; eng.Warnings.Add(comp.Id + ": bad inductance '" + value + "' — 0 used"); }
                     eng._ls.Add(new ElL
                     {
-                        A = va, B = vb, Henry = h, Comp = comp
+                        A = va, B = vb, Henry = h, Comp = comp,
+                        CpF = comp.IndCpF
                     });
                 }
                 else if (letter == 'V')
@@ -1813,6 +1815,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // DCR=0, Isat off they equal the old ideal pair.
                 AddRhs(b, l.A, -k * l.Iprev);
                 AddRhs(b, l.B, k * l.Iprev);
+                // Round-28: winding self-capacitance — the parallel C
+                // that gives a real coil its self-resonance (above SRF
+                // it behaves like a capacitor). Same companion law as
+                // the resistor's body C, history injected from the last
+                // solve.
+                if (l.CpF > 0.0)
+                {
+                    double gcL = l.CpF / h;
+                    StampG(a, l.A, l.B, gcL);
+                    double dPrevL = Volts(l.A) - Volts(l.B);
+                    double cinj = gcL * dPrevL;
+                    AddRhs(b, l.A, cinj);
+                    AddRhs(b, l.B, -cinj);
+                }
             }
             for (int i = 0; i < _is.Count; i++)
             {
@@ -2317,7 +2333,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             return 0.0;
         }
 
-        /// <summary>Parallel body capacitance (F) of a resistor.</summary>
+        /// <summary>Parallel body capacitance (F) of a resistor, or
+        /// the winding self-capacitance of an inductor (round-28).</summary>
         public double ComponentShuntFarad(string componentId)
         {
             if (_sheet == null) return double.NaN;
@@ -2325,6 +2342,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (c == null) return double.NaN;
             for (int i = 0; i < _rs.Count; i++)
                 if (_rs[i].Comp == c) return _rs[i].CpF;
+            for (int li = 0; li < _ls.Count; li++)
+                if (_ls[li].Comp == c) return _ls[li].CpF;
             return 0.0;
         }
 
