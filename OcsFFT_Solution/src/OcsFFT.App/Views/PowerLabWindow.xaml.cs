@@ -1338,7 +1338,8 @@ namespace Enf.OcsFFT.App.Views
             var mesh = new MeshGeometry3D();
             AddBox(mesh, cx, cy, cz, sx, sy, sz);
             var mat = new MaterialGroup();
-            mat.Children.Add(new AmbientMaterial(color));
+            // WPF has no AmbientMaterial — the scene's AmbientLight
+            // already gives the diffuse color its base illumination.
             mat.Children.Add(new DiffuseMaterial(color));
             return new GeometryModel3D(mesh, mat);
         }
