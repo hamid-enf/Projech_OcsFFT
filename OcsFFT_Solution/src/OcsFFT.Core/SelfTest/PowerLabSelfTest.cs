@@ -2169,25 +2169,35 @@ namespace Enf.OcsFFT.Core
                 && vAuto2 > 0.85 && vAuto2 < 1.15,
                 "the automatic sweep advances one step per interval");
 
-            // (4) AC: the FREQUENCY slider is live too — at t=5 ms a
-            // 50 Hz source sits on its peak, a 100 Hz one on zero.
+            // (4) AC: the FREQUENCY slider is live too. The engine
+            // is built WITH the sine already (the waveform parses at
+            // build time), then only SourceVarFreqHz changes on the
+            // SAME engine — at t=5 ms a 50 Hz source sits on its
+            // peak, a 100 Hz one on zero.
             sv.SourceVariable = false;
             sv.Value = "SINE(0 5 50)";
             sv.SourceVariable = true;
             sv.SourceVarAuto = false;
             sv.SourceVarValue = 5.0;
             sv.SourceVarFreqHz = 50.0;
-            eng.Reset();
-            eng.Step(0.005);
-            double v50 = Math.Abs(eng.NodeVoltageV(sv.Id + ".pos")
-                - eng.NodeVoltageV(sv.Id + ".neg"));
-            sv.SourceVarFreqHz = 100.0;
-            eng.Reset();
-            eng.Step(0.005);
-            double v100 = Math.Abs(eng.NodeVoltageV(sv.Id + ".pos")
-                - eng.NodeVoltageV(sv.Id + ".neg"));
-            SelfTestHost.Check(v50 > 4.0 && v100 < 1.0,
-                "the AC frequency slider retunes the waveform live");
+            PowerLabSimulationEngine engAc =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            engAc.Reset();
+            engAc.Step(0.005);
+            double v50 = Math.Abs(engAc.NodeVoltageV(sv.Id + ".pos")
+                - engAc.NodeVoltageV(sv.Id + ".neg"));
+            sv.SourceVarFreqHz = 100.0; // live — same engine
+            engAc.Reset();
+            engAc.Step(0.005);
+            double v100 = Math.Abs(engAc.NodeVoltageV(sv.Id + ".pos")
+                - engAc.NodeVoltageV(sv.Id + ".neg"));
+            SelfTestHost.Check(!engAc.Faulted
+                && v50 > 4.0 && v100 < 1.0,
+                "the AC frequency slider retunes the waveform live "
+                    + "(50Hz=" + v50.ToString("0.00",
+                        CultureInfo.InvariantCulture)
+                    + "V, 100Hz=" + v100.ToString("0.00",
+                        CultureInfo.InvariantCulture) + "V)");
         }
 
         // -------------------------------------------------------------- 25
@@ -2238,17 +2248,24 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(vFree > 11.0 && vFree < 12.0,
                 "with the limit off the source gives everything");
 
-            // (3) A limit ABOVE the operating current changes nothing.
-            sv.SourceCurrentLimited = true;
-            sv.SourceCurrentLimitA = 20.0;
-            PowerLabSimulationEngine slack =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
-            slack.Reset();
-            slack.Step(1.0);
-            double vSlack = slack.NodeVoltageV(sr.Id + ".1")
-                - slack.NodeVoltageV(sr.Id + ".2");
-            SelfTestHost.Check(vSlack > 11.0 && vSlack < 12.0,
-                "a limit above the operating current never bites");
+            // (3) A limit ABOVE the operating current changes nothing
+            // — measured on a FRESH fixture (nothing another engine
+            // did to a shared sheet can bleed in) and compared with a
+            // fresh limit-OFF twin. The message carries both numbers.
+            double vSlack = RunLimitProbeFixture(20.0, amb,
+                out bool slackFaulted, out string slackDetail);
+            double vTwin = RunLimitProbeFixture(0.0, amb,
+                out bool twinFaulted, out string twinDetail);
+            string num = CultureInfo.InvariantCulture;
+            SelfTestHost.Check(!slackFaulted && !twinFaulted
+                && Math.Abs(vSlack - vTwin) < 0.01
+                && vSlack > 11.0 && vSlack < 12.0,
+                "a limit above the operating current never bites "
+                    + "(limit20=" + vSlack.ToString("0.000", num)
+                    + "V, off=" + vTwin.ToString("0.000", num) + "V"
+                    + (slackFaulted ? ", FAULT: " + slackDetail : "")
+                    + (twinFaulted ? ", twin FAULT: " + twinDetail : "")
+                    + ")");
 
             // (4) A CURRENT source clamps its amplitude directly —
             // a10 A sine capped at2 A across1 ohm peaks at ~2 V.
@@ -2281,6 +2298,41 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!ace.Faulted
                 && peak > 1.8 && peak < 2.15,
                 "a current source clamps its amplitude to the limit");
+        }
+
+        /// <summary>Round-18: a brand-new 12 V / 1 ohm fixture per
+        /// call — limit ON when limitA > 0 — so two runs can be
+        /// compared with zero shared sheet state.</summary>
+        private static double RunLimitProbeFixture(double limitA,
+            AmbientConditions amb, out bool faulted, out string detail)
+        {
+            var s = new SchematicSheet();
+            SchematicComponent v = s.AddComponent("vsource", 0, 0);
+            SchematicComponent r = s.AddComponent("resistor", 10, 0);
+            SchematicComponent g = s.AddComponent("gnd", 0, 6);
+            v.Value = "12";
+            r.Value = "1";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            if (limitA > 0)
+            {
+                v.SourceCurrentLimited = true;
+                v.SourceCurrentLimitA = limitA;
+            }
+            s.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                WireEndpoint.OnPin(r.Id, "1"));
+            s.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            s.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(s, amb, null);
+            e.Reset();
+            e.Step(1.0);
+            faulted = e.Faulted;
+            detail = e.FailureDetail ?? "";
+            return e.NodeVoltageV(r.Id + ".1")
+                - e.NodeVoltageV(r.Id + ".2");
         }
 
         private static SchematicSheet BuildRcDivider()

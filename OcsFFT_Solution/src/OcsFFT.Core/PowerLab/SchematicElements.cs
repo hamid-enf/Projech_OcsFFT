@@ -263,6 +263,10 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         /// <summary>Probe lead diameter in mils — the wire law.</summary>
         public double DiameterMils { get; set; } = 10.0;
+
+        /// <summary>Probe head direction (round-18): 0/90/180/270 —
+        /// graphic only; the pad always connects at its cell.</summary>
+        public int Rotation { get; set; }
     }
 
     /// <summary>What kind of sheet drawing a SheetMarkup is. These are

@@ -341,6 +341,8 @@ namespace Enf.OcsFFT.App.Controls
         // --- label drag (round-17: cell-snapped probe moves) ---
         private string _dragLabelId;
         private bool _dragLabelRaised;
+        // --- floating source slider drag (round-18) ---
+        private string _dragSliderId;
         private Point _dragStartScreen;
 
         private bool _spaceDown;
@@ -404,6 +406,11 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>Label drag began/ended — undo and dirty (round-17).</summary>
         public event Action<string> LabelDragStarted;
         public event Action<string> LabelDragEnded;
+
+        /// <summary>The floating source slider was grabbed / dropped
+        /// (round-18) — the window pushes undo and syncs Properties.</summary>
+        public event Action<SchematicComponent> SliderDragStarted;
+        public event Action<SchematicComponent> SliderDragEnded;
         /// <summary>Commit a drawing-tool gesture. The WINDOW performs
         /// the mutation so PushUndo captures the pre-state (the canvas
         /// never mutates the document behind undo's back).</summary>
@@ -565,6 +572,7 @@ namespace Enf.OcsFFT.App.Controls
 
             DrawLabels(dc);
             DrawCaptions(dc);
+            DrawSourceSliders(dc);
 
             // Selection highlight sits above the plain drawing — EVERY
             // selected id, so a marquee group reads as a group.
@@ -1291,9 +1299,34 @@ namespace Enf.OcsFFT.App.Controls
                 Point s = CellToScreen(label.X, label.Y);
                 var rect = new Rect(s.X - text.Width / 2 - 3,
                     s.Y - text.Height - 6, text.Width + 6, text.Height + 8);
-                if (rect.Contains(p)) return label;
+                double padR = ProbePadR(_zoom) + 4.0;
+                var pad = new Rect(s.X - padR, s.Y - padR,
+                    padR * 2.0, padR * 2.0);
+                if (rect.Contains(p) || pad.Contains(p)) return label;
             }
             return null;
+        }
+
+        /// <summary>The label sitting exactly on a cell (round-18) —
+        /// the wire tool's pad probe.</summary>
+        public NetLabel LabelAtCell(GridPoint cell)
+        {
+            if (Sheet == null || Sheet.Labels == null) return null;
+            for (int i = Sheet.Labels.Count - 1; i >= 0; i--)
+            {
+                NetLabel label = Sheet.Labels[i];
+                if (label != null && label.X == cell.X
+                    && label.Y == cell.Y)
+                    return label;
+            }
+            return null;
+        }
+
+        /// <summary>The probe pad radius on screen (round-18) — the
+        /// same number the hit test uses.</summary>
+        private static double ProbePadR(double zoom)
+        {
+            return Math.Max(2.5, 2.5 * zoom);
         }
 
         private void DrawLabels(DrawingContext dc)
@@ -1305,14 +1338,26 @@ namespace Enf.OcsFFT.App.Controls
                 NetLabel label = Sheet.Labels[i];
                 FormattedText text = MakeText(label.Text, 11.5, accent);
                 Point s = CellToScreen(label.X, label.Y);
+                double padR = ProbePadR(_zoom);
+                double stem = padR + Math.Max(4.0, 4.0 * _zoom);
+                double rad = (label.Rotation % 360) * Math.PI / 180.0;
+                double dx = Math.Cos(rad);
+                double dy = Math.Sin(rad);
                 if (label.Id == SelectedLabelId)
                 {
-                    dc.DrawRectangle(null, new Pen(accent, 1),
-                        new Rect(s.X - text.Width / 2 - 3,
-                            s.Y - text.Height - 6,
-                            text.Width + 6, text.Height + 8));
+                    dc.DrawEllipse(null, new Pen(accent, 1.5),
+                        s, padR + 3.5, padR + 3.5);
                 }
-                dc.DrawText(text, new Point(s.X - text.Width / 2, s.Y - text.Height - 3));
+                // The probe IS a pad: a filled dot on its cell plus a
+                // head stem pointing at Rotation (round-18).
+                dc.DrawLine(new Pen(accent, Math.Max(1.0, _zoom)),
+                    s, new Point(s.X + dx * stem, s.Y + dy * stem));
+                dc.DrawEllipse(accent, null, s, padR, padR);
+                Point textPos = label.Rotation == 270
+                    ? new Point(s.X + stem + 3, s.Y - text.Height / 2)
+                    : new Point(s.X - text.Width / 2,
+                        s.Y - text.Height - 4);
+                dc.DrawText(text, textPos);
             }
         }
 
@@ -1454,6 +1499,134 @@ namespace Enf.OcsFFT.App.Controls
                 if (rect.Contains(p)) return comp;
             }
             return null;
+        }
+
+        // ======================= floating source slider (round-18)
+
+        /// <summary>The compact live slider drawn beside a variable
+        /// source — horizontal under the part, vertical when the part
+        /// is turned (the rotation the owner asked for).</summary>
+        private bool SourceSliderLayout(SchematicComponent comp,
+            out Rect track, out double frac)
+        {
+            track = Rect.Empty;
+            frac = 0.0;
+            if (comp == null) return false;
+            if (comp.PartId != "vsource" && comp.PartId != "isource")
+                return false;
+            if (!comp.SourceVariable) return false;
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null) return false;
+            double minX, minY, maxX, maxY;
+            SchematicSheet.GetWorldBounds(comp, part,
+                out minX, out minY, out maxX, out maxY);
+            Point a = CellToScreen(minX, minY);
+            Point b = CellToScreen(maxX, maxY);
+            double span = comp.SourceVarMax - comp.SourceVarMin;
+            frac = span > 0
+                ? (comp.SourceVarValue - comp.SourceVarMin) / span : 0.0;
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            bool vertical = comp.Rotation == 90 || comp.Rotation == 270;
+            double body = vertical ? Math.Abs(b.Y - a.Y) : Math.Abs(b.X - a.X);
+            double len = Math.Max(56.0, Math.Min(110.0, body * 0.9));
+            const double thick = 11.0;
+            if (!vertical)
+            {
+                double cx = (a.X + b.X) / 2.0;
+                track = new Rect(cx - len / 2.0, b.Y + 7.0, len, thick);
+            }
+            else
+            {
+                double cy = (a.Y + b.Y) / 2.0;
+                track = new Rect(b.X + 7.0, cy - len / 2.0, thick, len);
+            }
+            return true;
+        }
+
+        /// <summary>The variable source whose slider contains the
+        /// point (topmost paint order first), or null.</summary>
+        private SchematicComponent SourceSliderAt(Point p)
+        {
+            if (Sheet == null) return null;
+            for (int i = Sheet.Components.Count - 1; i >= 0; i--)
+            {
+                SchematicComponent comp = Sheet.Components[i];
+                Rect track;
+                double frac;
+                if (!SourceSliderLayout(comp, out track, out frac))
+                    continue;
+                Rect hit = track;
+                hit.Inflate(5.0, 5.0);
+                if (hit.Contains(p)) return comp;
+            }
+            return null;
+        }
+
+        /// <summary>Map the point onto the slider's 0..1 range and
+        /// command the source LIVE (a drag out of auto takes over
+        /// as manual — the owner grabbed the wheel).</summary>
+        private void ApplySourceSliderDrag(SchematicComponent comp,
+            Point p)
+        {
+            Rect track;
+            double f;
+            if (!SourceSliderLayout(comp, out track, out f)) return;
+            double frac;
+            if (track.Height > track.Width)
+            {
+                frac = (p.Y - (track.Y + 4.0))
+                    / Math.Max(1.0, track.Height - 8.0);
+            }
+            else
+            {
+                frac = (p.X - (track.X + 4.0))
+                    / Math.Max(1.0, track.Width - 8.0);
+            }
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            double span = comp.SourceVarMax - comp.SourceVarMin;
+            comp.SourceVarValue = comp.SourceVarMin + frac * span;
+            if (comp.SourceVarAuto) comp.SourceVarAuto = false;
+        }
+
+        private void DrawSourceSliders(DrawingContext dc)
+        {
+            if (Sheet == null || Sheet.Components == null) return;
+            Brush accent = AccentBrush();
+            for (int i = 0; i < Sheet.Components.Count; i++)
+            {
+                SchematicComponent comp = Sheet.Components[i];
+                Rect track;
+                double frac;
+                if (!SourceSliderLayout(comp, out track, out frac))
+                    continue;
+                bool vertical = track.Height > track.Width;
+                Rect fill = vertical
+                    ? new Rect(track.X, track.Y,
+                        track.Width, track.Height * frac)
+                    : new Rect(track.X, track.Y,
+                        track.Width * frac, track.Height);
+                dc.PushOpacity(0.35);
+                dc.DrawRectangle(accent, null, fill);
+                dc.Pop();
+                dc.DrawRoundedRectangle(MeterPillBg,
+                    new Pen(accent, 1.0), track, 5.0, 5.0);
+                Point knob = vertical
+                    ? new Point(track.X + track.Width / 2.0,
+                        track.Y + 4.0 + (track.Height - 8.0) * frac)
+                    : new Point(track.X + 4.0 + (track.Width - 8.0) * frac,
+                        track.Y + track.Height / 2.0);
+                dc.DrawEllipse(accent, null, knob, 4.0, 4.0);
+                string unit = comp.PartId == "isource" ? "A" : "V";
+                FormattedText val = MakeText(
+                    PowerLabGeometry.FormatEngineering(
+                        comp.SourceVarValue, unit), 9.5, accent);
+                Point tp = vertical
+                    ? new Point(track.Right + 5.0, track.Top - 1.0)
+                    : new Point(track.Right + 5.0, track.Y - 1.0);
+                dc.DrawText(val, tp);
+            }
         }
 
         private void DrawWirePreview(DrawingContext dc)
@@ -1739,14 +1912,27 @@ namespace Enf.OcsFFT.App.Controls
                         WireFinishRequested(CellOnWireNear(tap, wx, wy));
                     }
                 }
-                else if (e.ClickCount >= 2)
+                else
                 {
-                    if (WireFinishRequested != null)
-                        WireFinishRequested(ScreenToCell(p));
-                }
-                else if (EmptyActivated != null)
-                {
-                    EmptyActivated(ScreenToCell(p));
+                    GridPoint pc = ScreenToCell(p);
+                    NetLabel probe = LabelAtCell(pc);
+                    if (probe != null)
+                    {
+                        // Round-18: a probe IS a pad for the wire
+                        // tool — click to START here or FINISH here;
+                        // the shared cell key joins the net.
+                        if (WireEndActivated != null)
+                            WireEndActivated(pc);
+                    }
+                    else if (e.ClickCount >= 2)
+                    {
+                        if (WireFinishRequested != null)
+                            WireFinishRequested(pc);
+                    }
+                    else if (EmptyActivated != null)
+                    {
+                        EmptyActivated(pc);
+                    }
                 }
                 e.Handled = true;
                 return;
@@ -1795,6 +1981,26 @@ namespace Enf.OcsFFT.App.Controls
                     _dragMeterStartWorldX = wx;
                     _dragMeterStartWorldY = wy;
                     if (ComponentSelected != null) ComponentSelected(metComp);
+                    CaptureMouse();
+                    Refresh();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            // The floating source slider is its own grab target
+            // (round-18) — drag it to command the source live.
+            if (Tool == SchematicTool.Select)
+            {
+                SchematicComponent sldComp = SourceSliderAt(p);
+                if (sldComp != null)
+                {
+                    if (!IsSelected(sldComp.Id))
+                        FreshComponentSelection(sldComp.Id);
+                    _dragSliderId = sldComp.Id;
+                    if (SliderDragStarted != null)
+                        SliderDragStarted(sldComp);
+                    ApplySourceSliderDrag(sldComp, p);
                     CaptureMouse();
                     Refresh();
                     e.Handled = true;
@@ -2273,6 +2479,23 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             }
 
+            // The floating slider drag: value follows the pointer
+            // (round-18).
+            if (_dragSliderId != null)
+            {
+                SchematicComponent sldc = Sheet.FindComponent(_dragSliderId);
+                if (sldc == null)
+                {
+                    _dragSliderId = null;
+                }
+                else
+                {
+                    ApplySourceSliderDrag(sldc, p);
+                    Refresh();
+                }
+                return;
+            }
+
             // The group-move runs for ANY selected kind — a selection
             // that is only graphics or only wires used to be dead
             // here because the gate demanded a component (round-11).
@@ -2410,6 +2633,15 @@ namespace Enf.OcsFFT.App.Controls
                 _dragLabelRaised = false;
                 if (labMoved && LabelDragEnded != null)
                     LabelDragEnded(labId);
+            }
+
+            if (_dragSliderId != null)
+            {
+                string sldId = _dragSliderId;
+                _dragSliderId = null;
+                SchematicComponent sldc = Sheet.FindComponent(sldId);
+                if (sldc != null && SliderDragEnded != null)
+                    SliderDragEnded(sldc);
             }
 
             if (_isDragging)

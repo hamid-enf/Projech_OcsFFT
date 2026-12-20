@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.App.Views
         {
             public string Name;
             public TextBlock Header;
+            public Expander Node;
             public List<LibraryEntry> Entries = new List<LibraryEntry>();
         }
 
@@ -117,9 +118,20 @@ namespace Enf.OcsFFT.App.Views
                     FontWeight = FontWeights.Bold,
                     Foreground = TryFindResource("Brush.Accent") as System.Windows.Media.Brush
                         ?? System.Windows.Media.Brushes.SteelBlue,
-                    Margin = new Thickness(2, 10, 0, 4)
+                    Margin = new Thickness(2, 2, 0, 2)
                 };
-                LibraryPanel.Children.Add(entry.Header);
+
+                // Round-18: each category is a TREE NODE — an
+                // expander the owner folds away as the shelf grows
+                // (the ScrollViewer around this panel is the
+                // scroll the growing list needs).
+                var node = new Expander
+                {
+                    IsExpanded = true,
+                    Margin = new Thickness(0, 3, 0, 0),
+                    Header = entry.Header
+                };
+                entry.Node = node;
 
                 var row = new WrapPanel();
                 LibraryPart[] parts = PowerLabLibrary.InCategory(category);
@@ -143,7 +155,8 @@ namespace Enf.OcsFFT.App.Views
                     _library.Add(libEntry);
                     entry.Entries.Add(libEntry);
                 }
-                LibraryPanel.Children.Add(row);
+                node.Content = row;
+                LibraryPanel.Children.Add(node);
                 _categories.Add(entry);
             }
         }
@@ -187,7 +200,12 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     }
                 }
-                category.Header.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+                if (category.Node == null) continue;
+                category.Node.Visibility = any
+                    ? Visibility.Visible : Visibility.Collapsed;
+                // A hit while searching opens its branch at once.
+                if (any && query.Length > 0)
+                    category.Node.IsExpanded = true;
             }
         }
 
@@ -221,6 +239,8 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.LabelSelected += OnCanvasLabelSelected;
             SheetCanvas.LabelDragStarted += OnCanvasLabelDragStarted;
             SheetCanvas.LabelDragEnded += OnCanvasLabelDragEnded;
+            SheetCanvas.SliderDragStarted += OnCanvasSliderDragStarted;
+            SheetCanvas.SliderDragEnded += OnCanvasSliderDragEnded;
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -1274,6 +1294,37 @@ namespace Enf.OcsFFT.App.Views
             SetTool(SchematicTool.Probe);
         }
 
+        private void OnCanvasSliderDragStarted(SchematicComponent comp)
+        {
+            PushUndo();
+        }
+
+        private void OnCanvasSliderDragEnded(SchematicComponent comp)
+        {
+            SyncVariablePanel(comp);
+            MarkDirty();
+            RefreshSheet();
+            SetStatus("Variable source = "
+                + PowerLabGeometry.FormatEngineering(
+                    comp.SourceVarValue, SourceFamilyUnit(comp))
+                + (comp.SourceVarAuto
+                    ? " — auto sweep taken over manually." : "."));
+        }
+
+        private void OnProbeRotChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            NetLabel label = SelectedProbe();
+            if (label == null) return;
+            int rot = ProbeRotBox.SelectedIndex * 90;
+            if (((label.Rotation % 360) + 360) % 360 == rot) return;
+            PushUndo();
+            label.Rotation = rot;
+            MarkDirty();
+            RefreshSheet();
+        }
+
         private NetLabel SelectedProbe()
         {
             if (_doc == null || SheetCanvas == null) return null;
@@ -1383,6 +1434,8 @@ namespace Enf.OcsFFT.App.Views
             ProbeDiaBox.Text = label.DiameterMils.ToString("0.##",
                 CultureInfo.InvariantCulture);
             ProbeDiaUnitBox.SelectedIndex = 0;
+            int rot = ((label.Rotation % 360) + 360) % 360;
+            ProbeRotBox.SelectedIndex = rot / 90;
             UpdateProbeResistance(label);
             _syncingPanel = false;
         }
@@ -2219,6 +2272,26 @@ namespace Enf.OcsFFT.App.Views
                     + SheetCanvas.PendingRotation.ToString(CultureInfo.InvariantCulture)
                     + "°.");
                 return;
+            }
+            // Round-18: R turns the selected PROBE head (0/90/180/270)
+            // before it touches any component.
+            if (SheetCanvas.SelectedLabelId != null)
+            {
+                NetLabel rl = _doc.Sheet.FindLabel(
+                    SheetCanvas.SelectedLabelId);
+                if (rl != null)
+                {
+                    PushUndo();
+                    rl.Rotation = (((rl.Rotation % 360) + 360) / 90 + 1)
+                        % 4 * 90;
+                    MarkDirty();
+                    RefreshSheet();
+                    ShowProbe(rl);
+                    SetStatus("Probe head rotated to "
+                        + rl.Rotation.ToString(CultureInfo.InvariantCulture)
+                        + "°.");
+                    return;
+                }
             }
             if (SheetCanvas.SelectedIds.Count > 1)
             {

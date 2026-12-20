@@ -26,9 +26,10 @@ namespace Enf.OcsFFT.Core.PowerLab
     {
         public static readonly string[] Categories = new string[]
         {
-            // Round-16: Meters sits beside Sources — the operator
-            // drops a supply and immediately grabs its readouts.
-            "Passives", "Sources", "Meters", "Semiconductors",
+            // Round-18: the dock reads Sources first, Meters second
+            // — the operator drops a supply and immediately grabs
+            // its readouts — then the rest of the shelf.
+            "Sources", "Meters", "Passives", "Semiconductors",
             "Amplifiers", "Power"
         };
 

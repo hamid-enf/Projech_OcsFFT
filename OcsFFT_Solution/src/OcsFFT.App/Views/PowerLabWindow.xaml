@@ -623,6 +623,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0"
@@ -689,7 +690,24 @@
                                                    Foreground="{DynamicResource Brush.Accent}"
                                                    Text="—" />
 
-                                        <Button Grid.Row="4" Grid.Column="1"
+                                        <TextBlock Grid.Row="4" Grid.Column="0"
+                                                   Text="Head direction"
+                                                   Margin="0,0,10,8" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text}" />
+                                        <ComboBox Grid.Row="4" Grid.Column="1"
+                                                  x:Name="ProbeRotBox"
+                                                  Width="112" Margin="0,0,0,8"
+                                                  FontSize="11" SelectedIndex="0"
+                                                  SelectionChanged="OnProbeRotChanged"
+                                                  ToolTip="Which way the probe's head stem points — R rotates it too">
+                                            <ComboBoxItem Content="0&#176; &#8594;" />
+                                            <ComboBoxItem Content="90&#176; &#8595;" />
+                                            <ComboBoxItem Content="180&#176; &#8592;" />
+                                            <ComboBoxItem Content="270&#176; &#8593;" />
+                                        </ComboBox>
+
+                                        <Button Grid.Row="5" Grid.Column="1"
                                                 x:Name="ProbeDeleteButton"
                                                 Content="Delete probe"
                                                 HorizontalAlignment="Left"
@@ -1015,13 +1033,14 @@
                                                 <Slider x:Name="SourceVarSlider"
                                                         Grid.Row="0" Grid.Column="1"
                                                         Minimum="0" Maximum="12"
-                                                        Value="12" Margin="0,0,8,6"
+                                                        Value="12" Height="16"
+                                                        Margin="0,0,6,4"
                                                         VerticalAlignment="Center"
                                                         ValueChanged="OnSourceVarSlider"
                                                         ToolTip="Live commanded value — drag while the simulation runs" />
                                                 <TextBlock x:Name="SourceVarReadout"
                                                            Grid.Row="0" Grid.Column="2"
-                                                           Width="92" FontSize="11"
+                                                           Width="72" FontSize="10.5"
                                                            FontWeight="SemiBold"
                                                            VerticalAlignment="Center"
                                                            Foreground="{DynamicResource Brush.Accent}"
@@ -1031,7 +1050,7 @@
                                                           Grid.Row="1" Grid.Column="0"
                                                           Grid.ColumnSpan="3"
                                                           Content="Auto sweep — step through Min..Max every Interval"
-                                                          Margin="0,0,0,6" FontSize="11"
+                                                          Margin="0,0,0,4" FontSize="11"
                                                           Checked="OnSourceVarAutoChanged"
                                                           Unchecked="OnSourceVarAutoChanged" />
 
@@ -1098,14 +1117,15 @@
                                                 <Slider x:Name="SourceFreqSlider"
                                                         Grid.Row="4" Grid.Column="1"
                                                         Minimum="0.1" Maximum="1000"
-                                                        Value="50" Margin="0,0,8,6"
+                                                        Value="50" Height="16"
+                                                        Margin="0,0,6,4"
                                                         VerticalAlignment="Center"
                                                         Visibility="Collapsed"
                                                         ValueChanged="OnSourceFreqSlider"
                                                         ToolTip="Live frequency command for AC sources (0.1 – 1000 Hz)" />
                                                 <TextBlock x:Name="SourceFreqReadout"
                                                            Grid.Row="4" Grid.Column="2"
-                                                           Width="92" FontSize="11"
+                                                           Width="72" FontSize="10.5"
                                                            FontWeight="SemiBold"
                                                            VerticalAlignment="Center"
                                                            Visibility="Collapsed"
