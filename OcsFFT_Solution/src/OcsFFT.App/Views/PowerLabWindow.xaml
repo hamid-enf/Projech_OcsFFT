@@ -761,9 +761,25 @@
                                                    x:Name="ValueLabel" Text="Value"
                                                    Margin="0,0,10,8" FontSize="11" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Brush.Text}" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="ValueBox"
-                                                 Margin="0,0,0,8" Padding="6,4" FontSize="11"
-                                                 TextChanged="OnValueChanged" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    Margin="0,0,0,8">
+                                            <TextBox x:Name="ValueBox" Width="150"
+                                                     Padding="6,4" FontSize="11"
+                                                     TextChanged="OnValueChanged" />
+                                            <!-- Round-23: BJT gain — shown for
+                                                 npn/pnp only, live in the solver. -->
+                                            <TextBlock x:Name="BetaLabel" Text="hFE"
+                                                       Margin="10,0,4,0" FontSize="11"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="Collapsed"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBox x:Name="BetaBox" Width="64"
+                                                     Padding="6,4" FontSize="11"
+                                                     Visibility="Collapsed"
+                                                     TextChanged="OnBetaChanged"
+                                                     ToolTip="BJT current gain — applied live while the simulation runs" />
+                                        </StackPanel>
 
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Position"
                                                    Margin="0,0,10,8" FontSize="11"

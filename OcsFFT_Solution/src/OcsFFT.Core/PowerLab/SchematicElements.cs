@@ -46,6 +46,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double DesignatorDx { get; set; }
         public double DesignatorDy { get; set; }
 
+        /// <summary>Round-23: BJT current gain hFE (β) — LIVE in the
+        /// solver (the companion reads it every sub-step, so edits
+        /// reach a running simulation); default 100, the classic
+        /// small-signal figure. Old documents keep the default.</summary>
+        public double BetaHfe { get; set; } = 100.0;
+
         // -------------------------------------------------------
         // Real-source physics (round-14): every source ships with
         // STANDARD non-ideal defaults — no ideal parts. All values

@@ -48,6 +48,9 @@ namespace Enf.OcsFFT.Core
             VariableSourcesSweepAndObeySliders();
             CurrentLimitClampsLikeABenchSupply();
             ResistorsBurnOnRealRatings();
+            BjtSwitchesAndBurns();
+            ResistorParasiticsAreModelDriven();
+            ResistorNoiseIsPhysical();
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions
@@ -2469,6 +2472,156 @@ namespace Enf.OcsFFT.Core
                 + hr.ThermalTempC.ToString("0.0",
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " C body)");
+        }
+
+        /// <summary>Round-23: the transistor behaves like the
+        /// resistor does — real physics, live fields, real burn:
+        /// saturation with the default hFE, the live β field cutting
+        /// the collector current, and Vce·Ic over rating burning it.</summary>
+        public static void BjtSwitchesAndBurns()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+            SchematicComponent q = sheet.AddComponent("npn", 12, 0);
+            SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+            SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+            v.Value = "5";
+            rb.Value = "10k";
+            rc.Value = "1k";
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                WireEndpoint.OnPin(rc.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(rc.Id, "2"),
+                WireEndpoint.OnPin(q.Id, "c"));
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                WireEndpoint.OnPin(rb.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(rb.Id, "2"),
+                WireEndpoint.OnPin(q.Id, "b"));
+            sheet.AddWire(WireEndpoint.OnPin(q.Id, "e"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            PowerLabSimulationEngine hot = PowerLabSimulationEngine
+                .Create(sheet, amb, null);
+            hot.Reset();
+            for (int k = 0; k < 40; k++) hot.Step(0.005);
+            double vce = hot.ComponentVoltageV(q.Id);
+            double ic = hot.ComponentCurrentA(q.Id);
+            SelfTestHost.Check(vce >= 0.0 && vce < 0.6 && ic > 0.004,
+                "base drive saturates the switch (Vce="
+                + vce.ToString("0.000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V, Ic="
+                + ic.ToString("0.000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " A)");
+
+            // The LIVE hFE field must cut the collector current.
+            q.BetaHfe = 1.0;
+            for (int k = 0; k < 40; k++) hot.Step(0.005);
+            double vceLow = hot.ComponentVoltageV(q.Id);
+            SelfTestHost.Check(vceLow > 3.0,
+                "hFE=1 cuts Ic — the Properties field is live (Vce="
+                + vceLow.ToString("0.00",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V)");
+
+            // Burn: Vce·Ic over a hair-thin rating, same law as R.
+            q.BetaHfe = 100.0;
+            for (int k = 0; k < 10; k++) hot.Step(0.005);
+            q.RatedPowerW = 0.0005;
+            for (int k = 0; k < 40; k++) hot.Step(0.005);
+            SelfTestHost.Check(q.Burned,
+                "Vce·Ic over rating burns the transistor");
+            SelfTestHost.Check(
+                Math.Abs(hot.ComponentCurrentA(q.Id)) < 1e-12,
+                "a burned transistor reads an honest 0 A");
+        }
+
+        /// <summary>Round-23: the CHOSEN package changes the physics —
+        /// series inductance and shunt capacitance are model-driven
+        /// (the fields docs/power-lab-resistor-fields.md documents).</summary>
+        public static void ResistorParasiticsAreModelDriven()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 6, -4);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 12, -4);
+            SchematicComponent r3 = sheet.AddComponent("resistor", 18, -4);
+            SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+            v.Value = "5";
+            r1.Value = "1k";
+            r2.Value = "1k";
+            r3.Value = "1k";
+            r1.Mount = "DIP"; r1.Model3D = "0207";
+            r2.Mount = "SMD"; r2.Model3D = "0805";
+            r3.Mount = "SMD"; r3.Model3D = "2512";
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                WireEndpoint.OnPin(r1.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r1.Id, "2"),
+                WireEndpoint.OnPin(r2.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r2.Id, "2"),
+                WireEndpoint.OnPin(r3.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r3.Id, "2"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            PowerLabSimulationEngine run = PowerLabSimulationEngine
+                .Create(sheet, amb, null);
+            double lAxial = run.ComponentSeriesHenry(r1.Id);
+            double cAxial = run.ComponentShuntFarad(r1.Id);
+            double l0805 = run.ComponentSeriesHenry(r2.Id);
+            double c0805 = run.ComponentShuntFarad(r2.Id);
+            double c2512 = run.ComponentShuntFarad(r3.Id);
+            SelfTestHost.Check(
+                Math.Abs(lAxial - 10e-9) < 1e-12
+                && Math.Abs(cAxial - 0.7e-12) < 1e-16,
+                "0207 carries 10 nH lead L + 0.7 pF body C");
+            SelfTestHost.Check(l0805 < lAxial,
+                "a chip's series L is far below an axial lead's");
+            SelfTestHost.Check(c2512 > c0805,
+                "the bigger chip (2512) carries more shunt C than 0805");
+            SelfTestHost.Check(
+                Math.Abs(c0805 - 0.30e-12) < 1e-16,
+                "0805's body C is the documented 0.30 pF");
+        }
+
+        /// <summary>Round-23: Johnson–Nyquist noise is really in the
+        /// stamp — two identical fresh runs of the same circuit must
+        /// NOT produce bit-identical currents (and the difference is
+        /// pA-scale at lab time-steps, as physics predicts).</summary>
+        public static void ResistorNoiseIsPhysical()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            double i1 = RunNoisyOnce(amb);
+            double i2 = RunNoisyOnce(amb);
+            SelfTestHost.Check(i1 != i2,
+                "two identical runs differ — Johnson noise is live");
+            SelfTestHost.Check(Math.Abs(i1 - i2) < 1e-6,
+                "the noise stays pA-scale at a lab time-step");
+        }
+
+        private static double RunNoisyOnce(AmbientConditions amb)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+            SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+            v.Value = "5";
+            r.Value = "1k";
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                WireEndpoint.OnPin(r.Id, "1"));
+            sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                WireEndpoint.OnPin(g.Id, "g"));
+            PowerLabSimulationEngine run = PowerLabSimulationEngine
+                .Create(sheet, amb, null);
+            run.Reset();
+            run.Step(0.01);
+            return run.ComponentCurrentA(r.Id);
         }
 
         private static SchematicSheet BuildRcDivider()

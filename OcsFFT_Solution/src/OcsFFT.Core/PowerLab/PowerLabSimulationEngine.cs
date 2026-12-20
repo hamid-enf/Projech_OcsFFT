@@ -125,7 +125,11 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private sealed class ElR
         { public int A, B; public double Ohm;
-          public SchematicComponent Comp; }   // live ref: burn reads it
+          public SchematicComponent Comp;    // live ref: burn reads it
+          // Round-23 parasitics: series lead/body inductance (H) and
+          // parallel body capacitance (F) — both model-driven, both
+          // stamped every sub-step; IPrev is the L companion history.
+          public double LsH; public double CpF; public double IPrev; }
         private sealed class ElC { public int A, B; public double Farad; public double Vprev; }
         private sealed class ElL { public int A, B; public double Henry; public double Iprev; }
         private sealed class ElV
@@ -170,6 +174,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             public SchematicComponent Comp;   // round-17 live commands
             public string LastValue;   // live static-Value edit (round-22)
         }
+        /// <summary>Round-23: the BJT branch — three nodes (C B E),
+        /// the live component (β, burn rating, temperature) and the
+        /// last operating point the companion was built from.</summary>
+        private sealed class ElQ
+        {
+            public int C, B, E;
+            public SchematicComponent Comp;
+            public bool Npn;
+            public double IcLast;   // collector current at last stamp (A)
+        }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
         private readonly Dictionary<string, int> _vertexByKey =
@@ -179,6 +193,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<WireEdge> _wires = new List<WireEdge>();
         private readonly List<ElR> _rs = new List<ElR>();
         private readonly List<ElC> _cs = new List<ElC>();
+        private readonly List<ElQ> _qs = new List<ElQ>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -374,10 +389,54 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 char letter = part.SpiceTemplate[0];
                 if (letter != 'R' && letter != 'C' && letter != 'L'
-                    && letter != 'V' && letter != 'I')
+                    && letter != 'V' && letter != 'I' && letter != 'Q')
                 {
                     eng.Warnings.Add(comp.Id + ": element type '"
                         + letter + "' is not modelled by the engine yet");
+                    continue;
+                }
+                if (letter == 'Q')
+                {
+                    // Round-23: the BJT — pins C B E, the value is the
+                    // part number (BC547); the physics lives in
+                    // StampBjt (Ebers-Moll DC, both junctions).
+                    if (part.Pins == null || part.Pins.Length != 3)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs three pins (C B E)");
+                        continue;
+                    }
+                    double qcx, qcy, qbx, qby, qex, qey;
+                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                            out qcx, out qcy)
+                        || !comp.TryPinWorld(part, part.Pins[1].Id,
+                            out qbx, out qby)
+                        || !comp.TryPinWorld(part, part.Pins[2].Id,
+                            out qex, out qey))
+                        continue;
+                    int vqc = eng.VertexFor(
+                        PowerLabGeometry.Snap(qcx, qcy),
+                        comp.Id + "." + part.Pins[0].Id);
+                    int vqb = eng.VertexFor(
+                        PowerLabGeometry.Snap(qbx, qby),
+                        comp.Id + "." + part.Pins[1].Id);
+                    int vqe = eng.VertexFor(
+                        PowerLabGeometry.Snap(qex, qey),
+                        comp.Id + "." + part.Pins[2].Id);
+                    if (vqc == vqb || vqb == vqe || vqc == vqe)
+                    {
+                        eng.Warnings.Add(comp.Id + ": two pins land on"
+                            + " the same cell — skipped");
+                        continue;
+                    }
+                    eng._vertices[vqc].Used = true;
+                    eng._vertices[vqb].Used = true;
+                    eng._vertices[vqe].Used = true;
+                    eng._qs.Add(new ElQ
+                    {
+                        C = vqc, B = vqb, E = vqe,
+                        Comp = comp, Npn = part.Id != "pnp"
+                    });
                     continue;
                 }
                 if (part.Pins == null || part.Pins.Length != 2)
@@ -408,7 +467,45 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double ohm = ParseSpiceValue(value);
                     if (double.IsNaN(ohm)) { ohm = 0.0; eng.Warnings.Add(comp.Id + ": bad resistance '" + value + "' — 0 used"); }
-                    eng._rs.Add(new ElR { A = va, B = vb, Ohm = ohm, Comp = comp });
+                    var elr = new ElR { A = va, B = vb, Ohm = ohm, Comp = comp };
+                    // Round-23: MODEL-DRIVEN parasitics — the chosen
+                    // package decides the physics (documented in
+                    // docs/power-lab-resistor-fields.md):
+                    //   Ls = 1 nH/mm of lead span (THT) or 0.5 nH (chip)
+                    //   Cp = 0.7 pF axial / size-scaled chip capacitance
+                    if (ohm > 0.0)
+                    {
+                        string mdl = comp.Model3D ?? "";
+                        bool chip = string.Equals(comp.Mount, "SMD",
+                            StringComparison.OrdinalIgnoreCase);
+                        if (chip)
+                        {
+                            elr.LsH = 0.5e-9;
+                            double cp = 0.3e-12;
+                            if (mdl == "0201") cp = 0.15e-12;
+                            else if (mdl == "0402") cp = 0.20e-12;
+                            else if (mdl == "0603") cp = 0.25e-12;
+                            else if (mdl == "0805") cp = 0.30e-12;
+                            else if (mdl == "1206") cp = 0.40e-12;
+                            else if (mdl == "1210") cp = 0.50e-12;
+                            else if (mdl == "2010") cp = 0.60e-12;
+                            else if (mdl == "2512") cp = 0.70e-12;
+                            elr.CpF = cp;
+                        }
+                        else
+                        {
+                            double pitch = 10.0;
+                            if (mdl == "0204") pitch = 6.5;
+                            else if (mdl == "0207/13") pitch = 13.0;
+                            else if (mdl == "0411") pitch = 15.0;
+                            else if (mdl == "0515") pitch = 19.0;
+                            else if (mdl == "0207" || mdl == "0207/10")
+                                pitch = 10.0;
+                            elr.LsH = pitch * 1e-9;
+                            elr.CpF = 0.7e-12;
+                        }
+                    }
+                    eng._rs.Add(elr);
                 }
                 else if (letter == 'C')
                 {
@@ -1370,11 +1467,51 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // A burned resistor is a REAL open — the same live
                 // authority wire Broken has (sheet state read every
                 // stamp; the run keeps going).
-                if (_rs[i].Comp != null && _rs[i].Comp.Burned) continue;
-                double r = _rs[i].Ohm;
+                ElR rr = _rs[i];
+                if (rr.Comp != null && rr.Comp.Burned) continue;
+                double r = rr.Ohm;
                 if (r <= 0) r = 1e-12;
-                StampG(a, _rs[i].A, _rs[i].B, 1.0 / r);
+                // Round-23 series L (leads + body): backward-Euler
+                // companion  i = (v + (L/h)·i_prev) / (R + L/h).
+                double lOverH = rr.LsH > 0.0 ? rr.LsH / h : 0.0;
+                double g = 1.0 / (r + lOverH);
+                StampG(a, rr.A, rr.B, g);
+                if (lOverH > 0.0)
+                {
+                    double hist = g * lOverH * rr.IPrev;
+                    AddRhs(b, rr.A, -hist);
+                    AddRhs(b, rr.B, hist);
+                }
+                // Round-23 parallel body C — the same companion the
+                // capacitor branch uses (g = C/h + history injection).
+                if (rr.CpF > 0.0)
+                {
+                    double gc = rr.CpF / h;
+                    StampG(a, rr.A, rr.B, gc);
+                    double dPrev = Volts(rr.A) - Volts(rr.B);
+                    double inject = gc * dPrev;
+                    AddRhs(b, rr.A, inject);
+                    AddRhs(b, rr.B, -inject);
+                }
+                // Round-23 Johnson–Nyquist noise (Norton, hot resistor
+                // hisses louder): σ_i = sqrt(2 k T / (h R)) with the
+                // body temperature — physically in, harmless at lab
+                // time-steps (pA), visible at MHz sampling.
+                if (h > 0.0)
+                {
+                    double tK = (rr.Comp != null
+                        ? rr.Comp.ThermalTempC : AmbientTemperatureC)
+                        + 273.15;
+                    if (tK < 1.0) tK = 1.0;
+                    double sigma = Math.Sqrt(2.0 * 1.380649e-23 * tK
+                        / (h * r));
+                    double inoise = sigma * NextGaussian();
+                    AddRhs(b, rr.A, -inoise);
+                    AddRhs(b, rr.B, inoise);
+                }
             }
+            for (int i = 0; i < _qs.Count; i++)
+                StampBjt(a, b, _qs[i]);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -1617,6 +1754,65 @@ namespace Enf.OcsFFT.Core.PowerLab
                 * Math.Cos(2.0 * Math.PI * u2);
         }
 
+        /// <summary>Round-23: the BJT's DC companion — Ebers-Moll
+        /// with SPICE-style junction limiting. Both junctions are
+        /// stamped from the previous operating point each sub-step
+        /// (BE drive, BC reverse, transconductance gm·v), β is the
+        /// component's LIVE hFE, and the thermal voltage follows the
+        /// body temperature (a hot transistor turns on softer).</summary>
+        private void StampBjt(double[,] a, double[] b, ElQ q)
+        {
+            if (q.Comp != null && q.Comp.Burned)
+            {
+                q.IcLast = 0.0;   // open circuit: honest zero
+                return;
+            }
+            double tempC = q.Comp != null ? q.Comp.ThermalTempC
+                : AmbientTemperatureC;
+            if (double.IsNaN(tempC)) tempC = AmbientTemperatureC;
+            double vt = 1.380649e-23 * (tempC + 273.15)
+                / 1.602176634e-19;
+            if (vt < 0.001) vt = 0.001;
+            // Equivalent-NPN terminals (a PNP mirrors C/E).
+            int tc = q.Npn ? q.C : q.E;
+            int te = q.Npn ? q.E : q.C;
+            double vbe = q.Npn
+                ? Volts(q.B) - Volts(te) : Volts(te) - Volts(q.B);
+            double vbc = q.Npn
+                ? Volts(q.B) - Volts(tc) : Volts(tc) - Volts(q.B);
+            // Junction limiting — the linearization point never
+            // leaves the well-behaved exponential range.
+            double vbex = vbe < -0.75 ? -0.75 : (vbe > 0.75 ? 0.75 : vbe);
+            double vbcx = vbc < -0.75 ? -0.75 : (vbc > 0.75 ? 0.75 : vbc);
+            const double is = 1e-14;
+            double bf = q.Comp != null && q.Comp.BetaHfe > 1.0
+                ? q.Comp.BetaHfe : 100.0;
+            const double br = 1.0;
+            double ef = Math.Exp(vbex / vt);
+            double er = Math.Exp(vbcx / vt);
+            double gmF = is * ef / vt;
+            double gmR = is * er / vt;
+            double gBE = gmF / bf;
+            double gBR = gmR / br;
+            double ic0 = is * (ef - 1.0) - (is / (br + 1.0)) * (er - 1.0);
+            double ib0 = (is / bf) * (ef - 1.0) + (is / br) * (er - 1.0);
+            double ieqB = ib0 - gBE * vbex - gBR * vbcx;
+            double ieqC = ic0 - gmF * vbex + gmR * vbcx;
+            q.IcLast = q.Npn ? ic0 : -ic0;   // physical into C
+            StampG(a, q.B, te, gBE);
+            StampG(a, q.B, tc, gBR);
+            // gmF · vbe into the collector
+            a[tc, q.B] += gmF; a[tc, te] -= gmF;
+            a[te, q.B] -= gmF; a[te, te] += gmF;
+            // −gmR · vbc (reverse transfer into the collector)
+            a[tc, q.B] -= gmR; a[tc, tc] += gmR;
+            a[te, q.B] += gmR; a[te, tc] -= gmR;
+            // constants: the leaving-node currents at the op point
+            AddRhs(b, q.B, -ieqB);
+            AddRhs(b, tc, -ieqC);
+            AddRhs(b, te, ieqB + ieqC);
+        }
+
         private void StampG(double[,] a, int va, int vb, double g)
         {
             int ra = RowOf(va);
@@ -1798,10 +1994,46 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// (pin 1 − pin 2), NaN when the part has no two pins.</summary>
         public double ComponentVoltageV(string componentId)
         {
+            if (_sheet != null)
+            {
+                SchematicComponent qc = _sheet.FindComponent(componentId);
+                if (qc != null && (qc.PartId == "npn"
+                    || qc.PartId == "pnp"))
+                {
+                    for (int i = 0; i < _qs.Count; i++)
+                        if (_qs[i].Comp == qc)
+                            return Volts(_qs[i].C) - Volts(_qs[i].E);
+                    return double.NaN;
+                }
+            }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
                 return double.NaN;
             return va - vb;
+        }
+
+        /// <summary>Round-23: model-driven parasitics, read back for
+        /// the Properties panel and the self-test (the fields that
+        /// make the CHOSEN package change the physics).</summary>
+        public double ComponentSeriesHenry(string componentId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicComponent c = _sheet.FindComponent(componentId);
+            if (c == null) return double.NaN;
+            for (int i = 0; i < _rs.Count; i++)
+                if (_rs[i].Comp == c) return _rs[i].LsH;
+            return 0.0;
+        }
+
+        /// <summary>Parallel body capacitance (F) of a resistor.</summary>
+        public double ComponentShuntFarad(string componentId)
+        {
+            if (_sheet == null) return double.NaN;
+            SchematicComponent c = _sheet.FindComponent(componentId);
+            if (c == null) return double.NaN;
+            for (int i = 0; i < _rs.Count; i++)
+                if (_rs[i].Comp == c) return _rs[i].CpF;
+            return 0.0;
         }
 
         /// <summary>Round-17: current through a component — Ohm's law
@@ -1811,6 +2043,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// no current law.</summary>
         public double ComponentCurrentA(string componentId)
         {
+            if (_sheet != null)
+            {
+                SchematicComponent qc = _sheet.FindComponent(componentId);
+                if (qc != null && (qc.PartId == "npn"
+                    || qc.PartId == "pnp"))
+                {
+                    for (int i = 0; i < _qs.Count; i++)
+                        if (_qs[i].Comp == qc) return _qs[i].IcLast;
+                    return double.NaN;
+                }
+            }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
                 return double.NaN;
@@ -1919,6 +2162,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _pendingBurned.Add(c.Id);
                 }
             }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                // Round-23: the transistor burns on Vce·Ic over its
+                // rating (same tolerance-derated threshold law).
+                ElQ q = _qs[i];
+                SchematicComponent c = q.Comp;
+                if (c == null || c.Burned || c.RatedPowerW <= 0.0)
+                    continue;
+                double vce = Volts(q.C) - Volts(q.E);
+                double p = Math.Abs(vce * q.IcLast);
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW * (1.0 - tol / 100.0);
+                if (p > limit)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
         }
 
         /// <summary>Parts that burned since the last call (consumed
@@ -1971,12 +2233,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElR er = _rs[i];
                 SchematicComponent c = er.Comp;
                 if (c == null || er.Ohm <= 0.0) continue;
-                double p = 0.0;
-                if (!c.Burned)
-                {
-                    double dv = Volts(er.A) - Volts(er.B);
-                    p = dv * dv / er.Ohm;
-                }
+                double dv = Volts(er.A) - Volts(er.B);
+                // Round-23: branch history for the series-L companion
+                // (updated with the fresh solve every sub-step).
+                double lh = er.LsH > 0.0 ? er.LsH / h : 0.0;
+                er.IPrev = dv / (er.Ohm + lh);
+                double p = c.Burned ? 0.0 : dv * dv / er.Ohm;
+                double target = AmbientTemperatureC + p * rth;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                // Round-23: a transistor dissipates Vce·Ic — the same
+                // Rth/τ body-heat law the resistors use.
+                ElQ q = _qs[i];
+                SchematicComponent c = q.Comp;
+                if (c == null) continue;
+                double p = c.Burned ? 0.0
+                    : Math.Abs((Volts(q.C) - Volts(q.E)) * q.IcLast);
                 double target = AmbientTemperatureC + p * rth;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
             }

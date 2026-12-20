@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -25,6 +25,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Power Lab round-23: baked ChilaBoard STEP meshes (see
+         Views/PowerLabCubeMeshes.cs). -->
+    <EmbeddedResource Include="Views\powerlab_meshes.bin" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />

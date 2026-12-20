@@ -1062,6 +1062,15 @@ namespace Enf.OcsFFT.App.Views
                 ? part.Name + "  (" + part.Category + ")"
                 : "unknown part: " + component.PartId;
             ValueBox.Text = component.Value ?? "";
+            bool isBjt = component.PartId == "npn"
+                || component.PartId == "pnp";
+            BetaLabel.Visibility = isBjt
+                ? Visibility.Visible : Visibility.Collapsed;
+            BetaBox.Visibility = isBjt
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isBjt)
+                BetaBox.Text = component.BetaHfe.ToString("0.#",
+                    CultureInfo.InvariantCulture);
             ConfigureSourcePanel(component);
             ConfigureMeterPanel(component);
             SyncPhysicalPanel(component);
@@ -1558,10 +1567,65 @@ namespace Enf.OcsFFT.App.Views
             var body = new Model3DGroup();
             bool isResistor = comp.PartId == "resistor";
             string mount = comp.Mount ?? "";
-            if (isResistor && mount == "SMD")
+            string meshKey = null;
+            if (isResistor)
             {
-                // Chip: the CHOSEN package's real dimensions (mm ×
-                // 0.42) — a 2512 is visibly twice a 0603.
+                // The CHOSEN model drives the graphic — 0204 gets the
+                // 0204 STEP, 1206 gets the 1206 STEP (round-23).
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? (mount == "SMD" ? "0805" : "0207")
+                    : comp.Model3D;
+            }
+            else if (comp.PartId == "npn" || comp.PartId == "pnp")
+            {
+                meshKey = "TO92";
+            }
+            PowerLabCubeMeshes.Model step = meshKey != null
+                ? PowerLabCubeMeshes.Find(meshKey) : null;
+            if (step != null)
+            {
+                // Round-23: REAL ChilaBoard STEP geometry in the model's
+                // own colors (body, tinned leads, chip terminations);
+                // value bands are painted over axial bodies below.
+                for (int gi = 0; gi < step.Groups.Count; gi++)
+                {
+                    PowerLabCubeMeshes.Group g = step.Groups[gi];
+                    var gm = new GeometryModel3D(g.Mesh,
+                        new DiffuseMaterial(
+                            new SolidColorBrush(g.Color)));
+                    gm.Freeze();
+                    body.Children.Add(gm);
+                }
+                if (isResistor && mount != "SMD")
+                {
+                    PowerLabCubeMeshData.BodySpan span;
+                    if (PowerLabCubeMeshData.Bodies.TryGetValue(
+                            meshKey, out span))
+                    {
+                        List<Brush> bands = ResistorBandBrushes(comp);
+                        int n = bands.Count;
+                        double bodyL = (span.MaxX - span.MinX) * 0.42;
+                        double mid = (span.MinX + span.MaxX) * 0.5 * 0.42;
+                        double rad = span.Radius * 0.42;
+                        double bandW = Math.Max(0.16, bodyL * 0.1);
+                        double bandSpan = bodyL * 0.72;
+                        for (int i = 0; i < n; i++)
+                        {
+                            double bx = n == 1 ? 0.0
+                                : -bandSpan / 2
+                                    + i * (bandSpan / (n - 1));
+                            body.Children.Add(BoxModel(mid + bx, 0, 0,
+                                bandW, rad * 2 * 1.06, rad * 2 * 1.06,
+                                bands[i]));
+                        }
+                    }
+                }
+                CubeHint.Text = "ChilaBoard STEP — " + meshKey;
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (isResistor && mount == "SMD")
+            {
+                // Procedural fallback (no baked mesh for this key).
                 string smdModel = string.IsNullOrEmpty(comp.Model3D)
                     ? "0805" : comp.Model3D;
                 double sl, sw, sh;
@@ -1579,9 +1643,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (isResistor)
             {
-                // Axial THT: the CHOSEN DIN body's real dimensions,
-                // color bands from value+tolerance, tinned leads to
-                // the standard 10 mm pin span (1 cell = 5/3 mm).
+                // Procedural fallback (no baked mesh for this key).
                 string thtModel = string.IsNullOrEmpty(comp.Model3D)
                     ? "0207" : comp.Model3D;
                 double tl, td;
@@ -1593,11 +1655,11 @@ namespace Enf.OcsFFT.App.Views
                 List<Brush> bands = ResistorBandBrushes(comp);
                 int n = bands.Count;
                 double bandW = Math.Max(0.16, bodyL * 0.1);
-                double span = bodyL * 0.72;
+                double spanW = bodyL * 0.72;
                 for (int i = 0; i < n; i++)
                 {
                     double bx = n == 1 ? 0.0
-                        : -span / 2 + i * (span / (n - 1));
+                        : -spanW / 2 + i * (spanW / (n - 1));
                     body.Children.Add(BoxModel(bx, 0, 0,
                         bandW, bodyD * 1.06, bodyD * 1.06, bands[i]));
                 }
@@ -1612,8 +1674,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                // Placeholder block for every other part until its
-                // ChilaBoard STEP model is imported (library phase).
+                // Placeholder block for parts with no baked STEP yet.
                 body.Children.Add(BoxModel(0, 0, 0, 3.0, 1.6, 1.2,
                     Brushes.SteelBlue));
                 CubeHint.Text = "3D model: ChilaBoard import pending";
@@ -2830,6 +2891,27 @@ namespace Enf.OcsFFT.App.Views
             comp.Value = value;
             MarkDirty();
             SheetCanvas.Refresh();
+        }
+
+        private void OnBetaChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return;
+            if (comp.PartId != "npn" && comp.PartId != "pnp") return;
+            double d;
+            if (!double.TryParse(BetaBox.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out d)) return;
+            if (d < 1.0) d = 1.0;
+            if (d > 1000.0) d = 1000.0;
+            if (Math.Abs(d - comp.BetaHfe) < 1e-9) return;
+            comp.BetaHfe = d;
+            MarkDirty();
+            SetStatus("hFE = "
+                + d.ToString("0.#", CultureInfo.InvariantCulture)
+                + " — live in the solver (Ic follows it this instant).");
         }
 
         private void OnRotate(object sender, RoutedEventArgs e)
