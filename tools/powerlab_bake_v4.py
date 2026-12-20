@@ -37,7 +37,21 @@ STEP_DIRS = [
     os.path.join(ROOT, "external", "step"),
     os.path.join(ROOT, "external", "step_smd"),
     os.path.join(ROOT, "external", "step_to"),
+    os.path.join(ROOT, "external", "step_caps"),
 ]
+
+# Round-24: capacitor models extracted from PASSIVE_THD.PCBLIB
+# (MODEL.NAME records -> zlib STEP -> cascadio glb). Keys are the
+# UI's cap model names; SMD chip caps reuse the resistor chip keys.
+CAP_MODELS = {
+    "D5": "D5.glb",
+    "D6": "D6.glb",
+    "D8": "D8.glb",
+    "EL5x7": "EL5x7.glb",
+    "EL6x7": "EL6x7.glb",
+    "EL10x16": "EL10x16.glb",
+    "EL10x25": "EL10x25.glb",
+}
 OUT_BIN = os.path.join(
     ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
     "powerlab_meshes.bin")
@@ -501,6 +515,18 @@ def main():
         print(f"{name:10s} nv={len(m['verts']):5d} "
               f"nt={len(m['tris']) // 3:5d} "
               f"bands[{bands}] roles={{{', '.join('%s:%s' % (k, v) for k, v in sorted(roles.items()))}}}")
+
+    # round-24 capacitors
+    for name in sorted(CAP_MODELS):
+        glb = find_glb(CAP_MODELS[name])
+        if glb is None:
+            print("MISSING cap glb:", name, file=sys.stderr)
+            continue
+        m = build_model(name, glb)
+        models.append(m)
+        bands = ",".join(str(ri) for ri in m["band_ranges"]) or "-"
+        print("cap %-9s nv=%5d nt=%5d bands[%s]"
+              % (name, len(m["verts"]), len(m["tris"]) // 3, bands))
 
     # 2010 chip (UI offers it) = 2512 geometry scaled to the 2010 body
     src = next((m for m in models if m["key"] == "2512"), None)

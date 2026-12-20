@@ -1143,6 +1143,11 @@ namespace Enf.OcsFFT.App.Views
         private static readonly double[] WattValues =
             { 0.05, 0.0625, 0.1, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 5.0 };
         private static readonly string[] NoModels = new string[0];
+        // Round-24: capacitor families (ChilaBoard STEP names).
+        private static readonly string[] CapThtModels =
+            { "D5", "D6", "D8", "EL5x7", "EL6x7", "EL10x16", "EL10x25" };
+        private static readonly string[] CapSmdModels =
+            { "0402", "0603", "0805", "1206" };
         private string _modelListMount;
 
         private static double StandardWatt(string model)
@@ -1158,6 +1163,8 @@ namespace Enf.OcsFFT.App.Views
         private void SyncPhysicalPanel(SchematicComponent comp)
         {
             bool isResistor = comp != null && comp.PartId == "resistor";
+            bool isCap = comp != null
+                && (comp.PartId == "cap" || comp.PartId == "cap-pol");
             Visibility rv = isResistor
                 ? Visibility.Visible : Visibility.Collapsed;
             BandsLabel.Visibility = rv;
@@ -1166,8 +1173,10 @@ namespace Enf.OcsFFT.App.Views
             TolBox.Visibility = rv;
             WattLabel.Visibility = rv;
             WattBox.Visibility = rv;
-            ModelLabel.Visibility = rv;
-            ModelBox.Visibility = rv;
+            Visibility mv = isResistor || isCap
+                ? Visibility.Visible : Visibility.Collapsed;
+            ModelLabel.Visibility = mv;
+            ModelBox.Visibility = mv;
             if (comp == null) return;
             string mount = comp.Mount ?? "";
             MountBox.SelectedIndex =
@@ -1175,50 +1184,70 @@ namespace Enf.OcsFFT.App.Views
 
             // Model list follows the mount (rebuilt only on change so
             // the selection is not clobbered every sync).
-            string listMount = mount == "SMD" ? "SMD"
-                : mount == "DIP" ? "DIP" : "";
+            string listMount = (mount == "SMD" ? "SMD"
+                : mount == "DIP" ? "DIP" : "")
+                + (isCap ? "-cap" : "");
             if (_modelListMount != listMount)
             {
                 ModelBox.Items.Clear();
-                string[] models = listMount == "SMD" ? SmdModels
-                    : listMount == "DIP" ? ThtModels : NoModels;
+                bool smd = mount == "SMD";
+                string[] models = isCap
+                    ? (smd ? CapSmdModels : CapThtModels)
+                    : smd ? SmdModels
+                        : mount == "DIP" ? ThtModels : NoModels;
                 for (int i = 0; i < models.Length; i++)
                     ModelBox.Items.Add(models[i]);
                 _modelListMount = listMount;
             }
             if (ModelBox.Items.Count > 0)
             {
-                string[] cur = listMount == "SMD" ? SmdModels : ThtModels;
+                string[] cur;
+                if (isCap)
+                    cur = mount == "SMD" ? CapSmdModels : CapThtModels;
+                else
+                    cur = mount == "SMD" ? SmdModels : ThtModels;
                 int mi = Array.IndexOf(cur, comp.Model3D ?? "");
                 ModelBox.SelectedIndex = mi >= 0 ? mi : 0;
             }
 
-            BandBox.SelectedIndex = comp.BandCount == 5 ? 1 : 0;
-            int ti = 5;   // 5 % default
-            for (int i = 0; i < TolValues.Length; i++)
+            if (isResistor)
             {
-                if (Math.Abs(TolValues[i] - comp.TolerancePercent) < 1e-9)
+                BandBox.SelectedIndex = comp.BandCount == 5 ? 1 : 0;
+                int ti = 5;   // 5 % default
+                for (int i = 0; i < TolValues.Length; i++)
                 {
-                    ti = i;
-                    break;
+                    if (Math.Abs(TolValues[i] - comp.TolerancePercent)
+                        < 1e-9)
+                    {
+                        ti = i;
+                        break;
+                    }
                 }
-            }
-            TolBox.SelectedIndex = ti;
+                TolBox.SelectedIndex = ti;
 
-            int wi = -1;
-            for (int i = 0; i < WattValues.Length; i++)
-            {
-                if (Math.Abs(WattValues[i] - comp.RatedPowerW) < 1e-9)
+                int wi = -1;
+                for (int i = 0; i < WattValues.Length; i++)
                 {
-                    wi = i;
-                    break;
+                    if (Math.Abs(WattValues[i] - comp.RatedPowerW)
+                        < 1e-9)
+                    {
+                        wi = i;
+                        break;
+                    }
                 }
+                if (wi >= 0) WattBox.SelectedIndex = wi;
+                RatingText.Text = PowerLabGeometry.FormatEngineering(
+                    comp.RatedPowerW, "W") + " · "
+                    + (string.IsNullOrEmpty(comp.Model3D)
+                        ? "no model" : comp.Model3D);
             }
-            if (wi >= 0) WattBox.SelectedIndex = wi;
-            RatingText.Text = PowerLabGeometry.FormatEngineering(
-                comp.RatedPowerW, "W") + " · "
-                + (string.IsNullOrEmpty(comp.Model3D)
-                    ? "no model" : comp.Model3D);
+            else if (isCap)
+            {
+                RatingText.Text = comp.RatedVoltageV.ToString("0.#",
+                    CultureInfo.InvariantCulture) + " V · "
+                    + (string.IsNullOrEmpty(comp.Model3D)
+                        ? "no model" : comp.Model3D);
+            }
         }
 
         private SchematicComponent PhysicalComp()
@@ -1241,13 +1270,27 @@ namespace Enf.OcsFFT.App.Views
             comp.Mount = mount;
             // A family pick lands on its STANDARD default model, and
             // the model sets the standard capacity (round-21).
-            string defModel = mount == "SMD" ? "0805"
-                : mount == "DIP" ? "0207" : "";
+            bool capPart = comp.PartId == "cap"
+                || comp.PartId == "cap-pol";
+            string defModel = capPart
+                ? (mount == "SMD" ? "0603"
+                    : mount == "DIP" ? "D5" : "")
+                : mount == "SMD" ? "0805"
+                    : mount == "DIP" ? "0207" : "";
             comp.Model3D = defModel;
-            comp.RatedPowerW = StandardWatt(defModel);
+            if (!capPart)
+                comp.RatedPowerW = StandardWatt(defModel);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
+            if (capPart)
+            {
+                SetStatus(mount.Length == 0
+                    ? "Mount cleared — no cap model."
+                    : comp.Designator + ": " + mount + ", cap model "
+                        + defModel + " (ChilaBoard STEP).");
+                return;
+            }
             SetStatus(mount.Length == 0
                 ? "Mount cleared — no model, no rating, no burn."
                 : comp.Designator + ": " + mount + ", model "
@@ -1262,16 +1305,26 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_syncingPanel) return;
             SchematicComponent comp = PhysicalComp();
-            if (comp == null || comp.PartId != "resistor") return;
+            if (comp == null) return;
+            bool capPart = comp.PartId == "cap"
+                || comp.PartId == "cap-pol";
+            if (!capPart && comp.PartId != "resistor") return;
             string model = ModelBox.SelectedItem as string;
             if (string.IsNullOrEmpty(model)
                 || model == comp.Model3D) return;
             PushUndo();
             comp.Model3D = model;
-            comp.RatedPowerW = StandardWatt(model);
+            if (!capPart)
+                comp.RatedPowerW = StandardWatt(model);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
+            if (capPart)
+            {
+                SetStatus(comp.Designator + ": cap model " + model
+                    + " — ChilaBoard STEP graphic.");
+                return;
+            }
             SetStatus(comp.Designator + ": model " + model
                 + " — its own graphic, its standard "
                 + PowerLabGeometry.FormatEngineering(
@@ -1646,6 +1699,15 @@ namespace Enf.OcsFFT.App.Views
             else if (comp.PartId == "npn" || comp.PartId == "pnp")
             {
                 meshKey = "TO92";
+            }
+            else if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            {
+                // Round-24: ChilaBoard capacitor STEP (THT disc/can);
+                // SMD chips share the chip bodies with resistors —
+                // a chip cap and a chip resistor look identical.
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? (mount == "SMD" ? "0603" : "D5")
+                    : comp.Model3D;
             }
             PowerLabCubeMeshes.Model step = meshKey != null
                 ? PowerLabCubeMeshes.Find(meshKey) : null;
