@@ -150,6 +150,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public SchematicComponent Comp;
             public bool LimitNow;
             public double LimitAmp;
+            public string LastValue;   // live static-Value edit (round-22)
         }
         private sealed class ElI
         {
@@ -167,6 +168,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double RippleHz;
             public double LeakOhm;
             public SchematicComponent Comp;   // round-17 live commands
+            public string LastValue;   // live static-Value edit (round-22)
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -1452,6 +1454,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// step's noise draw — the real-source layer (round-14).</summary>
         private double SourceEmf(ElV v, double t)
         {
+            // Round-22: a Value typed while the sim RUNS must reach the
+            // engine live (the old build-time parse froze it at Play —
+            // raising 12 V to 1200 V never arrived, so the part could
+            // never overheat). Re-parse on change only; the variable
+            // branch below still overrides when variable mode is on.
+            if (v.Comp != null && !v.Comp.SourceVariable
+                && !string.Equals(v.LastValue, v.Comp.Value,
+                    StringComparison.Ordinal))
+            {
+                ParseSourceValue(v.Comp.Value ?? "", v);
+                v.LastValue = v.Comp.Value;
+            }
             double dc = v.Dc;
             double offset = v.Offset;
             double amp = v.Amp;
@@ -1488,6 +1502,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// same waveform x tempco x ripple x noise treatment.</summary>
         private double SourceAmps(ElI s, double t)
         {
+            // Round-22: live typed-Value edits, exactly like SourceEmf.
+            if (s.Comp != null && !s.Comp.SourceVariable
+                && !string.Equals(s.LastValue, s.Comp.Value,
+                    StringComparison.Ordinal))
+            {
+                ParseSourceValue(s.Comp.Value ?? "", s);
+                s.LastValue = s.Comp.Value;
+            }
             double offset = s.Offset;
             double amp = s.Amp;
             double freq = s.FreqHz;

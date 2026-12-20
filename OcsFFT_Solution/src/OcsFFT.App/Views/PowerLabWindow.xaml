@@ -73,11 +73,6 @@
                                VerticalAlignment="Center" FontSize="10.5"
                                Foreground="{DynamicResource Brush.TextDim}"
                                Text="t = 0 s" />
-                    <TextBlock x:Name="ThermalText" Margin="10,0,0,0"
-                               VerticalAlignment="Center" FontSize="10.5"
-                               Foreground="{DynamicResource Brush.Text}"
-                               Text=""
-                               ToolTip="Live temperatures (°C): hottest wire and hottest part — heat memory survives Pause; only a full Stop resets it" />
                     <Button x:Name="ValidateButton" Width="62"
                             Height="24" Padding="0" FontSize="11"
                             HorizontalContentAlignment="Center"
@@ -871,6 +866,7 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
 
                                                 <TextBlock Grid.Row="0" Grid.Column="0"
@@ -897,10 +893,24 @@
 
                                                 <TextBlock Grid.Row="2" Grid.Column="0"
                                                            Text="Power"
-                                                           Margin="0,0,10,0" FontSize="11"
+                                                           Margin="0,0,10,5" FontSize="11"
                                                            Foreground="{DynamicResource Brush.Text}" />
                                                 <TextBlock Grid.Row="2" Grid.Column="1"
                                                            x:Name="CompLivePText"
+                                                           Margin="0,0,0,5" FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.Accent}"
+                                                           Text="—" />
+
+                                                <!-- Round-22: body temperature lives
+                                                     HERE, in the part's own LIVE block
+                                                     — not on a top-bar line. -->
+                                                <TextBlock Grid.Row="3" Grid.Column="0"
+                                                           Text="Temperature"
+                                                           Margin="0,0,10,0" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBlock Grid.Row="3" Grid.Column="1"
+                                                           x:Name="CompLiveTempText"
                                                            Margin="0,0,0,0" FontSize="11"
                                                            FontWeight="SemiBold"
                                                            Foreground="{DynamicResource Brush.Accent}"

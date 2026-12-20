@@ -1216,6 +1216,28 @@ namespace Enf.OcsFFT.App.Controls
                 if (comp.PartId == "voltmeter"
                     || comp.PartId == "ammeter")
                     DrawMeterReadout(dc, comp, isSelected);
+
+                // Round-22: a burned part must LOOK burned — a scorch
+                // ring and an X over the body answer «چرا نسوخته» right
+                // on the sheet, next to the LIVE temperature in its
+                // Properties panel.
+                if (comp.Burned)
+                {
+                    Pen scorch = new Pen(
+                        FrozenBrush(0x2B, 0x0E, 0x0A), 2.4);
+                    Pen xMark = new Pen(
+                        FrozenBrush(0xD9, 0x30, 0x25), 2.0);
+                    scorch.Freeze();
+                    xMark.Freeze();
+                    Point bc = CellToScreen(comp.X, comp.Y);
+                    dc.DrawEllipse(null, scorch, bc, 17, 12);
+                    dc.DrawLine(xMark,
+                        new Point(bc.X - 7, bc.Y - 6),
+                        new Point(bc.X + 7, bc.Y + 6));
+                    dc.DrawLine(xMark,
+                        new Point(bc.X + 7, bc.Y - 6),
+                        new Point(bc.X - 7, bc.Y + 6));
+                }
             }
             finally
             {

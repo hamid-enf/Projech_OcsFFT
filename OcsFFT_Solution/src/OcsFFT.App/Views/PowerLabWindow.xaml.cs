@@ -2092,6 +2092,7 @@ namespace Enf.OcsFFT.App.Views
                 CompLiveVText.Text = "\u2014";
                 CompLiveIText.Text = "\u2014";
                 CompLivePText.Text = "\u2014";
+                CompLiveTempText.Text = "\u2014";
                 return;
             }
 
@@ -2130,6 +2131,23 @@ namespace Enf.OcsFFT.App.Views
                     || double.IsNaN(i) ? "\u2014"
                     : PowerLabGeometry.FormatEngineering(
                         Math.Abs(v * i), "W");
+
+                // Round-22: the part's own LIVE block carries its body
+                // temperature — the owner wants heat next to V/I/P in
+                // Properties, never on a top-bar line.
+                SchematicComponent live = null;
+                for (int k = 0; k < _doc.Sheet.Components.Count; k++)
+                {
+                    if (_doc.Sheet.Components[k].Id
+                        == _selectedComponentId)
+                    {
+                        live = _doc.Sheet.Components[k];
+                        break;
+                    }
+                }
+                CompLiveTempText.Text = live == null ? "\u2014"
+                    : PowerLabGeometry.FormatEngineering(
+                        live.ThermalTempC, "\u00b0C");
             }
         }
 
@@ -3575,7 +3593,6 @@ namespace Enf.OcsFFT.App.Views
             SimPlayButton.Content = "\u25b6";
             SimPauseButton.Content = "\u23f8";
             SimClockText.Text = "t = 0 " + _simUnitLabel;
-            if (ThermalText != null) ThermalText.Text = "";
             SetStatus("Simulation stopped \u2014 Play starts a fresh run "
                 + "(heat and state memory reset).");
             RefreshSheet();
@@ -3694,7 +3711,6 @@ namespace Enf.OcsFFT.App.Views
             _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
-            UpdateThermalText();
             if (_simEngine.Faulted)
             {
                 if (_simTimer != null) _simTimer.Stop();
@@ -3725,40 +3741,6 @@ namespace Enf.OcsFFT.App.Views
             FollowAutoSweep();
             UpdateMeterReadout();
             RefreshSheet();
-        }
-
-        /// <summary>Round-21: the always-in-view temperature line —
-        /// hottest wire edge + hottest part body, updated every tick
-        /// (the owner: «کاربر ببینه دما داره چطور میره بالا»).</summary>
-        private void UpdateThermalText()
-        {
-            if (ThermalText == null || _simEngine == null) return;
-            double wireT = _simEngine.MaxWireTemperatureC;
-            string hottest = null;
-            double hottestT = double.MinValue;
-            if (_doc != null)
-            {
-                for (int i = 0; i < _doc.Sheet.Components.Count; i++)
-                {
-                    SchematicComponent c = _doc.Sheet.Components[i];
-                    if (c == null) continue;
-                    if (c.ThermalTempC > hottestT)
-                    {
-                        hottestT = c.ThermalTempC;
-                        hottest = c.Designator;
-                    }
-                }
-            }
-            double ambT = _doc != null
-                ? _doc.Ambient.TemperatureC : 25.0;
-            string part = hottest != null && hottestT > ambT + 0.5
-                ? "  ·  " + hottest + " "
-                    + hottestT.ToString("0.0",
-                        CultureInfo.InvariantCulture) + " °C"
-                : "";
-            ThermalText.Text = "wire "
-                + wireT.ToString("0.0", CultureInfo.InvariantCulture)
-                + " °C" + part;
         }
 
         private void LoadAmbientToUi()

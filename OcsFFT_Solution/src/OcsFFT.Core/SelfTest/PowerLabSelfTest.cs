@@ -2392,6 +2392,10 @@ namespace Enf.OcsFFT.Core
             hot.Step(0.5);
             SelfTestHost.Check(br.Burned,
                 "14.4 W into a 1/4 W resistor burns it open");
+            // The burn lands AFTER a solve (heat → check); the open
+            // circuit appears on the NEXT solve — take one more step
+            // and read the idling source there.
+            hot.Step(0.1);
             double idle = Math.Abs(hot.ComponentCurrentA(bv.Id));
             SelfTestHost.Check(idle < 0.01,
                 "a burned resistor opens the circuit (source idles, "
@@ -2431,6 +2435,40 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(tr.ThermalTempC
                 - amb.TemperatureC) < 1e-6,
                 "a full Stop's Reset returns body heat to ambient");
+
+            // The owner's exact bench: a VARIABLE source driven up to
+            // 1200 V through the live slider path, deck built the way
+            // the window builds it — a 1/4 W part across 1 k must burn.
+            var hotSheet = new SchematicSheet();
+            SchematicComponent hv = hotSheet.AddComponent("vsource", 0, 0);
+            SchematicComponent hr = hotSheet.AddComponent("resistor", 10, 0);
+            SchematicComponent hg = hotSheet.AddComponent("gnd", 0, 6);
+            hv.Value = "12";
+            hv.SourceVariable = true;
+            hv.SourceVarValue = 1200.0;
+            hv.SourceVarAuto = false;
+            hr.Value = "1000";
+            hv.SourceNoise = 0.0;
+            hv.SourceRipple = 0.0;
+            hotSheet.AddWire(WireEndpoint.OnPin(hv.Id, "pos"),
+                WireEndpoint.OnPin(hr.Id, "1"));
+            hotSheet.AddWire(WireEndpoint.OnPin(hr.Id, "2"),
+                WireEndpoint.OnPin(hg.Id, "g"));
+            hotSheet.AddWire(WireEndpoint.OnPin(hv.Id, "neg"),
+                WireEndpoint.OnPin(hg.Id, "g"));
+            NetlistResult deck = NetlistBuilder.Build(hotSheet, null,
+                "burn bench");
+            PowerLabSimulationEngine run = PowerLabSimulationEngine.Create(
+                hotSheet, amb, deck);
+            run.Reset();
+            run.Step(0.01);
+            run.Step(0.01);
+            SelfTestHost.Check(hr.Burned,
+                "a variable source slid to 1200 V burns the 1/4 W part"
+                + " ("
+                + hr.ThermalTempC.ToString("0.0",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " C body)");
         }
 
         private static SchematicSheet BuildRcDivider()
