@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 
-namespace OcsFFT.App.Views
+namespace Enf.OcsFFT.App.Views
 {
     /// <summary>Round-23: the baked ChilaBoard STEP meshes. Geometry
     /// lives in the embedded <c>powerlab_meshes.bin</c> (offline bake:
