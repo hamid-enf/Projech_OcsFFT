@@ -2489,18 +2489,23 @@ namespace Enf.OcsFFT.Core
             v.Value = "5";
             rb.Value = "10k";
             rc.Value = "1k";
-            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
-                WireEndpoint.OnPin(rc.Id, "1"));
-            sheet.AddWire(WireEndpoint.OnPin(rc.Id, "2"),
-                WireEndpoint.OnPin(q.Id, "c"));
-            sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
-                WireEndpoint.OnPin(rb.Id, "1"));
-            sheet.AddWire(WireEndpoint.OnPin(rb.Id, "2"),
-                WireEndpoint.OnPin(q.Id, "b"));
-            sheet.AddWire(WireEndpoint.OnPin(q.Id, "e"),
-                WireEndpoint.OnPin(g.Id, "g"));
-            sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
-                WireEndpoint.OnPin(g.Id, "g"));
+            // Round-24: NET LABELS, not routed wires — a routed path
+            // merged the base net into the supply and the fixture read
+            // 0 V everywhere. Labels join by name with zero geometry
+            // risk (the probe law), and every cell stays distinct.
+            //   v(0,0) pos(0,-3) neg(0,3) · rc(9,0) pins(6,0)(12,0)
+            //   rb(0,9) pins(-3,9)(3,9) · q(9,9) c(12,7) b(6,9) e(12,11)
+            //   g(18,0)
+            sheet.AddLabel("VCC", 0, -3);
+            sheet.AddLabel("VCC", 6, 0);
+            sheet.AddLabel("VCC", -3, 9);
+            sheet.AddLabel("BASE", 3, 9);
+            sheet.AddLabel("BASE", 6, 9);
+            sheet.AddLabel("COL", 12, 0);
+            sheet.AddLabel("COL", 12, 7);
+            sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("GND", 12, 11);
+            sheet.AddLabel("GND", 18, 0);
             AmbientConditions amb = AmbientConditions.CreateStandard();
             PowerLabSimulationEngine hot = PowerLabSimulationEngine
                 .Create(sheet, amb, null);

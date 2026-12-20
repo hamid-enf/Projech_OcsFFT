@@ -191,6 +191,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly Dictionary<string, int> _vertexByPin =
             new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly List<WireEdge> _wires = new List<WireEdge>();
+        private static int _seedSerial;   // unique noise seeds (round-24)
         private readonly List<ElR> _rs = new List<ElR>();
         private readonly List<ElC> _cs = new List<ElC>();
         private readonly List<ElQ> _qs = new List<ElQ>();
@@ -260,6 +261,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (sheet == null) throw new ArgumentNullException("sheet");
             var eng = new PowerLabSimulationEngine();
+            // Round-24 fix: xorshift with state 0 STAYS 0 forever —
+            // the "noise" was a constant. Seed uniquely per engine so
+            // two identical runs really differ (and Johnson noise is
+            // actually random).
+            eng._noiseState = 0x9E3779B9u
+                + (uint)(++_seedSerial * 0x85EBCA6Bu)
+                ^ (uint)Environment.TickCount;
+            if (eng._noiseState == 0u) eng._noiseState = 0xA341316Cu;
             eng._sheet = sheet;
             eng.AmbientTemperatureC = ambient != null
                 ? ambient.TemperatureC
@@ -1211,7 +1220,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             Faulted = false;
             FailureDetail = "";
             _lastX = null;
-            _noiseState = NoiseSeed;
+            // Round-24: a fresh run gets FRESH noise — unique per
+            // Reset (a constant seed made every engine's noise stream
+            // identical, so two runs compared bit-equal).
+            _noiseState = NoiseSeed
+                ^ (uint)(++_seedSerial * 2654435761u)
+                ^ (uint)Environment.TickCount;
+            if (_noiseState == 0u) _noiseState = 0xA5A5A5A5u;
             for (int i = 0; i < _cs.Count; i++) _cs[i].Vprev = 0;
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
             _pendingBroken.Clear();
