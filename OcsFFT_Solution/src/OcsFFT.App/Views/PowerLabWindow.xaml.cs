@@ -4537,6 +4537,111 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk,
                 new Enf.OcsFFT.Core.Signals.ScopeChannel());
             Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
+            // Round-29: the floating scope popup mirrors the SAME
+            // chunk the ring just took — one writer, two readers, no
+            // coupling to the scope window. A closed popup costs
+            // nothing (the visibility gate skips the append).
+            if (ScopePopupLayer.Visibility == Visibility.Visible)
+                ScopePopupChart.Append(ch, chunk,
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz);
+        }
+
+        // ============ round-29: the floating scope popup ============
+        // The icon next to the meters toggles a draggable, resizable
+        // mirror of CH1..CH3 over the sheet. The chart owns its
+        // buffers and draws itself; this block is only chrome —
+        // open/close, title-bar drag, corner-grip resize.
+        private bool _scopeDrag;
+        private Point _scopeDragOffset;
+        private bool _scopeResize;
+        private Point _scopeResizeOrigin;
+        private double _scopeResizeW, _scopeResizeH;
+
+        private void SetScopePopupOpen(bool open)
+        {
+            ScopePopupLayer.Visibility = open
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnScopePopupToggle(object sender, RoutedEventArgs e)
+        {
+            SetScopePopupOpen(ScopePopupToggle.IsChecked == true);
+        }
+
+        private void OnScopePopupClose(object sender, RoutedEventArgs e)
+        {
+            ScopePopupToggle.IsChecked = false;
+            SetScopePopupOpen(false);
+        }
+
+        private void OnScopePopupTitleDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ButtonState != MouseButtonState.Pressed) return;
+            Point p = e.GetPosition(ScopePopupCanvas);
+            _scopeDragOffset = new Point(
+                p.X - Canvas.GetLeft(ScopePopupPanel),
+                p.Y - Canvas.GetTop(ScopePopupPanel));
+            _scopeDrag = true;
+            ScopePopupTitleBar.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnScopePopupTitleMove(object sender, MouseEventArgs e)
+        {
+            if (!_scopeDrag || !ScopePopupTitleBar.IsMouseCaptured) return;
+            Point p = e.GetPosition(ScopePopupCanvas);
+            double x = p.X - _scopeDragOffset.X;
+            double y = p.Y - _scopeDragOffset.Y;
+            double maxX = Math.Max(0,
+                ScopePopupCanvas.ActualWidth - ScopePopupPanel.ActualWidth);
+            double maxY = Math.Max(0, ScopePopupCanvas.ActualHeight - 28);
+            if (x < 0) x = 0; else if (x > maxX) x = maxX;
+            if (y < 0) y = 0; else if (y > maxY) y = maxY;
+            Canvas.SetLeft(ScopePopupPanel, x);
+            Canvas.SetTop(ScopePopupPanel, y);
+        }
+
+        private void OnScopePopupTitleUp(object sender, MouseButtonEventArgs e)
+        {
+            _scopeDrag = false;
+            ScopePopupTitleBar.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnScopePopupGripDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ButtonState != MouseButtonState.Pressed) return;
+            _scopeResizeOrigin = e.GetPosition(ScopePopupLayer);
+            _scopeResizeW = ScopePopupPanel.ActualWidth;
+            _scopeResizeH = ScopePopupPanel.ActualHeight;
+            _scopeResize = true;
+            ScopePopupGrip.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnScopePopupGripMove(object sender, MouseEventArgs e)
+        {
+            if (!_scopeResize || !ScopePopupGrip.IsMouseCaptured) return;
+            Point p = e.GetPosition(ScopePopupLayer);
+            double w = _scopeResizeW + (p.X - _scopeResizeOrigin.X);
+            double h = _scopeResizeH + (p.Y - _scopeResizeOrigin.Y);
+            if (w < 260) w = 260;
+            if (h < 160) h = 160;
+            double left = Canvas.GetLeft(ScopePopupPanel);
+            double top = Canvas.GetTop(ScopePopupPanel);
+            double maxW = ScopePopupLayer.ActualWidth - left;
+            double maxH = ScopePopupLayer.ActualHeight - top;
+            if (maxW >= 260 && w > maxW) w = maxW;
+            if (maxH >= 160 && h > maxH) h = maxH;
+            ScopePopupPanel.Width = w;
+            ScopePopupPanel.Height = h;
+        }
+
+        private void OnScopePopupGripUp(object sender, MouseButtonEventArgs e)
+        {
+            _scopeResize = false;
+            ScopePopupGrip.ReleaseMouseCapture();
+            e.Handled = true;
         }
 
         private void ScopeFeedStop()
