@@ -2195,9 +2195,9 @@ namespace Enf.OcsFFT.Core
                 && v50 > 4.0 && v100 < 1.0,
                 "the AC frequency slider retunes the waveform live "
                     + "(50Hz=" + v50.ToString("0.00",
-                        CultureInfo.InvariantCulture)
+                        System.Globalization.CultureInfo.InvariantCulture)
                     + "V, 100Hz=" + v100.ToString("0.00",
-                        CultureInfo.InvariantCulture) + "V)");
+                        System.Globalization.CultureInfo.InvariantCulture) + "V)");
         }
 
         // -------------------------------------------------------------- 25
@@ -2256,7 +2256,7 @@ namespace Enf.OcsFFT.Core
                 out bool slackFaulted, out string slackDetail);
             double vTwin = RunLimitProbeFixture(0.0, amb,
                 out bool twinFaulted, out string twinDetail);
-            string num = CultureInfo.InvariantCulture;
+            var num = System.Globalization.CultureInfo.InvariantCulture;
             SelfTestHost.Check(!slackFaulted && !twinFaulted
                 && Math.Abs(vSlack - vTwin) < 0.01
                 && vSlack > 11.0 && vSlack < 12.0,
