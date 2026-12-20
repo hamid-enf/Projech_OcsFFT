@@ -1784,18 +1784,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             // leaves the well-behaved exponential range.
             double vbex = vbe < -0.75 ? -0.75 : (vbe > 0.75 ? 0.75 : vbe);
             double vbcx = vbc < -0.75 ? -0.75 : (vbc > 0.75 ? 0.75 : vbc);
-            const double is = 1e-14;
+            const double isat = 1e-14;   // (NOT 'is' — reserved word!)
             double bf = q.Comp != null && q.Comp.BetaHfe > 1.0
                 ? q.Comp.BetaHfe : 100.0;
             const double br = 1.0;
             double ef = Math.Exp(vbex / vt);
             double er = Math.Exp(vbcx / vt);
-            double gmF = is * ef / vt;
-            double gmR = is * er / vt;
+            double gmF = isat * ef / vt;
+            double gmR = isat * er / vt;
             double gBE = gmF / bf;
             double gBR = gmR / br;
-            double ic0 = is * (ef - 1.0) - (is / (br + 1.0)) * (er - 1.0);
-            double ib0 = (is / bf) * (ef - 1.0) + (is / br) * (er - 1.0);
+            double ic0 = isat * (ef - 1.0) - (isat / (br + 1.0)) * (er - 1.0);
+            double ib0 = (isat / bf) * (ef - 1.0) + (isat / br) * (er - 1.0);
             double ieqB = ib0 - gBE * vbex - gBR * vbcx;
             double ieqC = ic0 - gmF * vbex + gmR * vbcx;
             q.IcLast = q.Npn ? ic0 : -ic0;   // physical into C
