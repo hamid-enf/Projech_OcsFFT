@@ -109,6 +109,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int A;
             public int B;
             public double LengthMm;
+            // Round-29: the series-L companion's history current —
+            // the wire is an RLC line, not an ideal short.
+            public double IPrev;
         }
 
         private sealed class WireEdge
@@ -170,11 +173,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// two drift apart). Model: DCR in series, soft saturation
         /// L/(1+(I/Isat)²); with DCR=0 and Isat off this is exactly
         /// the old ideal-L pair (g=h/L, k=1).</summary>
+        /// <summary>Round-29: the resistor's temperature-corrected
+        /// value — film/wirewound TCR in ppm/°C against the 25 °C
+        /// reference every other tempco in this engine uses. ONE
+        /// helper shared by the stamp and the state commit (the
+        /// duplicated-math law): at the 25 °C power-up state the
+        /// factor is exactly 1, so no steady-state bar moves.</summary>
+        private static double ResEffectiveOhm(ElR er)
+        {
+            double r = er.Ohm;
+            SchematicComponent c = er.Comp;
+            if (c != null && c.ResTcrPpm != 0.0)
+            {
+                r *= 1.0 + c.ResTcrPpm
+                    * (c.ThermalTempC - 25.0) * 1e-6;
+                if (r < 1e-12) r = 1e-12;
+            }
+            return r;
+        }
+
         private static void LCompanion(ElL l, double h,
             out double g, out double k)
         {
             SchematicComponent cc = l.Comp;
             double dcr = cc != null ? Math.Abs(cc.IndDcrOhm) : 0.0;
+            // Round-29 (physics audit): the SOLVE sees copper heat
+            // too. The thermal and readback paths already apply
+            // (T−25)·IndTempcoPpm — the companion used the COLD
+            // value, so a hot coil's real DCR rise (+39 % at 100 °C
+            // over the 25 °C reference) never reached the solution.
+            // Same law, now shared where the matrix is built.
+            if (dcr > 0.0 && cc != null && cc.IndTempcoPpm != 0.0)
+            {
+                dcr *= 1.0 + cc.IndTempcoPpm
+                    * (cc.ThermalTempC - 25.0) * 1e-6;
+                if (dcr < 0.0) dcr = 0.0;
+            }
             double isat = cc != null ? cc.IndIsatA : 0.0;
             double leff = l.Henry;
             if (isat > 0.0)
@@ -1748,7 +1782,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                         sub.LengthMm, edge.DiameterMils, temp,
                         AmbientHumidityPercent);
                     if (r <= 0) r = 1e-12;
-                    StampG(a, sub.A, sub.B, 1.0 / r);
+                    // Round-29 (physics audit): the wire's OWN
+                    // parasitics — the round-21 pending RLC cluster,
+                    // closed here. A real conductor is an RLC line:
+                    // ~1 nH/mm of loop inductance and ~0.1 pF/mm to
+                    // its surroundings (PowerLabWirePhysics). Same
+                    // backward-Euler companions as the resistor's
+                    // series L / body C — at DC (h large) both
+                    // collapse to the old pure-R stamp, so every
+                    // steady-state meter bar is untouched by
+                    // construction; at HF the wire stops being an
+                    // ideal short, which is the point.
+                    double lw = PowerLabWirePhysics.InductanceHPerMm
+                        * sub.LengthMm;
+                    double lOverH = lw > 0.0 ? lw / h : 0.0;
+                    double gW = 1.0 / (r + lOverH);
+                    StampG(a, sub.A, sub.B, gW);
+                    if (lOverH > 0.0)
+                    {
+                        double hist = gW * lOverH * sub.IPrev;
+                        AddRhs(b, sub.A, -hist);
+                        AddRhs(b, sub.B, hist);
+                    }
+                    double cw = PowerLabWirePhysics.CapacitanceFPerMm
+                        * sub.LengthMm;
+                    if (cw > 0.0)
+                    {
+                        double gcW = cw / h;
+                        StampG(a, sub.A, sub.B, gcW);
+                        double dPrevW = Volts(sub.A) - Volts(sub.B);
+                        double injectW = gcW * dPrevW;
+                        AddRhs(b, sub.A, injectW);
+                        AddRhs(b, sub.B, -injectW);
+                    }
                 }
             }
 
@@ -1759,7 +1825,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // stamp; the run keeps going).
                 ElR rr = _rs[i];
                 if (rr.Comp != null && rr.Comp.Burned) continue;
-                double r = rr.Ohm;
+                // Round-29: the film/wirewound TCR — the matrix sees
+                // the HOT value, via the one helper the state commit
+                // also uses (the duplicated-math law).
+                double r = ResEffectiveOhm(rr);
                 if (r <= 0) r = 1e-12;
                 // Round-23 series L (leads + body): backward-Euler
                 // companion  i = (v + (L/h)·i_prev) / (R + L/h).
@@ -2251,6 +2320,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (r <= 0) continue;
                     double i = (Volts(sub.A) - Volts(sub.B)) / r;
                     if (Math.Abs(i) > peak) peak = Math.Abs(i);
+                    // Round-29: the series-L companion's history —
+                    // the same Ohm-with-L/h form the stamp solves,
+                    // refreshed with the fresh voltages every
+                    // sub-step (the resistor's IPrev law, mirrored).
+                    double lwP = PowerLabWirePhysics.InductanceHPerMm
+                        * sub.LengthMm;
+                    double lOverHp = lwP > 0.0 ? lwP / h : 0.0;
+                    sub.IPrev = (Volts(sub.A) - Volts(sub.B))
+                        / (r + lOverHp);
                 }
                 peaks[edge.WireId] = peak;
             }
@@ -2854,11 +2932,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 SchematicComponent c = er.Comp;
                 if (c == null || er.Ohm <= 0.0) continue;
                 double dv = Volts(er.A) - Volts(er.B);
+                // Round-29: the HOT value, the same helper the stamp
+                // uses — IPrev and the dissipation both follow the
+                // body's temperature (P = V²/R falls as the film
+                // heats; the companion history stays consistent with
+                // the conductance the matrix actually saw).
+                double rEff = ResEffectiveOhm(er);
                 // Round-23: branch history for the series-L companion
                 // (updated with the fresh solve every sub-step).
                 double lh = er.LsH > 0.0 ? er.LsH / h : 0.0;
-                er.IPrev = dv / (er.Ohm + lh);
-                double p = c.Burned ? 0.0 : dv * dv / er.Ohm;
+                er.IPrev = dv / (rEff + lh);
+                double p = c.Burned ? 0.0 : dv * dv / rEff;
                 double target = AmbientTemperatureC + p * rth;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
             }

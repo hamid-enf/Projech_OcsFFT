@@ -78,6 +78,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Copper resistivity at 20 °C (ohm·m) — standard
         /// table value used by IPC worked examples.</summary>
         public const double CopperResistivityOhmM = 1.724e-8;
+
+        // Round-29 (physics audit): the wire's OWN parasitics — the
+        // round-21 pending RLC cluster, closed here. A straight bench
+        // conductor is ~1 nH/mm of loop inductance and leaks ~0.1 pF/mm
+        // to its surroundings. Both are stamped as backward-Euler
+        // companions: invisible at DC (L/h → 0 and C/h → 0 at lab
+        // steps, so every meter bar is untouched by construction),
+        // decisive at HF where a real wire stops being an ideal short
+        // (docs/power-lab-transients.md).
+        public const double InductanceHPerMm = 1.0e-9;
+        public const double CapacitanceFPerMm = 0.1e-12;
         /// <summary>Copper temperature coefficient (1/°C).</summary>
         public const double CopperTempCoefficient = 0.00393;
         /// <summary>1 oz/ft² copper thickness in mils (35 µm) — the

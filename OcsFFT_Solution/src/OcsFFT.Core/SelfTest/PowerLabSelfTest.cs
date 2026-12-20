@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core
             InductorFamiliesAreReal();
             SpikesDoNotBurnButSustainedDoes();
             ProbePartsLoadAndTrace();
+            TemperatureCoefficientsReachTheSolve();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -3348,6 +3349,156 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(!l.Burned,
                     "repair reseals the inductor — flag clears");
             }
+        }
+
+        /// <summary>Round-29 (physics audit): the two tempco laws
+        /// must reach the SOLVE, not just the thermal state — a hot
+        /// resistor's value and a hot coil's DCR change the solved
+        /// currents — and the wire's round-29 RLC parasitics must
+        /// stay DC-invisible (the meter bars' parity, by
+        /// construction). Every fixture starts at the 25 °C
+        /// reference, where each factor is exactly 1.</summary>
+        private static void TemperatureCoefficientsReachTheSolve()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // (1) RESISTOR TCR: a 10k/10k divider off a 10 V rail.
+            // The cold arm (25 °C reference) reads its nominal 5 V —
+            // proof the wire's round-29 L/C moved nothing at DC —
+            // while the same arm forced to 125 °C is 1 % hotter
+            // (100 ppm/°C × 100 K) and its share rises to
+            // 10.1k/20.1k = 5.0249 V. SourceNoise off (round-26
+            // law); Johnson on the 10k arms stays pA at a 5 ms step.
+            var coldSheet = new SchematicSheet();
+            SchematicComponent cv = coldSheet.AddComponent("vsource", 0, 0);
+            SchematicComponent cb = coldSheet.AddComponent("resistor", 10, 0);
+            SchematicComponent cu = coldSheet.AddComponent("resistor", 20, 0);
+            SchematicComponent cg = coldSheet.AddComponent("gnd", 0, 6);
+            cv.Value = "10";
+            cb.Value = "10k";
+            cu.Value = "10k";
+            cv.SourceNoise = 0.0;
+            coldSheet.AddWire(WireEndpoint.OnPin(cv.Id, "pos"),
+                WireEndpoint.OnPin(cb.Id, "1"));
+            coldSheet.AddWire(WireEndpoint.OnPin(cb.Id, "2"),
+                WireEndpoint.OnPin(cu.Id, "1"));
+            coldSheet.AddWire(WireEndpoint.OnPin(cu.Id, "2"),
+                WireEndpoint.OnPin(cv.Id, "neg"));
+            coldSheet.AddWire(WireEndpoint.OnPin(cv.Id, "neg"),
+                WireEndpoint.OnPin(cg.Id, "g"));
+            PowerLabSimulationEngine cold =
+                TestCreate(coldSheet, amb, null);
+            cold.Reset();
+            cold.Step(0.005);
+            double vCold = cold.NodeVoltageV(cu.Id + ".1")
+                - cold.NodeVoltageV(cu.Id + ".2");
+            SelfTestHost.Check(Math.Abs(vCold - 5.0) < 1e-3,
+                "the cold divider reads its nominal 5 V — the wire"
+                + " RLC parasitics are DC-invisible (v="
+                + vCold.ToString("0.0000", ic) + " V"
+                + Diag(cold) + ")");
+
+            var hotSheet = new SchematicSheet();
+            SchematicComponent hv = hotSheet.AddComponent("vsource", 0, 0);
+            SchematicComponent hb = hotSheet.AddComponent("resistor", 10, 0);
+            SchematicComponent hu = hotSheet.AddComponent("resistor", 20, 0);
+            SchematicComponent hg = hotSheet.AddComponent("gnd", 0, 6);
+            hv.Value = "10";
+            hb.Value = "10k";
+            hu.Value = "10k";
+            hv.SourceNoise = 0.0;
+            hotSheet.AddWire(WireEndpoint.OnPin(hv.Id, "pos"),
+                WireEndpoint.OnPin(hb.Id, "1"));
+            hotSheet.AddWire(WireEndpoint.OnPin(hb.Id, "2"),
+                WireEndpoint.OnPin(hu.Id, "1"));
+            hotSheet.AddWire(WireEndpoint.OnPin(hu.Id, "2"),
+                WireEndpoint.OnPin(hv.Id, "neg"));
+            hotSheet.AddWire(WireEndpoint.OnPin(hv.Id, "neg"),
+                WireEndpoint.OnPin(hg.Id, "g"));
+            PowerLabSimulationEngine hot =
+                TestCreate(hotSheet, amb, null);
+            hot.Reset();
+            hu.ThermalTempC = 125.0;   // Reset keeps body heat; set after
+            hot.Step(0.005);
+            double vHot = hot.NodeVoltageV(hu.Id + ".1")
+                - hot.NodeVoltageV(hu.Id + ".2");
+            double vTcrExpected = 10.0 * 10100.0 / 20100.0;
+            SelfTestHost.Check(Math.Abs(vHot - vTcrExpected) < 0.01,
+                "the hot arm's TCR reaches the solve — 100 ppm/°C"
+                + " × 100 K = 1 % moves the divider to 5.0249 V (v="
+                + vHot.ToString("0.0000", ic) + " V"
+                + Diag(hot) + ")");
+
+            // (2) INDUCTOR DCR TEMPCO IN THE SOLVE: 10 V into a
+            // 10 Ω ballast + a 1 mH coil with 10 Ω DCR — cold
+            // i = 10/20 = 0.5 A; the same coil at 100 °C over the
+            // 25 °C reference carries 12.925 Ω (3900 ppm × 75 K)
+            // → i = 10/22.925 = 0.4362 A. IndMaxTempC lifted so the
+            // body-heat law cannot open the winding mid-fixture;
+            // TestCreate's 1000 W safety ceiling covers the ballast.
+            var lc = new SchematicSheet();
+            SchematicComponent lv = lc.AddComponent("vsource", 0, 0);
+            SchematicComponent lr = lc.AddComponent("resistor", 10, 0);
+            SchematicComponent ll = lc.AddComponent("ind", 20, 0);
+            SchematicComponent lg = lc.AddComponent("gnd", 0, 6);
+            lv.Value = "10";
+            lr.Value = "10";
+            ll.Value = "1m";
+            ll.IndDcrOhm = 10.0;
+            ll.IndIsatA = 0.0;     // saturation off — this is the DCR law
+            lv.SourceNoise = 0.0;
+            lc.AddWire(WireEndpoint.OnPin(lv.Id, "pos"),
+                WireEndpoint.OnPin(lr.Id, "1"));
+            lc.AddWire(WireEndpoint.OnPin(lr.Id, "2"),
+                WireEndpoint.OnPin(ll.Id, "1"));
+            lc.AddWire(WireEndpoint.OnPin(ll.Id, "2"),
+                WireEndpoint.OnPin(lv.Id, "neg"));
+            lc.AddWire(WireEndpoint.OnPin(lv.Id, "neg"),
+                WireEndpoint.OnPin(lg.Id, "g"));
+            PowerLabSimulationEngine lcold =
+                TestCreate(lc, amb, null);
+            lcold.Reset();
+            lcold.Step(0.05);
+            double iCold = lcold.ComponentCurrentA(ll.Id);
+            SelfTestHost.Check(Math.Abs(iCold - 0.5) < 0.01,
+                "cold DCR sets the solve — 10 V / 20 Ω = 0.5 A (i="
+                + iCold.ToString("0.0000", ic) + " A"
+                + Diag(lcold) + ")");
+
+            var lh = new SchematicSheet();
+            SchematicComponent hv2 = lh.AddComponent("vsource", 0, 0);
+            SchematicComponent lr2 = lh.AddComponent("resistor", 10, 0);
+            SchematicComponent ll2 = lh.AddComponent("ind", 20, 0);
+            SchematicComponent lg2 = lh.AddComponent("gnd", 0, 6);
+            hv2.Value = "10";
+            lr2.Value = "10";
+            ll2.Value = "1m";
+            ll2.IndDcrOhm = 10.0;
+            ll2.IndIsatA = 0.0;
+            hv2.SourceNoise = 0.0;
+            lh.AddWire(WireEndpoint.OnPin(hv2.Id, "pos"),
+                WireEndpoint.OnPin(lr2.Id, "1"));
+            lh.AddWire(WireEndpoint.OnPin(lr2.Id, "2"),
+                WireEndpoint.OnPin(ll2.Id, "1"));
+            lh.AddWire(WireEndpoint.OnPin(ll2.Id, "2"),
+                WireEndpoint.OnPin(hv2.Id, "neg"));
+            lh.AddWire(WireEndpoint.OnPin(hv2.Id, "neg"),
+                WireEndpoint.OnPin(lg2.Id, "g"));
+            PowerLabSimulationEngine lhot = TestCreate(lh, amb, null);
+            lhot.Reset();
+            ll2.ThermalTempC = 100.0;
+            ll2.IndMaxTempC = 300.0;   // the winding may not open here
+            lhot.Step(0.05);
+            double iHot = lhot.ComponentCurrentA(ll2.Id);
+            double dcrHot = 10.0 * (1.0 + 3900.0 * 75.0 * 1e-6);
+            double iExpected = 10.0 / (10.0 + dcrHot);
+            SelfTestHost.Check(Math.Abs(iHot - iExpected) < 0.01,
+                "the SOLVE sees the coil's copper heat — DCR +39 %"
+                + " at 100 °C pulls i from 0.5 A toward 0.436 A (i="
+                + iHot.ToString("0.0000", ic) + " A, expected "
+                + iExpected.ToString("0.0000", ic) + " A"
+                + Diag(lhot) + ")");
         }
 
         private static SchematicSheet BuildRcDivider()

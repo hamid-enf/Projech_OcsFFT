@@ -79,3 +79,23 @@ flag tells a waveform from a level.
 3. 10 V / 1 kHz sine into 1 kΩ (0.05 W average) → **crest-proof**;
 4. a 30× wire current spike for 10 ms → **no melt** (the sustained
    3× melt stays `WirePhysicsHoldsTheContract`'s contract).
+
+## The wire is an RLC line (round-29)
+
+The round-21 pending cluster is closed: every wire sub-edge now
+carries **series L ≈ 1 nH/mm** (loop inductance) and **shunt
+C ≈ 0.1 pF/mm** (to its surroundings), stamped as backward-Euler
+companions — the same shape as the resistor's series L / body C:
+
+* **DC:** L/h → 0 and C/h → 0 at lab steps, so the pure-R stamp is
+  recovered exactly — `IdealMetersReadTheCircuit` and every
+  steady-state bar are untouched **by construction**;
+* **HF:** the wire stops being an ideal short — edges get their
+  finite rise time, and a fast current step develops the real
+  inductive kick the burn detectors already know how to classify;
+* history: `WireSub.IPrev` refreshes every sub-step in
+  `AdvanceThermal`, mirroring the resistor's companion law.
+
+Constants live in `PowerLabWirePhysics.InductanceHPerMm` /
+`.CapacitanceFPerMm` — one place to tune when a real geometry
+measurements disagree.

@@ -79,10 +79,11 @@ ChilaBoard Altium PcbLib (GPL-3.0)
 | Thermal body model, burn, tolerance-derated threshold | ✓ (round-21/22) |
 | Memory (Pause keeps / Stop resets) | ✓ (round-21) |
 | Series L, shunt C, Johnson noise — model-driven | ✓ **round-23** |
+| Temperature coefficient of resistance (TCR — live body heat scales the value the matrix solves) | ✓ **round-29** |
 | Standard wattages, model tables, mount switching | ✓ (round-21) |
 | Real per-model graphics + value bands | ✓ **round-23** |
 | Transistor (switch, live β, burn, heat, TO-92 graphic) | ✓ **round-23** |
-| Capacitor/inductor parts (C/L have models; ESR/ESL not yet) | deferred |
+| Capacitor/inductor parts (C/L have models; ESR/ESL stamped since round-24) | ✓ |
 | SOT-23 SMD transistor package | deferred (TO-92 shipped) |
 
 Resistor: **the exit criterion above is met** — next parts can start.

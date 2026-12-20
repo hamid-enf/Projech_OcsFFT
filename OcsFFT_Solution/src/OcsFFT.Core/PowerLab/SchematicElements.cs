@@ -225,6 +225,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double TolerancePercent { get; set; } = 5.0;
         public string Model3D { get; set; } = "0207";
         public double RatedPowerW { get; set; } = 0.25;
+        /// <summary>Round-29 (physics audit): the film/wirewound
+        /// temperature coefficient in ppm/°C against the 25 °C
+        /// reference every other tempco in the engine uses. The
+        /// solver scales the value by the body's live temperature —
+        /// at the 25 °C power-up state the factor is exactly 1, so
+        /// no steady-state bar moves; heat is what changes it
+        /// (docs/power-lab-resistor-fields.md).</summary>
+        public double ResTcrPpm { get; set; } = 100.0;
         public bool Burned { get; set; }
 
         /// <summary>Body temperature in °C — runtime memory: rises
