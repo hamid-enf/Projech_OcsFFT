@@ -2300,10 +2300,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
+            // Round-25: NOT named 'i' — the two for-loops above
+            // already declare 'i' and CS0136 forbids a method-level
+            // 'i' in the same body (his Windows build caught it).
             double v = ComponentVoltageV(componentId);
-            double i = ComponentCurrentA(componentId);
-            if (double.IsNaN(v) || double.IsNaN(i)) return double.NaN;
-            return Math.Abs(v * i);
+            double amps = ComponentCurrentA(componentId);
+            if (double.IsNaN(v) || double.IsNaN(amps))
+                return double.NaN;
+            return Math.Abs(v * amps);
         }
 
         /// <summary>Round-25: the inductor's EFFECTIVE inductance at
