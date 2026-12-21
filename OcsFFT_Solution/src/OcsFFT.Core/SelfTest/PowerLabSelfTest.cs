@@ -1087,6 +1087,14 @@ namespace Enf.OcsFFT.Core
                 && onoffon.SwitchPosition == 0,
                 "the healthy throw still transfers while the"
                 + " other is welded", detail: () => $"{SelfTestHost.V(() => onoffon.SwitchClosed)} | {SelfTestHost.V(() => onoffon.SwitchPosition)}");
+            // Round-31e: a repair must open the fused slot under
+            // conditions the contact can survive — breaking the
+            // still-flowing 0.1 A through a 0.05 A-rated contact
+            // simply re-welds it by the same law that fused it
+            // (this fixture used to pass only because its load
+            // resistor had burned open under the old 0.25 W
+            // default). Give the contact its rating back first.
+            onoffon.SwitchRatedCurrentA = 1.0;
             onoffon.SwitchWelded = false;          // repair
             onoffon.SwitchWeldedSlot = -1;
             e.Step(0.005);
@@ -5827,8 +5835,12 @@ namespace Enf.OcsFFT.Core
                 && br.Mount == "DIP" && br.Model3D == "0207",
                 "a fresh resistor is a standard axial 1/4 W part", detail: () => $"{SelfTestHost.V(() => br.RatedPowerW - 0.25)} | {SelfTestHost.V(() => br.Mount)} | {SelfTestHost.V(() => br.Model3D)}");
 
-            PowerLabSimulationEngine hot = TestCreate(
-                sheet, amb, null);
+            // Round-31e: THIS method is the burn contract — it must
+            // keep the fresh part's real 1/4 W rating, so it stays
+            // on plain Create (TestCreate would raise it to 1000 W
+            // and the part would never burn).
+            PowerLabSimulationEngine hot =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
             hot.Reset();
             hot.Step(0.5);
             SelfTestHost.Check(br.Burned,
@@ -5859,8 +5871,8 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(tg.Id, "g"));
             twinSheet.AddWire(WireEndpoint.OnPin(tv.Id, "neg"),
                 WireEndpoint.OnPin(tg.Id, "g"));
-            PowerLabSimulationEngine twin = TestCreate(
-                twinSheet, amb, null);
+            PowerLabSimulationEngine twin =
+                PowerLabSimulationEngine.Create(twinSheet, amb, null);
             twin.Reset();
             twin.Step(0.5);
             SelfTestHost.Check(!tr.Burned,

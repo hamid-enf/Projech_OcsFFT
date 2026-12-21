@@ -3257,7 +3257,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                 gj += cd / h;
                 icHist += (cd / h) * d.Vprev;
             }
-            d.GLast = g;
             d.LastVd = vd;
             d.LastIsat = isat;
             d.LastNv = nv;
@@ -3267,6 +3266,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             d.LastG = g;
             d.LastRegion = region;
             d.StampAtSolve = SolveCount;
+            // Round-31: GLast is NOT updated here — the diffusion
+            // capacitance Cd = τ·GLast must survive the WHOLE flip
+            // sub-step. Updating it per stamp let the march's second
+            // reverse iteration erase the stored charge (Cd collapsed
+            // to τ·gleak) before the step converged, so the trr
+            // readback always saw the blocked state. CommitHistory
+            // moves GLast to LastG once per sub-step instead.
             StampG(a, d.A, d.K, g + gj);
             // Norton constant + BE history inject the way ElC does
             // (+ into A, − into K): net A→K current =
@@ -3347,6 +3353,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void CommitHistory(double[] x, double h)
         {
             _lastX = x;
+            // Round-31: the diffusion capacitance's memory advances
+            // ONCE per sub-step, after the march — GLast becomes the
+            // final stamp's conductance only here (StampDiode no
+            // longer touches it), so Cd = τ·GLast survives every
+            // iteration of the flip step and the recovery current
+            // is still flowing when the test reads it back.
+            for (int i = 0; i < _ds.Count; i++)
+                _ds[i].GLast = _ds[i].LastG;
             // Round-26: the CAP's history is deliberately NOT touched
             // here — AdvanceComponentThermals owns Vprev/Iprev (the BE
             // state update Vprev += i·h/C plus the branch current the
