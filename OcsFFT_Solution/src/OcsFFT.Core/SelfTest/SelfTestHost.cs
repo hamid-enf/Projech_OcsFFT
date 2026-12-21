@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestHost.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -1338,7 +1338,7 @@ namespace Enf.OcsFFT.Core
         /// (the TranslateWire double-move), and a short-circuited
         /// null guard can never crash the report.</summary>
         public static void Check(bool condition, string name,
-            System.Func<string> detailFactory)
+            System.Func<string> detail)
         {
             if (condition)
             {
@@ -1352,7 +1352,7 @@ namespace Enf.OcsFFT.Core
                 string d = null;
                 try
                 {
-                    d = detailFactory == null ? null : detailFactory();
+                    d = detail == null ? null : detail();
                 }
                 catch (System.Exception)
                 {
