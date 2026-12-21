@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // PowerLabSimulationEngine — the simulation engine round.
 //
 // What this is: the Power Lab's transient engine. The owner's contract
@@ -418,6 +418,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             /// test block read an open.</summary>
             public double GStamp;
             public double IeqStamp;
+            // Round-31 diagnostics: everything StampDiode decided at
+            // its LAST evaluation, so DiodeDebug can show why a
+            // fixture's readback disagrees with the datasheet law.
+            public double LastVd;
+            public double LastIsat;
+            public double LastNv;
+            public double LastBv;
+            public double LastGleak;
+            public double LastI;
+            public double LastG;
+            public int LastRegion;   // 0 normal, 1 breakdown
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -468,6 +479,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// engine stops stepping and says why.</summary>
         public bool Faulted { get; private set; }
         public string FailureDetail { get; private set; } = "";
+        /// <summary>Round-31: how far the diode/BJT re-solve march
+        /// got in the LAST sub-step (iterations used, final max
+        /// node delta) — DiodeDebug reports it; a march that never
+        /// meets 1e-7 is exactly the mid-descent state a failing
+        /// fixture reads back.</summary>
+        public int MarchIters { get; private set; }
+        public double MarchDelta { get; private set; }
 
         /// <summary>Honest build warnings (unsupported parts, missing
         /// ground, deck mismatches) — the deck's warnings plus the
@@ -2105,6 +2123,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                             if (d > delta) delta = d;
                         }
                         Array.Copy(again, x, total);
+                        MarchIters = n + 1;
+                        MarchDelta = delta;
                         if (delta < 1e-7) break;
                     }
                 }
@@ -3122,6 +3142,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double rdyn = dc != null && dc.DiodeBreakdownR > 1e-6
                 ? dc.DiodeBreakdownR : 5.0;
             double i, g, vlin;
+            int region = 0;
             if (bv <= 0.0 || vd >= -bv)
             {
                 // Normal region: exponential forward + reverse
@@ -3152,6 +3173,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 vlin = vd;
                 i = -isat + (vd + bv) / rdyn;
                 g = 1.0 / rdyn;
+                region = 1;
             }
             // Round-6 (datasheet leakage): the generation component
             // IR at the rating — a smooth ohmic companion
@@ -3199,6 +3221,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 icHist += (cd / h) * d.Vprev;
             }
             d.GLast = g;
+            d.LastVd = vd;
+            d.LastIsat = isat;
+            d.LastNv = nv;
+            d.LastBv = bv;
+            d.LastGleak = gleak;
+            d.LastI = i;
+            d.LastG = g;
+            d.LastRegion = region;
             StampG(a, d.A, d.K, g + gj);
             // Norton constant + BE history inject the way ElC does
             // (+ into A, − into K): net A→K current =
@@ -3673,6 +3703,68 @@ namespace Enf.OcsFFT.Core.PowerLab
             WireEdge edge = FindWire(wireId);
             if (edge == null) return double.NaN;
             return WireTemperatureC(edge);
+        }
+
+        /// <summary>Round-31: one component's full junction state —
+        /// pin voltages, the parameters StampDiode actually used,
+        /// every ElD's last stamp (with node ids AND their pin
+        /// names, so an aliasing bug is visible), the committed
+        /// Norton pair and the march outcome. The failing-fixture
+        /// microscope: one string tells which layer lies.</summary>
+        public string DiodeDebug(string componentId)
+        {
+            var sb = new System.Text.StringBuilder();
+            if (_sheet == null) return "no sheet";
+            SchematicComponent c = _sheet.FindComponent(componentId);
+            if (c == null) return "no component " + componentId;
+            double va, vb;
+            sb.Append("pins=");
+            if (TryComponentPins(componentId, out va, out vb))
+            {
+                sb.Append(va.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append("/");
+                sb.Append(vb.ToString("G6", CultureInfo.InvariantCulture));
+            }
+            else sb.Append("NaN");
+            sb.Append(" burned=").Append(c.Burned);
+            sb.Append(" kind=").Append(c.DiodeKind ?? "null");
+            sb.Append(" Is=").Append(c.DiodeIs.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" n=").Append(c.DiodeN.ToString("G5", CultureInfo.InvariantCulture));
+            sb.Append(" Rs=").Append(c.DiodeRsOhm.ToString("G5", CultureInfo.InvariantCulture));
+            sb.Append(" bv=").Append(c.DiodeBreakdownV.ToString("G6", CultureInfo.InvariantCulture));
+            sb.Append(" leak=").Append(c.DiodeLeakA.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" vrrm=").Append(c.DiodeMaxReverseV.ToString("G6", CultureInfo.InvariantCulture));
+            sb.Append(" tau=").Append(c.DiodeTauRevS.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" T=").Append(c.ThermalTempC.ToString("G5", CultureInfo.InvariantCulture));
+            int n = 0;
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                if (d.Comp != c) continue;
+                n++;
+                sb.Append(" |ElD").Append(n);
+                sb.Append(" A=").Append(d.A).Append("( ")
+                  .Append(_vertices[d.A].DisplayName ?? "?").Append(" )");
+                sb.Append(" K=").Append(d.K).Append("( ")
+                  .Append(_vertices[d.K].DisplayName ?? "?").Append(" )");
+                sb.Append(" vd=").Append(d.LastVd.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" reg=").Append(d.LastRegion);
+                sb.Append(" isat=").Append(d.LastIsat.ToString("G4", CultureInfo.InvariantCulture));
+                sb.Append(" nv=").Append(d.LastNv.ToString("G5", CultureInfo.InvariantCulture));
+                sb.Append(" bv=").Append(d.LastBv.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" gleak=").Append(d.LastGleak.ToString("G4", CultureInfo.InvariantCulture));
+                sb.Append(" i=").Append(d.LastI.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" g=").Append(d.LastG.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" GLast=").Append(d.GLast.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" GStamp=").Append(d.GStamp.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" Ieq=").Append(d.IeqStamp.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" IfLast=").Append(d.IfLast.ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(" Vprev=").Append(d.Vprev.ToString("G6", CultureInfo.InvariantCulture));
+            }
+            if (n == 0) sb.Append(" |NO-ElD");
+            sb.Append(" march=").Append(MarchIters)
+              .Append(" d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
+            return sb.ToString();
         }
 
         /// <summary>Round-17: voltage across a component's two pins

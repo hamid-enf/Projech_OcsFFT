@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestHost.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -1325,6 +1325,40 @@ namespace Enf.OcsFFT.Core
                 _failed++;
                 _failures.Add(name);
                 string line = "  [FAIL] " + name + (detail == null ? "" : " — " + detail);
+                _log(line);
+                RememberFailure(line);
+            }
+        }
+
+        /// <summary>Round-31: the LAZY twin of the detail overload —
+        /// the factory runs only when the check FAILS, inside
+        /// try/catch. A passing check never evaluates its detail, so
+        /// a detail that re-reads (or re-invokes) engine state can
+        /// no longer mutate the run the way the eager string did
+        /// (the TranslateWire double-move), and a short-circuited
+        /// null guard can never crash the report.</summary>
+        public static void Check(bool condition, string name,
+            System.Func<string> detailFactory)
+        {
+            if (condition)
+            {
+                _passed++;
+                _log("  [PASS] " + name);
+            }
+            else
+            {
+                _failed++;
+                _failures.Add(name);
+                string d = null;
+                try
+                {
+                    d = detailFactory == null ? null : detailFactory();
+                }
+                catch (System.Exception)
+                {
+                    d = "<detail unavailable>";
+                }
+                string line = "  [FAIL] " + name + (d == null ? "" : " — " + d);
                 _log(line);
                 RememberFailure(line);
             }
