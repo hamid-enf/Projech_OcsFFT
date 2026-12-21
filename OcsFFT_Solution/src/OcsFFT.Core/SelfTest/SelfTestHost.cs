@@ -1296,6 +1296,23 @@ namespace Enf.OcsFFT.Core
             _log?.Invoke("[WORK] " + message);
         }
 
+        /// <summary>Power Lab diagnostics: format one value for a
+        /// failing check's detail. Evaluated inside try/catch so a
+        /// guarded expression (a null short-circuit the condition
+        /// survived) can never crash the run — it prints instead.</summary>
+        public static string V<T>(System.Func<T> f)
+        {
+            try
+            {
+                object o = f();
+                return o == null ? "null" : o.ToString();
+            }
+            catch (System.Exception)
+            {
+                return "<unavailable>";
+            }
+        }
+
         public static void Check(bool condition, string name, string detail = null)
         {
             if (condition)

@@ -102,7 +102,7 @@ namespace Enf.OcsFFT.Core
                     ids[k] + " example carries the documented parts ("
                     + sheet.Components.Count.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + ")");
+                    + ")", detail: $"{SelfTestHost.V(() => sheet.Components.Count)}");
 
                 int meters = 0;
                 bool sine = false;
@@ -115,12 +115,12 @@ namespace Enf.OcsFFT.Core
                         sine = true;
                 }
                 SelfTestHost.Check(sine,
-                    ids[k] + " example drives a SINE source");
+                    ids[k] + " example drives a SINE source", detail: $"{SelfTestHost.V(() => sine)}");
                 SelfTestHost.Check(meters == meterCounts[k],
                     ids[k] + " example reads its reactive part ("
                     + meters.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " voltmeters)");
+                    + " voltmeters)", detail: $"{SelfTestHost.V(() => meters)}");
 
                 // Every label must sit on a real pin cell (the engine
                 // only forms a net from labels it finds at vertices),
@@ -162,14 +162,14 @@ namespace Enf.OcsFFT.Core
                         System.Globalization.CultureInfo.InvariantCulture)
                     + "/" + sheet.Labels.Count.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + ")");
+                    + ")", detail: $"{SelfTestHost.V(() => onPin)}");
                 bool bridges = true;
                 foreach (KeyValuePair<string, int> kv in perText)
                 {
                     if (kv.Value < 2) bridges = false;
                 }
                 SelfTestHost.Check(bridges,
-                    ids[k] + " example nets all carry their two labels");
+                    ids[k] + " example nets all carry their two labels", detail: $"{SelfTestHost.V(() => bridges)}");
             }
         }
 
@@ -187,7 +187,7 @@ namespace Enf.OcsFFT.Core
                 "the inductor shelf is the whole ChilaBoard set ("
                 + keys.Length.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " models)");
+                + " models)", detail: $"{SelfTestHost.V(() => keys.Length)}");
             var seenDcr = new HashSet<double>();
             var seenIsat = new HashSet<double>();
             var seenMaxT = new HashSet<double>();
@@ -199,7 +199,7 @@ namespace Enf.OcsFFT.Core
                     && f.MaxTempC >= 100.0 && f.CpF > 0.0
                     && f.RatedA <= f.IsatA;
                 SelfTestHost.Check(ok,
-                    keys[k] + " carries a full physical family");
+                    keys[k] + " carries a full physical family", detail: $"{SelfTestHost.V(() => ok)}");
                 if (f != null)
                 {
                     seenDcr.Add(f.DcrOhm);
@@ -212,7 +212,7 @@ namespace Enf.OcsFFT.Core
                 "the families DIFFER per model (DCR/Isat/MaxT are not"
                 + " one shared value) — DCR values: "
                 + seenDcr.Count.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture));
+                    System.Globalization.CultureInfo.InvariantCulture), detail: $"{SelfTestHost.V(() => seenDcr.Count)} | {SelfTestHost.V(() => seenIsat.Count)} | {SelfTestHost.V(() => seenMaxT.Count)}");
 
             // The graphics/parameters law: a bigger chip package has
             // less winding resistance (more copper on the sheet).
@@ -226,7 +226,7 @@ namespace Enf.OcsFFT.Core
                 && c0603.DcrOhm > c0805.DcrOhm
                 && c0805.DcrOhm > c1206.DcrOhm
                 && c1206.DcrOhm > c1210.DcrOhm,
-                "chip DCR falls as the package grows");
+                "chip DCR falls as the package grows", detail: $"{SelfTestHost.V(() => c0402.DcrOhm)} | {SelfTestHost.V(() => c0603.DcrOhm)} | {SelfTestHost.V(() => c0805.DcrOhm)}");
 
             // Apply() stamps the component; the engine reads the
             // winding capacitance back through the shunt law.
@@ -237,13 +237,13 @@ namespace Enf.OcsFFT.Core
             src.Value = "1";
             coil.Model3D = "XAL8080";
             SelfTestHost.Check(PowerLabInductorModels.Apply(coil),
-                "Apply() accepts a shelf key");
+                "Apply() accepts a shelf key", detail: $"{SelfTestHost.V(() => PowerLabInductorModels.Apply(coil))}");
             SelfTestHost.Check(Math.Abs(coil.IndDcrOhm - 0.010) < 1e-12
                 && Math.Abs(coil.IndIsatA - 30.0) < 1e-12
                 && Math.Abs(coil.IndIratedA - 16.0) < 1e-12
                 && Math.Abs(coil.IndMaxTempC - 155.0) < 1e-12
                 && Math.Abs(coil.IndCpF - 15e-12) < 1e-24,
-                "XAL8080 parameters land on the component");
+                "XAL8080 parameters land on the component", detail: $"{SelfTestHost.V(() => coil.IndDcrOhm - 0.010)} | {SelfTestHost.V(() => coil.IndIsatA - 30.0)} | {SelfTestHost.V(() => coil.IndIratedA - 16.0)}");
             sheet.AddWire(WireEndpoint.OnPin(src.Id, "pos"),
                 WireEndpoint.OnPin(coil.Id, "1"));
             sheet.AddWire(WireEndpoint.OnPin(coil.Id, "2"),
@@ -255,7 +255,7 @@ namespace Enf.OcsFFT.Core
             eng.Reset();
             SelfTestHost.Check(Math.Abs(
                 eng.ComponentShuntFarad(coil.Id) - 15e-12) < 1e-24,
-                "the engine reads the winding self-capacitance back");
+                "the engine reads the winding self-capacitance back", detail: $"{SelfTestHost.V(() => eng.ComponentShuntFarad(coil.Id) - 15e-12)}");
         }
 
         /// <summary>Round-28 (the owner's spike brief): a one-sub-step
@@ -297,14 +297,14 @@ namespace Enf.OcsFFT.Core
             e.Step(0.05);
             SelfTestHost.Check(!r.Burned,
                 "a one-sub-step over-power spike does not burn a"
-                + " healthy resistor");
+                + " healthy resistor", detail: $"{SelfTestHost.V(() => r.Burned)}");
 
             // SUSTAINED: 40 V = 1.6 W = 6.4x rating, held over the
             // law's hold window — the rating still bites.
             v.Value = "40";
             e.Step(0.01);
             SelfTestHost.Check(r.Burned,
-                "a sustained over-power still burns (the rating law)");
+                "a sustained over-power still burns (the rating law)", detail: $"{SelfTestHost.V(() => r.Burned)}");
 
             // (3) AC: a 10 V / 1 kHz sine into 1 kΩ dissipates a
             // 0.05 W TRUE average against the 0.2375 W rating — the
@@ -329,7 +329,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 50; i++) ace.Step(0.001);
             SelfTestHost.Check(!ar.Burned,
                 "an AC sine below its true average never burns"
-                + " (crest-proof)");
+                + " (crest-proof)", detail: $"{SelfTestHost.V(() => ar.Burned)}");
 
             // (4) WIRE: a30x current spike for 10 ms adds a bounded
             // stress fraction — no melt. (The sustained3x melt is
@@ -346,7 +346,7 @@ namespace Enf.OcsFFT.Core
                 0.01, 25.0, 50.0, delegate { return cap * 30.0; });
             SelfTestHost.Check(wire != null && !wire.Broken
                 && spiked.Count == 0,
-                "a wire current spike does not melt the track");
+                "a wire current spike does not melt the track", detail: $"{SelfTestHost.V(() => wire)} | {SelfTestHost.V(() => wire.Broken)} | {SelfTestHost.V(() => spiked.Count)}");
         }
 
         /// <summary>Round-28 (the owner's probe brief): CH1..CH3 are
@@ -429,7 +429,7 @@ namespace Enf.OcsFFT.Core
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " V, bare=" + vrBare.ToString("0.0000",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " V" + Diag(e) + ")");
+                + " V" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => shift)}");
 
             double vp = e.ProbeVoltage(0);
             // The label bus leads are REAL wires: the resistor's pin
@@ -444,11 +444,11 @@ namespace Enf.OcsFFT.Core
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " V, vr=" + vrProbe.ToString("0.0000",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " V)");
+                + " V)", detail: $"{SelfTestHost.V(() => vp - vrProbe)}");
 
             SelfTestHost.Check(Math.Abs(
                 e.ComponentShuntFarad(ch.Id) - 10e-12) < 1e-24,
-                "the probe's 10 pF body capacitance is stamped");
+                "the probe's 10 pF body capacitance is stamped", detail: $"{SelfTestHost.V(() => e.ComponentShuntFarad(ch.Id) - 10e-12)}");
 
             SelfTestHost.Check(traceCount > 0
                 && !double.IsNaN(lastTrace)
@@ -456,7 +456,7 @@ namespace Enf.OcsFFT.Core
                 "the per-sub-step probe trace fires for the scope"
                 + " feed (n=" + traceCount.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)
-                + ")");
+                + ")", detail: $"{SelfTestHost.V(() => traceCount)} | {SelfTestHost.V(() => double.IsNaN(lastTrace))} | {SelfTestHost.V(() => lastTrace - vrProbe)}");
         }
 
         /// <summary>Round-21: the physics fixtures ask IDEAL questions
@@ -492,25 +492,25 @@ namespace Enf.OcsFFT.Core
                 "the library has six categories");
 
             LibraryPart resistor = PowerLabLibrary.Find("resistor");
-            SelfTestHost.Check(resistor != null, "the resistor is in the catalog");
+            SelfTestHost.Check(resistor != null, "the resistor is in the catalog", detail: $"{SelfTestHost.V(() => resistor)}");
             SelfTestHost.CheckEqual(2, resistor.Pins.Length,
                 "the resistor has two pins");
             SelfTestHost.CheckEqual(-3.0, resistor.Pins[0].Dx,
                 "resistor pin 1 sits three cells left of the origin");
             SelfTestHost.Check(resistor.SpiceTemplate != null
                 && resistor.SpiceTemplate.StartsWith("R{ref}", StringComparison.Ordinal),
-                "the resistor carries an R-element template");
+                "the resistor carries an R-element template", detail: $"{SelfTestHost.V(() => resistor.SpiceTemplate)} | {SelfTestHost.V(() => resistor.SpiceTemplate.StartsWith("R{ref}", StringComparison.Ordinal))}");
 
             LibraryPart vmPart = PowerLabLibrary.Find("voltmeter");
             SelfTestHost.Check(vmPart != null && vmPart.Pins.Length == 2
                 && vmPart.EmitsNothing && vmPart.Category == "Meters",
-                "the voltmeter is an ideal, non-loading meter in Meters");
+                "the voltmeter is an ideal, non-loading meter in Meters", detail: $"{SelfTestHost.V(() => vmPart)} | {SelfTestHost.V(() => vmPart.Pins.Length)} | {SelfTestHost.V(() => vmPart.EmitsNothing)}");
             LibraryPart amPart = PowerLabLibrary.Find("ammeter");
             SelfTestHost.Check(amPart != null && amPart.Pins.Length == 2
                 && amPart.SpiceTemplate != null
                 && amPart.SpiceTemplate.StartsWith("R",
                     StringComparison.Ordinal),
-                "the ammeter is a finite series shunt in Meters");
+                "the ammeter is a finite series shunt in Meters", detail: $"{SelfTestHost.V(() => amPart)} | {SelfTestHost.V(() => amPart.Pins.Length)} | {SelfTestHost.V(() => amPart.SpiceTemplate)}");
 
             SelfTestHost.CheckEqual(3, PowerLabLibrary.Find("opamp").Pins.Length,
                 "the op-amp has three pins");
@@ -520,14 +520,14 @@ namespace Enf.OcsFFT.Core
                 "the MOSFET has four pins (D G S B)");
 
             LibraryPart gnd = PowerLabLibrary.Find("gnd");
-            SelfTestHost.Check(gnd.EmitsNothing, "ground emits no element line");
+            SelfTestHost.Check(gnd.EmitsNothing, "ground emits no element line", detail: $"{SelfTestHost.V(() => gnd.EmitsNothing)}");
             SelfTestHost.CheckEqual(PinElectricalType.Ground, gnd.Pins[0].Type,
                 "the ground pin is typed Ground");
 
             LibraryPart transformer = PowerLabLibrary.Find("transformer");
             SelfTestHost.Check(transformer.SpiceTemplate == null
                 && !string.IsNullOrEmpty(transformer.UnsupportedReason),
-                "the transformer refuses to invent a netlist line and says why");
+                "the transformer refuses to invent a netlist line and says why", detail: $"{SelfTestHost.V(() => transformer.SpiceTemplate)} | {SelfTestHost.V(() => string.IsNullOrEmpty(transformer.UnsupportedReason))}");
 
             // Whole-catalogue invariants: unique ids, a designator, a symbol,
             // at least one pin, and pin offsets that are whole cells (a
@@ -549,11 +549,11 @@ namespace Enf.OcsFFT.Core
                         wholeCells = false;
                 }
             }
-            SelfTestHost.Check(idsUnique, "part ids are unique");
+            SelfTestHost.Check(idsUnique, "part ids are unique", detail: $"{SelfTestHost.V(() => idsUnique)}");
             SelfTestHost.Check(wellFormed,
-                "every part has a designator, a symbol and pins");
+                "every part has a designator, a symbol and pins", detail: $"{SelfTestHost.V(() => wellFormed)}");
             SelfTestHost.Check(wholeCells,
-                "every pin offset is a whole cell (wires meet pins exactly)");
+                "every pin offset is a whole cell (wires meet pins exactly)", detail: $"{SelfTestHost.V(() => wholeCells)}");
 
             bool knownCategory = true;
             for (int i = 0; i < PowerLabLibrary.All.Length; i++)
@@ -570,7 +570,7 @@ namespace Enf.OcsFFT.Core
                 if (!found) knownCategory = false;
             }
             SelfTestHost.Check(knownCategory,
-                "every part sits in one of the palette categories");
+                "every part sits in one of the palette categories", detail: $"{SelfTestHost.V(() => knownCategory)}");
         }
 
         // -------------------------------------------------------------- 2
@@ -581,7 +581,7 @@ namespace Enf.OcsFFT.Core
 
             SchematicComponent r1 = sheet.AddComponent("resistor", 0, 0);
             SelfTestHost.Check(r1 != null && r1.Id == "R1",
-                "the first resistor is R1");
+                "the first resistor is R1", detail: $"{SelfTestHost.V(() => r1)} | {SelfTestHost.V(() => r1.Id)}");
             SelfTestHost.CheckEqual("1k", r1.Value,
                 "a fresh resistor carries the catalog default value");
 
@@ -599,19 +599,19 @@ namespace Enf.OcsFFT.Core
                 "but a human reads it as GND");
 
             SelfTestHost.Check(sheet.AddComponent("no-such-part", 0, 0) == null,
-                "an unknown part id places nothing");
+                "an unknown part id places nothing", detail: $"{SelfTestHost.V(() => sheet.AddComponent("no-such-part", 0, 0))}");
 
             // Deleting R1 takes its wires with it — no dangling endpoints.
             SchematicWire wire = sheet.AddWire(
                 WireEndpoint.OnPin(r1.Id, "1"),
                 WireEndpoint.OnPin(r2.Id, "1"));
-            SelfTestHost.Check(wire != null, "the wire was created");
+            SelfTestHost.Check(wire != null, "the wire was created", detail: $"{SelfTestHost.V(() => wire)}");
             SelfTestHost.CheckEqual(1, sheet.Wires.Count, "the sheet holds one wire");
             sheet.RemoveComponent(r1.Id);
             SelfTestHost.CheckEqual(0, sheet.Wires.Count,
                 "deleting R1 removed the wire attached to it");
             SelfTestHost.Check(sheet.FindComponent(r1.Id) == null,
-                "R1 is gone from the sheet");
+                "R1 is gone from the sheet", detail: $"{SelfTestHost.V(() => sheet.FindComponent(r1.Id))}");
 
             // Counters never reuse: after R1 is deleted, R2 still exists and
             // the next resistor is R3.
@@ -631,18 +631,18 @@ namespace Enf.OcsFFT.Core
             LibraryPart part = PowerLabLibrary.Find("resistor");
             r.TryPinWorld(part, "1", out wx, out wy);
             SelfTestHost.Check(wx == 2.0 && wy == 4.0,
-                "at rotation 0 pin 1 is three cells left of the origin");
+                "at rotation 0 pin 1 is three cells left of the origin", detail: $"{SelfTestHost.V(() => wx)} | {SelfTestHost.V(() => wy)}");
 
             sheet.RotateComponent(r.Id);
             r.TryPinWorld(part, "1", out wx, out wy);
             SelfTestHost.Check(wx == 5.0 && wy == 1.0,
-                "after a 90-degree clockwise turn pin 1 sits above the origin");
+                "after a 90-degree clockwise turn pin 1 sits above the origin", detail: $"{SelfTestHost.V(() => wx)} | {SelfTestHost.V(() => wy)}");
 
             sheet.MirrorComponent(r.Id);
             r.TryPinWorld(part, "1", out wx, out wy);
             SelfTestHost.Check(wx == 5.0 && wy == 7.0,
                 "mirroring after the turn puts pin 1 below the origin "
-                + "(mirror applies before rotation)");
+                + "(mirror applies before rotation)", detail: $"{SelfTestHost.V(() => wx)} | {SelfTestHost.V(() => wy)}");
 
             SelfTestHost.CheckEqual(270, PowerLabGeometry.NormalizeRotation(-90),
                 "negative angles normalise into 0..270");
@@ -675,22 +675,22 @@ namespace Enf.OcsFFT.Core
 
             SelfTestHost.Check(result.NodeByPin["V1.pos"] == result.NodeByPin["R1.1"]
                 && result.NodeByPin["V1.pos"] != "0",
-                "the source output and the resistor's first pin share the supply net");
+                "the source output and the resistor's first pin share the supply net", detail: $"{SelfTestHost.V(() => result.NodeByPin["V1.pos"])}");
             SelfTestHost.Check(result.NodeByPin["R1.2"] == result.NodeByPin["C1.1"]
                 && result.NodeByPin["R1.2"] != "0",
-                "the resistor and the capacitor meet on the mid net");
+                "the resistor and the capacitor meet on the mid net", detail: $"{SelfTestHost.V(() => result.NodeByPin["R1.2"])}");
             SelfTestHost.Check(result.NodeByPin["V1.pos"] != result.NodeByPin["R1.2"],
-                "the supply net and the mid net are different nets");
+                "the supply net and the mid net are different nets", detail: $"{SelfTestHost.V(() => result.NodeByPin["V1.pos"])}");
 
             string rLine = FindLine(result.ElementLines, "R1 ");
             string vLine = FindLine(result.ElementLines, "V1 ");
             string cLine = FindLine(result.ElementLines, "C1 ");
             SelfTestHost.Check(rLine != null && rLine.EndsWith(" 1k", StringComparison.Ordinal),
-                "R1 is netlisted with its 1k value");
+                "R1 is netlisted with its 1k value", detail: $"{SelfTestHost.V(() => rLine)} | {SelfTestHost.V(() => rLine.EndsWith(" 1k", StringComparison.Ordinal))}");
             SelfTestHost.Check(vLine != null && vLine.Contains("DC 12"),
-                "V1 is netlisted as a 12 V DC source");
+                "V1 is netlisted as a 12 V DC source", detail: $"{SelfTestHost.V(() => vLine)} | {SelfTestHost.V(() => vLine.Contains("DC 12"))}");
             SelfTestHost.Check(cLine != null && cLine.EndsWith(" 100n", StringComparison.Ordinal),
-                "C1 is netlisted with its 100n value");
+                "C1 is netlisted with its 100n value", detail: $"{SelfTestHost.V(() => cLine)} | {SelfTestHost.V(() => cLine.EndsWith(" 100n", StringComparison.Ordinal))}");
 
             SelfTestHost.CheckEqual(".tran 0.000001 0.01", result.Directive,
                 "the default profile emits the documented transient directive");
@@ -701,9 +701,9 @@ namespace Enf.OcsFFT.Core
 
             string text = result.ComposeText();
             SelfTestHost.Check(text.StartsWith("* RC divider", StringComparison.Ordinal),
-                "the deck opens with its title line");
+                "the deck opens with its title line", detail: $"{SelfTestHost.V(() => text.StartsWith("* RC divider", StringComparison.Ordinal))}");
             SelfTestHost.Check(text.EndsWith(".end", StringComparison.Ordinal),
-                "the deck closes with .end");
+                "the deck closes with .end", detail: $"{SelfTestHost.V(() => text.EndsWith(".end", StringComparison.Ordinal))}");
         }
 
         // -------------------------------------------------------------- 5
@@ -728,21 +728,21 @@ namespace Enf.OcsFFT.Core
                 "the labelled half is one net and the unwired pin another");
             SelfTestHost.Check(result.NodeByPin["R1.2"].StartsWith("n",
                 StringComparison.Ordinal),
-                "the unnamed floating net gets an automatic n-number");
+                "the unnamed floating net gets an automatic n-number", detail: $"{SelfTestHost.V(() => result.NodeByPin["R1.2"])}");
             bool floatingWarned = false;
             for (int i = 0; i < result.Warnings.Count; i++)
             {
                 if (result.Warnings[i].Contains("R1.2 is floating")) floatingWarned = true;
             }
             SelfTestHost.Check(floatingWarned,
-                "the unwired second pin is reported as floating, not hidden");
+                "the unwired second pin is reported as floating, not hidden", detail: $"{SelfTestHost.V(() => floatingWarned)}");
             bool profileWarned = false;
             for (int i = 0; i < result.Warnings.Count; i++)
             {
                 if (result.Warnings[i].Contains("no analysis profile")) profileWarned = true;
             }
             SelfTestHost.Check(profileWarned,
-                "a build without a profile says so instead of silently omitting .end data");
+                "a build without a profile says so instead of silently omitting .end data", detail: $"{SelfTestHost.V(() => profileWarned)}");
 
             SelfTestHost.CheckEqual("out_", PowerLabGeometry.SanitizeNetName("out+"),
                 "label text is made SPICE-safe");
@@ -789,18 +789,18 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal)) switchLine = true;
             }
             SelfTestHost.Check(opampLine,
-                "the op-amp's X-line keeps the U designator behind the X");
+                "the op-amp's X-line keeps the U designator behind the X", detail: $"{SelfTestHost.V(() => opampLine)}");
             SelfTestHost.Check(switchLine,
-                "the switch's resistor line keeps its S designator unique");
+                "the switch's resistor line keeps its S designator unique", detail: $"{SelfTestHost.V(() => switchLine)}");
 
             SelfTestHost.Check(transformerWarned,
-                "the transformer's missing model surfaces as a warning");
+                "the transformer's missing model surfaces as a warning", detail: $"{SelfTestHost.V(() => transformerWarned)}");
             SelfTestHost.Check(skipLine,
-                "and as a comment line in the deck itself");
+                "and as a comment line in the deck itself", detail: $"{SelfTestHost.V(() => skipLine)}");
             SelfTestHost.Check(opampWarned,
-                "the op-amp's placeholder model is called out by name");
+                "the op-amp's placeholder model is called out by name", detail: $"{SelfTestHost.V(() => opampWarned)}");
             SelfTestHost.Check(switchWarned,
-                "the switch's note describes its real contact model");
+                "the switch's note describes its real contact model", detail: $"{SelfTestHost.V(() => switchWarned)}");
         }
 
         // -------------------------------------------------------------- 7
@@ -842,7 +842,7 @@ namespace Enf.OcsFFT.Core
             // 10 V into 10 Ω + 1 mΩ ≈ 1 A.
             double iClosed = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
-                "a closed switch passes the current (contact = mΩ)");
+                "a closed switch passes the current (contact = mΩ)", detail: $"{SelfTestHost.V(() => iClosed)}");
 
             // (2) Open: the gap isolates — no stamp, no path.
             s.SwitchDesired = false;
@@ -850,7 +850,7 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             double iOpen = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
-                "an open switch isolates the branch (current ≈ 0)");
+                "an open switch isolates the branch (current ≈ 0)", detail: $"{SelfTestHost.V(() => iOpen)}");
 
             // (3) Make again with a wide window: the contact must
             // CHATTER (random flips — the bounce law guarantees a
@@ -861,12 +861,12 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) e.Step(0.001);  // 10 ms
             SelfTestHost.Check(s.SwitchChatterCount > chatterBefore,
                 "the make/break chatters — random flips inside the"
-                + " bounce window");
+                + " bounce window", detail: $"{SelfTestHost.V(() => s.SwitchChatterCount)}");
             SelfTestHost.Check(s.SwitchClosed == s.SwitchDesired,
-                "the contact settles on the request after the window");
+                "the contact settles on the request after the window", detail: $"{SelfTestHost.V(() => s.SwitchClosed)}");
             double iSettled = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iSettled > 0.95 && iSettled < 1.05,
-                "current flows again after the bounce settles");
+                "current flows again after the bounce settles", detail: $"{SelfTestHost.V(() => iSettled)}");
 
             // (4) Weld: breaking 1 A through a 0.1 A-rated contact
             // fuses it shut — open requests are ignored, and a
@@ -878,17 +878,17 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchWelded && s.SwitchClosed,
                 "a break over the rated current welds the contacts"
-                + " shut");
+                + " shut", detail: $"{SelfTestHost.V(() => s.SwitchWelded)} | {SelfTestHost.V(() => s.SwitchClosed)}");
             s.SwitchDesired = false;
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchClosed,
-                "a welded switch ignores further open requests");
+                "a welded switch ignores further open requests", detail: $"{SelfTestHost.V(() => s.SwitchClosed)}");
             s.SwitchWelded = false;         // repair: fresh contacts
             s.SwitchArcFactor = 1.0;
             s.SwitchRatedCurrentA = 100.0;
             e.Step(0.005);
             SelfTestHost.Check(!s.SwitchClosed,
-                "after repair the welded switch opens");
+                "after repair the welded switch opens", detail: $"{SelfTestHost.V(() => s.SwitchClosed)}");
 
             // (5) Arc: closing again, then breaking a real current
             // (1 A is over 10 % of the 5 A rating) leaves the open
@@ -899,12 +899,12 @@ namespace Enf.OcsFFT.Core
             s.SwitchDesired = false;
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchArcFactor > 1.0,
-                "a loaded break leaves an arcing residue");
+                "a loaded break leaves an arcing residue", detail: $"{SelfTestHost.V(() => s.SwitchArcFactor)}");
             SelfTestHost.Check(!s.SwitchClosed,
-                "the contact is open after the loaded break");
+                "the contact is open after the loaded break", detail: $"{SelfTestHost.V(() => s.SwitchClosed)}");
             for (int i = 0; i < 60; i++) e.Step(0.005);  // 0.3 s
             SelfTestHost.Check(s.SwitchArcFactor < 1.05,
-                "the arc residue decays away (τ ≈ 50 ms)");
+                "the arc residue decays away (τ ≈ 50 ms)", detail: $"{SelfTestHost.V(() => s.SwitchArcFactor)}");
         }
 
         // -------------------------------------------------------------- 8
@@ -925,26 +925,26 @@ namespace Enf.OcsFFT.Core
 
             SelfTestHost.Check(tact != null && tog != null && slide != null
                 && dip != null && rock != null,
-                "all five ChilaBoard families are in the catalog");
+                "all five ChilaBoard families are in the catalog", detail: $"{SelfTestHost.V(() => tact)} | {SelfTestHost.V(() => tog)} | {SelfTestHost.V(() => slide)}");
             SelfTestHost.Check(tact.SwitchMomentary
                 && !tog.SwitchMomentary && !slide.SwitchMomentary
                 && !dip.SwitchMomentary && !rock.SwitchMomentary,
-                "only the tact pushbutton is momentary; the rest latch");
+                "only the tact pushbutton is momentary; the rest latch", detail: $"{SelfTestHost.V(() => tact.SwitchMomentary)} | {SelfTestHost.V(() => tog.SwitchMomentary)} | {SelfTestHost.V(() => slide.SwitchMomentary)}");
             SelfTestHost.Check(tact.SwitchRatedVoltageV == 12.0
                 && tact.SwitchRatedCurrentA == 0.05,
-                "tact ratings: ALPS-class 12 V / 50 mA");
+                "tact ratings: ALPS-class 12 V / 50 mA", detail: $"{SelfTestHost.V(() => tact.SwitchRatedVoltageV)} | {SelfTestHost.V(() => tact.SwitchRatedCurrentA)}");
             SelfTestHost.Check(tog.SwitchRatedVoltageV == 125.0
                 && tog.SwitchRatedCurrentA == 3.0,
-                "toggle ratings: the NKK M2012 row (3 A, 125 VAC)");
+                "toggle ratings: the NKK M2012 row (3 A, 125 VAC)", detail: $"{SelfTestHost.V(() => tog.SwitchRatedVoltageV)} | {SelfTestHost.V(() => tog.SwitchRatedCurrentA)}");
             SelfTestHost.Check(slide.SwitchRatedVoltageV == 24.0
                 && slide.SwitchRatedCurrentA == 0.025,
-                "slide ratings: the MSS3 row — 24 V / 25 mA signal level");
+                "slide ratings: the MSS3 row — 24 V / 25 mA signal level", detail: $"{SelfTestHost.V(() => slide.SwitchRatedVoltageV)} | {SelfTestHost.V(() => slide.SwitchRatedCurrentA)}");
             SelfTestHost.Check(dip.SwitchRatedVoltageV == 50.0
                 && dip.SwitchRatedCurrentA == 0.1,
-                "dip ratings: DIPSW class 50 V / 100 mA");
+                "dip ratings: DIPSW class 50 V / 100 mA", detail: $"{SelfTestHost.V(() => dip.SwitchRatedVoltageV)} | {SelfTestHost.V(() => dip.SwitchRatedCurrentA)}");
             SelfTestHost.Check(rock.SwitchRatedVoltageV == 125.0
                 && rock.SwitchRatedCurrentA == 6.0,
-                "rocker ratings: panel class 125 V / 6 A");
+                "rocker ratings: panel class 125 V / 6 A", detail: $"{SelfTestHost.V(() => rock.SwitchRatedVoltageV)} | {SelfTestHost.V(() => rock.SwitchRatedCurrentA)}");
 
             // The solve recognizes a FAMILY id through the same
             // IsSwitch gate: a toggle in a live loop opens and
@@ -974,13 +974,13 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             double iClosed = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
-                "a family switch (toggle) stamps its contact in the solve");
+                "a family switch (toggle) stamps its contact in the solve", detail: $"{SelfTestHost.V(() => iClosed)}");
             s.SwitchDesired = false;
             e.Step(0.005);
             e.Step(0.005);
             double iOpen = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
-                "the family switch isolates when opened");
+                "the family switch isolates when opened", detail: $"{SelfTestHost.V(() => iOpen)}");
         }
 
         // ------------------------------------------------------- 8.1
@@ -1020,7 +1020,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(onoffon.SwitchPositions == 3
                 && onoffon.SwitchPosition == 1
                 && !onoffon.SwitchClosed && !onoffon.SwitchClosedB,
-                "an ON-OFF-ON ships in the center — both throws open");
+                "an ON-OFF-ON ships in the center — both throws open", detail: $"{SelfTestHost.V(() => onoffon.SwitchPositions)} | {SelfTestHost.V(() => onoffon.SwitchPosition)} | {SelfTestHost.V(() => onoffon.SwitchClosed)}");
             onoffon.SwitchBounceMs = 0.0;    // deterministic hops
             PowerLabSimulationEngine e =
                 PowerLabSimulationEngine.Create(sheet,
@@ -1031,7 +1031,7 @@ namespace Enf.OcsFFT.Core
                 Math.Abs(e.ComponentCurrentA(rA.Id)) < 1e-6
                 && Math.Abs(e.ComponentCurrentA(rB.Id)) < 1e-6,
                 "the center position is a real OFF — no path on"
-                + " either throw");
+                + " either throw", detail: $"{SelfTestHost.V(() => e.ComponentCurrentA(rA.Id))} | {SelfTestHost.V(() => e.ComponentCurrentA(rB.Id))}");
 
             // (2) Transfer to throw A: the common now feeds the
             // 10 Ω load (~1 A), throw B stays open.
@@ -1041,12 +1041,12 @@ namespace Enf.OcsFFT.Core
             double iA = e.ComponentCurrentA(rA.Id);
             SelfTestHost.Check(onoffon.SwitchPosition == 0
                 && onoffon.SwitchClosed && !onoffon.SwitchClosedB,
-                "the handle transfers the common to throw A");
+                "the handle transfers the common to throw A", detail: $"{SelfTestHost.V(() => onoffon.SwitchPosition)} | {SelfTestHost.V(() => onoffon.SwitchClosed)} | {SelfTestHost.V(() => onoffon.SwitchClosedB)}");
             SelfTestHost.Check(iA > 0.95 && iA < 1.05,
-                "throw A carries its own load (10 Ω → ~1 A)");
+                "throw A carries its own load (10 Ω → ~1 A)", detail: $"{SelfTestHost.V(() => iA)}");
             SelfTestHost.Check(
                 Math.Abs(e.ComponentCurrentA(rB.Id)) < 1e-6,
-                "throw B stays open during an A transfer");
+                "throw B stays open during an A transfer", detail: $"{SelfTestHost.V(() => e.ComponentCurrentA(rB.Id))}");
 
             // (3) Transfer to throw B: the 100 Ω load sees
             // 0.1 A, throw A opens — the common reads the SAME
@@ -1057,13 +1057,13 @@ namespace Enf.OcsFFT.Core
             double iB = e.ComponentCurrentA(rB.Id);
             SelfTestHost.Check(onoffon.SwitchPosition == 2
                 && !onoffon.SwitchClosed && onoffon.SwitchClosedB,
-                "the handle transfers the common to throw B");
+                "the handle transfers the common to throw B", detail: $"{SelfTestHost.V(() => onoffon.SwitchPosition)} | {SelfTestHost.V(() => onoffon.SwitchClosed)} | {SelfTestHost.V(() => onoffon.SwitchClosedB)}");
             SelfTestHost.Check(iB > 0.09 && iB < 0.11,
-                "throw B carries its own load (100 Ω → 0.1 A)");
+                "throw B carries its own load (100 Ω → 0.1 A)", detail: $"{SelfTestHost.V(() => iB)}");
             double iCommon = e.ComponentCurrentA(onoffon.Id);
             SelfTestHost.Check(Math.Abs(iCommon - iB) < 0.02,
                 "the common lead reads the conducting throw's"
-                + " current");
+                + " current", detail: $"{SelfTestHost.V(() => iCommon - iB)}");
 
             // (4) Per-slot weld: breaking throw B's 0.1 A through
             // a 0.05 A-rated contact welds THAT throw — the
@@ -1076,16 +1076,16 @@ namespace Enf.OcsFFT.Core
                 && onoffon.SwitchWeldedSlot == 1
                 && onoffon.SwitchClosedB,
                 "breaking over rating welds the contacted THROW"
-                + " shut (slot 1)");
+                + " shut (slot 1)", detail: $"{SelfTestHost.V(() => onoffon.SwitchWelded)} | {SelfTestHost.V(() => onoffon.SwitchWeldedSlot)} | {SelfTestHost.V(() => onoffon.SwitchClosedB)}");
             SelfTestHost.Check(onoffon.SwitchClosed
                 && onoffon.SwitchPosition == 0,
                 "the healthy throw still transfers while the"
-                + " other is welded");
+                + " other is welded", detail: $"{SelfTestHost.V(() => onoffon.SwitchClosed)} | {SelfTestHost.V(() => onoffon.SwitchPosition)}");
             onoffon.SwitchWelded = false;          // repair
             onoffon.SwitchWeldedSlot = -1;
             e.Step(0.005);
             SelfTestHost.Check(!onoffon.SwitchClosedB,
-                "after the repair the welded throw opens again");
+                "after the repair the welded throw opens again", detail: $"{SelfTestHost.V(() => onoffon.SwitchClosedB)}");
 
             // (5) A 2-position part starts on throw A (C–A
             // conducting, C–B open) — defaults, no solve needed.
@@ -1094,7 +1094,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(spdt.SwitchPositions == 2
                 && spdt.SwitchPosition == 0
                 && spdt.SwitchClosed && !spdt.SwitchClosedB,
-                "an SPDT ships on throw A (on-on)");
+                "an SPDT ships on throw A (on-on)", detail: $"{SelfTestHost.V(() => spdt.SwitchPositions)} | {SelfTestHost.V(() => spdt.SwitchPosition)} | {SelfTestHost.V(() => spdt.SwitchClosed)}");
         }
 
         // ------------------------------------------------------- 8.2
@@ -1131,10 +1131,10 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iFwd = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iFwd > 0.0088 && iFwd < 0.0098,
-                "a forward diode drops ≈0.65 V (load ≈9.3 mA)");
+                "a forward diode drops ≈0.65 V (load ≈9.3 mA)", detail: $"{SelfTestHost.V(() => iFwd)}");
             double vDiode = e.ComponentVoltageV(d.Id);
             SelfTestHost.Check(vDiode > 0.5 && vDiode < 0.8,
-                "the junction's forward drop reads 0.5–0.8 V");
+                "the junction's forward drop reads 0.5–0.8 V", detail: $"{SelfTestHost.V(() => vDiode)}");
 
             // (2) Reverse: the same junction blocks — only the
             // Is-level leakage crosses (≪ 1 µA).
@@ -1161,7 +1161,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             double iRev = eR.ComponentCurrentA(rR.Id);
             SelfTestHost.Check(Math.Abs(iRev) < 1e-6,
-                "a reverse diode isolates (leakage ≪ 1 µA)");
+                "a reverse diode isolates (leakage ≪ 1 µA)", detail: $"{SelfTestHost.V(() => iRev)}");
 
             // (3) Zener clamp: 12 V → 1 kΩ with the zener REVERSED
             // across the load — it holds ≈5.1 V and the loop feeds
@@ -1189,12 +1189,12 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 20; i++) eZ.Step(0.01);
             double vZ2 = eZ.ComponentVoltageV(z.Id);
             SelfTestHost.Check(vZ2 < -4.5 && vZ2 > -5.8,
-                "the zener clamps at its knee (≈ −5.1 V)");
+                "the zener clamps at its knee (≈ −5.1 V)", detail: $"{SelfTestHost.V(() => vZ2)}");
             double iZ = eZ.ComponentCurrentA(rZ.Id);
             SelfTestHost.Check(iZ > 0.006 && iZ < 0.0078,
-                "the clamp loop feeds (12 − 5.1)/1k ≈ 6.9 mA");
+                "the clamp loop feeds (12 − 5.1)/1k ≈ 6.9 mA", detail: $"{SelfTestHost.V(() => iZ)}");
             SelfTestHost.Check(!z.Burned,
-                "clamping is the zener's FUNCTION — no burn");
+                "clamping is the zener's FUNCTION — no burn", detail: $"{SelfTestHost.V(() => z.Burned)}");
 
             // (4) LED emission: forward current lights it (DiodeLight
             // follows the current over the 20 mA rating); reversed
@@ -1222,11 +1222,11 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 40; i++) eL.Step(0.01);
             double iLed = eL.ComponentCurrentA(rL.Id);
             SelfTestHost.Check(iLed > 0.018 && iLed < 0.030,
-                "the LED drops ≈2.1 V (10 V / 330 Ω ≈ 24 mA)");
+                "the LED drops ≈2.1 V (10 V / 330 Ω ≈ 24 mA)", detail: $"{SelfTestHost.V(() => iLed)}");
             SelfTestHost.Check(led.DiodeLight > 0.5,
-                "forward current lights the LED (DiodeLight > 0.5)");
+                "forward current lights the LED (DiodeLight > 0.5)", detail: $"{SelfTestHost.V(() => led.DiodeLight)}");
             SelfTestHost.Check(!led.Burned,
-                "24 mA through a 20 mA-class LED does not burn it");
+                "24 mA through a 20 mA-class LED does not burn it", detail: $"{SelfTestHost.V(() => led.Burned)}");
 
             // (5) Reverse overvoltage on a NON-clamp family: the
             // 40 V schottky punctures at 60 V reverse.
@@ -1252,7 +1252,7 @@ namespace Enf.OcsFFT.Core
             eS.Reset();
             eS.Step(0.01);
             SelfTestHost.Check(sch.Burned,
-                "60 V reverse on a 40 V schottky punctures it");
+                "60 V reverse on a 40 V schottky punctures it", detail: $"{SelfTestHost.V(() => sch.Burned)}");
 
             // (6) The bridge stamps FOUR junctions: both AC pins on
             // 10 V, + feeds a 1 kΩ load to ground (the − pin rides
@@ -1283,7 +1283,7 @@ namespace Enf.OcsFFT.Core
             double iBridge = eB.ComponentCurrentA(rB.Id);
             SelfTestHost.Check(iBridge > 0.0086 && iBridge < 0.0098,
                 "the bridge's two parallel junctions feed the load"
-                + " (≈9.3 mA)");
+                + " (≈9.3 mA)", detail: $"{SelfTestHost.V(() => iBridge)}");
 
             // (7) Family parameters land per family (class values —
             // no specific part numbers, per the run-3 brief).
@@ -1296,16 +1296,16 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(zF.DiodeKind == "zener"
                 && zF.DiodeBreakdownV == 5.1
                 && zF.DiodeMaxReverseV == 5.1,
-                "the zener family: clamp kind, 5.1 V knee");
+                "the zener family: clamp kind, 5.1 V knee", detail: $"{SelfTestHost.V(() => zF.DiodeKind)} | {SelfTestHost.V(() => zF.DiodeBreakdownV)} | {SelfTestHost.V(() => zF.DiodeMaxReverseV)}");
             SelfTestHost.Check(sF.DiodeKind == "schottky"
                 && sF.DiodeIs == 1e-7 && sF.DiodeMaxReverseV == 40.0,
-                "the schottky family: Is 1e-7 (≈0.3 V), 40 V class");
+                "the schottky family: Is 1e-7 (≈0.3 V), 40 V class", detail: $"{SelfTestHost.V(() => sF.DiodeKind)} | {SelfTestHost.V(() => sF.DiodeIs)} | {SelfTestHost.V(() => sF.DiodeMaxReverseV)}");
             SelfTestHost.Check(lF.DiodeKind == "led"
                 && lF.DiodeN == 2.0 && lF.DiodeMaxCurrentA == 0.02,
-                "the LED family: n2 emissive, 20 mA class");
+                "the LED family: n2 emissive, 20 mA class", detail: $"{SelfTestHost.V(() => lF.DiodeKind)} | {SelfTestHost.V(() => lF.DiodeN)} | {SelfTestHost.V(() => lF.DiodeMaxCurrentA)}");
             SelfTestHost.Check(tF.DiodeKind == "tvs"
                 && tF.DiodeBreakdownR == 1.0,
-                "the TVS family: stiff ≈1 Ω clamp slope");
+                "the TVS family: stiff ≈1 Ω clamp slope", detail: $"{SelfTestHost.V(() => tF.DiodeKind)} | {SelfTestHost.V(() => tF.DiodeBreakdownR)}");
         }
 
         // ------------------------------------------------------- 8.3
@@ -1347,9 +1347,9 @@ namespace Enf.OcsFFT.Core
             double vb = eB.ComponentVoltageV(blue.Id);
             double ib = eB.ComponentCurrentA(rB.Id);
             SelfTestHost.Check(vb > 2.85 && vb < 3.35,
-                "the blue LED reaches its 3.1 V class drop");
+                "the blue LED reaches its 3.1 V class drop", detail: $"{SelfTestHost.V(() => vb)}");
             SelfTestHost.Check(ib > 0.017 && ib < 0.026,
-                "10 V / 330 Ω feeds the blue junction ≈21 mA");
+                "10 V / 330 Ω feeds the blue junction ≈21 mA", detail: $"{SelfTestHost.V(() => ib)}");
 
             // (2) Temperature: the SAME silicon junction at 85 °C
             // drops ≈0.12 V less — emergent from Is(T), no fudge.
@@ -1403,7 +1403,7 @@ namespace Enf.OcsFFT.Core
             double dvTemp = vf25 - vf85;
             SelfTestHost.Check(dvTemp > 0.06 && dvTemp < 0.20,
                 "Vf falls ≈2 mV/°C (25→85 °C ≈ 0.12 V, emergent"
-                + " from Is(T))");
+                + " from Is(T))", detail: $"{SelfTestHost.V(() => dvTemp)}");
 
             // (3) Reverse recovery: a forward-biased rectifier that
             // gets flipped discharges its stored charge as a real
@@ -1437,11 +1437,11 @@ namespace Enf.OcsFFT.Core
                 + " as reverse-recovery current ("
                 + iRec.ToString("0.0000",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " A)");
+                + " A)", detail: $"{SelfTestHost.V(() => iRec)}");
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             double iBlocked = eR.ComponentCurrentA(dR.Id);
             SelfTestHost.Check(Math.Abs(iBlocked) < 1e-6,
-                "after the charge is gone the junction blocks again");
+                "after the charge is gone the junction blocks again", detail: $"{SelfTestHost.V(() => iBlocked)}");
 
             // (4) The schottky's qualitative signature: NO minority
             // storage — the same flip shows only leakage.
@@ -1471,7 +1471,7 @@ namespace Enf.OcsFFT.Core
             double iSch = eS.ComponentCurrentA(sch.Id);
             SelfTestHost.Check(Math.Abs(iSch) < 1e-4,
                 "the schottky snaps clean — no recovery transient"
-                + " (τ = 0, no minority storage)");
+                + " (τ = 0, no minority storage)", detail: $"{SelfTestHost.V(() => iSch)}");
 
             // (5) The zener's NEGATIVE knee tempco: at 85 °C the
             // clamp sits ≈60 mV lower (field emission vs the TVS's
@@ -1483,10 +1483,10 @@ namespace Enf.OcsFFT.Core
             double vZ85 = SolveZenerClamp(hotZ, out burned85);
             double kneeShift = Math.Abs(vZ25) - Math.Abs(vZ85);
             SelfTestHost.Check(!burned25 && !burned85,
-                "the zener clamps at both temperatures (no burn)");
+                "the zener clamps at both temperatures (no burn)", detail: $"{SelfTestHost.V(() => burned25)} | {SelfTestHost.V(() => burned85)}");
             SelfTestHost.Check(kneeShift > 0.03 && kneeShift < 0.10,
                 "the zener knee FALLS with heat (−1 mV/°C class,"
-                + " ≈60 mV over 60 °C)");
+                + " ≈60 mV over 60 °C)", detail: $"{SelfTestHost.V(() => kneeShift)}");
 
             // (6) The colour families carry their fitted Is and hue.
             var sheetF = new SchematicSheet();
@@ -1498,13 +1498,13 @@ namespace Enf.OcsFFT.Core
                 sheetF.AddComponent("d-led-white", 12, 0);
             SelfTestHost.Check(red.DiodeIs == 9.1e-19
                 && red.DiodeColor == "red",
-                "red family: fitted Is (≈1.95 V @ 20 mA) + hue");
+                "red family: fitted Is (≈1.95 V @ 20 mA) + hue", detail: $"{SelfTestHost.V(() => red.DiodeIs)} | {SelfTestHost.V(() => red.DiodeColor)}");
             SelfTestHost.Check(blu.DiodeIs == 2.0e-28
                 && blu.DiodeColor == "blue",
-                "blue family: fitted Is (≈3.10 V @ 20 mA) + hue");
+                "blue family: fitted Is (≈3.10 V @ 20 mA) + hue", detail: $"{SelfTestHost.V(() => blu.DiodeIs)} | {SelfTestHost.V(() => blu.DiodeColor)}");
             SelfTestHost.Check(wht.DiodeColor == "white"
                 && wht.DiodeEgEv == 2.7,
-                "white family: phosphor-class bandgap + hue");
+                "white family: phosphor-class bandgap + hue", detail: $"{SelfTestHost.V(() => wht.DiodeColor)} | {SelfTestHost.V(() => wht.DiodeEgEv)}");
             // Round-5: every family carries its baked body (the
             // meshKey chain reads Model3D).
             SchematicComponent rect =
@@ -1515,7 +1515,7 @@ namespace Enf.OcsFFT.Core
                 && zen.Model3D == "DIODE-ZENER"
                 && red.Model3D == "LED-D5R"
                 && blu.Model3D == "LED-0402B",
-                "each family carries its baked STEP body");
+                "each family carries its baked STEP body", detail: $"{SelfTestHost.V(() => rect.Model3D)} | {SelfTestHost.V(() => zen.Model3D)} | {SelfTestHost.V(() => red.Model3D)}");
         }
 
         // ------------------------------------------------------- 8.4
@@ -1576,13 +1576,13 @@ namespace Enf.OcsFFT.Core
             double i7 = e.ComponentCurrentA(rA.Id);
             SelfTestHost.Check(i7 > 0.9 && i7 < 1.06,
                 "1N4007 at ≈1 A (10 V / 9.1 Ω) — inside the"
-                + " datasheet's 1.0 V VF envelope");
+                + " datasheet's 1.0 V VF envelope", detail: $"{SelfTestHost.V(() => i7)}");
             SelfTestHost.Check(vf7 > 0.8 && vf7 < 1.05,
                 "VF(1 A) ≈ 0.91 V (the MODPEX fit, under the"
-                + " datasheet MAX)");
+                + " datasheet MAX)", detail: $"{SelfTestHost.V(() => vf7)}");
             SelfTestHost.Check(Math.Abs(vf7 - vf1) < 0.002,
                 "the ladder shares ONE fit — 1N4001 and 1N4007"
-                + " drop the same VF (only VRRM differs)");
+                + " drop the same VF (only VRRM differs)", detail: $"{SelfTestHost.V(() => vf7 - vf1)}");
 
             // (4) Reverse recovery: flip the 1000 V source — the
             // 2 µs storage charge discharges as a real reverse
@@ -1592,11 +1592,11 @@ namespace Enf.OcsFFT.Core
             double iRec = e.ComponentCurrentA(d7.Id);
             SelfTestHost.Check(iRec < -0.005,
                 "the flipped 1N4007 discharges trr (2 µs class)"
-                + " as reverse-recovery current");
+                + " as reverse-recovery current", detail: $"{SelfTestHost.V(() => iRec)}");
             for (int i = 0; i < 10; i++) e.Step(0.01);
             SelfTestHost.Check(
                 Math.Abs(e.ComponentCurrentA(d7.Id)) < 1e-6,
-                "recovery done — the ordinary junction blocks again");
+                "recovery done — the ordinary junction blocks again", detail: $"{SelfTestHost.V(() => e.ComponentCurrentA(d7.Id))}");
 
             // (5) The VRRM ladder decides who survives 100 V
             // reverse: the 50 V 1N4001 punctures, the 400 V and
@@ -1654,13 +1654,13 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d4001.Burned,
                 "100 V reverse punctures the 50 V 1N4001 (VRRM"
-                + " ladder)");
+                + " ladder)", detail: $"{SelfTestHost.V(() => d4001.Burned)}");
             SelfTestHost.Check(!d4004.Burned && !d4007.Burned,
-                "the 400 V and 1000 V parts hold 100 V reverse");
+                "the 400 V and 1000 V parts hold 100 V reverse", detail: $"{SelfTestHost.V(() => d4004.Burned)} | {SelfTestHost.V(() => d4007.Burned)}");
             double iLeak = eR.ComponentCurrentA(rr7.Id);
             SelfTestHost.Check(iLeak > 0.2e-6 && iLeak < 1.0e-6,
                 "1N4007 reverse leakage ≈ 0.5 µA (datasheet IR"
-                + " 5 µA at rating, ohmic companion)");
+                + " 5 µA at rating, ohmic companion)", detail: $"{SelfTestHost.V(() => iLeak)}");
 
             // (6) The 3 A workhorse carries its own numbers.
             var sheetF = new SchematicSheet();
@@ -1673,7 +1673,7 @@ namespace Enf.OcsFFT.Core
                 && big.DiodeTauRevS == 20e-6
                 && big.Model3D == "DIODE-DO201",
                 "1N5408: 3 A / 1000 V / 5 W, CT 30 pF @4 V (Cj0"
-                + " 56 pF), slow-junction class, DO-201 body");
+                + " 56 pF), slow-junction class, DO-201 body", detail: $"{SelfTestHost.V(() => big.DiodeMaxCurrentA)} | {SelfTestHost.V(() => big.DiodeMaxReverseV)} | {SelfTestHost.V(() => big.DiodePowerW)}");
             SchematicComponent small =
                 sheetF.AddComponent("d-1n4001", 6, 0);
             SelfTestHost.Check(small.DiodeMaxReverseV == 50.0
@@ -1681,7 +1681,7 @@ namespace Enf.OcsFFT.Core
                 && small.DiodeTauRevS == 2e-6
                 && small.Model3D == "DIODE-DO41",
                 "1N4001: VRRM 50 V ladder step, IR 5 µA, trr 2 µs,"
-                + " DO-41 body");
+                + " DO-41 body", detail: $"{SelfTestHost.V(() => small.DiodeMaxReverseV)} | {SelfTestHost.V(() => small.DiodeLeakA)} | {SelfTestHost.V(() => small.DiodeTauRevS)}");
         }
 
         // ------------------------------------------------------- 8.5
@@ -1725,7 +1725,7 @@ namespace Enf.OcsFFT.Core
             double iRect = e.ComponentCurrentA(rl.Id);
             SelfTestHost.Check(iRect > 8.4e-3 && iRect < 9.0e-3,
                 "GBU810 rectifies 10 V through two legs —"
-                + " 8.61 mA into 1 kΩ (VF fit 0.98/1.01 V)");
+                + " 8.61 mA into 1 kΩ (VF fit 0.98/1.01 V)", detail: $"{SelfTestHost.V(() => iRect)}");
             SelfTestHost.Check(br.DiodeMaxCurrentA == 8.0
                 && br.DiodePowerW == 5.95
                 && br.DiodeLeakA == 5e-6
@@ -1735,7 +1735,7 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal)
                 && br.DiodeRsOhm == 0.0,
                 "GBU810 defaults: 8 A / 5.95 W (RθJA 21 K/W per"
-                + " leg) / IR 5 µA / CJ 75 pF @4 V / GBU body");
+                + " leg) / IR 5 µA / CJ 75 pF @4 V / GBU body", detail: $"{SelfTestHost.V(() => br.DiodeMaxCurrentA)} | {SelfTestHost.V(() => br.DiodePowerW)} | {SelfTestHost.V(() => br.DiodeLeakA)}");
 
             // (2) The VRRM ladder at 150 V reverse (P driven, AC
             // and N grounded): the 100 V GBU801 punctures, the
@@ -1772,9 +1772,9 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(b801.Burned,
                 "150 V reverse punctures the 100 V GBU801 (VRRM"
-                + " ladder)");
+                + " ladder)", detail: $"{SelfTestHost.V(() => b801.Burned)}");
             SelfTestHost.Check(!b806.Burned && !b810.Burned,
-                "the 600 V and 1000 V GBU parts hold 150 V reverse");
+                "the 600 V and 1000 V GBU parts hold 150 V reverse", detail: $"{SelfTestHost.V(() => b806.Burned)} | {SelfTestHost.V(() => b810.Burned)}");
 
             // (3) MB10S: the SMD workhorse rectifies too, with its
             // own fit (VF typ 0.93 V @ 0.8 A → 83 mA into 100 Ω).
@@ -1804,7 +1804,7 @@ namespace Enf.OcsFFT.Core
             double iMb = eM.ComponentCurrentA(rm.Id);
             SelfTestHost.Check(iMb > 75e-3 && iMb < 92e-3,
                 "MB10S rectifies 10 V into 100 Ω — 83.5 mA"
-                + " (VF typ 0.93 V @ 0.8 A)");
+                + " (VF typ 0.93 V @ 0.8 A)", detail: $"{SelfTestHost.V(() => iMb)}");
             SelfTestHost.Check(mb.DiodeMaxReverseV == 1000.0
                 && mb.DiodeMaxCurrentA == 0.8
                 && mb.DiodePowerW == 1.67
@@ -1813,7 +1813,7 @@ namespace Enf.OcsFFT.Core
                 && mb.Model3D == "DIODE-MBS"
                 && Math.Abs(mb.DiodeIs - 1.649e-9) < 1e-21,
                 "MB10S defaults: 1000 V / 0.8 A / 1.67 W (RθJA 75"
-                + " K/W) / trr 1.5 µs / CT 8 pF / TO-269AA body");
+                + " K/W) / trr 1.5 µs / CT 8 pF / TO-269AA body", detail: $"{SelfTestHost.V(() => mb.DiodeMaxReverseV)} | {SelfTestHost.V(() => mb.DiodeMaxCurrentA)} | {SelfTestHost.V(() => mb.DiodePowerW)}");
             var sheetG = new SchematicSheet();
             SchematicComponent g801 =
                 sheetG.AddComponent("d-gbu801", 0, 0);
@@ -1822,7 +1822,7 @@ namespace Enf.OcsFFT.Core
                 && g801.DiodeMaxCurrentA == 8.0
                 && g801.Model3D == "DIODE-BRIDGE",
                 "GBU801 ladder step: VRRM 100 V on the shared"
-                + " 8 A block");
+                + " 8 A block", detail: $"{SelfTestHost.V(() => g801.DiodeMaxReverseV)} | {SelfTestHost.V(() => g801.DiodeMaxCurrentA)} | {SelfTestHost.V(() => g801.Model3D)}");
         }
 
         // ------------------------------------------------------- 8.6
@@ -1856,7 +1856,7 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "1N4742 defaults: bv 11.811 V (Vz 12 V lands at"
                 + " Izt 21 mA through Zzt 9 Ω), VR 9.1 / IR 5 µA,"
-                + " 1 W, TC +0.065 %/°C, zener body");
+                + " 1 W, TC +0.065 %/°C, zener body", detail: $"{SelfTestHost.V(() => z42.DiodeBreakdownV - 11.811)} | {SelfTestHost.V(() => z42.DiodeBreakdownR)} | {SelfTestHost.V(() => z42.DiodeMaxReverseV)}");
             SelfTestHost.Check(
                 Math.Abs(z28.DiodeBreakdownV - 2.54) < 1e-9
                 && z28.DiodeBreakdownR == 10.0
@@ -1864,7 +1864,7 @@ namespace Enf.OcsFFT.Core
                 && z28.DiodeLeakA == 100e-6
                 && Math.Abs(z28.DiodeBvTempcoVC - (-0.002145)) < 1e-12,
                 "1N4728 defaults: bv 2.54 V (Vz 3.3 V at Izt"
-                + " 76 mA), VR 1 V / IR 100 µA, negative TC");
+                + " 76 mA), VR 1 V / IR 100 µA, negative TC", detail: $"{SelfTestHost.V(() => z28.DiodeBreakdownV - 2.54)} | {SelfTestHost.V(() => z28.DiodeBreakdownR)} | {SelfTestHost.V(() => z28.DiodeMaxReverseV)}");
 
             // (2) Vz at the datasheet test current: 20 V → 390 Ω
             // into the 1N4742 clamp ≈ 20.5 mA ≈ Izt → 12.0 V.
@@ -1872,11 +1872,11 @@ namespace Enf.OcsFFT.Core
                 "d-1n4742", 20.0, 390.0, 25.0);
             SelfTestHost.Check(f42[0] < -11.85 && f42[0] > -12.15,
                 "1N4742 clamps at 12.0 V at its test current"
-                + " (inside the 11.40…12.60 V datasheet window)");
+                + " (inside the 11.40…12.60 V datasheet window)", detail: $"{SelfTestHost.V(() => f42[0])}");
             SelfTestHost.Check(f42[1] > 0.019 && f42[1] < 0.022,
-                "…at ≈ 20.5 mA ≈ Izt 21 mA");
+                "…at ≈ 20.5 mA ≈ Izt 21 mA", detail: $"{SelfTestHost.V(() => f42[1])}");
             SelfTestHost.Check(f42[2] == 0.0,
-                "clamp kind — breakdown operation never burns");
+                "clamp kind — breakdown operation never burns", detail: $"{SelfTestHost.V(() => f42[2])}");
 
             // (3) The temperature coefficient: the table's
             // +0.045…+0.085 %/°C at 12 V ≈ +7.8 mV/K → the knee
@@ -1886,7 +1886,7 @@ namespace Enf.OcsFFT.Core
             double dz42 = Math.Abs(h42[0]) - Math.Abs(f42[0]);
             SelfTestHost.Check(dz42 > 0.35 && dz42 < 0.60,
                 "1N4742 Vz rises with heat (+0.47 V / 60 K —"
-                + " avalanche positive TC)");
+                + " avalanche positive TC)", detail: $"{SelfTestHost.V(() => dz42)}");
 
             // (4) …and the 3.3 V part falls (zener effect,
             // −0.08…−0.05 %/°C ≈ −2.1 mV/K → ≈ −0.13 V).
@@ -1895,11 +1895,11 @@ namespace Enf.OcsFFT.Core
             double[] h28 = SolveZenerPart(
                 "d-1n4728", 10.0, 91.0, 85.0);
             SelfTestHost.Check(f28[0] < -3.15 && f28[0] > -3.50,
-                "1N4728 clamps at ≈ 3.29 V at ≈ 74 mA ≈ Izt 76 mA");
+                "1N4728 clamps at ≈ 3.29 V at ≈ 74 mA ≈ Izt 76 mA", detail: $"{SelfTestHost.V(() => f28[0])}");
             double dz28 = Math.Abs(h28[0]) - Math.Abs(f28[0]);
             SelfTestHost.Check(dz28 < -0.09 && dz28 > -0.18,
                 "1N4728 Vz FALLS with heat (−0.13 V / 60 K —"
-                + " zener-effect negative TC)");
+                + " zener-effect negative TC)", detail: $"{SelfTestHost.V(() => dz28)}");
 
             // (5) The gleak companion carries the datasheet
             // IR: 9.1 V reverse (below the knee) → 5 µA.
@@ -1907,10 +1907,10 @@ namespace Enf.OcsFFT.Core
                 "d-1n4742", 9.1, 10000.0, 25.0);
             SelfTestHost.Check(ir[1] > 4.0e-6 && ir[1] < 6.0e-6,
                 "1N4742 reverse leakage ≈ 5 µA at VR (datasheet"
-                + " IR @ VR through the gleak companion)");
+                + " IR @ VR through the gleak companion)", detail: $"{SelfTestHost.V(() => ir[1])}");
             SelfTestHost.Check(Math.Abs(ir[0]) > 8.9
                 && Math.Abs(ir[0]) < 9.1 && ir[2] == 0.0,
-                "…at the standoff voltage, no burn (clamp kind)");
+                "…at the standoff voltage, no burn (clamp kind)", detail: $"{SelfTestHost.V(() => ir[0])} | {SelfTestHost.V(() => ir[2])}");
         }
 
         /// <summary>Zener fixture: source → R → zener K, A →
@@ -1992,10 +1992,10 @@ namespace Enf.OcsFFT.Core
             double vf = e.ComponentVoltageV(d.Id);
             SelfTestHost.Check(iF > 0.72 && iF < 0.79,
                 "UF4007 at ≈ 0.75 A (10 V / 12 Ω) — inside the"
-                + " 1 A average-current rating");
+                + " 1 A average-current rating", detail: $"{SelfTestHost.V(() => iF)}");
             SelfTestHost.Check(vf > 0.93 && vf < 0.99,
                 "VF ≈ 0.96 V (fit hits the datasheet's typ 1.0 V"
-                + " @ 1 A, under the 1.7 V max)");
+                + " @ 1 A, under the 1.7 V max)", detail: $"{SelfTestHost.V(() => vf)}");
 
             // (2) The 75 ns recovery: flip to −10 V — a sub-mA
             // spike (Qrr = τ·IF ≈ 56 nC), then the junction blocks
@@ -2005,12 +2005,12 @@ namespace Enf.OcsFFT.Core
             double iRec = e.ComponentCurrentA(d.Id);
             SelfTestHost.Check(iRec < -0.5e-3,
                 "the flipped UF4007 discharges trr (75 ns class)"
-                + " as recovery current");
+                + " as recovery current", detail: $"{SelfTestHost.V(() => iRec)}");
             for (int i = 0; i < 10; i++) e.Step(0.01);
             SelfTestHost.Check(
                 Math.Abs(e.ComponentCurrentA(d.Id)) < 1e-6,
                 "recovery done — the ultrafast junction blocks"
-                + " (leakage ≈ 100 nA at 10 V)");
+                + " (leakage ≈ 100 nA at 10 V)", detail: $"{SelfTestHost.V(() => e.ComponentCurrentA(d.Id))}");
 
             // (3) 1N4148 forward: 10 V / 1 kΩ → ≈ 9.3 mA.
             var sheetS = new SchematicSheet();
@@ -2038,9 +2038,9 @@ namespace Enf.OcsFFT.Core
             double vfS = eS.ComponentVoltageV(ds.Id);
             SelfTestHost.Check(iS > 9.0e-3 && iS < 9.7e-3,
                 "1N4148 at 9.3 mA (10 V / 1 kΩ) — VF ≈ 0.71 V"
-                + " (fit under the datasheet's 1.0 V @ 10 mA)");
+                + " (fit under the datasheet's 1.0 V @ 10 mA)", detail: $"{SelfTestHost.V(() => iS)}");
             SelfTestHost.Check(vfS > 0.65 && vfS < 0.78,
-                "…forward drop inside the datasheet window");
+                "…forward drop inside the datasheet window", detail: $"{SelfTestHost.V(() => vfS)}");
 
             // (4) The VRRM ladder at reverse stress: 90 V kills
             // the 75 V 1N4148, 60 V kills the 50 V UF4001, and
@@ -2098,16 +2098,16 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d4148.Burned,
                 "90 V reverse punctures the 75 V 1N4148 (VR"
-                + " working rating)");
+                + " working rating)", detail: $"{SelfTestHost.V(() => d4148.Burned)}");
             SelfTestHost.Check(duf1.Burned,
                 "60 V reverse punctures the 50 V UF4001 (VRRM"
-                + " ladder)");
+                + " ladder)", detail: $"{SelfTestHost.V(() => duf1.Burned)}");
             SelfTestHost.Check(!duf7.Burned,
-                "the 1000 V UF4007 holds 90 V reverse");
+                "the 1000 V UF4007 holds 90 V reverse", detail: $"{SelfTestHost.V(() => duf7.Burned)}");
             double iLeak = eR.ComponentCurrentA(r3.Id);
             SelfTestHost.Check(iLeak > 0.5e-6 && iLeak < 1.5e-6,
                 "UF4007 reverse leakage ≈ 0.9 µA (datasheet IR"
-                + " 10 µA at rating, gleak companion)");
+                + " 10 µA at rating, gleak companion)", detail: $"{SelfTestHost.V(() => iLeak)}");
 
             // (5) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -2126,11 +2126,11 @@ namespace Enf.OcsFFT.Core
                 && u7.DiodeLeakA == 10e-6
                 && u7.Model3D == "DIODE-DO41",
                 "UF4007 defaults: 1000 V / 1 A / 2.08 W (RθJA 60"
-                + " K/W) / trr 75 ns / CJ 17 pF / DO-41");
+                + " K/W) / trr 75 ns / CJ 17 pF / DO-41", detail: $"{SelfTestHost.V(() => u7.DiodeMaxReverseV)} | {SelfTestHost.V(() => u7.DiodeMaxCurrentA)} | {SelfTestHost.V(() => u7.DiodePowerW - 2.08)}");
             SelfTestHost.Check(
                 u1.DiodeMaxReverseV == 50.0
                 && u1.DiodeTauRevS == 50e-9,
-                "UF4001 ladder step: VRRM 50 V, trr 50 ns");
+                "UF4001 ladder step: VRRM 50 V, trr 50 ns", detail: $"{SelfTestHost.V(() => u1.DiodeMaxReverseV)} | {SelfTestHost.V(() => u1.DiodeTauRevS)}");
             SelfTestHost.Check(
                 s48.DiodeMaxReverseV == 75.0
                 && s48.DiodeMaxCurrentA == 0.3
@@ -2141,7 +2141,7 @@ namespace Enf.OcsFFT.Core
                 && string.Equals(s48.DiodeKind, "signal",
                     StringComparison.Ordinal),
                 "1N4148 defaults: 75 V / 300 mA / 0.5 W / trr"
-                + " 4 ns / CT 4 pF / DO-35 body");
+                + " 4 ns / CT 4 pF / DO-35 body", detail: $"{SelfTestHost.V(() => s48.DiodeMaxReverseV)} | {SelfTestHost.V(() => s48.DiodeMaxCurrentA)} | {SelfTestHost.V(() => s48.DiodePowerW - 0.5)}");
         }
 
         // ------------------------------------------------------- 8.8
@@ -2184,10 +2184,10 @@ namespace Enf.OcsFFT.Core
             double vf = e.ComponentVoltageV(d.Id);
             SelfTestHost.Check(iF > 0.75 && iF < 0.82,
                 "1N5819 at ≈ 0.79 A (10 V / 12 Ω) — inside the"
-                + " 1 A rating");
+                + " 1 A rating", detail: $"{SelfTestHost.V(() => iF)}");
             SelfTestHost.Check(vf > 0.52 && vf < 0.62 && vf < 0.7,
                 "VF ≈ 0.57 V — the schottky drop (datasheet"
-                + " ≤ 0.60 V @ 1 A; a 1N4007 sits at ≈ 0.91 V)");
+                + " ≤ 0.60 V @ 1 A; a 1N4007 sits at ≈ 0.91 V)", detail: $"{SelfTestHost.V(() => vf)}");
 
             // (2) τ = 0: the flip has NO minority-storage spike —
             // only the leakage floor (gleak × 10 V ≈ 0.25 mA).
@@ -2197,9 +2197,9 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iRec > -0.4e-3 && iRec <= 0.0,
                 "the flipped 1N5819 shows NO recovery spike —"
                 + " just the ≈ 0.25 mA leakage floor (τ = 0,"
-                + " majority carrier)");
+                + " majority carrier)", detail: $"{SelfTestHost.V(() => iRec)}");
             SelfTestHost.Check(!d.Burned,
-                "10 V reverse is far inside the 40 V rating");
+                "10 V reverse is far inside the 40 V rating", detail: $"{SelfTestHost.V(() => d.Burned)}");
 
             // (3) The mA-class leakage + VRRM ladder at 30 V
             // reverse: the 20 V 1N5817 punctures; the 40 V parts
@@ -2246,20 +2246,20 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d5817.Burned,
                 "30 V reverse punctures the 20 V 1N5817 (VRRM"
-                + " ladder)");
+                + " ladder)", detail: $"{SelfTestHost.V(() => d5817.Burned)}");
             SelfTestHost.Check(!d5819.Burned && !d5822.Burned,
-                "the 40 V parts hold 30 V reverse");
+                "the 40 V parts hold 30 V reverse", detail: $"{SelfTestHost.V(() => d5819.Burned)} | {SelfTestHost.V(() => d5822.Burned)}");
             double iLeak1 = eR.ComponentCurrentA(r2.Id);
             SelfTestHost.Check(iLeak1 > 0.65e-3
                 && iLeak1 < 0.80e-3,
                 "1N5819 leaks ≈ 0.73 mA at 30 V (datasheet IR"
                 + " 1 mA at rating — the mA-class schottky"
-                + " leakage, NOT µA)");
+                + " leakage, NOT µA)", detail: $"{SelfTestHost.V(() => iLeak1)}");
             double iLeak2 = eR.ComponentCurrentA(r3.Id);
             SelfTestHost.Check(iLeak2 > 1.3e-3
                 && iLeak2 < 1.6e-3,
                 "1N5822 leaks ≈ 1.43 mA at 30 V (IR 2 mA at"
-                + " rating)");
+                + " rating)", detail: $"{SelfTestHost.V(() => iLeak2)}");
 
             // (4) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -2280,7 +2280,7 @@ namespace Enf.OcsFFT.Core
                 && string.Equals(s19.DiodeKind, "schottky",
                     StringComparison.Ordinal),
                 "1N5819 defaults: 40 V / 1 A / 2.0 W (RθJA 50)"
-                + " / IR 1 mA / CJ 110 pF / τ 0 / two-point fit");
+                + " / IR 1 mA / CJ 110 pF / τ 0 / two-point fit", detail: $"{SelfTestHost.V(() => s19.DiodeMaxReverseV)} | {SelfTestHost.V(() => s19.DiodeMaxCurrentA)} | {SelfTestHost.V(() => s19.DiodePowerW - 2.0)}");
             SelfTestHost.Check(
                 s22.DiodeMaxReverseV == 40.0
                 && s22.DiodeMaxCurrentA == 3.0
@@ -2291,14 +2291,14 @@ namespace Enf.OcsFFT.Core
                 && s22.Model3D == "DIODE-SCHOTTKY",
                 "1N5822 defaults: 40 V / 3 A / 2.5 W (RθJA 40)"
                 + " / IR 2 mA / CJ 200 pF / the exact 1N5822"
-                + " STEP body");
+                + " STEP body", detail: $"{SelfTestHost.V(() => s22.DiodeMaxReverseV)} | {SelfTestHost.V(() => s22.DiodeMaxCurrentA)} | {SelfTestHost.V(() => s22.DiodePowerW - 2.5)}");
             SchematicComponent s17 =
                 sheetD.AddComponent("d-1n5817", 16, 0);
             SelfTestHost.Check(
                 s17.DiodeMaxReverseV == 20.0
                 && Math.Abs(s17.DiodeIs - 5.268e-6) < 1e-18,
                 "1N5817 ladder step: VRRM 20 V, own two-point"
-                + " fit (VF 0.45/0.75 V)");
+                + " fit (VF 0.45/0.75 V)", detail: $"{SelfTestHost.V(() => s17.DiodeMaxReverseV)} | {SelfTestHost.V(() => s17.DiodeIs - 5.268e-6)}");
         }
 
         // ------------------------------------------------------- 8.9
@@ -2341,10 +2341,10 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iOff < 10e-6,
                 "P6KE24A at 15 V standoff — no conduction"
                 + " (leakage ≈ 0.7 µA, datasheet IR 1 µA at"
-                + " VWM)");
+                + " VWM)", detail: $"{SelfTestHost.V(() => iOff)}");
             SelfTestHost.Check(!d.Burned,
                 "…and no burn: the clamp kind never dies of"
-                + " reverse voltage");
+                + " reverse voltage", detail: $"{SelfTestHost.V(() => d.Burned)}");
 
             // (2) Clamp: 30 V through 47 Ω into P6KE24A — the
             // terminal line lands between VBR min (22.8) and VC
@@ -2358,14 +2358,14 @@ namespace Enf.OcsFFT.Core
             double vCl = Math.Abs(e.ComponentVoltageV(d.Id));
             SelfTestHost.Check(iCl > 0.145 && iCl < 0.160,
                 "30 V / 47 Ω into P6KE24A clamps at ≈ 0.151 A"
-                + " (slope from VBR→VC exactly)");
+                + " (slope from VBR→VC exactly)", detail: $"{SelfTestHost.V(() => iCl)}");
             SelfTestHost.Check(vCl > 22.8 && vCl < 23.0,
                 "…clamp voltage ≈ 22.89 V — inside the table's"
-                + " 22.8…33.2 V window at this current");
+                + " 22.8…33.2 V window at this current", detail: $"{SelfTestHost.V(() => vCl)}");
             SelfTestHost.Check(!d.Burned,
                 "…and 3.46 W stays under the 5 W steady-state"
                 + " rating (sustained overstress cooks it,"
-                + " surges are what it is for)");
+                + " surges are what it is for)", detail: $"{SelfTestHost.V(() => d.Burned)}");
 
             // (3) The 6.8 V class's big standoff leakage: at
             // VWM 5.8 V the P6KE6.8A leaks its datasheet 1 mA.
@@ -2394,7 +2394,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iLk > 0.90e-3 && iLk < 1.10e-3,
                 "P6KE6.8A at its 5.8 V standoff leaks ≈ 0.98 mA"
                 + " (datasheet IR = 1000 µA — the big 6.8 V"
-                + " class leakage)");
+                + " class leakage)", detail: $"{SelfTestHost.V(() => iLk)}");
 
             // (4) The datasheet rows land on the defaults: the
             // knee/slope pair is computed from the table's two
@@ -2422,14 +2422,14 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "P6KE12A defaults: knee 11.400 V @ 1 mA, slope"
                 + " to 16.7 V @ 35.9 A, VWM 10.2 V, IR 5 µA,"
-                + " 5 W, tempco +0.078 %/°C");
+                + " 5 W, tempco +0.078 %/°C", detail: $"{SelfTestHost.V(() => t12.DiodeBreakdownV)} | {SelfTestHost.V(() => t12.DiodeBreakdownR)} | {SelfTestHost.V(() => t12.DiodeMaxReverseV)}");
             SelfTestHost.Check(
                 t68.DiodeMaxReverseV == 5.8
                 && t68.DiodeMaxCurrentA == 144.8
                 && t68.DiodeLeakA == 1000e-6
                 && Math.Abs(t68.DiodeBreakdownV - 6.4497) < 1e-4,
                 "1.5KE6.8CA defaults: VWM 5.8 V, Ipp 144.8 A"
-                + " (1500 W), IR 1 mA, knee 6.450 V @ 10 mA");
+                + " (1500 W), IR 1 mA, knee 6.450 V @ 10 mA", detail: $"{SelfTestHost.V(() => t68.DiodeMaxReverseV)} | {SelfTestHost.V(() => t68.DiodeMaxCurrentA)} | {SelfTestHost.V(() => t68.DiodeLeakA)}");
             SelfTestHost.Check(
                 p68.DiodeMaxCurrentA == 57.1
                 && p68.DiodeBreakdownV > 6.44
@@ -2438,7 +2438,7 @@ namespace Enf.OcsFFT.Core
                 && p68.DiodeBreakdownR < 0.061
                 && Math.Abs(p68.DiodeCj0F - 100e-12) < 1e-15,
                 "P6KE6.8A defaults: Ipp 57.1 A (600 W), knee"
-                + " 6.449 V, slope 0.061 Ω, CJ family 100 pF");
+                + " 6.449 V, slope 0.061 Ω, CJ family 100 pF", detail: $"{SelfTestHost.V(() => p68.DiodeMaxCurrentA)} | {SelfTestHost.V(() => p68.DiodeBreakdownV)} | {SelfTestHost.V(() => p68.DiodeBreakdownR)}");
         }
 
         // ------------------------------------------------------- 8.10
@@ -2480,13 +2480,13 @@ namespace Enf.OcsFFT.Core
             double vfR = e.ComponentVoltageV(d.Id);
             SelfTestHost.Check(iR > 18e-3 && iR < 22e-3,
                 "WP7113ID at ≈ 20 mA (5 V / 150 Ω) — inside the"
-                + " 30 mA DC rating");
+                + " 30 mA DC rating", detail: $"{SelfTestHost.V(() => iR)}");
             SelfTestHost.Check(vfR > 1.9 && vfR < 2.1,
                 "VF ≈ 1.98 V (datasheet typ 1.9 V @ 10 mA, max"
-                + " 2.3 V)");
+                + " 2.3 V)", detail: $"{SelfTestHost.V(() => vfR)}");
             SelfTestHost.Check(d.DiodeLight > 0.0,
                 "…and the red emission halo glows with the"
-                + " forward current");
+                + " forward current", detail: $"{SelfTestHost.V(() => d.DiodeLight)}");
 
             // (2) WP7113GD (green) at 5 V / 220 Ω → ≈ 13.5 mA,
             // VF ≈ 2.03 V (typ 2.0 V @ 10 mA) — the green row.
@@ -2515,11 +2515,11 @@ namespace Enf.OcsFFT.Core
             double vfG = eG.ComponentVoltageV(dG.Id);
             SelfTestHost.Check(iG > 12e-3 && iG < 15e-3,
                 "WP7113GD at ≈ 13.5 mA (5 V / 220 Ω) — inside"
-                + " the 25 mA DC rating");
+                + " the 25 mA DC rating", detail: $"{SelfTestHost.V(() => iG)}");
             SelfTestHost.Check(vfG > 1.98 && vfG < 2.10,
-                "VF ≈ 2.03 V (datasheet typ 2.0 V @ 10 mA)");
+                "VF ≈ 2.03 V (datasheet typ 2.0 V @ 10 mA)", detail: $"{SelfTestHost.V(() => vfG)}");
             SelfTestHost.Check(dG.DiodeLight > 0.0,
-                "…and the green halo glows");
+                "…and the green halo glows", detail: $"{SelfTestHost.V(() => dG.DiodeLight)}");
 
             // (3) The 5 V reverse rating: 6 V reverse punctures
             // (kind "led" is NOT a clamp family).
@@ -2546,7 +2546,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 5; i++) eR.Step(0.01);
             SelfTestHost.Check(dR.Burned,
                 "6 V reverse punctures the 5 V-rated WP7113ID"
-                + " (VR rating)");
+                + " (VR rating)", detail: $"{SelfTestHost.V(() => dR.Burned)}");
 
             // (4) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -2572,7 +2572,7 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "WP7113ID defaults: Is fit @1.9 V/10 mA, VR 5 V,"
                 + " IF 30 mA, IR 10 µA, Eg = hc/627 nm, red halo,"
-                + " 5 mm red body");
+                + " 5 mm red body", detail: $"{SelfTestHost.V(() => wId.DiodeIs - 2.381e-18)} | {SelfTestHost.V(() => wId.DiodeN)} | {SelfTestHost.V(() => wId.DiodeRsOhm)}");
             SelfTestHost.Check(
                 Math.Abs(wYd.DiodeIs - 9.051e-19) < 1e-30
                 && string.Equals(wYd.DiodeColor, "yellow",
@@ -2580,7 +2580,8 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(wYd.DiodeEgEv - 2.10) < 1e-12
                 && wYd.Model3D == "LED-D5Y",
                 "WP7113YD defaults: Is fit @1.95 V/10 mA, yellow"
-                + " halo, 5 mm yellow body");
+                + " halo, 5 mm yellow body", detail: $"{SelfTestHost.V(() => wYd.DiodeIs - 9.051e-19)} | {SelfTestHost.V(() => string.Equals(wYd.DiodeColor, "yellow",
+                    StringComparison.Ordinal))} | {SelfTestHost.V(() => wYd.DiodeEgEv - 2.10)}");
             SelfTestHost.Check(
                 Math.Abs(wGd.DiodeIs - 3.441e-19) < 1e-30
                 && wGd.DiodeMaxCurrentA == 0.025
@@ -2589,7 +2590,8 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(wGd.DiodeEgEv - 2.19) < 1e-12
                 && wGd.Model3D == "LED-D5G",
                 "WP7113GD defaults: Is fit @2.0 V/10 mA, IF"
-                + " 25 mA, green halo, 5 mm green body");
+                + " 25 mA, green halo, 5 mm green body", detail: $"{SelfTestHost.V(() => wGd.DiodeIs - 3.441e-19)} | {SelfTestHost.V(() => wGd.DiodeMaxCurrentA)} | {SelfTestHost.V(() => string.Equals(wGd.DiodeColor, "green",
+                    StringComparison.Ordinal))}");
         }
 
         // ------------------------------------------------------- 8.11
@@ -2629,10 +2631,10 @@ namespace Enf.OcsFFT.Core
             double vf14 = e.ComponentVoltageV(d.Id);
             SelfTestHost.Check(i14 > 0.44 && i14 < 0.48,
                 "SS14 at ≈ 0.46 A (5 V / 10 Ω) — inside the"
-                + " 1 A rating");
+                + " 1 A rating", detail: $"{SelfTestHost.V(() => i14)}");
             SelfTestHost.Check(vf14 > 0.38 && vf14 < 0.44,
                 "VF ≈ 0.41 V (fit on the datasheet's ≤ 0.50 V"
-                + " @ 1 A row)");
+                + " @ 1 A row)", detail: $"{SelfTestHost.V(() => vf14)}");
 
             // (2) SS34 forward: 10 V / 22 Ω → ≈ 0.44 A at
             // ≈ 0.29 V (≤ 0.50 V @ 3 A).
@@ -2661,10 +2663,10 @@ namespace Enf.OcsFFT.Core
             double vf34 = e34.ComponentVoltageV(d34.Id);
             SelfTestHost.Check(i34 > 0.42 && i34 < 0.46,
                 "SS34 at ≈ 0.44 A (10 V / 22 Ω) — inside the"
-                + " 3 A rating");
+                + " 3 A rating", detail: $"{SelfTestHost.V(() => i34)}");
             SelfTestHost.Check(vf34 > 0.27 && vf34 < 0.32,
                 "VF ≈ 0.29 V (fit on the datasheet's ≤ 0.50 V"
-                + " @ 3 A row)");
+                + " @ 3 A row)", detail: $"{SelfTestHost.V(() => vf34)}");
 
             // (3) Reverse ladder at 30 V: the 40 V parts hold,
             // leaking their datasheet IR through gleak (149 µA /
@@ -2700,22 +2702,22 @@ namespace Enf.OcsFFT.Core
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(!d14.Burned && !d34r.Burned,
-                "30 V reverse is inside the 40 V VRRM rating");
+                "30 V reverse is inside the 40 V VRRM rating", detail: $"{SelfTestHost.V(() => d14.Burned)} | {SelfTestHost.V(() => d34r.Burned)}");
             double lk14 = eR.ComponentCurrentA(r1.Id);
             SelfTestHost.Check(lk14 > 0.12e-3
                 && lk14 < 0.17e-3,
                 "SS14 leaks ≈ 149 µA at 30 V (datasheet IR"
-                + " 0.2 mA at rating)");
+                + " 0.2 mA at rating)", detail: $"{SelfTestHost.V(() => lk14)}");
             double lk34 = eR.ComponentCurrentA(r2.Id);
             SelfTestHost.Check(lk34 > 0.30e-3
                 && lk34 < 0.40e-3,
                 "SS34 leaks ≈ 370 µA at 30 V (datasheet IR"
-                + " 0.5 mA at rating)");
+                + " 0.5 mA at rating)", detail: $"{SelfTestHost.V(() => lk34)}");
             vR.Value = "60";
             eR.Reset();
             for (int i = 0; i < 5; i++) eR.Step(0.01);
             SelfTestHost.Check(d14.Burned && d34r.Burned,
-                "60 V reverse punctures both 40 V parts");
+                "60 V reverse punctures both 40 V parts", detail: $"{SelfTestHost.V(() => d14.Burned)} | {SelfTestHost.V(() => d34r.Burned)}");
 
             // (4) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -2736,7 +2738,7 @@ namespace Enf.OcsFFT.Core
                 && string.Equals(s14.DiodeKind, "schottky",
                     StringComparison.Ordinal),
                 "SS14 defaults: 40 V / 1 A / 1.42 W (RθJA 88) /"
-                + " IR 0.2 mA / SMA-class body");
+                + " IR 0.2 mA / SMA-class body", detail: $"{SelfTestHost.V(() => s14.DiodeIs - 7.616e-7)} | {SelfTestHost.V(() => s14.DiodeRsOhm)} | {SelfTestHost.V(() => s14.DiodeMaxReverseV)}");
             SelfTestHost.Check(
                 Math.Abs(s34.DiodeIs - 1.556e-5) < 1e-17
                 && s34.DiodeMaxCurrentA == 3.0
@@ -2744,7 +2746,7 @@ namespace Enf.OcsFFT.Core
                 && s34.DiodeLeakA == 5e-4
                 && s34.Model3D == "DIODE-TVS",
                 "SS34 defaults: 3 A / 2.27 W (RθJA 55) / IR"
-                + " 0.5 mA / SMC-nearest body");
+                + " 0.5 mA / SMC-nearest body", detail: $"{SelfTestHost.V(() => s34.DiodeIs - 1.556e-5)} | {SelfTestHost.V(() => s34.DiodeMaxCurrentA)} | {SelfTestHost.V(() => s34.DiodePowerW - 2.27)}");
         }
 
         // ------------------------------------------------------- 8.12
@@ -2787,10 +2789,10 @@ namespace Enf.OcsFFT.Core
                 && iOff < 0.50e-3,
                 "SA5.0A at 4 V standoff leaks ≈ 0.43 mA"
                 + " (datasheet IR 600 µA at VWM — no"
-                + " conduction)");
+                + " conduction)", detail: $"{SelfTestHost.V(() => iOff)}");
             SelfTestHost.Check(!d.Burned,
                 "…and no burn: the clamp kind never dies of"
-                + " reverse voltage");
+                + " reverse voltage", detail: $"{SelfTestHost.V(() => d.Burned)}");
 
             // (2) SA24A clamp: 45 V through 220 Ω → 0.083 A at
             // ≈ 26.78 V (between VBR 26.70 and VC 38.9), power
@@ -2820,13 +2822,13 @@ namespace Enf.OcsFFT.Core
             double vCl = Math.Abs(eC.ComponentVoltageV(dC.Id));
             SelfTestHost.Check(iCl > 0.078 && iCl < 0.088,
                 "45 V / 220 Ω into SA24A clamps at ≈ 0.083 A"
-                + " (two-anchor slope exactly)");
+                + " (two-anchor slope exactly)", detail: $"{SelfTestHost.V(() => iCl)}");
             SelfTestHost.Check(vCl > 26.7 && vCl < 26.9,
                 "…clamp voltage ≈ 26.78 V — just past the"
-                + " 26.70 V knee at this current");
+                + " 26.70 V knee at this current", detail: $"{SelfTestHost.V(() => vCl)}");
             SelfTestHost.Check(!dC.Burned,
                 "…and 2.22 W stays under the 3.0 W SA heat"
-                + " limit");
+                + " limit", detail: $"{SelfTestHost.V(() => dC.Burned)}");
 
             // (3) SMCJ24A clamp: 45 V through 100 Ω → 0.182 A
             // at ≈ 26.76 V, power 4.88 W < 6.5 W (the SMC's
@@ -2856,12 +2858,12 @@ namespace Enf.OcsFFT.Core
             double vSm = Math.Abs(eS.ComponentVoltageV(dS.Id));
             SelfTestHost.Check(iSm > 0.175 && iSm < 0.190,
                 "45 V / 100 Ω into SMCJ24A clamps at ≈ 0.182 A"
-                + " (Ipp 38.6 A anchor)");
+                + " (Ipp 38.6 A anchor)", detail: $"{SelfTestHost.V(() => iSm)}");
             SelfTestHost.Check(vSm > 26.7 && vSm < 26.85,
-                "…clamp voltage ≈ 26.76 V");
+                "…clamp voltage ≈ 26.76 V", detail: $"{SelfTestHost.V(() => vSm)}");
             SelfTestHost.Check(!dS.Burned,
                 "…and 4.88 W stays under the 6.5 W SMCJ heat"
-                + " limit");
+                + " limit", detail: $"{SelfTestHost.V(() => dS.Burned)}");
 
             // (4) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -2885,7 +2887,7 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(a5.DiodeBvTempcoVC - 0.005) < 1e-12
                 && a5.Model3D == "DIODE-DO201",
                 "SA5.0A defaults: knee 6.400 V @ 10 mA, slope to"
-                + " 9.2 V @ 55.4 A, IR 600 µA, 3.0 W, +5 mV/°C");
+                + " 9.2 V @ 55.4 A, IR 600 µA, 3.0 W, +5 mV/°C", detail: $"{SelfTestHost.V(() => a5.DiodeMaxReverseV)} | {SelfTestHost.V(() => a5.DiodeMaxCurrentA)} | {SelfTestHost.V(() => a5.DiodePowerW - 3.0)}");
             SelfTestHost.Check(
                 a12.DiodeMaxReverseV == 12.0
                 && a12.DiodeMaxCurrentA == 25.6
@@ -2893,14 +2895,14 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(a12.DiodeBreakdownV - 13.2997)
                     < 1e-3,
                 "SA12A defaults: knee 13.300 V, Ipp 25.6 A,"
-                + " +12 mV/°C");
+                + " +12 mV/°C", detail: $"{SelfTestHost.V(() => a12.DiodeMaxReverseV)} | {SelfTestHost.V(() => a12.DiodeMaxCurrentA)} | {SelfTestHost.V(() => a12.DiodeBvTempcoVC - 0.012)}");
             SelfTestHost.Check(
                 a24.DiodeMaxReverseV == 24.0
                 && a24.DiodeMaxCurrentA == 13.1
                 && Math.Abs(a24.DiodeBvTempcoVC - 0.028) < 1e-12
                 && Math.Abs(a24.DiodePowerW - 3.0) < 1e-12,
                 "SA24A defaults: VWM 24, Ipp 13.1 A, +28 mV/°C,"
-                + " 3.0 W");
+                + " 3.0 W", detail: $"{SelfTestHost.V(() => a24.DiodeMaxReverseV)} | {SelfTestHost.V(() => a24.DiodeMaxCurrentA)} | {SelfTestHost.V(() => a24.DiodeBvTempcoVC - 0.028)}");
             SelfTestHost.Check(
                 m24.DiodeMaxCurrentA == 38.6
                 && Math.Abs(m24.DiodePowerW - 6.5) < 1e-12
@@ -2910,7 +2912,7 @@ namespace Enf.OcsFFT.Core
                 && string.Equals(m24.DiodeKind, "tvs",
                     StringComparison.Ordinal),
                 "SMCJ24A defaults: Ipp 38.6 A, PD 6.5 W, slope"
-                + " 0.316 Ω, the SMC body-nearest key");
+                + " 0.316 Ω, the SMC body-nearest key", detail: $"{SelfTestHost.V(() => m24.DiodeMaxCurrentA)} | {SelfTestHost.V(() => m24.DiodePowerW - 6.5)} | {SelfTestHost.V(() => m24.DiodeBreakdownR)}");
         }
 
         // ------------------------------------------------------- 8.13
@@ -2950,12 +2952,12 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iF > 17e-3 && iF < 21e-3,
                 "LTST-C190KGKT at ≈ 19 mA (5 V / 150 Ω) — inside"
                 + " the 30 mA DC rating, at the datasheet's"
-                + " 20 mA test point");
+                + " 20 mA test point", detail: $"{SelfTestHost.V(() => iF)}");
             SelfTestHost.Check(vf > 2.05 && vf < 2.25,
                 "VF ≈ 2.14 V — inside the datasheet's 1.9–2.4 V"
-                + " bin window (bin-midpoint fit)");
+                + " bin window (bin-midpoint fit)", detail: $"{SelfTestHost.V(() => vf)}");
             SelfTestHost.Check(d.DiodeLight > 0.0,
-                "…and the green halo glows with the current");
+                "…and the green halo glows with the current", detail: $"{SelfTestHost.V(() => d.DiodeLight)}");
 
             // (2) The 5 V reverse rating: 6 V punctures.
             var sheetR = new SchematicSheet();
@@ -2981,7 +2983,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 5; i++) eR.Step(0.01);
             SelfTestHost.Check(dR.Burned,
                 "6 V reverse punctures the 5 V-rated"
-                + " LTST-C190KGKT");
+                + " LTST-C190KGKT", detail: $"{SelfTestHost.V(() => dR.Burned)}");
 
             // (3) The datasheet rows land on the defaults.
             var sheetD = new SchematicSheet();
@@ -3003,7 +3005,7 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "LTST-C190KGKT defaults: bin-midpoint Is fit,"
                 + " IF 30 mA, PD 75 mW, IR 10 µA, λd 571 nm →"
-                + " Eg 2.17 eV, green halo, the exact C190 body");
+                + " Eg 2.17 eV, green halo, the exact C190 body", detail: $"{SelfTestHost.V(() => w.DiodeIs - 8.2e-20)} | {SelfTestHost.V(() => w.DiodeN)} | {SelfTestHost.V(() => w.DiodeRsOhm)}");
         }
 
         /// <summary>Run-14: the MOV family behaves like a real ZnO
@@ -3038,7 +3040,7 @@ namespace Enf.OcsFFT.Core
                 "MOV defaults: 14D471K 470 V / α 21.634 / 0.6 W"
                 + " and 07D201K 200 V / α 17.357 / 0.25 W from"
                 + " the two-point clamp fit; no disc body exists"
-                + " in the census (documented gap)");
+                + " in the census (documented gap)", detail: $"{SelfTestHost.V(() => m14.IsVaristor)} | {SelfTestHost.V(() => m14.IsDiode)} | {SelfTestHost.V(() => m14.VaristorVRef - 470.0)}");
 
             // (2) The V1mA anchor: 471 V behind 1 kΩ parks the
             // disc right on its 470 V @ 1 mA test point (the
@@ -3069,14 +3071,14 @@ namespace Enf.OcsFFT.Core
             double iAnchor = e.ComponentCurrentA(mv.Id);
             SelfTestHost.Check(vAnchor > 469.0 && vAnchor < 471.0,
                 "14D471K parks at ≈ 470 V — the datasheet's"
-                + " V1mA test point (423–517 V window)");
+                + " V1mA test point (423–517 V window)", detail: $"{SelfTestHost.V(() => vAnchor)}");
             SelfTestHost.Check(iAnchor > 0.99e-3
                     && iAnchor < 1.08e-3,
                 "…and passes ≈ 1.04 mA there (1 mA power law +"
-                + " the 50 µA leakage budget) — P < 0.6 W, alive");
+                + " the 50 µA leakage budget) — P < 0.6 W, alive", detail: $"{SelfTestHost.V(() => iAnchor)}");
             SelfTestHost.Check(!mv.Burned,
                 "…still standing after 0.4 s of the anchor"
-                + " (sustained power under the 0.6 W rating)");
+                + " (sustained power under the 0.6 W rating)", detail: $"{SelfTestHost.V(() => mv.Burned)}");
 
             // (3) The clamp curve: 600 V behind 1 kΩ, five 1 ms
             // surge steps — the disc clamps at ≈ 558 V / 41.6 mA
@@ -3108,13 +3110,13 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(vClamp > 550.0 && vClamp < 565.0,
                 "600 V surge clamps at ≈ 558 V — inside the"
                 + " (470 V, 775 V) ZnO curve, monotone as the"
-                + " datasheet's clamp rows");
+                + " datasheet's clamp rows", detail: $"{SelfTestHost.V(() => vClamp)}");
             SelfTestHost.Check(iClamp > 38e-3 && iClamp < 46e-3,
                 "…passing ≈ 41.6 mA (the power law + companion"
-                + " at the operating point)");
+                + " at the operating point)", detail: $"{SelfTestHost.V(() => iClamp)}");
             SelfTestHost.Check(!mvC.Burned,
                 "a 5 ms surge passes — the EMA/hold law never"
-                + " cooks a healthy disc on a spike");
+                + " cooks a healthy disc on a spike", detail: $"{SelfTestHost.V(() => mvC.Burned)}");
 
             // (4) The leakage anchor: 390 V = 83 %·V1mA, the
             // datasheet's IR test condition → exactly 50 µA.
@@ -3137,7 +3139,7 @@ namespace Enf.OcsFFT.Core
             double iLeak = eL.ComponentCurrentA(mvL.Id);
             SelfTestHost.Check(iLeak > 47e-6 && iLeak < 53e-6,
                 "IR at 83 %·V1mA (390 V) = 50 µA — the"
-                + " datasheet leakage row, budgeted exactly");
+                + " datasheet leakage row, budgeted exactly", detail: $"{SelfTestHost.V(() => iLeak)}");
 
             // (5) Sustained overvoltage: 600 V straight onto the
             // disc → ≈ 110 W, way past the 0.6 W continuous
@@ -3162,7 +3164,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 3; i++) eB.Step(0.01);
             SelfTestHost.Check(mvB.Burned,
                 "600 V held across the disc cooks it — the"
-                + " continuous-rating burn fires inside 30 ms");
+                + " continuous-rating burn fires inside 30 ms", detail: $"{SelfTestHost.V(() => mvB.Burned)}");
 
             // (6) The 7 mm sibling on its own anchor.
             var sheet7 = new SchematicSheet();
@@ -3191,7 +3193,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(v7 > 199.0 && v7 < 201.0
                     && i7 > 0.98e-3 && i7 < 1.06e-3,
                 "07D201K parks at ≈ 200 V @ 1 mA — its own"
-                + " datasheet row (185–225 V window)");
+                + " datasheet row (185–225 V window)", detail: $"{SelfTestHost.V(() => v7)} | {SelfTestHost.V(() => i7)}");
         }
 
         /// <summary>Run-14: the PTC family behaves like a real
@@ -3224,7 +3226,7 @@ namespace Enf.OcsFFT.Core
                 "PTC defaults: polymer knee (Ts 60 °C, k 0.184),"
                 + " R25 mid-values 0.79 / 0.185 Ω, no power"
                 + " burn (the trip is the protection), DO-201"
-                + " nearest-body envelope");
+                + " nearest-body envelope", detail: $"{SelfTestHost.V(() => p50.ResThermMode)} | {SelfTestHost.V(() => p50.ResPtcTsC - 60.0)} | {SelfTestHost.V(() => p50.ResPtcK - 0.184)}");
 
             // (2) Ihold: 0.395 V straight onto the R050 → exactly
             // 0.50 A; self-heat settles ≈ 36 °C, under the 60 °C
@@ -3248,15 +3250,15 @@ namespace Enf.OcsFFT.Core
             double iHold = eH.ComponentCurrentA(pH.Id);
             SelfTestHost.Check(iHold > 0.48 && iHold < 0.52,
                 "MF-R050 at Ihold: 0.50 A passes and keeps"
-                + " passing (0.4 s… 20 s of it — no trip)");
+                + " passing (0.4 s… 20 s of it — no trip)", detail: $"{SelfTestHost.V(() => iHold)}");
             SelfTestHost.Check(pH.ThermalTempC > 30.0
                     && pH.ThermalTempC < 42.0,
                 "…the body settles ≈ 36 °C — under the 60 °C"
                 + " switch temperature, exactly where Ihold"
-                + " should sit in still air");
+                + " should sit in still air", detail: $"{SelfTestHost.V(() => pH.ThermalTempC)}");
             SelfTestHost.Check(!pH.Burned,
                 "…and never burns: RatedPowerW 0 — a PTC's"
-                + " failure mode is the trip, not a burn");
+                + " failure mode is the trip, not a burn", detail: $"{SelfTestHost.V(() => pH.Burned)}");
 
             // (3) Trip + current limit: 1 V straight onto the
             // R050 starts at 1.27 A (> Itrip 1.0 A), the body
@@ -3283,14 +3285,14 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(pT.ThermalTempC > 58.0
                     && pT.ThermalTempC < 70.0,
                 "the trip fixture heated past the 60 °C switch"
-                + " and sits ≈ 64 °C — tripped state");
+                + " and sits ≈ 64 °C — tripped state", detail: $"{SelfTestHost.V(() => pT.ThermalTempC)}");
             SelfTestHost.Check(iTrip > 0.60 && iTrip < 0.70,
                 "…limiting the current to ≈ 0.64 A — the"
                 + " polymer's self-regulating equilibrium, well"
-                + " under Itrip 1.0 A from here on");
+                + " under Itrip 1.0 A from here on", detail: $"{SelfTestHost.V(() => iTrip)}");
             SelfTestHost.Check(!pT.Burned,
                 "…after a full trip cycle without burning —"
-                + " open-by-heat, not destruction");
+                + " open-by-heat, not destruction", detail: $"{SelfTestHost.V(() => pT.Burned)}");
 
             // (4) The R110 sibling holds at ITS Ihold.
             var sheetR = new SchematicSheet();
@@ -3312,11 +3314,11 @@ namespace Enf.OcsFFT.Core
             double iHoldR = eR.ComponentCurrentA(pR.Id);
             SelfTestHost.Check(iHoldR > 1.05 && iHoldR < 1.15,
                 "MF-R110 at Ihold: 1.10 A holds (its own"
-                + " datasheet row, own R25 0.185 Ω)");
+                + " datasheet row, own R25 0.185 Ω)", detail: $"{SelfTestHost.V(() => iHoldR)}");
             SelfTestHost.Check(pR.ThermalTempC > 30.0
                     && pR.ThermalTempC < 45.0 && !pR.Burned,
                 "…settled under the switch temperature,"
-                + " alive — hold means hold");
+                + " alive — hold means hold", detail: $"{SelfTestHost.V(() => pR.ThermalTempC)} | {SelfTestHost.V(() => pR.Burned)}");
         }
 
         /// <summary>Run-14: the NTC family obeys the datasheet
@@ -3340,7 +3342,7 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal)
                 && !ntc.IsDiode && !ntc.IsVaristor,
                 "NTCLE100E3103 defaults: R25 10 k, B25/85"
-                + " 3977 K, Ptot 0.5 W, DO-35 bead envelope");
+                + " 3977 K, Ptot 0.5 W, DO-35 bead envelope", detail: $"{SelfTestHost.V(() => ntc.ResThermMode)} | {SelfTestHost.V(() => ntc.ResThermB - 3977.0)} | {SelfTestHost.V(() => ntc.RatedPowerW - 0.5)}");
 
             // (2) Three points of the published R/T table:
             // 25 °C → 10 k, 50 °C → 3.56 k (beta model; the
@@ -3366,7 +3368,7 @@ namespace Enf.OcsFFT.Core
             double i25 = e25.ComponentCurrentA(nC.Id);
             SelfTestHost.Check(i25 > 0.099e-3 && i25 < 0.101e-3,
                 "NTC @ 25 °C: 1 V / 10 k → 100 µA — the R25"
-                + " anchor of the table");
+                + " anchor of the table", detail: $"{SelfTestHost.V(() => i25)}");
 
             AmbientConditions warm =
                 AmbientConditions.CreateStandard();
@@ -3379,7 +3381,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(i50 > 0.274e-3 && i50 < 0.288e-3,
                 "NTC @ 50 °C: ≈ 281 µA — the beta law through"
                 + " the table's 3.605 k point (−1.2 % model"
-                + " gap, inside the window)");
+                + " gap, inside the window)", detail: $"{SelfTestHost.V(() => i50)}");
 
             AmbientConditions hot =
                 AmbientConditions.CreateStandard();
@@ -3391,7 +3393,7 @@ namespace Enf.OcsFFT.Core
             double i85 = e85.ComponentCurrentA(nC.Id);
             SelfTestHost.Check(i85 > 0.92e-3 && i85 < 0.95e-3,
                 "NTC @ 85 °C: ≈ 934 µA — the B25/85 anchor"
-                + " (1070 Ω, reproduced exactly)");
+                + " (1070 Ω, reproduced exactly)", detail: $"{SelfTestHost.V(() => i85)}");
 
             // (3) Sustained over-rating: 100 V straight across
             // the 10 k bead → 1 W > Ptot 0.5 W — burns.
@@ -3413,7 +3415,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 3; i++) eB.Step(0.01);
             SelfTestHost.Check(nB.Burned,
                 "100 V across the bead cooks it — 1 W"
-                + " sustained over the 0.5 W Ptot rating");
+                + " sustained over the 0.5 W Ptot rating", detail: $"{SelfTestHost.V(() => nB.Burned)}");
         }
 
         /// <summary>Round-15: the source family's new waveforms —
@@ -3443,12 +3445,12 @@ namespace Enf.OcsFFT.Core
             double vLo = e.ComponentVoltageV(vs.Id);
             SelfTestHost.Check(vHi > 9.9 && vHi < 10.1,
                 "SQUARE 25 % duty: +10 V at phase 0.10 (inside"
-                + " the high band)");
+                + " the high band)", detail: $"{SelfTestHost.V(() => vHi)}");
             SelfTestHost.Check(vLo > -10.1 && vLo < -9.9,
-                "…−10 V at phase 0.50 (past the duty edge)");
+                "…−10 V at phase 0.50 (past the duty edge)", detail: $"{SelfTestHost.V(() => vLo)}");
             SelfTestHost.Check(
                 Math.Abs(vs.SourceRiseTimeS - 30e-9) < 1e-18,
-                "the generator edge class ships: 30 ns rise");
+                "the generator edge class ships: 30 ns rise", detail: $"{SelfTestHost.V(() => vs.SourceRiseTimeS - 30e-9)}");
 
             // (2) TRIANGLE(0 4 50): ±4 V, 50 Hz — 0 V at phase
             // 0.25, +4 V at 0.50, 0 V at 0.75, −4 V at the wrap.
@@ -3473,7 +3475,7 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(tC + 4.0) < 0.05,
                 "TRIANGLE: 0 V @ phase 0.25, +4 V @ 0.50,"
                 + " −4 V @ the wrap — the linear ramps land"
-                + " exactly");
+                + " exactly", detail: $"{SelfTestHost.V(() => tA)} | {SelfTestHost.V(() => tB - 4.0)} | {SelfTestHost.V(() => tC + 4.0)}");
 
             // (3) SAWTOOTH(0 4 50): linear rise, ~0 V at phase
             // 0.50, near +4 V just before the flyback.
@@ -3492,9 +3494,9 @@ namespace Enf.OcsFFT.Core
             eW.Step(0.0099);
             double wB = eW.ComponentVoltageV(vsW.Id);
             SelfTestHost.Check(Math.Abs(wA) < 0.2,
-                "SAWTOOTH ≈ 0 V at phase 0.495 (mid-ramp)");
+                "SAWTOOTH ≈ 0 V at phase 0.495 (mid-ramp)", detail: $"{SelfTestHost.V(() => wA)}");
             SelfTestHost.Check(wB > 3.7 && wB < 4.0,
-                "…≈ +3.92 V just before the flyback");
+                "…≈ +3.92 V just before the flyback", detail: $"{SelfTestHost.V(() => wB)}");
 
             // (4) Current-source parity: the SAME parser feeds
             // isource — TRIANGLE(0 1m 50) into 1 kΩ reads 0 A at
@@ -3524,7 +3526,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(iA) < 1e-6
                     && iB > 0.999e-3 && iB < 1.001e-3,
                 "isource TRIANGLE through the shared parser:"
-                + " 0 A @ 0.25, 1.000 mA @ 0.50");
+                + " 0 A @ 0.25, 1.000 mA @ 0.50", detail: $"{SelfTestHost.V(() => iA)} | {SelfTestHost.V(() => iB)}");
         }
 
         /// <summary>Round-15: the noise generator — band-limited
@@ -3547,7 +3549,9 @@ namespace Enf.OcsFFT.Core
                 && ns.Designator.StartsWith("NS",
                     StringComparison.Ordinal),
                 "noise part defaults: 10 mV RMS @ 1 kHz"
-                + " small-signal class, NS designator prefix");
+                + " small-signal class, NS designator prefix", detail: $"{SelfTestHost.V(() => string.Equals(ns.Value, "WHITE(0.01 1k)",
+                    StringComparison.Ordinal))} | {SelfTestHost.V(() => ns.Designator)} | {SelfTestHost.V(() => ns.Designator.StartsWith("NS",
+                    StringComparison.Ordinal))}");
 
             // (2) WHITE(0.02 200): collect 4000 × 0.1 ms samples
             // — the stationary RMS must sit on 20 mV (the σ
@@ -3581,7 +3585,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(rms > 0.016 && rms < 0.024,
                 "WHITE(0.02 200): terminal RMS ≈ 20 mV over"
                 + " 0.4 s — the stationary-variance scaling"
-                + " holds (window ±20 %)");
+                + " holds (window ±20 %)", detail: $"{SelfTestHost.V(() => rms)}");
 
             // (3) The corner decides the texture: the same RMS at
             // fc = 50 kHz jumps far more sample-to-sample than at
@@ -3609,7 +3613,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(dHf > 2.0 * dLf,
                 "fc 50 kHz jumps ≈ 2.9× more than fc 200 Hz at"
                 + " the same RMS — the band-limit is real,"
-                + " not cosmetic");
+                + " not cosmetic", detail: $"{SelfTestHost.V(() => dHf)}");
 
             // (4) SPIKES(0.5 300 0.2m): Poisson arrivals at
             // 300/s over 0.1 s (~30 events), exponential 0.2 ms
@@ -3638,15 +3642,15 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(peak > 0.25,
                 "SPIKES: a Poisson event above 0.25 V arrived"
-                + " (0.7–1.3 × 0.5 V amplitude class)");
+                + " (0.7–1.3 × 0.5 V amplitude class)", detail: $"{SelfTestHost.V(() => peak)}");
             SelfTestHost.Check(absSum / m < 0.10,
                 "…the train is mostly silent — mean |V| under"
-                + " 0.10 V (tails, not a hum)");
+                + " 0.10 V (tails, not a hum)", detail: $"{SelfTestHost.V(() => absSum)}");
             SelfTestHost.Check(active > m / 50
                     && active < (m * 6) / 10,
                 "…active samples (|V| > 0.15 V) in the 2–60 %"
                 + " band — real discrete events, not continuous"
-                + " oscillation");
+                + " oscillation", detail: $"{SelfTestHost.V(() => active)}");
         }
 
         /// <summary>Round-15: the pulse-train generator's firing
@@ -3668,7 +3672,9 @@ namespace Enf.OcsFFT.Core
                 && pg.Designator.StartsWith("PG",
                     StringComparison.Ordinal),
                 "pulse part defaults: SQUARE 5 V / 1 kHz / 50 %"
-                + " — the periodic scheme, PG designator prefix");
+                + " — the periodic scheme, PG designator prefix", detail: $"{SelfTestHost.V(() => string.Equals(pg.Value, "SQUARE(0 5 1k 50)",
+                    StringComparison.Ordinal))} | {SelfTestHost.V(() => pg.Designator)} | {SelfTestHost.V(() => pg.Designator.StartsWith("PG",
+                    StringComparison.Ordinal))}");
 
             // (2) Periodic: SQUARE(0 5 1k 30) — high at phase
             // 0.10, low at 0.50 (30 % duty).
@@ -3689,7 +3695,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(pHi > 4.9 && pHi < 5.1
                     && pLo > -5.1 && pLo < -4.9,
                 "periodic train: +5 V at phase 0.10, −5 V at"
-                + " 0.50 — the 30 % duty edge sits between");
+                + " 0.50 — the 30 % duty edge sits between", detail: $"{SelfTestHost.V(() => pHi)} | {SelfTestHost.V(() => pLo)}");
 
             // (3) Burst: BURST(0 5 1k 50 4 2m) — four 1 ms
             // pulses (2 ms of train) then 2 ms silent; cycle
@@ -3718,12 +3724,12 @@ namespace Enf.OcsFFT.Core
             double bD = eB.ComponentVoltageV(vb.Id);   // t = 7.25 ms
             SelfTestHost.Check(bA > 4.9 && bB < -4.9,
                 "burst: pulse 1 high at phase 0.25, low at"
-                + " 0.75 (50 % duty inside the burst)");
+                + " 0.75 (50 % duty inside the burst)", detail: $"{SelfTestHost.V(() => bA)} | {SelfTestHost.V(() => bB)}");
             SelfTestHost.Check(Math.Abs(bC) < 0.1,
-                "…silent in the gap (t = 4.2 ms, baseline)");
+                "…silent in the gap (t = 4.2 ms, baseline)", detail: $"{SelfTestHost.V(() => bC)}");
             SelfTestHost.Check(bD > 4.9,
                 "…and the NEXT cycle fires again (t = 7.25 ms"
-                + " of the 6 ms cycle + 1.25 ms)");
+                + " of the 6 ms cycle + 1.25 ms)", detail: $"{SelfTestHost.V(() => bD)}");
 
             // (4) Poisson: POISSON(0 0.5 200 50µ) — random
             // firing at 200/s, 50 µs pulses: over 0.05 s expect
@@ -3752,13 +3758,13 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(rPeak > 0.30,
                 "poisson firing: at least one 0.5 V-class pulse"
-                + " arrived in 50 ms (P(no event) ≈ e^-10)");
+                + " arrived in 50 ms (P(no event) ≈ e^-10)", detail: $"{SelfTestHost.V(() => rPeak)}");
             SelfTestHost.Check(rSum / 1000 < 0.15,
                 "…mean |V| under 0.15 V — random pulses, not a"
-                + " waveform");
+                + " waveform", detail: $"{SelfTestHost.V(() => rSum)}");
             SelfTestHost.Check(hits >= 1,
                 "…and it is a real pulse (samples above 0.25 V"
-                + " exist — discrete firings)");
+                + " exist — discrete firings)", detail: $"{SelfTestHost.V(() => hits)}");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the
@@ -3806,7 +3812,7 @@ namespace Enf.OcsFFT.Core
             PowerLabLoadResult loaded = PowerLabDocument.LoadFromJson(json);
             SelfTestHost.Check(loaded != null && loaded.Ok,
                 "the document round-trips through JSON ("
-                + (loaded == null ? "null" : loaded.Outcome.ToString()) + ")");
+                + (loaded == null ? "null" : loaded.Outcome.ToString()) + ")", detail: $"{SelfTestHost.V(() => loaded)} | {SelfTestHost.V(() => loaded.Ok)}");
             if (loaded != null && loaded.Ok)
             {
                 PowerLabDocument back = loaded.Document;
@@ -3826,17 +3832,17 @@ namespace Enf.OcsFFT.Core
 
             PowerLabLoadResult notJson = PowerLabDocument.LoadFromJson("hello");
             SelfTestHost.Check(notJson.Outcome == PowerLabLoadOutcome.NotADocument,
-                "plain text is refused as NotADocument");
+                "plain text is refused as NotADocument", detail: $"{SelfTestHost.V(() => notJson.Outcome)}");
 
             PowerLabLoadResult foreign = PowerLabDocument.LoadFromJson(
                 "{\"SomethingElse\": 1}");
             SelfTestHost.Check(foreign.Outcome == PowerLabLoadOutcome.NotADocument,
-                "foreign JSON is refused, not half-loaded");
+                "foreign JSON is refused, not half-loaded", detail: $"{SelfTestHost.V(() => foreign.Outcome)}");
 
             PowerLabLoadResult newer = PowerLabDocument.LoadFromJson(
                 "{\"Product\":\"power-lab\",\"SchemaVersion\":99}");
             SelfTestHost.Check(newer.Outcome == PowerLabLoadOutcome.NewerThanCode,
-                "a newer schema refuses the WHOLE file (handbook D3)");
+                "a newer schema refuses the WHOLE file (handbook D3)", detail: $"{SelfTestHost.V(() => newer.Outcome)}");
 
             // A wire pointing at a component that is not in the document is
             // InvalidContent — the structural sanity gate.
@@ -3845,7 +3851,7 @@ namespace Enf.OcsFFT.Core
             PowerLabLoadResult dangling = PowerLabDocument.LoadFromJson(broken);
             SelfTestHost.Check(dangling.Outcome == PowerLabLoadOutcome.InvalidContent,
                 "a wire referencing a missing component is InvalidContent ("
-                + dangling.Outcome + ")");
+                + dangling.Outcome + ")", detail: $"{SelfTestHost.V(() => dangling.Outcome)}");
         }
 
         // -------------------------------------------------------------- 8
@@ -3873,24 +3879,24 @@ namespace Enf.OcsFFT.Core
             p.Kind = PowerLabAnalysisKind.Transient;
             List<string> errors = p.Validate();
             SelfTestHost.Check(errors.Count > 0,
-                "a transient window that runs backwards is refused with messages");
+                "a transient window that runs backwards is refused with messages", detail: $"{SelfTestHost.V(() => errors.Count)}");
 
             p = AnalysisProfile.CreateDefault();
             p.TranStep = p.TranStop - p.TranStart + 1;
             SelfTestHost.Check(p.Validate().Count > 0,
-                "a step larger than the window is refused");
+                "a step larger than the window is refused", detail: $"{SelfTestHost.V(() => p.Validate())}");
 
             p = AnalysisProfile.CreateDefault();
             p.AcStopHz = p.AcStartHz;
             p.Kind = PowerLabAnalysisKind.AcSweep;
             SelfTestHost.Check(p.Validate().Count > 0,
-                "an AC sweep whose stop equals its start is refused");
+                "an AC sweep whose stop equals its start is refused", detail: $"{SelfTestHost.V(() => p.Validate())}");
 
             p = AnalysisProfile.CreateDefault();
             p.Kind = PowerLabAnalysisKind.DcSweep;
             p.DcSourceRef = "";
             SelfTestHost.Check(p.Validate().Count > 0,
-                "a DC sweep without a source is refused");
+                "a DC sweep without a source is refused", detail: $"{SelfTestHost.V(() => p.Validate())}");
         }
 
         // -------------------------------------------------------------- helpers
@@ -3939,7 +3945,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnCell(10, 7),
                 new List<GridPoint> { new GridPoint(4, 1) });
             SelfTestHost.Check(wire != null && wire.Points.Count >= 3,
-                "a cornered wire keeps its corner");
+                "a cornered wire keeps its corner", detail: $"{SelfTestHost.V(() => wire)} | {SelfTestHost.V(() => wire.Points.Count)}");
             bool allLegal = wire != null;
             for (int i = 0; wire != null && i + 1 < wire.Points.Count; i++)
             {
@@ -3951,7 +3957,7 @@ namespace Enf.OcsFFT.Core
                 if (!horizontal && !vertical && !diagonal) allLegal = false;
             }
             SelfTestHost.Check(allLegal,
-                "every segment is horizontal, vertical or exactly 45 degrees");
+                "every segment is horizontal, vertical or exactly 45 degrees", detail: $"{SelfTestHost.V(() => allLegal)}");
         }
 
         // ------------------------------------------------------------- 10
@@ -3971,7 +3977,7 @@ namespace Enf.OcsFFT.Core
             PowerLabLoadResult loaded =
                 PowerLabDocument.LoadFromJson(doc.ToJson());
             SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok,
-                "the ambient document round trips");
+                "the ambient document round trips", detail: $"{SelfTestHost.V(() => loaded.Outcome)}");
             SelfTestHost.CheckEqual(85.0, loaded.Document.Ambient.TemperatureC,
                 "temperature survives the round trip");
             SelfTestHost.CheckEqual(85.0, loaded.Document.Ambient.HumidityPercent,
@@ -3981,7 +3987,7 @@ namespace Enf.OcsFFT.Core
             // warning, never a deck that quietly claims standard numbers.
             doc.Ambient.TemperatureC = 9999.0;
             SelfTestHost.Check(doc.Ambient.Validate().Count == 1,
-                "an absurd temperature is one honest error");
+                "an absurd temperature is one honest error", detail: $"{SelfTestHost.V(() => doc.Ambient.Validate())}");
             SchematicSheet sheet = BuildRcDivider();
             NetlistResult bad = NetlistBuilder.Build(sheet,
                 AnalysisProfile.CreateDefault(), "bad ambient", doc.Ambient);
@@ -3992,9 +3998,9 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal)) ambientWarned = true;
             }
             SelfTestHost.Check(ambientWarned,
-                "the builder warns instead of echoing a broken ambient");
+                "the builder warns instead of echoing a broken ambient", detail: $"{SelfTestHost.V(() => ambientWarned)}");
             SelfTestHost.Check(bad.TemperatureDirective == null,
-                "and emits no .temp for conditions it refuses");
+                "and emits no .temp for conditions it refuses", detail: $"{SelfTestHost.V(() => bad.TemperatureDirective)}");
 
             // The real contract: a VALID ambient rides into the deck for
             // the engine to obey — temperature as a directive, humidity
@@ -4006,13 +4012,16 @@ namespace Enf.OcsFFT.Core
             string deck = good.ComposeText();
             SelfTestHost.Check(deck.Contains(".temp 37.5",
                 StringComparison.Ordinal),
-                "the deck carries the project temperature for the engine");
+                "the deck carries the project temperature for the engine", detail: $"{SelfTestHost.V(() => deck.Contains(".temp 37.5",
+                StringComparison.Ordinal))}");
             SelfTestHost.Check(deck.Contains("%RH",
                 StringComparison.Ordinal),
-                "the deck records humidity honestly for the engine");
+                "the deck records humidity honestly for the engine", detail: $"{SelfTestHost.V(() => deck.Contains("%RH",
+                StringComparison.Ordinal))}");
             SelfTestHost.Check(deck.Contains("37.5 C, 60 %RH",
                 StringComparison.Ordinal),
-                "the ambient comment states both values");
+                "the ambient comment states both values", detail: $"{SelfTestHost.V(() => deck.Contains("37.5 C, 60 %RH",
+                StringComparison.Ordinal))}");
 
             // A document from before the ambient exists still loads at
             // the standard point — schema 1 gets defaults, not a crash.
@@ -4021,7 +4030,7 @@ namespace Enf.OcsFFT.Core
                 + "\"Title\":\"old\",\"Sheet\":{\"Components\":[],"
                 + "\"Wires\":[],\"Labels\":[]}}");
             SelfTestHost.Check(legacy.Outcome == PowerLabLoadOutcome.Ok,
-                "a legacy schema-1 document still loads");
+                "a legacy schema-1 document still loads", detail: $"{SelfTestHost.V(() => legacy.Outcome)}");
             SelfTestHost.CheckEqual(25.0,
                 legacy.Document.Ambient.TemperatureC,
                 "and inherits the standard temperature");
@@ -4042,11 +4051,11 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(r1.Id, "2"),
                 WireEndpoint.OnPin(r2.Id, "1"),
                 new List<GridPoint> { corner });
-            SelfTestHost.Check(wire != null, "the cornered wire is created");
+            SelfTestHost.Check(wire != null, "the cornered wire is created", detail: $"{SelfTestHost.V(() => wire)}");
             SelfTestHost.CheckEqual(1, wire.Corners.Count,
                 "the user's corner is stored as an anchor, not a routed point");
             SelfTestHost.Check(wire.Points.Count >= 3,
-                "a cornered path has at least three points");
+                "a cornered path has at least three points", detail: $"{SelfTestHost.V(() => wire.Points.Count)}");
 
             // THE PAINT-BUG REGRESSION: moving an end used to keep the
             // previous routed bend as if the user had chosen it, so every
@@ -4059,7 +4068,7 @@ namespace Enf.OcsFFT.Core
                 + "(the paint bug is dead: got "
                 + wire.Points.Count.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " points)");
+                + " points)", detail: $"{SelfTestHost.V(() => wire.Points.Count)}");
 
             sheet.MoveComponent(r1.Id, 3, 3);
             int settled = wire.Points.Count;
@@ -4068,7 +4077,7 @@ namespace Enf.OcsFFT.Core
                 "rebinding the same position never grows the path");
 
             SelfTestHost.Check(wire.Points.Contains(corner),
-                "the chosen corner survives every move");
+                "the chosen corner survives every move", detail: $"{SelfTestHost.V(() => wire.Points.Contains(corner))}");
 
             bool allLegal = true;
             for (int i = 0; i + 1 < wire.Points.Count; i++)
@@ -4081,7 +4090,7 @@ namespace Enf.OcsFFT.Core
                 if (!horizontal && !vertical && !diagonal) allLegal = false;
             }
             SelfTestHost.Check(allLegal,
-                "every segment is still horizontal, vertical or 45 degrees");
+                "every segment is still horizontal, vertical or 45 degrees", detail: $"{SelfTestHost.V(() => allLegal)}");
 
             // Corners ride through the document JSON like every field.
             var doc = new PowerLabDocument();
@@ -4093,7 +4102,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok
                 && loaded.Document.Sheet.Wires.Count == 1
                 && loaded.Document.Sheet.Wires[0].Corners.Count == 1,
-                "corners survive the JSON round trip");
+                "corners survive the JSON round trip", detail: $"{SelfTestHost.V(() => loaded.Outcome)} | {SelfTestHost.V(() => loaded.Document.Sheet.Wires.Count)} | {SelfTestHost.V(() => loaded.Document.Sheet.Wires[0])}");
         }
 
         // ------------------------------------------------------------- 12
@@ -4107,42 +4116,42 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(r1.Id, "2"),
                 WireEndpoint.OnPin(r2.Id, "1"),
                 new List<GridPoint> { new GridPoint(10, 0) });
-            SelfTestHost.Check(wire != null, "the cornered wire exists");
+            SelfTestHost.Check(wire != null, "the cornered wire exists", detail: $"{SelfTestHost.V(() => wire)}");
 
             // Grab the diagonal piece (10,0)->(17,7): it maps to leg 1
             // (corner -> end), which is movable because of the corner.
             int leg;
             SchematicWire hit = sheet.FindWireSegmentAt(13, 3, 1.0, out leg);
             SelfTestHost.Check(hit == wire && leg == 1,
-                "the diagonal piece maps to its leg, not a raw segment");
+                "the diagonal piece maps to its leg, not a raw segment", detail: $"{SelfTestHost.V(() => hit)} | {SelfTestHost.V(() => leg)}");
             SelfTestHost.Check(sheet.IsWireLegMovable(wire.Id, leg),
-                "a leg with a corner can move");
+                "a leg with a corner can move", detail: $"{SelfTestHost.V(() => sheet.IsWireLegMovable(wire.Id, leg))}");
 
             SelfTestHost.Check(sheet.DragWireSegment(wire.Id, leg, 2, 1),
-                "the grabbed leg moves");
+                "the grabbed leg moves", detail: $"{SelfTestHost.V(() => sheet.DragWireSegment(wire.Id, leg, 2, 1))}");
             SelfTestHost.Check(wire.Start.Attached
                 && wire.Start.ComponentId == r1.Id,
                 "the start pin is STILL attached after the drag — "
-                + "the worst possible error is impossible by construction");
+                + "the worst possible error is impossible by construction", detail: $"{SelfTestHost.V(() => wire.Start.Attached)} | {SelfTestHost.V(() => wire.Start.ComponentId)}");
             SelfTestHost.Check(wire.End.Attached
                 && wire.End.ComponentId == r2.Id,
-                "the end pin is STILL attached after the drag");
+                "the end pin is STILL attached after the drag", detail: $"{SelfTestHost.V(() => wire.End.Attached)} | {SelfTestHost.V(() => wire.End.ComponentId)}");
             SelfTestHost.Check(wire.Corners[0].X == 12
                 && wire.Corners[0].Y == 1,
-                "the movable anchor (the corner) translated by (2,1)");
+                "the movable anchor (the corner) translated by (2,1)", detail: $"{SelfTestHost.V(() => wire.Corners[0])}");
 
             // Group translation: corners and free ends travel, pins stay.
             sheet.TranslateWire(wire.Id, 1, 0);
             SelfTestHost.Check(wire.Corners[0].X == 13
                 && wire.Start.Attached && wire.End.Attached,
-                "TranslateWire moves corners and NEVER the pins");
+                "TranslateWire moves corners and NEVER the pins", detail: $"{SelfTestHost.V(() => wire.Corners[0])} | {SelfTestHost.V(() => wire.Start.Attached)} | {SelfTestHost.V(() => wire.End.Attached)}");
 
             // Straighten drops the corner bounding the leg (never a pin).
             SelfTestHost.Check(sheet.StraightenWireLeg(wire.Id, leg)
                 && wire.Corners.Count == 0,
-                "straightening the leg removes its bounding corner");
+                "straightening the leg removes its bounding corner", detail: $"{SelfTestHost.V(() => sheet.StraightenWireLeg(wire.Id, leg))} | {SelfTestHost.V(() => wire.Corners.Count)}");
             SelfTestHost.Check(wire.Start.Attached && wire.End.Attached,
-                "straightening never detaches the pins either");
+                "straightening never detaches the pins either", detail: $"{SelfTestHost.V(() => wire.Start.Attached)} | {SelfTestHost.V(() => wire.End.Attached)}");
             bool allLegal = true;
             for (int i = 0; i + 1 < wire.Points.Count; i++)
             {
@@ -4154,7 +4163,7 @@ namespace Enf.OcsFFT.Core
                 if (!horizontal && !vertical && !diagonal) allLegal = false;
             }
             SelfTestHost.Check(allLegal,
-                "the re-straightened path is still angle-legal");
+                "the re-straightened path is still angle-legal", detail: $"{SelfTestHost.V(() => allLegal)}");
 
             // A direct pin-to-pin wire is fully pinned: nothing moves.
             SchematicComponent r3 = sheet.AddComponent("resistor", 40, 0);
@@ -4163,11 +4172,11 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(r3.Id, "1"));
             int legD;
             SchematicWire hitD = sheet.FindWireSegmentAt(35, 0, 1.0, out legD);
-            SelfTestHost.Check(hitD == direct, "the direct wire hits");
+            SelfTestHost.Check(hitD == direct, "the direct wire hits", detail: $"{SelfTestHost.V(() => hitD)}");
             SelfTestHost.Check(!sheet.IsWireLegMovable(direct.Id, legD),
-                "a pin-to-pin leg is fully pinned — not draggable");
+                "a pin-to-pin leg is fully pinned — not draggable", detail: $"{SelfTestHost.V(() => sheet.IsWireLegMovable(direct.Id, legD))}");
             SelfTestHost.Check(!sheet.DragWireSegment(direct.Id, legD, 5, 0),
-                "dragging a pinned leg refuses instead of detaching");
+                "dragging a pinned leg refuses instead of detaching", detail: $"{SelfTestHost.V(() => sheet.DragWireSegment(direct.Id, legD, 5, 0))}");
             // The endpoint X/Y fields are only written for FREE ends;
             // an attached end is pinned by (ComponentId, PinId), so the
             // honest "did not move" proof re-resolves both ends.
@@ -4180,7 +4189,7 @@ namespace Enf.OcsFFT.Core
                 && direct.Start.Attached && direct.End.Attached
                 && direct.Start.ComponentId == r2.Id
                 && direct.End.ComponentId == r3.Id,
-                "the pinned wire did not move at all");
+                "the pinned wire did not move at all", detail: $"{SelfTestHost.V(() => PowerLabGeometry.Snap(dsx, dsy))} | {SelfTestHost.V(() => PowerLabGeometry.Snap(dex, dey))} | {SelfTestHost.V(() => direct.Start.Attached)}");
         }
 
         // ------------------------------------------------------------- 13
@@ -4195,40 +4204,40 @@ namespace Enf.OcsFFT.Core
             SheetMarkup text = doc.Sheet.AddMarkup(
                 SheetMarkupKind.Text, 0, 8, 3, 9, false, "note");
             SelfTestHost.Check(line != null && rect != null && text != null,
-                "line, rectangle and text are added");
+                "line, rectangle and text are added", detail: $"{SelfTestHost.V(() => line)} | {SelfTestHost.V(() => rect)} | {SelfTestHost.V(() => text)}");
             SelfTestHost.Check(line.Dashed && !rect.Dashed,
-                "the dashed flag is per graphic");
+                "the dashed flag is per graphic", detail: $"{SelfTestHost.V(() => line.Dashed)} | {SelfTestHost.V(() => rect.Dashed)}");
             SelfTestHost.Check(doc.Sheet.FindShapeAt(5, 4, 0.5) == line,
-                "a point on the line hits the line");
+                "a point on the line hits the line", detail: $"{SelfTestHost.V(() => doc.Sheet.FindShapeAt(5, 4, 0.5))}");
             SelfTestHost.Check(doc.Sheet.FindShapeAt(0, 0, 0.5) == rect,
-                "a point inside the hollow rectangle hits the rectangle");
+                "a point inside the hollow rectangle hits the rectangle", detail: $"{SelfTestHost.V(() => doc.Sheet.FindShapeAt(0, 0, 0.5))}");
             SelfTestHost.Check(doc.Sheet.FindTextAt(1, 8, 0.5) == text,
-                "text notes are hit by their box");
+                "text notes are hit by their box", detail: $"{SelfTestHost.V(() => doc.Sheet.FindTextAt(1, 8, 0.5))}");
 
             doc.Sheet.MoveMarkup(text.Id, 2, -1);
             SelfTestHost.Check(text.X == 2 && text.Y == 7 && text.X2 == 5,
-                "move shifts every corner of the hit box");
+                "move shifts every corner of the hit box", detail: $"{SelfTestHost.V(() => text.X)} | {SelfTestHost.V(() => text.Y)} | {SelfTestHost.V(() => text.X2)}");
             doc.Sheet.SetMarkupText(text.Id, "hello");
             SelfTestHost.Check(text.Text == "hello" && text.X2 > text.X,
-                "editing the text regrows its hit box");
+                "editing the text regrows its hit box", detail: $"{SelfTestHost.V(() => text.Text)} | {SelfTestHost.V(() => text.X2)}");
             SelfTestHost.Check(
                 doc.Sheet.RemoveMarkup(line.Id)
                 && doc.Sheet.Markups.Count == 2,
-                "remove drops exactly one graphic");
+                "remove drops exactly one graphic", detail: $"{SelfTestHost.V(() => doc.Sheet.RemoveMarkup(line.Id))} | {SelfTestHost.V(() => doc.Sheet.Markups.Count)}");
 
             PowerLabLoadResult loaded =
                 PowerLabDocument.LoadFromJson(doc.ToJson());
             SelfTestHost.Check(loaded.Outcome == PowerLabLoadOutcome.Ok
                 && loaded.Document.Sheet.Markups.Count == 2,
-                "graphics survive the JSON round trip (schema 3)");
+                "graphics survive the JSON round trip (schema 3)", detail: $"{SelfTestHost.V(() => loaded.Outcome)} | {SelfTestHost.V(() => loaded.Document.Sheet.Markups.Count)}");
             SheetMarkup loadedRect = loaded.Document.Sheet.Markups[0];
             SelfTestHost.Check(
                 loadedRect.Kind == SheetMarkupKind.Rectangle
                 && loadedRect.X == -4 && loadedRect.X2 == 4,
-                "rectangle geometry intact after the load");
+                "rectangle geometry intact after the load", detail: $"{SelfTestHost.V(() => loadedRect.Kind)} | {SelfTestHost.V(() => loadedRect.X)} | {SelfTestHost.V(() => loadedRect.X2)}");
             SelfTestHost.Check(
                 loaded.Document.Sheet.Markups[1].Text == "hello",
-                "text content intact after the load");
+                "text content intact after the load", detail: $"{SelfTestHost.V(() => loaded.Document.Sheet.Markups[1])}");
         }
 
         // -------------------------------------------------------------- 14
@@ -4250,7 +4259,7 @@ namespace Enf.OcsFFT.Core
                 null);
             SelfTestHost.Check(
                 wire != null && wire.Points.Count >= 4,
-                "the wire detours around the middle resistor");
+                "the wire detours around the middle resistor", detail: $"{SelfTestHost.V(() => wire)} | {SelfTestHost.V(() => wire.Points.Count)}");
 
             // The middle part's inflated obstacle box (the router's
             // blocked cells): world bounds floored/ceiled, then ±1.
@@ -4281,9 +4290,9 @@ namespace Enf.OcsFFT.Core
                 }
             }
             SelfTestHost.Check(!inside,
-                "no wire point enters the middle part's body cells");
+                "no wire point enters the middle part's body cells", detail: $"{SelfTestHost.V(() => inside)}");
             SelfTestHost.Check(anglesLegal,
-                "the detour keeps every segment at 0/45/90 degrees");
+                "the detour keeps every segment at 0/45/90 degrees", detail: $"{SelfTestHost.V(() => anglesLegal)}");
         }
 
         // -------------------------------------------------------------- 15
@@ -4300,7 +4309,7 @@ namespace Enf.OcsFFT.Core
             double span = PowerLabWirePhysics.ResistorPinSpanCells
                 * PowerLabWirePhysics.CellMm;
             SelfTestHost.Check(Math.Abs(span - 10.0) < 1e-9,
-                "resistor pin span is exactly 1 cm under the scale law");
+                "resistor pin span is exactly 1 cm under the scale law", detail: $"{SelfTestHost.V(() => span - 10.0)}");
 
             // Length: three straight cells = 5 mm.
             var path = new List<GridPoint>
@@ -4309,14 +4318,14 @@ namespace Enf.OcsFFT.Core
             };
             double len = PowerLabWirePhysics.LengthMm(path);
             SelfTestHost.Check(Math.Abs(len - 5.0) < 1e-9,
-                "three cells of wire are 5 mm long");
+                "three cells of wire are 5 mm long", detail: $"{SelfTestHost.V(() => len - 5.0)}");
 
             // Resistance: 10 mm of 10-mil track at 25 C / 50 %RH is
             // ~19.8 mOhm (hand-computed IPC geometry: 13.78 mil^2).
             double ohm = PowerLabWirePhysics.ResistanceOhm(
                 10.0, 10.0, 25.0, 50.0);
             SelfTestHost.Check(ohm > 0.019 && ohm < 0.021,
-                "10 mm of 10-mil track is ~19.8 mOhm");
+                "10 mm of 10-mil track is ~19.8 mOhm", detail: $"{SelfTestHost.V(() => ohm)}");
 
             // Humidity: saturated air costs more resistance (the
             // documented oxidation approximation, never silently zero).
@@ -4325,23 +4334,24 @@ namespace Enf.OcsFFT.Core
             double wet = PowerLabWirePhysics.ResistanceOhm(
                 10.0, 10.0, 25.0, 100.0);
             SelfTestHost.Check(wet > dry * 1.019 && wet < dry * 1.021,
-                "100 %RH adds exactly the documented 2 % resistance");
+                "100 %RH adds exactly the documented 2 % resistance", detail: $"{SelfTestHost.V(() => wet)}");
 
             // IPC-2221 rating: 10 mil, 10 C rise, 25 C ambient is
             // ~0.84 A (0.888 A before the ambient derate).
             double rating = PowerLabWirePhysics.CurrentRatingA(
                 10.0, 10.0, 25.0);
             SelfTestHost.Check(rating > 0.75 && rating < 0.95,
-                "10-mil track rates ~0.84 A by IPC-2221");
+                "10-mil track rates ~0.84 A by IPC-2221", detail: $"{SelfTestHost.V(() => rating)}");
 
             // Units: mil and mm are both first-class (Altium law).
             SelfTestHost.Check(
                 Math.Abs(PowerLabWirePhysics.MilToMm(10.0) - 0.254) < 1e-12,
-                "10 mil is 0.254 mm");
+                "10 mil is 0.254 mm", detail: $"{SelfTestHost.V(() => PowerLabWirePhysics.MilToMm(10.0) - 0.254)}");
             SelfTestHost.Check(
                 Math.Abs(PowerLabWirePhysics.MmToMil(
                     PowerLabWirePhysics.MilToMm(37.0)) - 37.0) < 1e-9,
-                "mil/mm round-trip");
+                "mil/mm round-trip", detail: $"{SelfTestHost.V(() => PowerLabWirePhysics.MmToMil(
+                    PowerLabWirePhysics.MilToMm(37.0)) - 37.0)}");
 
             // Thermal: a3x overcurrent melts the wire within one
             // time constant; a healthy half-load never gets close.
@@ -4352,7 +4362,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(r1.Id, "2"),
                 WireEndpoint.OnPin(r2.Id, "1"),
                 null);
-            SelfTestHost.Check(wire != null, "the probe wire exists");
+            SelfTestHost.Check(wire != null, "the probe wire exists", detail: $"{SelfTestHost.V(() => wire)}");
             double cap = PowerLabWirePhysics.CurrentRatingA(
                 sheet.WireDiameterMils(wire), 10.0, 25.0);
             List<string> melted = sheet.AdvanceWireThermals(
@@ -4360,7 +4370,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 wire.Broken && melted.Count == 1
                 && melted[0] == wire.Id,
-                "a sustained 3x overcurrent melts the wire open");
+                "a sustained 3x overcurrent melts the wire open", detail: $"{SelfTestHost.V(() => wire.Broken)} | {SelfTestHost.V(() => melted.Count)} | {SelfTestHost.V(() => melted[0])}");
 
             // The cut is a real open in the netlist: the two pins no
             // longer share a node, and the user is told why.
@@ -4374,18 +4384,18 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 healthy.NodeByPin[r1.Id + ".2"]
                     == healthy.NodeByPin[r2.Id + ".1"],
-                "a healthy wire joins its pins");
+                "a healthy wire joins its pins", detail: $"{SelfTestHost.V(() => healthy.NodeByPin[r1.Id + ".2"])}");
             SelfTestHost.Check(
                 cut.NodeByPin[r1.Id + ".2"]
                     != cut.NodeByPin[r2.Id + ".1"],
-                "a melted wire splits its pins apart");
+                "a melted wire splits its pins apart", detail: $"{SelfTestHost.V(() => cut.NodeByPin[r1.Id + ".2"])}");
             bool warned = false;
             for (int i = 0; i < cut.Warnings.Count; i++)
             {
                 if (cut.Warnings[i].Contains("open circuit")) warned = true;
             }
             SelfTestHost.Check(warned,
-                "the netlist warns about the open circuit");
+                "the netlist warns about the open circuit", detail: $"{SelfTestHost.V(() => warned)}");
 
             // Style + fault survive a JSON round trip; a fresh sheet
             // carries the standard 10-mil default (the loader's null
@@ -4400,13 +4410,13 @@ namespace Enf.OcsFFT.Core
                 && loaded.Document.Sheet.Wires[0].ColorArgb
                     == unchecked((int)0xFFFF4136)
                 && loaded.Document.Sheet.Wires[0].Broken,
-                "width, colour and the cut survive the save/load");
+                "width, colour and the cut survive the save/load", detail: $"{SelfTestHost.V(() => loaded)} | {SelfTestHost.V(() => loaded.Ok)} | {SelfTestHost.V(() => loaded.Document.Sheet.Wires[0])}");
             SelfTestHost.Check(
                 loaded != null && loaded.Ok
                 && loaded.Document.Sheet.WireDefaults != null
                 && loaded.Document.Sheet.WireDefaults.DiameterMils
                     == PowerLabWirePhysics.DefaultDiameterMils,
-                "fresh sheets carry the standard 10-mil default");
+                "fresh sheets carry the standard 10-mil default", detail: $"{SelfTestHost.V(() => loaded)} | {SelfTestHost.V(() => loaded.Ok)} | {SelfTestHost.V(() => loaded.Document.Sheet.WireDefaults)}");
 
             // ---- T-taps (round-7): a PIN on a wire's body and
             // ---- another wire's FREE end on a wire's body both join
@@ -4427,7 +4437,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(a4.Id, "1"),
                 WireEndpoint.OnCell(10, 0));
             SelfTestHost.Check(trunk != null && branch != null,
-                "the trunk and the tapping branch exist");
+                "the trunk and the tapping branch exist", detail: $"{SelfTestHost.V(() => trunk)} | {SelfTestHost.V(() => branch)}");
             NetlistResult tapNet =
                 NetlistBuilder.Build(tapSheet, null, "tap");
             string netA1 = tapNet.NodeByPin[a1.Id + ".1"];
@@ -4435,14 +4445,14 @@ namespace Enf.OcsFFT.Core
                 tapNet.NodeByPin[a2.Id + ".1"] == netA1
                 && tapNet.NodeByPin[a3.Id + ".1"] == netA1
                 && tapNet.NodeByPin[a4.Id + ".1"] == netA1,
-                "a pin on a wire body and a free wire end tap the same net");
+                "a pin on a wire body and a free wire end tap the same net", detail: $"{SelfTestHost.V(() => tapNet.NodeByPin[a2.Id + ".1"])} | {SelfTestHost.V(() => tapNet.NodeByPin[a3.Id + ".1"])} | {SelfTestHost.V(() => tapNet.NodeByPin[a4.Id + ".1"])}");
             trunk.Broken = true;
             NetlistResult cutTap =
                 NetlistBuilder.Build(tapSheet, null, "cut tap");
             SelfTestHost.Check(
                 cutTap.NodeByPin[a3.Id + ".1"]
                     != cutTap.NodeByPin[a1.Id + ".1"],
-                "breaking the trunk separates the tapped pin again");
+                "breaking the trunk separates the tapped pin again", detail: $"{SelfTestHost.V(() => cutTap.NodeByPin[a3.Id + ".1"])}");
             trunk.Broken = false;
 
             // ---- L / C / Z / working voltage: the round-7 physics
@@ -4458,7 +4468,7 @@ namespace Enf.OcsFFT.Core
                 && capF > 0.0 && capF < 1.0e-11
                 && zOhm >= rOhm && zOhm < 10.0
                 && PowerLabWirePhysics.WorkingVoltageV >= 100.0,
-                "L, C, Z and working voltage are sane engineering values");
+                "L, C, Z and working voltage are sane engineering values", detail: $"{SelfTestHost.V(() => indH)} | {SelfTestHost.V(() => capF)} | {SelfTestHost.V(() => zOhm)}");
 
             // The wire-style popup's state is what a NEW wire inherits
             // (the owner's round-8 WYSIWYG rule).
@@ -4474,7 +4484,7 @@ namespace Enf.OcsFFT.Core
                 fresh != null
                 && fresh.ColorArgb == unchecked((int)0xFFFF4136)
                 && styleSheet.WireDiameterMils(fresh) == 20.0,
-                "a new wire inherits the wire-style defaults colour and width");
+                "a new wire inherits the wire-style defaults colour and width", detail: $"{SelfTestHost.V(() => fresh)} | {SelfTestHost.V(() => fresh.ColorArgb)} | {SelfTestHost.V(() => styleSheet.WireDiameterMils(fresh))}");
         }
 
         // ------------------------------------------------------------- 16
@@ -4502,13 +4512,13 @@ namespace Enf.OcsFFT.Core
             SchematicWire wC = sheet.AddWire(
                 WireEndpoint.OnCell(20, 0), WireEndpoint.OnPin(a4.Id, "1"));
             SelfTestHost.Check(wA != null && wB != null && wC != null,
-                "the three meeting wires exist");
+                "the three meeting wires exist", detail: $"{SelfTestHost.V(() => wA)} | {SelfTestHost.V(() => wB)} | {SelfTestHost.V(() => wC)}");
             NetlistResult nets = NetlistBuilder.Build(sheet, null, "meet");
             string home = nets.NodeByPin[a1.Id + ".2"];
             SelfTestHost.Check(
                 nets.NodeByPin[a3.Id + ".2"] == home
                 && nets.NodeByPin[a4.Id + ".1"] == home,
-                "wires meeting at one free end — either side — are one net");
+                "wires meeting at one free end — either side — are one net", detail: $"{SelfTestHost.V(() => nets.NodeByPin[a3.Id + ".2"])} | {SelfTestHost.V(() => nets.NodeByPin[a4.Id + ".1"])}");
 
             // 2) The electrical snap: an end one cell off a wire is
             //    separate, the snap query finds the wire, the move
@@ -4524,20 +4534,20 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 before.NodeByPin[s1.Id + ".2"]
                     != before.NodeByPin[s2.Id + ".2"],
-                "a free end one cell off a wire is NOT yet connected");
+                "a free end one cell off a wire is NOT yet connected", detail: $"{SelfTestHost.V(() => before.NodeByPin[s1.Id + ".2"])}");
             GridPoint hot = snap.SnapCellToElectrical(
                 new GridPoint(21, 1), null);
             SelfTestHost.Check(hot == new GridPoint(20, 0),
-                "the electrical snap finds the wire under (21,1)");
+                "the electrical snap finds the wire under (21,1)", detail: $"{SelfTestHost.V(() => hot)}");
             int movedEnd = snap.SnapWireEnd(sB.Id, 1);
             SelfTestHost.Check(
                 movedEnd == 1 && sB.End.X == 20 && sB.End.Y == 0,
-                "the free end snaps exactly onto the wire");
+                "the free end snaps exactly onto the wire", detail: $"{SelfTestHost.V(() => movedEnd)} | {SelfTestHost.V(() => sB.End.X)} | {SelfTestHost.V(() => sB.End.Y)}");
             NetlistResult after = NetlistBuilder.Build(snap, null, "post");
             SelfTestHost.Check(
                 after.NodeByPin[s1.Id + ".2"]
                     == after.NodeByPin[s2.Id + ".2"],
-                "after the snap the two wires are one net");
+                "after the snap the two wires are one net", detail: $"{SelfTestHost.V(() => after.NodeByPin[s1.Id + ".2"])}");
 
             // 3) Pad snap: an end one cell from a PAD lands on the pad
             //    and joins its net (the free end counted as a pad).
@@ -4549,12 +4559,12 @@ namespace Enf.OcsFFT.Core
             int toPad = pad.SnapWireEnd(uW.Id, 1);
             SelfTestHost.Check(
                 toPad == 1 && uW.End.X == 37 && uW.End.Y == 0,
-                "a free end one cell from a pad snaps ONTO the pad");
+                "a free end one cell from a pad snaps ONTO the pad", detail: $"{SelfTestHost.V(() => toPad)} | {SelfTestHost.V(() => uW.End.X)} | {SelfTestHost.V(() => uW.End.Y)}");
             NetlistResult padNets = NetlistBuilder.Build(pad, null, "pad");
             SelfTestHost.Check(
                 padNets.NodeByPin[u1.Id + ".2"]
                     == padNets.NodeByPin[u2.Id + ".1"],
-                "the snapped end joins the pad's net");
+                "the snapped end joins the pad's net", detail: $"{SelfTestHost.V(() => padNets.NodeByPin[u1.Id + ".2"])}");
 
             // 4) The law: two wires crossing mid-segment (an X) are NOT
             //    a junction — only endpoints, taps and pads connect.
@@ -4570,7 +4580,7 @@ namespace Enf.OcsFFT.Core
                 hor.Points != null && ver.Points != null
                 && crossNets.NodeByPin[c1.Id + ".2"]
                     != crossNets.NodeByPin[c2.Id + ".1"],
-                "an X crossing without an endpoint is NOT a junction");
+                "an X crossing without an endpoint is NOT a junction", detail: $"{SelfTestHost.V(() => hor.Points)} | {SelfTestHost.V(() => ver.Points)} | {SelfTestHost.V(() => crossNets.NodeByPin[c1.Id + ".2"])}");
 
             // 5) Vertex edit (the Altium model): grabbing one corner
             //    moves THAT corner and nothing else; pins refuse.
@@ -4585,32 +4595,32 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(v1.Id, "1"),
                 WireEndpoint.OnPin(v2.Id, "1"), vCorners);
             SelfTestHost.Check(vW != null && vW.Corners.Count == 2,
-                "the cornered wire exists");
+                "the cornered wire exists", detail: $"{SelfTestHost.V(() => vW)} | {SelfTestHost.V(() => vW.Corners.Count)}");
             SelfTestHost.Check(
                 !vert.IsWireVertexMovable(vW.Id, 0)
                 && vert.IsWireVertexMovable(vW.Id, 2),
-                "a pinned start refuses, a free corner moves");
+                "a pinned start refuses, a free corner moves", detail: $"{SelfTestHost.V(() => vert.IsWireVertexMovable(vW.Id, 0))} | {SelfTestHost.V(() => vert.IsWireVertexMovable(vW.Id, 2))}");
             SelfTestHost.Check(vert.DragWireVertex(vW.Id, 2, 0, 5),
-                "the vertex grab moves the corner");
+                "the vertex grab moves the corner", detail: $"{SelfTestHost.V(() => vert.DragWireVertex(vW.Id, 2, 0, 5))}");
             SelfTestHost.Check(
                 vW.Corners[0] == new GridPoint(0, 10)
                 && vW.Corners[1] == new GridPoint(20, 15),
-                "ONLY the grabbed vertex changed — its neighbours are exact");
+                "ONLY the grabbed vertex changed — its neighbours are exact", detail: $"{SelfTestHost.V(() => vW.Corners[0])} | {SelfTestHost.V(() => vW.Corners[1])}");
             double esx, esy, eex, eey;
             vert.TryResolveEndpoint(vW.Start, out esx, out esy);
             vert.TryResolveEndpoint(vW.End, out eex, out eey);
             SelfTestHost.Check(
                 PowerLabGeometry.Snap(esx, esy) == new GridPoint(-3, 0)
                 && PowerLabGeometry.Snap(eex, eey) == new GridPoint(37, 20),
-                "both pinned ends never moved");
+                "both pinned ends never moved", detail: $"{SelfTestHost.V(() => PowerLabGeometry.Snap(esx, esy))} | {SelfTestHost.V(() => PowerLabGeometry.Snap(eex, eey))}");
             SelfTestHost.Check(!vert.DragWireVertex(vW.Id, 0, 3, 3),
-                "dragging the pinned start refuses instead of detaching");
+                "dragging the pinned start refuses instead of detaching", detail: $"{SelfTestHost.V(() => vert.DragWireVertex(vW.Id, 0, 3, 3))}");
 
             // 6) A far cell does not move.
             SelfTestHost.Check(
                 snap.SnapCellToElectrical(new GridPoint(100, 100), null)
                     == new GridPoint(100, 100),
-                "a cell far from everything does not move");
+                "a cell far from everything does not move", detail: $"{SelfTestHost.V(() => snap.SnapCellToElectrical(new GridPoint(100, 100), null))}");
         }
 
         // ------------------------------------------------------------- 17
@@ -4646,7 +4656,7 @@ namespace Enf.OcsFFT.Core
             PowerLabSimulationEngine eng = TestCreate(
                 sheet, amb, deck);
             SelfTestHost.Check(eng != null && !eng.Faulted,
-                "the engine builds from the sheet without fault");
+                "the engine builds from the sheet without fault", detail: $"{SelfTestHost.V(() => eng)} | {SelfTestHost.V(() => eng.Faulted)}");
 
             // The deck is CONSUMED: every R/C/L/V/I line matches an
             // engine element with the same value.
@@ -4658,7 +4668,7 @@ namespace Enf.OcsFFT.Core
                     mismatch = true;
             }
             SelfTestHost.Check(!mismatch,
-                "every deck R/C/L/V/I line matches the engine");
+                "every deck R/C/L/V/I line matches the engine", detail: $"{SelfTestHost.V(() => mismatch)}");
 
             // DC solve: the midpoint of 1k/1k off 12 V reads ~6 V —
             // and a resistive circuit costs exactly ONE factorization.
@@ -4667,16 +4677,16 @@ namespace Enf.OcsFFT.Core
             double mid = eng.NodeVoltageV(r1.Id + ".2");
             SelfTestHost.Check(!double.IsNaN(mid)
                 && Math.Abs(mid - 6.0) < 0.02,
-                "the divider midpoint solves to ~6 V");
+                "the divider midpoint solves to ~6 V", detail: $"{SelfTestHost.V(() => double.IsNaN(mid))} | {SelfTestHost.V(() => mid - 6.0)}");
             SelfTestHost.Check(eng.SolveCount == 1,
-                "a resistive step is ONE solve (the efficiency law)");
+                "a resistive step is ONE solve (the efficiency law)", detail: $"{SelfTestHost.V(() => eng.SolveCount)}");
 
             // Ambient inheritance: 25 C / 50 %RH flow in from the
             // document; a hot, humid document flows in too.
             SelfTestHost.Check(
                 eng.AmbientTemperatureC == 25.0
                 && eng.AmbientHumidityPercent == 50.0,
-                "the engine inherits the project ambient");
+                "the engine inherits the project ambient", detail: $"{SelfTestHost.V(() => eng.AmbientTemperatureC)} | {SelfTestHost.V(() => eng.AmbientHumidityPercent)}");
             AmbientConditions hot = AmbientConditions.CreateStandard();
             hot.TemperatureC = 40.0;
             hot.HumidityPercent = 100.0;
@@ -4685,19 +4695,19 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 hotEng.AmbientTemperatureC == 40.0
                 && hotEng.AmbientHumidityPercent == 100.0,
-                "temperature and humidity both reach the engine");
+                "temperature and humidity both reach the engine", detail: $"{SelfTestHost.V(() => hotEng.AmbientTemperatureC)} | {SelfTestHost.V(() => hotEng.AmbientHumidityPercent)}");
             string wireId = sheet.Wires[1].Id;
             double r50 = eng.WireResistanceOhm(wireId);
             double rHot = hotEng.WireResistanceOhm(wireId);
             SelfTestHost.Check(!double.IsNaN(r50) && rHot > r50,
-                "a hotter ambient raises the wire resistance");
+                "a hotter ambient raises the wire resistance", detail: $"{SelfTestHost.V(() => double.IsNaN(r50))} | {SelfTestHost.V(() => rHot)}");
             AmbientConditions humid = AmbientConditions.CreateStandard();
             humid.HumidityPercent = 100.0;
             PowerLabSimulationEngine humEng =
                 TestCreate(sheet, humid, null);
             double r100 = humEng.WireResistanceOhm(wireId);
             SelfTestHost.Check(Math.Abs(r100 / r50 - 1.02) < 1e-6,
-                "100 %RH raises resistance by the documented 2 %");
+                "100 %RH raises resistance by the documented 2 %", detail: $"{SelfTestHost.V(() => r100 / r50 - 1.02)}");
 
             // SINE: the source's own value syntax drives V(t) exactly —
             // a quarter period of 1 kHz is the peak.
@@ -4709,7 +4719,7 @@ namespace Enf.OcsFFT.Core
             double peak = sine.NodeVoltageV(v1.Id + ".pos");
             SelfTestHost.Check(!double.IsNaN(peak)
                 && Math.Abs(peak - 5.0) < 0.02,
-                "a SINE source peaks at its amplitude on schedule");
+                "a SINE source peaks at its amplitude on schedule", detail: $"{SelfTestHost.V(() => double.IsNaN(peak))} | {SelfTestHost.V(() => peak - 5.0)}");
             v1.Value = "12";
 
             // TIME matters: under a healthy load the wire's stress
@@ -4736,7 +4746,7 @@ namespace Enf.OcsFFT.Core
             warmEng.Step(20.0);
             double s30 = warmEng.WireStress(feed.Id);
             SelfTestHost.Check(s10 > 0.0 && s30 > s10,
-                "wire stress grows with simulated time under load");
+                "wire stress grows with simulated time under load", detail: $"{SelfTestHost.V(() => s10)} | {SelfTestHost.V(() => s30)}");
 
             // MELT: a 12 A feed opens the wire — and the run KEEPS
             // GOING (the owner's melt rule: pause-like, not a stop).
@@ -4763,18 +4773,19 @@ namespace Enf.OcsFFT.Core
             // named, so assert it among the cut.
             SelfTestHost.Check(cut.Contains(feed2.Id)
                 && meltEng.WireState(feed2.Id) == WireThermalState.Broken,
-                "a sustained overcurrent melts the wire open");
+                "a sustained overcurrent melts the wire open", detail: $"{SelfTestHost.V(() => cut.Contains(feed2.Id))} | {SelfTestHost.V(() => meltEng.WireState(feed2.Id))}");
             SelfTestHost.Check(!meltEng.Faulted
                 && Math.Abs(meltEng.TimeSeconds - 6.0) < 1e-9,
-                "the run keeps going after the melt (t = 6 s)");
+                "the run keeps going after the melt (t = 6 s)", detail: $"{SelfTestHost.V(() => meltEng.Faulted)} | {SelfTestHost.V(() => meltEng.TimeSeconds - 6.0)}");
             SelfTestHost.Check(meltEng.WireCurrentA(feed2.Id) == 0.0,
-                "the melted wire conducts nothing");
+                "the melted wire conducts nothing", detail: $"{SelfTestHost.V(() => meltEng.WireCurrentA(feed2.Id))}");
 
             // The waveform history lands exactly on the clock.
             SelfTestHost.Check(eng.SampleCount >= 2
                 && Math.Abs(eng.SampleTimeSeconds(eng.SampleCount - 1)
                     - eng.TimeSeconds) < 1e-9,
-                "waveform samples land on the simulation clock");
+                "waveform samples land on the simulation clock", detail: $"{SelfTestHost.V(() => eng.SampleCount)} | {SelfTestHost.V(() => eng.SampleTimeSeconds(eng.SampleCount - 1)
+                    - eng.TimeSeconds)}");
         }
 
         // ------------------------------------------------------------- 18
@@ -4794,31 +4805,31 @@ namespace Enf.OcsFFT.Core
             SheetMarkup line = sheet.AddMarkup(SheetMarkupKind.Line,
                 0, 0, 10, 5, false, string.Empty, pts);
             SelfTestHost.Check(line.Points != null && line.Points.Count == 3,
-                "a line stores its polyline vertices");
+                "a line stores its polyline vertices", detail: $"{SelfTestHost.V(() => line.Points)} | {SelfTestHost.V(() => line.Points.Count)}");
             SelfTestHost.Check(line.X == 0 && line.Y == 0
                 && line.X2 == 10 && line.Y2 == 5,
-                "the line's bounding box matches its vertices");
+                "the line's bounding box matches its vertices", detail: $"{SelfTestHost.V(() => line.X)} | {SelfTestHost.V(() => line.Y)} | {SelfTestHost.V(() => line.X2)}");
             sheet.MoveMarkup(line.Id, 2, 3);
             SelfTestHost.Check(
                 line.Points[2].X == 12 && line.Points[2].Y == 8
                 && line.X2 == 12 && line.Y2 == 8,
-                "moving the line moves every vertex with it");
+                "moving the line moves every vertex with it", detail: $"{SelfTestHost.V(() => line.Points[2])} | {SelfTestHost.V(() => line.X2)} | {SelfTestHost.V(() => line.Y2)}");
 
             SheetMarkup rect = sheet.AddMarkup(SheetMarkupKind.Rectangle,
                 0, 0, 4, 4, false, string.Empty);
             SelfTestHost.Check(!rect.Fill,
-                "a rectangle starts hollow");
+                "a rectangle starts hollow", detail: $"{SelfTestHost.V(() => rect.Fill)}");
             sheet.SetMarkupFill(rect.Id, true);
             SelfTestHost.Check(rect.Fill,
-                "the Fill property toggles on");
+                "the Fill property toggles on", detail: $"{SelfTestHost.V(() => rect.Fill)}");
 
             SheetMarkup text = sheet.AddMarkup(SheetMarkupKind.Text,
                 0, 0, 3, 1, false, "note");
             SelfTestHost.Check(text.TextHeight == 0,
-                "text starts at the default height");
+                "text starts at the default height", detail: $"{SelfTestHost.V(() => text.TextHeight)}");
             sheet.SetMarkupTextHeight(text.Id, 16);
             SelfTestHost.Check(text.TextHeight == 16,
-                "text height follows the Size property");
+                "text height follows the Size property", detail: $"{SelfTestHost.V(() => text.TextHeight)}");
         }
 
         // ------------------------------------------------------------- 19
@@ -4853,7 +4864,7 @@ namespace Enf.OcsFFT.Core
                 PowerLabValidator.Validate(good, amb);
             SelfTestHost.Check(ok.Passed
                 && ok.ComposeText().Contains("PLAN SUCCESSFUL"),
-                "a fully wired plan validates with the success banner");
+                "a fully wired plan validates with the success banner", detail: $"{SelfTestHost.V(() => ok.Passed)} | {SelfTestHost.V(() => ok.ComposeText())}");
 
             // 2) a placed-but-unwired part is a floating connection.
             var loose = new SchematicSheet();
@@ -4862,7 +4873,7 @@ namespace Enf.OcsFFT.Core
                 PowerLabValidator.Validate(loose, amb);
             SelfTestHost.Check(!floatRes.Passed
                 && floatRes.ComposeText().Contains("floating"),
-                "an unwired pin comes back as a floating error");
+                "an unwired pin comes back as a floating error", detail: $"{SelfTestHost.V(() => floatRes.Passed)} | {SelfTestHost.V(() => floatRes.ComposeText())}");
 
             // 3) a wire ending in empty space: floating AND an open
             //    node, both named.
@@ -4875,7 +4886,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!open.Passed
                 && open.ComposeText().Contains("floating")
                 && open.ComposeText().Contains("open node"),
-                "a wire ending in space is reported as an open node");
+                "a wire ending in space is reported as an open node", detail: $"{SelfTestHost.V(() => open.Passed)} | {SelfTestHost.V(() => open.ComposeText())}");
 
             // 4) no ground: SPICE's law, an error.
             var nognd = new SchematicSheet();
@@ -4891,7 +4902,7 @@ namespace Enf.OcsFFT.Core
                 PowerLabValidator.Validate(nognd, amb);
             SelfTestHost.Check(!noGround.Passed
                 && noGround.ComposeText().Contains("no ground"),
-                "a circuit without a ground fails validation");
+                "a circuit without a ground fails validation", detail: $"{SelfTestHost.V(() => noGround.Passed)} | {SelfTestHost.V(() => noGround.ComposeText())}");
 
             // 5) wires that only talk to each other: an open net.
             var loop = new SchematicSheet();
@@ -4903,7 +4914,7 @@ namespace Enf.OcsFFT.Core
                 PowerLabValidator.Validate(loop, amb);
             SelfTestHost.Check(!wiresOnly.Passed
                 && wiresOnly.ComposeText().Contains("wires only"),
-                "a wires-only net is an open node error");
+                "a wires-only net is an open node error", detail: $"{SelfTestHost.V(() => wiresOnly.Passed)} | {SelfTestHost.V(() => wiresOnly.ComposeText())}");
 
             // 6) an overload-cut wire is an error until it is repaired.
             var cutSheet = new SchematicSheet();
@@ -4916,7 +4927,7 @@ namespace Enf.OcsFFT.Core
                 PowerLabValidator.Validate(cutSheet, amb);
             SelfTestHost.Check(!cut.Passed
                 && cut.ComposeText().Contains("open circuit"),
-                "a melted (open) wire fails validation until repaired");
+                "a melted (open) wire fails validation until repaired", detail: $"{SelfTestHost.V(() => cut.Passed)} | {SelfTestHost.V(() => cut.ComposeText())}");
         }
 
         // ------------------------------------------------------------- 20
@@ -4973,7 +4984,7 @@ namespace Enf.OcsFFT.Core
             double g2 = dualEng.NodeVoltageV(d2g.Id + ".g");
             SelfTestHost.Check(!dualEng.Faulted
                 && Math.Abs(g1) < 1e-9 && Math.Abs(g2) < 1e-9,
-                "each isolated ground reads exactly 0 V in its own domain");
+                "each isolated ground reads exactly 0 V in its own domain", detail: $"{SelfTestHost.V(() => dualEng.Faulted)} | {SelfTestHost.V(() => g1)} | {SelfTestHost.V(() => g2)}");
             double mid1 = dualEng.NodeVoltageV(d1r.Id + ".2");
             double mid2 = dualEng.NodeVoltageV(d2r.Id + ".2");
             SelfTestHost.Check(Math.Abs(mid1 - 6.0) < 0.02
@@ -4982,7 +4993,7 @@ namespace Enf.OcsFFT.Core
                 + mid1.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
                 + " V / "
                 + mid2.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                + " V)");
+                + " V)", detail: $"{SelfTestHost.V(() => mid1 - 6.0)} | {SelfTestHost.V(() => mid2 - 6.0)}");
 
             // 3) the deck keeps the domains apart: exactly ONE SPICE
             //    node 0, and the second domain's elements never
@@ -5014,7 +5025,7 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(zeros == 1 && secondR != null && secondV != null
                 && !secondOnZero,
-                "the second ground is its own net — only one SPICE node 0");
+                "the second ground is its own net — only one SPICE node 0", detail: $"{SelfTestHost.V(() => zeros)} | {SelfTestHost.V(() => secondR)} | {SelfTestHost.V(() => secondV)}");
 
             // 4) an island WITHOUT a ground still solves — on its own
             //    local reference, and the engine says so.
@@ -5055,7 +5066,7 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(Math.Abs(bare) - 6.0) < 0.02,
                 "a groundless island solves on a warned local reference (mid = "
                 + bare.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                + " V)");
+                + " V)", detail: $"{SelfTestHost.V(() => mixedEng.Faulted)} | {SelfTestHost.V(() => islandWarned)} | {SelfTestHost.V(() => Math.Abs(bare))}");
 
             // 5) a short across the source: the source holds its 12 V
             //    and a huge current takes the low-resistance path — the
@@ -5100,7 +5111,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!scEng.Faulted
                 && Math.Abs((vp - vn) - 12.0) < 0.5 && shortAmps > 10.0,
                 "a short across the source: 12 V holds, >10 A takes the short"
-                + shortWhy);
+                + shortWhy, detail: $"{SelfTestHost.V(() => scEng.Faulted)} | {SelfTestHost.V(() => (vp - vn) - 12.0)} | {SelfTestHost.V(() => shortAmps)}");
 
             // 6) least-resistance law: 1 Ω in parallel with 1 kΩ —
             //    the small resistor's feed carries ~1000× the current.
@@ -5132,7 +5143,7 @@ namespace Enf.OcsFFT.Core
             double iSmall = parEng.WireCurrentA(feedA.Id);
             SelfTestHost.Check(!parEng.Faulted && iBig > 1.0
                 && iBig > 100.0 * iSmall,
-                "current prefers the least-resistance path (1 ohm beats 1 kohm)");
+                "current prefers the least-resistance path (1 ohm beats 1 kohm)", detail: $"{SelfTestHost.V(() => parEng.Faulted)} | {SelfTestHost.V(() => iBig)}");
 
             // 7) a wire across a resistor shorts it: the pins
             //    collapse together and the wire carries the current.
@@ -5164,7 +5175,7 @@ namespace Enf.OcsFFT.Core
             double acrossAmps = shrEng.WireCurrentA(across.Id);
             SelfTestHost.Check(!shrEng.Faulted
                 && Math.Abs(h2a - h2b) < 0.5 && acrossAmps > 0.5,
-                "a wire across a resistor shorts it — pins collapse, current flows");
+                "a wire across a resistor shorts it — pins collapse, current flows", detail: $"{SelfTestHost.V(() => shrEng.Faulted)} | {SelfTestHost.V(() => h2a - h2b)} | {SelfTestHost.V(() => acrossAmps)}");
         }
 
         // ------------------------------------------------------------- 21
@@ -5197,7 +5208,7 @@ namespace Enf.OcsFFT.Core
             //    carries its standard output impedance.
             SelfTestHost.Check(sv.SourceRpOhm > 0.0
                 && sv.SourceRnOhm > 0.0,
-                "sources ship with standard non-ideal defaults");
+                "sources ship with standard non-ideal defaults", detail: $"{SelfTestHost.V(() => sv.SourceRpOhm)} | {SelfTestHost.V(() => sv.SourceRnOhm)}");
 
             // 2) load regulation: a fat0.2 ohm output impedance makes
             //    the sag unmistakable — 12 V x 10 / 10.2 = 11.76 V.
@@ -5211,7 +5222,7 @@ namespace Enf.OcsFFT.Core
             double vn = eng.NodeVoltageV(sv.Id + ".neg");
             SelfTestHost.Check(!eng.Faulted && vp - vn < 11.99
                 && vp - vn > 11.5,
-                "output impedance sags the terminals under load");
+                "output impedance sags the terminals under load", detail: $"{SelfTestHost.V(() => eng.Faulted)} | {SelfTestHost.V(() => vp)}");
 
             // 3) heat: 1000 ppm/degC about 20 C at a 60 C ambient
             //    lifts the output by ~4 % — direction and magnitude.
@@ -5233,7 +5244,7 @@ namespace Enf.OcsFFT.Core
             // 12.48 - ~0.005 = ~12.475 V at 1000 ppm/degC, 60 C.
             SelfTestHost.Check(!hotEng.Faulted && hotV > 12.4
                 && hotV < 12.5,
-                "temperature coefficient lifts the output with heat");
+                "temperature coefficient lifts the output with heat", detail: $"{SelfTestHost.V(() => hotEng.Faulted)} | {SelfTestHost.V(() => hotV)}");
 
             // 4) noise: a loud 50 mV RMS source makes the solved
             //    terminal voltage wander between steps.
@@ -5253,7 +5264,7 @@ namespace Enf.OcsFFT.Core
                 if (v > maxV) maxV = v;
             }
             SelfTestHost.Check(maxV - minV > 0.05,
-                "noise is physically present on the output");
+                "noise is physically present on the output", detail: $"{SelfTestHost.V(() => maxV)}");
 
             // 5) ripple: 1 V pp at 50 Hz swings the DC output over
             //    two full periods.
@@ -5274,7 +5285,7 @@ namespace Enf.OcsFFT.Core
                 if (v > maxV) maxV = v;
             }
             SelfTestHost.Check(maxV - minV > 0.9,
-                "DC ripple swings the output at its set frequency");
+                "DC ripple swings the output at its set frequency", detail: $"{SelfTestHost.V(() => maxV)}");
 
             // 6) AC current: SINE(0 1m 50) through 1k swings +-1 V.
             var ac = new SchematicSheet();
@@ -5303,7 +5314,7 @@ namespace Enf.OcsFFT.Core
                 if (v > rmax) rmax = v;
             }
             SelfTestHost.Check(!ace.Faulted && rmax - rmin > 1.0,
-                "an AC current source oscillates through its load");
+                "an AC current source oscillates through its load", detail: $"{SelfTestHost.V(() => ace.Faulted)} | {SelfTestHost.V(() => rmax)}");
 
             // 7) humidity: with a user-set 10 ohm leakage, 100 %RH
             //    grows it by 10 % — the terminals sag measurably
@@ -5329,7 +5340,7 @@ namespace Enf.OcsFFT.Core
                 - wet.NodeVoltageV(sv.Id + ".neg");
             SelfTestHost.Check(vdry > vwet
                 && (vdry - vwet) > 0.0001,
-                "humidity grows the source leakage and sags the output");
+                "humidity grows the source leakage and sags the output", detail: $"{SelfTestHost.V(() => vdry)}");
         }
 
         // -------------------------------------------------------------- 22
@@ -5343,7 +5354,7 @@ namespace Enf.OcsFFT.Core
             SchematicComponent vm0 =
                 idSheet.AddComponent("voltmeter", 14, -3);
             SelfTestHost.Check(vm0 != null && vm0.Id == "VM1",
-                "the first voltmeter is VM1");
+                "the first voltmeter is VM1", detail: $"{SelfTestHost.V(() => vm0)} | {SelfTestHost.V(() => vm0.Id)}");
 
             // (2)+(3) VOLTMETER in parallel: baseline without the
             // meter, then the same circuit with the meter wired
@@ -5409,11 +5420,11 @@ namespace Enf.OcsFFT.Core
             // this). 1 µV still proves "loads nothing" (a real load
             // moves volts, not microvolts).
             SelfTestHost.Check(Math.Abs(vLoad - vBase) < 1e-6,
-                "an ideal voltmeter loads nothing");
+                "an ideal voltmeter loads nothing", detail: $"{SelfTestHost.V(() => vLoad - vBase)}");
             SelfTestHost.Check(Math.Abs(vMeter - vLoad) < 1e-9,
-                "a parallel voltmeter reads the exact potential");
+                "a parallel voltmeter reads the exact potential", detail: $"{SelfTestHost.V(() => vMeter - vLoad)}");
             SelfTestHost.Check(Math.Abs(lvm.MeterReading - vMeter) < 1e-9,
-                "the voltage reading lands on the component");
+                "the voltage reading lands on the component", detail: $"{SelfTestHost.V(() => lvm.MeterReading - vMeter)}");
 
             // (4..7) AMMETER in series: reads the branch current,
             // drops no meaningful voltage, and the load obeys Ohm's
@@ -5424,7 +5435,7 @@ namespace Enf.OcsFFT.Core
             SchematicComponent srr = s2.AddComponent("resistor", 13, 0);
             SchematicComponent sgg = s2.AddComponent("gnd", 0, 6);
             SelfTestHost.Check(sam != null && sam.Id == "AM1",
-                "the first ammeter is AM1");
+                "the first ammeter is AM1", detail: $"{SelfTestHost.V(() => sam)} | {SelfTestHost.V(() => sam.Id)}");
             ssv.Value = "12";
             srr.Value = "10";
             s2.AddWire(WireEndpoint.OnPin(ssv.Id, "pos"),
@@ -5446,13 +5457,13 @@ namespace Enf.OcsFFT.Core
                 - s2Eng.NodeVoltageV(srr.Id + ".2");
             SelfTestHost.Check(!s2Eng.Faulted
                 && iAm > 1.15 && iAm < 1.25,
-                "a series ammeter reads the branch current");
+                "a series ammeter reads the branch current", detail: $"{SelfTestHost.V(() => s2Eng.Faulted)} | {SelfTestHost.V(() => iAm)}");
             SelfTestHost.Check(vAm >= 0.0 && vAm < 0.01,
-                "an ideal ammeter drops no meaningful voltage");
+                "an ideal ammeter drops no meaningful voltage", detail: $"{SelfTestHost.V(() => vAm)}");
             SelfTestHost.Check(Math.Abs(vR - iAm * 10.0) < 0.02,
-                "the load obeys Ohm's law against the ammeter reading");
+                "the load obeys Ohm's law against the ammeter reading", detail: $"{SelfTestHost.V(() => vR - iAm * 10.0)}");
             SelfTestHost.Check(Math.Abs(sam.MeterReading - iAm) < 1e-9,
-                "the current reading lands on the component");
+                "the current reading lands on the component", detail: $"{SelfTestHost.V(() => sam.MeterReading - iAm)}");
 
             // (8) smart display units: pick the engineering prefix
             // that reads the value in the 1..1000 window.
@@ -5461,7 +5472,7 @@ namespace Enf.OcsFFT.Core
                 && PowerLabGeometry.FormatEngineering(12.345, "V") == "12.345 V"
                 && PowerLabGeometry.FormatEngineering(5000.0, "A") == "5 kA"
                 && PowerLabGeometry.FormatEngineering(0.0, "V") == "0 V",
-                "the meter display scales itself to the right unit");
+                "the meter display scales itself to the right unit", detail: $"{SelfTestHost.V(() => PowerLabGeometry.FormatEngineering(0.0047, "V"))} | {SelfTestHost.V(() => PowerLabGeometry.FormatEngineering(12.345, "V"))} | {SelfTestHost.V(() => PowerLabGeometry.FormatEngineering(5000.0, "A"))}");
         }
 
         // -------------------------------------------------------------- 23
@@ -5495,15 +5506,15 @@ namespace Enf.OcsFFT.Core
             double vR = eng.NodeVoltageV(sr.Id + ".1")
                 - eng.NodeVoltageV(sr.Id + ".2");
             SelfTestHost.Check(!eng.Faulted && vR > 5.0,
-                "same-name probes bridge two circuits without a wire");
+                "same-name probes bridge two circuits without a wire", detail: $"{SelfTestHost.V(() => eng.Faulted)} | {SelfTestHost.V(() => vR)}");
             double vL = eng.NodeVoltageV("probe:A");
             SelfTestHost.Check(!double.IsNaN(vL)
                 && (vL - eng.NodeVoltageV(sr.Id + ".1")) > 0.1,
                 "each probe lead plays its share of the wire — real "
-                + "resistance sits in the math");
+                + "resistance sits in the math", detail: $"{SelfTestHost.V(() => double.IsNaN(vL))}");
             SelfTestHost.Check(!double.IsNaN(vL)
                 && vL > 11.0 && vL < 12.5,
-                "the probe names its node and reads its potential");
+                "the probe names its node and reads its potential", detail: $"{SelfTestHost.V(() => double.IsNaN(vL))} | {SelfTestHost.V(() => vL)}");
 
             // A DIFFERENT name must NOT connect.
             right.Text = "B";
@@ -5514,7 +5525,7 @@ namespace Enf.OcsFFT.Core
             double vR2 = eng2.NodeVoltageV(sr.Id + ".1")
                 - eng2.NodeVoltageV(sr.Id + ".2");
             SelfTestHost.Check(Math.Abs(vR2) < 0.01,
-                "different probe names stay galvanically separate");
+                "different probe names stay galvanically separate", detail: $"{SelfTestHost.V(() => vR2)}");
             right.Text = "A";
 
             // Two probes stacked on the SAME cell de-duplicate —
@@ -5527,7 +5538,7 @@ namespace Enf.OcsFFT.Core
             double vR3 = eng3.NodeVoltageV(sr.Id + ".1")
                 - eng3.NodeVoltageV(sr.Id + ".2");
             SelfTestHost.Check(!eng3.Faulted && vR3 > 5.0,
-                "duplicate probes on one cell de-duplicate cleanly");
+                "duplicate probes on one cell de-duplicate cleanly", detail: $"{SelfTestHost.V(() => eng3.Faulted)} | {SelfTestHost.V(() => vR3)}");
         }
 
         // -------------------------------------------------------------- 24
@@ -5547,7 +5558,10 @@ namespace Enf.OcsFFT.Core
                     12.0, 0.0, 12.0, 0.5, 0.5) == 12.0
                 && PowerLabSimulationEngine.SweepCommand(
                     12.5, 0.0, 12.0, 0.5, 0.5) == 0.0,
-                "the sweep steps one interval at a time and wraps");
+                "the sweep steps one interval at a time and wraps", detail: $"{SelfTestHost.V(() => PowerLabSimulationEngine.SweepCommand(
+                    0.0, 0.0, 12.0, 0.5, 0.5))} | {SelfTestHost.V(() => PowerLabSimulationEngine.SweepCommand(
+                    0.5, 0.0, 12.0, 0.5, 0.5))} | {SelfTestHost.V(() => PowerLabSimulationEngine.SweepCommand(
+                    12.0, 0.0, 12.0, 0.5, 0.5))}");
 
             var sheet = new SchematicSheet();
             SchematicComponent sv = sheet.AddComponent("vsource", 0, 0);
@@ -5576,13 +5590,13 @@ namespace Enf.OcsFFT.Core
             double v1 = eng.NodeVoltageV(sv.Id + ".pos")
                 - eng.NodeVoltageV(sv.Id + ".neg");
             SelfTestHost.Check(v1 > 4.8 && v1 < 5.05,
-                "the variable slider commands the source");
+                "the variable slider commands the source", detail: $"{SelfTestHost.V(() => v1)}");
             sv.SourceVarValue = 8.0;
             eng.Step(1.0);
             double v2 = eng.NodeVoltageV(sv.Id + ".pos")
                 - eng.NodeVoltageV(sv.Id + ".neg");
             SelfTestHost.Check(v2 > 7.8 && v2 < 8.05,
-                "a slider change applies on the NEXT step, live");
+                "a slider change applies on the NEXT step, live", detail: $"{SelfTestHost.V(() => v2)}");
 
             // (3) Auto sweep: t=0.1 s is still step0 (0 V); after
             // another second it has advanced two intervals (1 V).
@@ -5600,7 +5614,7 @@ namespace Enf.OcsFFT.Core
                 - eng.NodeVoltageV(sv.Id + ".neg");
             SelfTestHost.Check(Math.Abs(vAuto1) < 0.1
                 && vAuto2 > 0.85 && vAuto2 < 1.15,
-                "the automatic sweep advances one step per interval");
+                "the automatic sweep advances one step per interval", detail: $"{SelfTestHost.V(() => vAuto1)} | {SelfTestHost.V(() => vAuto2)}");
 
             // (4) AC: the FREQUENCY slider is live too. The engine
             // is built WITH the sine already (the waveform parses at
@@ -5630,7 +5644,7 @@ namespace Enf.OcsFFT.Core
                     + "(50Hz=" + v50.ToString("0.00",
                         System.Globalization.CultureInfo.InvariantCulture)
                     + "V, 100Hz=" + v100.ToString("0.00",
-                        System.Globalization.CultureInfo.InvariantCulture) + "V)");
+                        System.Globalization.CultureInfo.InvariantCulture) + "V)", detail: $"{SelfTestHost.V(() => engAc.Faulted)} | {SelfTestHost.V(() => v50)} | {SelfTestHost.V(() => v100)}");
         }
 
         // -------------------------------------------------------------- 25
@@ -5668,7 +5682,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!eng.Faulted
                 && vClamped > 0.95 && vClamped < 1.05
                 && iClamped > 0.95 && iClamped < 1.05,
-                "the current limit clamps the source to its setpoint");
+                "the current limit clamps the source to its setpoint", detail: $"{SelfTestHost.V(() => eng.Faulted)} | {SelfTestHost.V(() => vClamped)} | {SelfTestHost.V(() => iClamped)}");
 
             // (2) Limit OFF: the full12 V drives the1 ohm load.
             sv.SourceCurrentLimited = false;
@@ -5679,7 +5693,7 @@ namespace Enf.OcsFFT.Core
             double vFree = free.NodeVoltageV(sr.Id + ".1")
                 - free.NodeVoltageV(sr.Id + ".2");
             SelfTestHost.Check(vFree > 11.0 && vFree < 12.0,
-                "with the limit off the source gives everything");
+                "with the limit off the source gives everything", detail: $"{SelfTestHost.V(() => vFree)}");
 
             // (3) A limit ABOVE the operating current changes nothing
             // — measured on a FRESH fixture (nothing another engine
@@ -5698,7 +5712,7 @@ namespace Enf.OcsFFT.Core
                     + "V, off=" + vTwin.ToString("0.000", num) + "V"
                     + (slackFaulted ? ", FAULT: " + slackDetail : "")
                     + (twinFaulted ? ", twin FAULT: " + twinDetail : "")
-                    + ")");
+                    + ")", detail: $"{SelfTestHost.V(() => slackFaulted)} | {SelfTestHost.V(() => twinFaulted)} | {SelfTestHost.V(() => vSlack - vTwin)}");
 
             // (4) A CURRENT source clamps its amplitude directly —
             // a10 A sine capped at2 A across1 ohm peaks at ~2 V.
@@ -5730,7 +5744,7 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(!ace.Faulted
                 && peak > 1.8 && peak < 2.15,
-                "a current source clamps its amplitude to the limit");
+                "a current source clamps its amplitude to the limit", detail: $"{SelfTestHost.V(() => ace.Faulted)} | {SelfTestHost.V(() => peak)}");
         }
 
         /// <summary>Round-18: a brand-new 12 V / 1 ohm fixture per
@@ -5795,14 +5809,14 @@ namespace Enf.OcsFFT.Core
 
             SelfTestHost.Check(Math.Abs(br.RatedPowerW - 0.25) < 1e-9
                 && br.Mount == "DIP" && br.Model3D == "0207",
-                "a fresh resistor is a standard axial 1/4 W part");
+                "a fresh resistor is a standard axial 1/4 W part", detail: $"{SelfTestHost.V(() => br.RatedPowerW - 0.25)} | {SelfTestHost.V(() => br.Mount)} | {SelfTestHost.V(() => br.Model3D)}");
 
             PowerLabSimulationEngine hot = PowerLabSimulationEngine.Create(
                 sheet, amb, null);
             hot.Reset();
             hot.Step(0.5);
             SelfTestHost.Check(br.Burned,
-                "14.4 W into a 1/4 W resistor burns it open");
+                "14.4 W into a 1/4 W resistor burns it open", detail: $"{SelfTestHost.V(() => br.Burned)}");
             // The burn lands AFTER a solve (heat → check); the open
             // circuit appears on the NEXT solve — take one more step
             // and read the idling source there.
@@ -5812,7 +5826,7 @@ namespace Enf.OcsFFT.Core
                 "a burned resistor opens the circuit (source idles, "
                 + idle.ToString("0.0000",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " A)");
+                + " A)", detail: $"{SelfTestHost.V(() => idle)}");
 
             var twinSheet = new SchematicSheet();
             SchematicComponent tv = twinSheet.AddComponent("vsource", 0, 0);
@@ -5834,18 +5848,19 @@ namespace Enf.OcsFFT.Core
             twin.Reset();
             twin.Step(0.5);
             SelfTestHost.Check(!tr.Burned,
-                "a 100 W rating survives the same 14.4 W");
+                "a 100 W rating survives the same 14.4 W", detail: $"{SelfTestHost.V(() => tr.Burned)}");
             SelfTestHost.Check(tr.ThermalTempC
                 > amb.TemperatureC + 5.0,
                 "the surviving body heats up (memory in the making, "
                 + tr.ThermalTempC.ToString("0.0",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " C)");
+                + " C)", detail: $"{SelfTestHost.V(() => tr.ThermalTempC)}");
 
             twin.Reset();
             SelfTestHost.Check(Math.Abs(tr.ThermalTempC
                 - amb.TemperatureC) < 1e-6,
-                "a full Stop's Reset returns body heat to ambient");
+                "a full Stop's Reset returns body heat to ambient", detail: $"{SelfTestHost.V(() => tr.ThermalTempC
+                - amb.TemperatureC)}");
 
             // The owner's exact bench: a VARIABLE source driven up to
             // 1200 V through the live slider path, deck built the way
@@ -5879,7 +5894,7 @@ namespace Enf.OcsFFT.Core
                 + " ("
                 + hr.ThermalTempC.ToString("0.0",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " C body)");
+                + " C body)", detail: $"{SelfTestHost.V(() => hr.Burned)}");
         }
 
         /// <summary>Round-23: the transistor behaves like the
@@ -5930,7 +5945,7 @@ namespace Enf.OcsFFT.Core
                 + " V, Ic="
                 + ic.ToString("0.000",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " A)");
+                + " A)", detail: $"{SelfTestHost.V(() => vce)} | {SelfTestHost.V(() => ic)}");
 
             // The LIVE hFE field must cut the collector current.
             q.BetaHfe = 1.0;
@@ -5940,7 +5955,7 @@ namespace Enf.OcsFFT.Core
                 "hFE=1 cuts Ic — the Properties field is live (Vce="
                 + vceLow.ToString("0.00",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " V)");
+                + " V)", detail: $"{SelfTestHost.V(() => vceLow)}");
 
             // Burn: Vce·Ic over a hair-thin rating, same law as R.
             q.BetaHfe = 100.0;
@@ -5948,10 +5963,10 @@ namespace Enf.OcsFFT.Core
             q.RatedPowerW = 0.0005;
             for (int k = 0; k < 40; k++) hot.Step(0.005);
             SelfTestHost.Check(q.Burned,
-                "Vce·Ic over rating burns the transistor");
+                "Vce·Ic over rating burns the transistor", detail: $"{SelfTestHost.V(() => q.Burned)}");
             SelfTestHost.Check(
                 Math.Abs(hot.ComponentCurrentA(q.Id)) < 1e-12,
-                "a burned transistor reads an honest 0 A");
+                "a burned transistor reads an honest 0 A", detail: $"{SelfTestHost.V(() => hot.ComponentCurrentA(q.Id))}");
         }
 
         /// <summary>Round-23: the CHOSEN package changes the physics —
@@ -5993,14 +6008,14 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 Math.Abs(lAxial - 10e-9) < 1e-12
                 && Math.Abs(cAxial - 0.7e-12) < 1e-16,
-                "0207 carries 10 nH lead L + 0.7 pF body C");
+                "0207 carries 10 nH lead L + 0.7 pF body C", detail: $"{SelfTestHost.V(() => lAxial - 10e-9)} | {SelfTestHost.V(() => cAxial - 0.7e-12)}");
             SelfTestHost.Check(l0805 < lAxial,
-                "a chip's series L is far below an axial lead's");
+                "a chip's series L is far below an axial lead's", detail: $"{SelfTestHost.V(() => l0805)}");
             SelfTestHost.Check(c2512 > c0805,
-                "the bigger chip (2512) carries more shunt C than 0805");
+                "the bigger chip (2512) carries more shunt C than 0805", detail: $"{SelfTestHost.V(() => c2512)}");
             SelfTestHost.Check(
                 Math.Abs(c0805 - 0.30e-12) < 1e-16,
-                "0805's body C is the documented 0.30 pF");
+                "0805's body C is the documented 0.30 pF", detail: $"{SelfTestHost.V(() => c0805 - 0.30e-12)}");
         }
 
         /// <summary>Round-23: Johnson–Nyquist noise is really in the
@@ -6013,9 +6028,9 @@ namespace Enf.OcsFFT.Core
             double i1 = RunNoisyOnce(amb);
             double i2 = RunNoisyOnce(amb);
             SelfTestHost.Check(i1 != i2,
-                "two identical runs differ — Johnson noise is live");
+                "two identical runs differ — Johnson noise is live", detail: $"{SelfTestHost.V(() => i1)}");
             SelfTestHost.Check(Math.Abs(i1 - i2) < 1e-6,
-                "the noise stays pA-scale at a lab time-step");
+                "the noise stays pA-scale at a lab time-step", detail: $"{SelfTestHost.V(() => i1 - i2)}");
         }
 
         private static double RunNoisyOnce(AmbientConditions amb)
@@ -6083,7 +6098,7 @@ namespace Enf.OcsFFT.Core
                     "cap ESR limits the inrush — ~1 A, not the ideal 2 A"
                     + " (i=" + i.ToString("0.####",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " A" + Diag(e) + ")");
+                    + " A" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => i - 1.0)}");
             }
 
             // ---- 2) leakage: 10 V through 1 MΩ into a cap with a
@@ -6118,7 +6133,7 @@ namespace Enf.OcsFFT.Core
                     "cap leakage keeps a real DC current — µA, not zero"
                     + " (i=" + i.ToString("0.######",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " A" + Diag(e) + ")");
+                    + " A" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => i)}");
             }
 
             // ---- 3) breakdown: 100 V through 1 kΩ into a 50 V cap
@@ -6154,13 +6169,13 @@ namespace Enf.OcsFFT.Core
                     "over-rated voltage punctures the dielectric — honest short"
                     + " (vc=" + vcP.ToString("0.###",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " V" + Diag(e) + ")");
+                    + " V" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => c.FailedShort)}");
                 double vc = e.ComponentVoltageV(c.Id);
                 SelfTestHost.Check(Math.Abs(vc) < 2.0,
                     "a punctured cap reads ~0 V (shorted), never open"
                     + " (vc=" + vc.ToString("0.###",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " V, shorted=" + c.FailedShort + ")");
+                    + " V, shorted=" + c.FailedShort + ")", detail: $"{SelfTestHost.V(() => vc)}");
             }
 
             // ---- 4) thermal runaway: 10 V across a 100 Ω leakage
@@ -6184,14 +6199,14 @@ namespace Enf.OcsFFT.Core
                     .Create(sheet, amb, null);
                 for (int k = 0; k < 40; k++) e.Step(1.0);
                 SelfTestHost.Check(c.Burned,
-                    "over-temperature the capacitor fails open (thermal runaway)");
+                    "over-temperature the capacitor fails open (thermal runaway)", detail: $"{SelfTestHost.V(() => c.Burned)}");
                 double io = e.ComponentCurrentA(c.Id);
                 SelfTestHost.Check(Math.Abs(io) < 1e-9,
-                    "a failed-open cap conducts nothing");
+                    "a failed-open cap conducts nothing", detail: $"{SelfTestHost.V(() => io)}");
                 c.Burned = false;      // repair contract (window does
                 c.FailedShort = false; // this too — flags must clear)
                 SelfTestHost.Check(!c.Burned && !c.FailedShort,
-                    "repair reseals the capacitor — flags clear");
+                    "repair reseals the capacitor — flags clear", detail: $"{SelfTestHost.V(() => c.Burned)} | {SelfTestHost.V(() => c.FailedShort)}");
             }
         }
 
@@ -6244,7 +6259,7 @@ namespace Enf.OcsFFT.Core
                     "RL rise at t=τ reaches ~0.63·I_max"
                     + " (i=" + i.ToString("0.000",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " A" + Diag(e) + ")");
+                    + " A" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => i - 0.632)}");
             }
 
             // ---- 2) DCR owns the DC current: 10 V into 2 Ω
@@ -6279,11 +6294,11 @@ namespace Enf.OcsFFT.Core
                     "winding DCR sets the DC current — 10 V / 2 Ω"
                     + " = 5 A (i=" + i.ToString("0.000",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " A" + Diag(e) + ")");
+                    + " A" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => i - 5.0)}");
                 SelfTestHost.Check(Math.Abs(p - 50.0) < 8.0,
                     "the coil dissipates i²·DCR — ~50 W (p="
                     + p.ToString("0.0", System.Globalization
-                        .CultureInfo.InvariantCulture) + " W)");
+                        .CultureInfo.InvariantCulture) + " W)", detail: $"{SelfTestHost.V(() => p - 50.0)}");
             }
 
             // ---- 3) soft saturation: 1 H with Isat = 1 A driven
@@ -6322,7 +6337,7 @@ namespace Enf.OcsFFT.Core
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " A, L_eff=" + leff.ToString("0.000",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " H" + Diag(e) + ")");
+                    + " H" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => i)} | {SelfTestHost.V(() => leff)}");
             }
 
             // ---- 4) thermal: a 10 Ω winding at 1 A dissipates 10 W
@@ -6349,13 +6364,13 @@ namespace Enf.OcsFFT.Core
                     "i²·DCR heat over IndMaxTempC opens the winding"
                     + " (T=" + l.ThermalTempC.ToString("0",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " °C" + Diag(e) + ")");
+                    + " °C" + Diag(e) + ")", detail: $"{SelfTestHost.V(() => l.Burned)}");
                 double io = e.ComponentCurrentA(l.Id);
                 SelfTestHost.Check(Math.Abs(io) < 1e-9,
-                    "a burned inductor conducts nothing");
+                    "a burned inductor conducts nothing", detail: $"{SelfTestHost.V(() => io)}");
                 l.Burned = false;   // repair contract (window does
                 SelfTestHost.Check(!l.Burned,
-                    "repair reseals the inductor — flag clears");
+                    "repair reseals the inductor — flag clears", detail: $"{SelfTestHost.V(() => l.Burned)}");
             }
         }
 
@@ -6410,7 +6425,7 @@ namespace Enf.OcsFFT.Core
                 "the cold divider reads its nominal 5 V — the wire"
                 + " RLC parasitics are DC-invisible (v="
                 + vCold.ToString("0.0000", ic) + " V"
-                + Diag(cold) + ")");
+                + Diag(cold) + ")", detail: $"{SelfTestHost.V(() => vCold - 5.0)}");
 
             var hotSheet = new SchematicSheet();
             SchematicComponent hv = hotSheet.AddComponent("vsource", 0, 0);
@@ -6442,7 +6457,7 @@ namespace Enf.OcsFFT.Core
                 "the hot arm's TCR reaches the solve — 100 ppm/°C"
                 + " × 100 K = 1 % moves the divider to 5.0249 V (v="
                 + vHot.ToString("0.0000", ic) + " V"
-                + Diag(hot) + ")");
+                + Diag(hot) + ")", detail: $"{SelfTestHost.V(() => vHot - vTcrExpected)}");
 
             // (2) INDUCTOR DCR TEMPCO IN THE SOLVE: 10 V into a
             // 10 Ω ballast + a 1 mH coil with 10 Ω DCR — cold
@@ -6479,7 +6494,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(iCold - 0.5) < 0.01,
                 "cold DCR sets the solve — 10 V / 20 Ω = 0.5 A (i="
                 + iCold.ToString("0.0000", ic) + " A"
-                + Diag(lcold) + ")");
+                + Diag(lcold) + ")", detail: $"{SelfTestHost.V(() => iCold - 0.5)}");
 
             var lh = new SchematicSheet();
             SchematicComponent hv2 = lh.AddComponent("vsource", 0, 0);
@@ -6514,7 +6529,7 @@ namespace Enf.OcsFFT.Core
                 + " at 100 °C pulls i from 0.5 A toward 0.436 A (i="
                 + iHot.ToString("0.0000", ic) + " A, expected "
                 + iExpected.ToString("0.0000", ic) + " A"
-                + Diag(lhot) + ")");
+                + Diag(lhot) + ")", detail: $"{SelfTestHost.V(() => iHot - iExpected)}");
         }
 
         private static SchematicSheet BuildRcDivider()
