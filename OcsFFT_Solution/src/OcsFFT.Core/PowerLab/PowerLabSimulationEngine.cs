@@ -3210,6 +3210,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 && dc.DiodeMaxReverseV > 1e-9)
                 gleak = dc.DiodeLeakA / dc.DiodeMaxReverseV;
             g += gleak;
+            // Round-31: the ohmic companion's OWN DC current joins
+            // the device current BEFORE the Norton constant is
+            // taken. With ieq = i - g·vlin and g already holding
+            // gleak, the gleak·vd term cancelled itself out of both
+            // the matrix RHS and the committed IfLast
+            // (GStamp·vd - IeqStamp): reverse leakage read back as
+            // -Is alone — 1N4007 leaked 10 nA instead of its
+            // datasheet 0.5 µA, and every leak fixture measured
+            // 2–4 orders low. i_total = i_j + gleak·vlin gives
+            // ieq = i_j - g_j·vlin, so branch(vd) carries
+            // i_j(vd) + gleak·vd — the physical total — while the
+            // small-signal slope stays g.
+            i += gleak * vlin;
             double ieq = i - g * vlin;
             double gj = 0.0;
             double icHist = 0.0;
@@ -3260,11 +3273,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             // (g+gj)·Vd − (−ieq + icHist) = i + gj·(Vd − Vprev).
             AddRhs(b, d.A, -ieq + icHist);
             AddRhs(b, d.K, ieq - icHist);
-            d.IfLast = i + gleak * vd + gj * (vd - d.Vprev);
+            d.IfLast = i + gj * (vd - d.Vprev);
             // Round-16: keep the Norton pair so CommitHistory can
             // re-evaluate IfLast at the COMMITTED voltages (see
             // ElD.GStamp) — the line above is only the pre-solve
-            // estimate the LED emission uses.
+            // estimate the LED emission uses. Round-31: i already
+            // carries gleak·vlin, so the old explicit "+ gleak*vd"
+            // would double-count the ohmic leak here.
             d.GStamp = g + gj;
             d.IeqStamp = -ieq + icHist;
             if (dc != null && string.Equals(dc.DiodeKind, "led",

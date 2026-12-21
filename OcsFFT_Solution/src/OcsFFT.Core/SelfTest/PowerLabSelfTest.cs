@@ -251,7 +251,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddWire(WireEndpoint.OnPin(src.Id, "neg"),
                 WireEndpoint.OnPin(gnd.Id, "g"));
             PowerLabSimulationEngine eng =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             eng.Reset();
             SelfTestHost.Check(Math.Abs(
                 eng.ComponentShuntFarad(coil.Id) - 15e-12) < 1e-24,
@@ -379,7 +379,7 @@ namespace Enf.OcsFFT.Core
             bare.AddLabel("GND", 0, 3);
             bare.AddLabel("GND", 0, 6);
             PowerLabSimulationEngine e1 =
-                PowerLabSimulationEngine.Create(bare, amb, null);
+                TestCreate(bare, amb, null);
             e1.Reset();
             e1.Step(0.01);
             double vrBare = e1.ComponentVoltageV(br.Id);
@@ -406,7 +406,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("GND", 0, 3);    // v.neg
             sheet.AddLabel("GND", 0, 6);    // g
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             int traceCount = 0;
             double lastTrace = double.NaN;
             e.ProbeTrace = delegate (double t, double p1,
@@ -477,7 +477,7 @@ namespace Enf.OcsFFT.Core
                         c.RatedPowerW = 1000.0;
                 }
             }
-            return PowerLabSimulationEngine.Create(sheet, ambient, deck);
+            return TestCreate(sheet, ambient, deck);
         }
 
         // -------------------------------------------------------------- 1
@@ -834,7 +834,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("GND", 0, 3);     // v.neg
             sheet.AddLabel("GND", 0, 6);     // g
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             e.Step(0.005);
 
@@ -969,7 +969,7 @@ namespace Enf.OcsFFT.Core
             loop.AddLabel("GND", 0, 3);     // v.neg
             loop.AddLabel("GND", 0, 6);     // g
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(loop, amb, null);
+                TestCreate(loop, amb, null);
             e.Reset();
             e.Step(0.005);
             double iClosed = e.ComponentCurrentA(r.Id);
@@ -1023,7 +1023,7 @@ namespace Enf.OcsFFT.Core
                 "an ON-OFF-ON ships in the center — both throws open", detail: () => $"{SelfTestHost.V(() => onoffon.SwitchPositions)} | {SelfTestHost.V(() => onoffon.SwitchPosition)} | {SelfTestHost.V(() => onoffon.SwitchClosed)}");
             onoffon.SwitchBounceMs = 0.0;    // deterministic hops
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet,
+                TestCreate(sheet,
                     AmbientConditions.CreateStandard(), null);
             e.Reset();
             e.Step(0.005);
@@ -1126,7 +1126,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MID", 11, 0);     // r.1
             sheet.AddLabel("GND", 17, 0);     // r.2
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iFwd = e.ComponentCurrentA(r.Id);
@@ -1156,7 +1156,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("MID", 11, 0);
             sheetR.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             double iRev = eR.ComponentCurrentA(rR.Id);
@@ -1184,7 +1184,7 @@ namespace Enf.OcsFFT.Core
             sheetZ.AddLabel("MID", 11, 0);
             sheetZ.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eZ =
-                PowerLabSimulationEngine.Create(sheetZ, amb, null);
+                TestCreate(sheetZ, amb, null);
             eZ.Reset();
             for (int i = 0; i < 20; i++) eZ.Step(0.01);
             double vZ2 = eZ.ComponentVoltageV(z.Id);
@@ -1217,7 +1217,7 @@ namespace Enf.OcsFFT.Core
             sheetL.AddLabel("MID", 11, 0);
             sheetL.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eL =
-                PowerLabSimulationEngine.Create(sheetL, amb, null);
+                TestCreate(sheetL, amb, null);
             eL.Reset();
             for (int i = 0; i < 40; i++) eL.Step(0.01);
             double iLed = eL.ComponentCurrentA(rL.Id);
@@ -1248,7 +1248,7 @@ namespace Enf.OcsFFT.Core
             sheetS.AddLabel("MID", 11, 0);
             sheetS.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eS =
-                PowerLabSimulationEngine.Create(sheetS, amb, null);
+                TestCreate(sheetS, amb, null);
             eS.Reset();
             eS.Step(0.01);
             SelfTestHost.Check(sch.Burned,
@@ -1277,7 +1277,7 @@ namespace Enf.OcsFFT.Core
             sheetB.AddLabel("OUT", 11, 8);    // rB.1
             sheetB.AddLabel("GND", 17, 8);    // rB.2
             PowerLabSimulationEngine eB =
-                PowerLabSimulationEngine.Create(sheetB, amb, null);
+                TestCreate(sheetB, amb, null);
             eB.Reset();
             for (int i = 0; i < 40; i++) eB.Step(0.01);
             double iBridge = eB.ComponentCurrentA(rB.Id);
@@ -1341,7 +1341,7 @@ namespace Enf.OcsFFT.Core
             sheetB.AddLabel("MID", 11, 0);
             sheetB.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eB =
-                PowerLabSimulationEngine.Create(sheetB, amb, null);
+                TestCreate(sheetB, amb, null);
             eB.Reset();
             for (int i = 0; i < 40; i++) eB.Step(0.01);
             double vb = eB.ComponentVoltageV(blue.Id);
@@ -1371,7 +1371,7 @@ namespace Enf.OcsFFT.Core
             sheet25.AddLabel("MID", 11, 0);
             sheet25.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine e25 =
-                PowerLabSimulationEngine.Create(sheet25, amb, null);
+                TestCreate(sheet25, amb, null);
             e25.Reset();
             for (int i = 0; i < 40; i++) e25.Step(0.01);
             double vf25 = e25.ComponentVoltageV(d25.Id);
@@ -1396,7 +1396,7 @@ namespace Enf.OcsFFT.Core
             sheet85.AddLabel("MID", 11, 0);
             sheet85.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine e85 =
-                PowerLabSimulationEngine.Create(sheet85, hot, null);
+                TestCreate(sheet85, hot, null);
             e85.Reset();
             for (int i = 0; i < 40; i++) e85.Step(0.01);
             double vf85 = e85.ComponentVoltageV(d85.Id);
@@ -1426,7 +1426,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("MID", 11, 0);
             sheetR.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 40; i++) eR.Step(0.01);
             vR.Value = "-10";              // flip the source
@@ -1463,7 +1463,7 @@ namespace Enf.OcsFFT.Core
             sheetS.AddLabel("MID", 11, 0);
             sheetS.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine eS =
-                PowerLabSimulationEngine.Create(sheetS, amb, null);
+                TestCreate(sheetS, amb, null);
             eS.Reset();
             for (int i = 0; i < 40; i++) eS.Step(0.01);
             vS.Value = "-10";
@@ -1568,7 +1568,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MB", 11, 8);      // rB.1
             sheet.AddLabel("GB", 17, 8);      // rB.2
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double vf7 = e.ComponentVoltageV(d7.Id);
@@ -1649,7 +1649,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NC", 11, 16);
             sheetR.AddLabel("QC", 17, 16);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d4001.Burned,
@@ -1719,7 +1719,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("PA", 11, 8);      // rl.1
             sheet.AddLabel("NA", 17, 8);      // rl.2
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iRect = e.ComponentCurrentA(rl.Id);
@@ -1767,7 +1767,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("GA", 5, 16);     // 810.AC1
             sheetR.AddLabel("GA", 11, 16);    // 810.AC2
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(b801.Burned,
@@ -1798,7 +1798,7 @@ namespace Enf.OcsFFT.Core
             sheetM.AddLabel("PA", 11, 8);
             sheetM.AddLabel("NA", 17, 8);
             PowerLabSimulationEngine eM =
-                PowerLabSimulationEngine.Create(sheetM, amb, null);
+                TestCreate(sheetM, amb, null);
             eM.Reset();
             for (int i = 0; i < 40; i++) eM.Step(0.01);
             double iMb = eM.ComponentCurrentA(rm.Id);
@@ -1943,7 +1943,7 @@ namespace Enf.OcsFFT.Core
             var a = AmbientConditions.CreateStandard();
             a.TemperatureC = tempC;
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, a, null);
+                TestCreate(sheet, a, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             _lastZenerDebug = e.DiodeDebug(z.Id);
@@ -1987,7 +1987,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iF = e.ComponentCurrentA(rl.Id);
@@ -2033,7 +2033,7 @@ namespace Enf.OcsFFT.Core
             sheetS.AddLabel("MA", 11, 0);
             sheetS.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eS =
-                PowerLabSimulationEngine.Create(sheetS, amb, null);
+                TestCreate(sheetS, amb, null);
             eS.Reset();
             for (int i = 0; i < 40; i++) eS.Step(0.01);
             double iS = eS.ComponentCurrentA(rs.Id);
@@ -2095,7 +2095,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NC", 11, 16);
             sheetR.AddLabel("QC", 17, 16);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d4148.Burned,
@@ -2179,7 +2179,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iF = e.ComponentCurrentA(rl.Id);
@@ -2243,7 +2243,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NC", 11, 16);
             sheetR.AddLabel("GA", 17, 16);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(d5817.Burned,
@@ -2336,7 +2336,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("NA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 30; i++) e.Step(0.01);
             double iOff = Math.Abs(e.ComponentCurrentA(rl.Id));
@@ -2389,7 +2389,7 @@ namespace Enf.OcsFFT.Core
             sheetL.AddLabel("NA", 11, 0);
             sheetL.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eL =
-                PowerLabSimulationEngine.Create(sheetL, amb, null);
+                TestCreate(sheetL, amb, null);
             eL.Reset();
             for (int i = 0; i < 30; i++) eL.Step(0.01);
             double iLk = Math.Abs(eL.ComponentCurrentA(rL.Id));
@@ -2475,7 +2475,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iR = e.ComponentCurrentA(rl.Id);
@@ -2510,7 +2510,7 @@ namespace Enf.OcsFFT.Core
             sheetG.AddLabel("MA", 11, 0);
             sheetG.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eG =
-                PowerLabSimulationEngine.Create(sheetG, amb, null);
+                TestCreate(sheetG, amb, null);
             eG.Reset();
             for (int i = 0; i < 40; i++) eG.Step(0.01);
             double iG = eG.ComponentCurrentA(rG.Id);
@@ -2543,7 +2543,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NA", 11, 0);
             sheetR.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 5; i++) eR.Step(0.01);
             SelfTestHost.Check(dR.Burned,
@@ -2626,7 +2626,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double i14 = e.ComponentCurrentA(rl.Id);
@@ -2658,7 +2658,7 @@ namespace Enf.OcsFFT.Core
             sheet34.AddLabel("MA", 11, 0);
             sheet34.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e34 =
-                PowerLabSimulationEngine.Create(sheet34, amb, null);
+                TestCreate(sheet34, amb, null);
             e34.Reset();
             for (int i = 0; i < 40; i++) e34.Step(0.01);
             double i34 = e34.ComponentCurrentA(r34.Id);
@@ -2700,7 +2700,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NB", 11, 8);
             sheetR.AddLabel("GA", 17, 8);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 10; i++) eR.Step(0.01);
             SelfTestHost.Check(!d14.Burned && !d34r.Burned,
@@ -2783,7 +2783,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("NA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 30; i++) e.Step(0.01);
             double iOff = Math.Abs(e.ComponentCurrentA(rl.Id));
@@ -2817,7 +2817,7 @@ namespace Enf.OcsFFT.Core
             sheetC.AddLabel("NA", 11, 0);
             sheetC.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eC =
-                PowerLabSimulationEngine.Create(sheetC, amb, null);
+                TestCreate(sheetC, amb, null);
             eC.Reset();
             for (int i = 0; i < 40; i++) eC.Step(0.01);
             double iCl = eC.ComponentCurrentA(rC.Id);
@@ -2853,7 +2853,7 @@ namespace Enf.OcsFFT.Core
             sheetS.AddLabel("NA", 11, 0);
             sheetS.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eS =
-                PowerLabSimulationEngine.Create(sheetS, amb, null);
+                TestCreate(sheetS, amb, null);
             eS.Reset();
             for (int i = 0; i < 40; i++) eS.Step(0.01);
             double iSm = eS.ComponentCurrentA(rS.Id);
@@ -2946,7 +2946,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double iF = e.ComponentCurrentA(rl.Id);
@@ -2980,7 +2980,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("NA", 11, 0);
             sheetR.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 5; i++) eR.Step(0.01);
             SelfTestHost.Check(dR.Burned,
@@ -3066,7 +3066,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MA", 11, 0);
             sheet.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 40; i++) e.Step(0.01);
             double vAnchor = e.ComponentVoltageV(mv.Id);
@@ -3104,7 +3104,7 @@ namespace Enf.OcsFFT.Core
             sheetC.AddLabel("MA", 11, 0);
             sheetC.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eC =
-                PowerLabSimulationEngine.Create(sheetC, amb, null);
+                TestCreate(sheetC, amb, null);
             eC.Reset();
             for (int i = 0; i < 5; i++) eC.Step(0.001);
             double vClamp = eC.ComponentVoltageV(mvC.Id);
@@ -3135,7 +3135,7 @@ namespace Enf.OcsFFT.Core
             sheetL.AddLabel("VA", 3, 0);
             sheetL.AddLabel("GA", 9, 0);
             PowerLabSimulationEngine eL =
-                PowerLabSimulationEngine.Create(sheetL, amb, null);
+                TestCreate(sheetL, amb, null);
             eL.Reset();
             for (int i = 0; i < 10; i++) eL.Step(0.01);
             double iLeak = eL.ComponentCurrentA(mvL.Id);
@@ -3161,7 +3161,7 @@ namespace Enf.OcsFFT.Core
             sheetB.AddLabel("VA", 3, 0);
             sheetB.AddLabel("GA", 9, 0);
             PowerLabSimulationEngine eB =
-                PowerLabSimulationEngine.Create(sheetB, amb, null);
+                TestCreate(sheetB, amb, null);
             eB.Reset();
             for (int i = 0; i < 3; i++) eB.Step(0.01);
             SelfTestHost.Check(mvB.Burned,
@@ -3187,7 +3187,7 @@ namespace Enf.OcsFFT.Core
             sheet7.AddLabel("MA", 11, 0);
             sheet7.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine e7 =
-                PowerLabSimulationEngine.Create(sheet7, amb, null);
+                TestCreate(sheet7, amb, null);
             e7.Reset();
             for (int i = 0; i < 20; i++) e7.Step(0.01);
             double v7 = e7.ComponentVoltageV(mv7.Id);
@@ -3251,7 +3251,7 @@ namespace Enf.OcsFFT.Core
             for (int li = 0; li < sheetH.Labels.Count; li++)
                 sheetH.Labels[li].LengthMm = 0.0;
             PowerLabSimulationEngine eH =
-                PowerLabSimulationEngine.Create(sheetH, amb, null);
+                TestCreate(sheetH, amb, null);
             eH.Reset();
             for (int i = 0; i < 2000; i++) eH.Step(0.01);
             double iHold = eH.ComponentCurrentA(pH.Id);
@@ -3285,7 +3285,7 @@ namespace Enf.OcsFFT.Core
             sheetT.AddLabel("VA", 3, 0);
             sheetT.AddLabel("GA", 9, 0);
             PowerLabSimulationEngine eT =
-                PowerLabSimulationEngine.Create(sheetT, amb, null);
+                TestCreate(sheetT, amb, null);
             eT.Reset();
             for (int i = 0; i < 3000; i++) eT.Step(0.01);
             double iTrip = eT.ComponentCurrentA(pT.Id);
@@ -3318,7 +3318,7 @@ namespace Enf.OcsFFT.Core
             for (int li = 0; li < sheetR.Labels.Count; li++)
                 sheetR.Labels[li].LengthMm = 0.0;
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             for (int i = 0; i < 2000; i++) eR.Step(0.01);
             double iHoldR = eR.ComponentCurrentA(pR.Id);
@@ -3372,7 +3372,7 @@ namespace Enf.OcsFFT.Core
             sheetC.AddLabel("VA", 3, 0);
             sheetC.AddLabel("GA", 9, 0);
             PowerLabSimulationEngine e25 =
-                PowerLabSimulationEngine.Create(sheetC, amb, null);
+                TestCreate(sheetC, amb, null);
             e25.Reset();
             for (int i = 0; i < 10; i++) e25.Step(0.01);
             double i25 = e25.ComponentCurrentA(nC.Id);
@@ -3384,7 +3384,7 @@ namespace Enf.OcsFFT.Core
                 AmbientConditions.CreateStandard();
             warm.TemperatureC = 50.0;
             PowerLabSimulationEngine e50 =
-                PowerLabSimulationEngine.Create(sheetC, warm, null);
+                TestCreate(sheetC, warm, null);
             e50.Reset();
             for (int i = 0; i < 10; i++) e50.Step(0.01);
             double i50 = e50.ComponentCurrentA(nC.Id);
@@ -3397,7 +3397,7 @@ namespace Enf.OcsFFT.Core
                 AmbientConditions.CreateStandard();
             hot.TemperatureC = 85.0;
             PowerLabSimulationEngine e85 =
-                PowerLabSimulationEngine.Create(sheetC, hot, null);
+                TestCreate(sheetC, hot, null);
             e85.Reset();
             for (int i = 0; i < 10; i++) e85.Step(0.01);
             double i85 = e85.ComponentCurrentA(nC.Id);
@@ -3420,7 +3420,7 @@ namespace Enf.OcsFFT.Core
             sheetB.AddLabel("VA", 3, 0);
             sheetB.AddLabel("GA", 9, 0);
             PowerLabSimulationEngine eB =
-                PowerLabSimulationEngine.Create(sheetB, amb, null);
+                TestCreate(sheetB, amb, null);
             eB.Reset();
             for (int i = 0; i < 3; i++) eB.Step(0.01);
             SelfTestHost.Check(nB.Burned,
@@ -3447,7 +3447,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("VA", 0, -3);
             sheet.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             e.Step(0.001);
             double vHi = e.ComponentVoltageV(vs.Id);
@@ -3472,7 +3472,7 @@ namespace Enf.OcsFFT.Core
             sheetT.AddLabel("VA", 0, -3);
             sheetT.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eT =
-                PowerLabSimulationEngine.Create(sheetT, amb, null);
+                TestCreate(sheetT, amb, null);
             eT.Reset();
             eT.Step(0.005);
             double tA = eT.ComponentVoltageV(vsT.Id);
@@ -3497,7 +3497,7 @@ namespace Enf.OcsFFT.Core
             sheetW.AddLabel("VA", 0, -3);
             sheetW.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eW =
-                PowerLabSimulationEngine.Create(sheetW, amb, null);
+                TestCreate(sheetW, amb, null);
             eW.Reset();
             eW.Step(0.0099);
             double wA = eW.ComponentVoltageV(vsW.Id);
@@ -3527,7 +3527,7 @@ namespace Enf.OcsFFT.Core
             sheetI.AddLabel("IA", 11, 0);
             sheetI.AddLabel("GA", 17, 0);
             PowerLabSimulationEngine eI =
-                PowerLabSimulationEngine.Create(sheetI, amb, null);
+                TestCreate(sheetI, amb, null);
             eI.Reset();
             eI.Step(0.005);
             double iA = eI.ComponentCurrentA(isrc.Id);
@@ -3575,7 +3575,7 @@ namespace Enf.OcsFFT.Core
             sheetW.AddLabel("VA", 0, -3);
             sheetW.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eW =
-                PowerLabSimulationEngine.Create(sheetW, amb, null);
+                TestCreate(sheetW, amb, null);
             eW.Reset();
             double sum = 0.0, sum2 = 0.0;
             double prev = 0.0, dSum = 0.0;
@@ -3608,7 +3608,7 @@ namespace Enf.OcsFFT.Core
             sheetH.AddLabel("VA", 0, -3);
             sheetH.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eH =
-                PowerLabSimulationEngine.Create(sheetH, amb, null);
+                TestCreate(sheetH, amb, null);
             eH.Reset();
             double prevH = 0.0, dSumH = 0.0;
             for (int i = 0; i < n; i++)
@@ -3636,7 +3636,7 @@ namespace Enf.OcsFFT.Core
             sheetS.AddLabel("VA", 0, -3);
             sheetS.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eS =
-                PowerLabSimulationEngine.Create(sheetS, amb, null);
+                TestCreate(sheetS, amb, null);
             eS.Reset();
             double peak = 0.0, absSum = 0.0;
             int active = 0;
@@ -3696,7 +3696,7 @@ namespace Enf.OcsFFT.Core
             sheetP.AddLabel("VA", 0, -3);
             sheetP.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eP =
-                PowerLabSimulationEngine.Create(sheetP, amb, null);
+                TestCreate(sheetP, amb, null);
             eP.Reset();
             eP.Step(0.0001);
             double pHi = eP.ComponentVoltageV(vp.Id);
@@ -3719,7 +3719,7 @@ namespace Enf.OcsFFT.Core
             sheetB.AddLabel("VA", 0, -3);
             sheetB.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eB =
-                PowerLabSimulationEngine.Create(sheetB, amb, null);
+                TestCreate(sheetB, amb, null);
             eB.Reset();
             eB.Step(0.00125);
             double bA = eB.ComponentVoltageV(vb.Id);
@@ -3753,7 +3753,7 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("VA", 0, -3);
             sheetR.AddLabel("GA", 0, 3);
             PowerLabSimulationEngine eR =
-                PowerLabSimulationEngine.Create(sheetR, amb, null);
+                TestCreate(sheetR, amb, null);
             eR.Reset();
             double rPeak = 0.0, rSum = 0.0;
             int hits = 0;
@@ -3798,7 +3798,7 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("MID", 11, 0);
             sheet.AddLabel("GND", 17, 0);
             PowerLabSimulationEngine e =
-                PowerLabSimulationEngine.Create(sheet, amb, null);
+                TestCreate(sheet, amb, null);
             e.Reset();
             for (int i = 0; i < 20; i++) e.Step(0.01);
             burned = z.Burned;
@@ -5821,7 +5821,7 @@ namespace Enf.OcsFFT.Core
                 && br.Mount == "DIP" && br.Model3D == "0207",
                 "a fresh resistor is a standard axial 1/4 W part", detail: () => $"{SelfTestHost.V(() => br.RatedPowerW - 0.25)} | {SelfTestHost.V(() => br.Mount)} | {SelfTestHost.V(() => br.Model3D)}");
 
-            PowerLabSimulationEngine hot = PowerLabSimulationEngine.Create(
+            PowerLabSimulationEngine hot = TestCreate(
                 sheet, amb, null);
             hot.Reset();
             hot.Step(0.5);
@@ -5853,7 +5853,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(tg.Id, "g"));
             twinSheet.AddWire(WireEndpoint.OnPin(tv.Id, "neg"),
                 WireEndpoint.OnPin(tg.Id, "g"));
-            PowerLabSimulationEngine twin = PowerLabSimulationEngine.Create(
+            PowerLabSimulationEngine twin = TestCreate(
                 twinSheet, amb, null);
             twin.Reset();
             twin.Step(0.5);
@@ -5894,7 +5894,7 @@ namespace Enf.OcsFFT.Core
                 WireEndpoint.OnPin(hg.Id, "g"));
             NetlistResult deck = NetlistBuilder.Build(hotSheet, null,
                 "burn bench");
-            PowerLabSimulationEngine run = PowerLabSimulationEngine.Create(
+            PowerLabSimulationEngine run = TestCreate(
                 hotSheet, amb, deck);
             run.Reset();
             run.Step(0.01);
