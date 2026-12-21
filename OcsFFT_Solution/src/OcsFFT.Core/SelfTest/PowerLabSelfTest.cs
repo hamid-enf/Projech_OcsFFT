@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Core
             BridgePartsBehave();
             ZenerPartsBehave();
             FastDiodesBehave();
+            SchottkyPartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -2129,6 +2130,163 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "1N4148 defaults: 75 V / 300 mA / 0.5 W / trr"
                 + " 4 ns / CT 4 pF / DO-35 body");
+        }
+
+        // ------------------------------------------------------- 8.8
+
+        /// <summary>Round-10 (the schottky family): the 1N581x
+        /// (1 A) and 1N582x (3 A) ladders behave per their
+        /// datasheets — the two-point VF fit lands on both table
+        /// maxima, the mA-class reverse leakage rides gleak, τ = 0
+        /// means NO recovery storage spike, and the VRRM ladder
+        /// decides who punctures.</summary>
+        private static void SchottkyPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) 1N5819 forward: 10 V / 12 Ω → ≈ 0.79 A at
+            // ≈ 0.57 V — the schottky signature (a 1N4007 would
+            // sit at ≈ 0.91 V), inside the datasheet's 0.60 V @1 A.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-1n5819", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "10";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "12";
+            sheet.AddLabel("HA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("HA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iF = e.ComponentCurrentA(rl.Id);
+            double vf = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(iF > 0.75 && iF < 0.82,
+                "1N5819 at ≈ 0.79 A (10 V / 12 Ω) — inside the"
+                + " 1 A rating");
+            SelfTestHost.Check(vf > 0.52 && vf < 0.62 && vf < 0.7,
+                "VF ≈ 0.57 V — the schottky drop (datasheet"
+                + " ≤ 0.60 V @ 1 A; a 1N4007 sits at ≈ 0.91 V)");
+
+            // (2) τ = 0: the flip has NO minority-storage spike —
+            // only the leakage floor (gleak × 10 V ≈ 0.25 mA).
+            vs.Value = "-10";
+            e.Step(0.01);
+            double iRec = e.ComponentCurrentA(d.Id);
+            SelfTestHost.Check(iRec > -0.4e-3 && iRec <= 0.0,
+                "the flipped 1N5819 shows NO recovery spike —"
+                + " just the ≈ 0.25 mA leakage floor (τ = 0,"
+                + " majority carrier)");
+            SelfTestHost.Check(!d.Burned,
+                "10 V reverse is far inside the 40 V rating");
+
+            // (3) The mA-class leakage + VRRM ladder at 30 V
+            // reverse: the 20 V 1N5817 punctures; the 40 V parts
+            // hold, leaking their datasheet IR (1/2 mA at rating)
+            // scaled to 30 V through gleak.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent d5817 =
+                sheetR.AddComponent("d-1n5817", 6, 0);
+            SchematicComponent r1 =
+                sheetR.AddComponent("resistor", 14, 0);
+            SchematicComponent d5819 =
+                sheetR.AddComponent("d-1n5819", 6, 8);
+            SchematicComponent r2 =
+                sheetR.AddComponent("resistor", 14, 8);
+            SchematicComponent d5822 =
+                sheetR.AddComponent("d-1n5822", 6, 16);
+            SchematicComponent r3 =
+                sheetR.AddComponent("resistor", 14, 16);
+            vR.Value = "30";
+            vR.SourceNoise = 0.0;
+            vR.SourceRipple = 0.0;
+            r1.Value = "1k";
+            r2.Value = "1k";
+            r3.Value = "1k";
+            sheetR.AddLabel("PA", 0, -3);      // v.pos
+            sheetR.AddLabel("GA", 0, 3);       // v.neg
+            sheetR.AddLabel("PA", 9, 0);       // 5817.K (reversed)
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("GA", 17, 0);
+            sheetR.AddLabel("PA", 9, 8);       // 5819.K
+            sheetR.AddLabel("NB", 3, 8);
+            sheetR.AddLabel("NB", 11, 8);
+            sheetR.AddLabel("GA", 17, 8);
+            sheetR.AddLabel("PA", 9, 16);      // 5822.K
+            sheetR.AddLabel("NC", 3, 16);
+            sheetR.AddLabel("NC", 11, 16);
+            sheetR.AddLabel("GA", 17, 16);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            SelfTestHost.Check(d5817.Burned,
+                "30 V reverse punctures the 20 V 1N5817 (VRRM"
+                + " ladder)");
+            SelfTestHost.Check(!d5819.Burned && !d5822.Burned,
+                "the 40 V parts hold 30 V reverse");
+            double iLeak1 = eR.ComponentCurrentA(r2.Id);
+            SelfTestHost.Check(iLeak1 > 0.65e-3
+                && iLeak1 < 0.80e-3,
+                "1N5819 leaks ≈ 0.73 mA at 30 V (datasheet IR"
+                + " 1 mA at rating — the mA-class schottky"
+                + " leakage, NOT µA)");
+            double iLeak2 = eR.ComponentCurrentA(r3.Id);
+            SelfTestHost.Check(iLeak2 > 1.3e-3
+                && iLeak2 < 1.6e-3,
+                "1N5822 leaks ≈ 1.43 mA at 30 V (IR 2 mA at"
+                + " rating)");
+
+            // (4) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent s19 =
+                sheetD.AddComponent("d-1n5819", 0, 0);
+            SchematicComponent s22 =
+                sheetD.AddComponent("d-1n5822", 8, 0);
+            SelfTestHost.Check(
+                s19.DiodeMaxReverseV == 40.0
+                && s19.DiodeMaxCurrentA == 1.0
+                && Math.Abs(s19.DiodePowerW - 2.0) < 1e-12
+                && s19.DiodeLeakA == 1e-3
+                && Math.Abs(s19.DiodeCj0F - 207e-12) < 1e-15
+                && s19.DiodeTauRevS == 0.0
+                && Math.Abs(s19.DiodeIs - 1.591e-8) < 1e-20
+                && Math.Abs(s19.DiodeRsOhm - 0.1358) < 1e-9
+                && s19.Model3D == "DIODE-DO41"
+                && string.Equals(s19.DiodeKind, "schottky",
+                    StringComparison.Ordinal),
+                "1N5819 defaults: 40 V / 1 A / 2.0 W (RθJA 50)"
+                + " / IR 1 mA / CJ 110 pF / τ 0 / two-point fit");
+            SelfTestHost.Check(
+                s22.DiodeMaxReverseV == 40.0
+                && s22.DiodeMaxCurrentA == 3.0
+                && Math.Abs(s22.DiodePowerW - 2.5) < 1e-12
+                && s22.DiodeLeakA == 2e-3
+                && Math.Abs(s22.DiodeCj0F - 377e-12) < 1e-15
+                && Math.Abs(s22.DiodeIs - 5.912e-6) < 1e-18
+                && s22.Model3D == "DIODE-SCHOTTKY",
+                "1N5822 defaults: 40 V / 3 A / 2.5 W (RθJA 40)"
+                + " / IR 2 mA / CJ 200 pF / the exact 1N5822"
+                + " STEP body");
+            SchematicComponent s17 =
+                sheetD.AddComponent("d-1n5817", 16, 0);
+            SelfTestHost.Check(
+                s17.DiodeMaxReverseV == 20.0
+                && Math.Abs(s17.DiodeIs - 5.268e-6) < 1e-18,
+                "1N5817 ladder step: VRRM 20 V, own two-point"
+                + " fit (VF 0.45/0.75 V)");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

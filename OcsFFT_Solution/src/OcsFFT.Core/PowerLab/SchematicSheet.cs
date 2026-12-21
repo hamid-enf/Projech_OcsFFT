@@ -839,6 +839,77 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ApplyUf400x(comp, 1000.0, 75e-9);
                     break;
             }
+
+            // ------------------------ round-10: the schottky
+            // family. The 1N5817/18/19 (1 A, DO-41) and 1N5820/21/
+            // 22 (3 A, DO-201AD) ladders — Vishay 88525 / Diodes
+            // ds23001 / onsemi / Taiwan / ST / SMC tables. Two
+            // VF points per part (1 A & 3 A for the 1 A parts,
+            // 3 A & 9.4 A for the 3 A parts) → an EXACT two-point
+            // fit (N = 1, Rs, Is); IR is the mA-class schottky
+            // leakage (gleak anchor); majority carrier → τ = 0,
+            // Eg = 0.7 barrier (run-4 law). Base d-schottky
+            // untouched.
+            switch (part.Id)
+            {
+                case "d-1n5817":
+                    ApplySchottky1N(comp, 20.0, 5.268e-6, 0.1358,
+                        1.0, 1e-3, 207e-12, 50.0, "DIODE-DO41");
+                    break;
+                case "d-1n5818":
+                    ApplySchottky1N(comp, 30.0, 1.785e-7, 0.1483,
+                        1.0, 1e-3, 207e-12, 50.0, "DIODE-DO41");
+                    break;
+                case "d-1n5819":
+                    ApplySchottky1N(comp, 40.0, 1.591e-8, 0.1358,
+                        1.0, 1e-3, 207e-12, 50.0, "DIODE-DO41");
+                    break;
+                case "d-1n5820":
+                    ApplySchottky1N(comp, 20.0, 1.652e-5, 0.0540,
+                        3.0, 2e-3, 377e-12, 40.0, "DIODE-SCHOTTKY");
+                    break;
+                case "d-1n5821":
+                    ApplySchottky1N(comp, 30.0, 9.882e-6, 0.0579,
+                        3.0, 2e-3, 377e-12, 40.0, "DIODE-SCHOTTKY");
+                    break;
+                case "d-1n5822":
+                    ApplySchottky1N(comp, 40.0, 5.912e-6, 0.0618,
+                        3.0, 2e-3, 377e-12, 40.0, "DIODE-SCHOTTKY");
+                    break;
+            }
+        }
+
+        /// <summary>One 1N581x/1N582x datasheet row (Vishay
+        /// 88525 / Diodes ds23001 / onsemi / ST). The two-point
+        /// VF fit (Is, Rs, N = 1) lands EXACTLY on the table's
+        /// two maxima (0.45/0.75 V for the 1 A parts at 1/3 A;
+        /// 0.475/0.85 V for the 3 A parts at 3/9.4 A for the
+        /// 5820 — each part carries its own pair). IR is the
+        /// mA-class schottky leakage → gleak anchor at VRRM; CJ
+        /// @4 V → Cj0 through Vj 0.7 / m 0.333; PD from the
+        /// datasheet RθJA at TJ 125 °C; τ = 0 (majority carrier,
+        /// no storage), Eg = 0.7 barrier.</summary>
+        private static void ApplySchottky1N(
+            SchematicComponent comp, double vrrm, double isat,
+            double rsOhm, double ifA, double irA, double cj0F,
+            double rthJa, string model3d)
+        {
+            comp.DiodeKind = "schottky";
+            comp.DiodeIs = isat;
+            comp.DiodeN = 1.0;
+            comp.DiodeRsOhm = rsOhm;
+            comp.DiodeEgEv = 0.7;
+            comp.DiodeBreakdownV = vrrm;
+            comp.DiodeBreakdownR = 2.0;
+            comp.DiodeMaxReverseV = vrrm;
+            comp.DiodeMaxCurrentA = ifA;
+            comp.DiodePowerW = (125.0 - 25.0) / rthJa;
+            comp.DiodeLeakA = irA;
+            comp.DiodeCj0F = cj0F;
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = 0.0;
+            comp.Model3D = model3d;
         }
 
         /// <summary>The UF400x ultrafast ladder's shared numbers —

@@ -277,6 +277,33 @@ blocks at ≈ 100 nA, 1N4148 9.3 mA @ 0.71 V, 90 V kills the 75 V
 part / 60 V kills UF4001 / UF4007 holds 90 V leaking 0.9 µA,
 and all three default sets land on the datasheet rows.
 
+## Round-10: the schottky family by datasheet (landed)
+
+The `1N5817/1N5818/1N5819` (1 A, DO-41) and `1N5820/1N5821/
+1N5822` (3 A, DO-201AD) ladders (Vishay 88525 / Diodes ds23001 /
+onsemi / Taiwan / ST / SMC); base `d-schottky` untouched.
+
+| parameter | 1N5817/18/19 | 1N5820/21/22 | model |
+|---|---|---|---|
+| VRRM | 20 / 30 / 40 V | 20 / 30 / 40 V | `DiodeBreakdownV`/`MaxReverseV` |
+| IF(AV) | 1.0 A @ TL 90 °C | 3.0 A | `DiodeMaxCurrentA` |
+| VF (two points) | ≤0.450/0.550/0.600 V @ 1 A AND ≤0.750/0.875/0.900 V @ 3 A → **exact two-point fit** (N=1) | ≤0.475/0.500/0.525 V @ 3 A AND ≤0.850/0.900/0.950 V @ 9.4 A | `Is`/`Rs` per part (5817: 5.268e-6/0.1358 … 5822: 5.912e-6/0.0618) |
+| IR @ rating | **1.0 mA** @ 25 °C | **2.0 mA** @ 25 °C | `DiodeLeakA` → gleak (the mA-class schottky leakage) |
+| trr | none (majority carrier) | none | `DiodeTauRevS = 0` — no storage spike |
+| CJ @ 4 V | 110 pF → Cj0 ≈ 207 pF | 200 pF → Cj0 ≈ 377 pF | `DiodeCj0F` (Vj 0.7, m 0.333) |
+| PD | 2.0 W ((125−25)/50, Vishay RθJA) | 2.5 W ((125−25)/40, Taiwan RθJA) | `DiodePowerW` (TJ 125 °C) |
+| IFSM | 25 A (8.3 ms) | 80 A (8.3 ms) | EMA surge law (round-4) |
+| body | DO-41 → `DIODE-DO41` | DO-201AD → `DIODE-SCHOTTKY` (the lib's exact `1N5822` STEP) | `Model3D` |
+
+`d-1n5817`, `d-1n5818`, `d-1n5819`, `d-1n5820`, `d-1n5821`,
+`d-1n5822` (6 parts, Power); 80 baked bodies unchanged.
+Test `SchottkyPartsBehave`: 1N5819 forward 0.79 A @ 0.57 V (the
+schottky drop vs the 1N4007's 0.91 V), the τ = 0 flip shows only
+the 0.25 mA leakage floor (no recovery spike), 30 V punctures
+the 20 V part while the 40 V parts hold leaking 0.73 / 1.43 mA
+(datasheet IR scaled through gleak), and both default sets land
+on the tables.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

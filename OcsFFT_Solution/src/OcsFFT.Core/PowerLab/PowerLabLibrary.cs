@@ -1364,6 +1364,102 @@ namespace Enf.OcsFFT.Core.PowerLab
                 });
             }
 
+            // Round-10: the schottky family — the 1N5817/18/19
+            // (1 A DO-41) and 1N5820/21/22 (3 A DO-201AD)
+            // ladders (Vishay 88525 / Diodes ds23001 / onsemi),
+            // popular values only. Two loops, shared symbol.
+            string[] skNames1 = { "1N5817", "1N5818", "1N5819" };
+            int[] skVrrm1 = { 20, 30, 40 };
+            for (int si = 0; si < skNames1.Length; si++)
+            {
+                string sn = skNames1[si];
+                int sv = skVrrm1[si];
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + sn.ToLowerInvariant(),
+                    Name = sn,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "1.0 A Schottky barrier "
+                        + "rectifier (DO-41) — VRRM " + sv.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V, VF ≤ 0.6 V at 1 A, IR 1 mA "
+                        + "(Vishay 88525).",
+                    DefaultValue = sn,
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + sn + ": VRRM "
+                        + sv.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V, IF 1 A, VF ≤0.60 V @1 A, IR 1 mA, "
+                        + "CJ 110 pF",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                            -1.2, -1.2),
+                        // the schottky cathode hooks
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(0.6, -1.2, 1.4, -1.2),
+                        SymbolPrimitive.Line(1.4, 1.2, 2.0, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+            string[] skNames2 = { "1N5820", "1N5821", "1N5822" };
+            int[] skVrrm2 = { 20, 30, 40 };
+            for (int sj = 0; sj < skNames2.Length; sj++)
+            {
+                string sn2 = skNames2[sj];
+                int sv2 = skVrrm2[sj];
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + sn2.ToLowerInvariant(),
+                    Name = sn2,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "3.0 A Schottky barrier "
+                        + "rectifier (DO-201AD) — VRRM " + sv2.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V, VF ≤ 0.525 V at 3 A, IR 2 mA "
+                        + "(onsemi / ST).",
+                    DefaultValue = sn2,
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + sn2 + ": VRRM "
+                        + sv2.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V, IF 3 A, VF ≤0.525 V @3 A, IR 2 mA, "
+                        + "CJ 200 pF",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                            -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(0.6, -1.2, 1.4, -1.2),
+                        SymbolPrimitive.Line(1.4, 1.2, 2.0, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",
