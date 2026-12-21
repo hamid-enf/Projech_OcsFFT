@@ -378,31 +378,45 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </summary>
         public double[] Solve(double[] b)
         {
+            var x = new double[_n];
+            return Solve(b, x);
+        }
+
+        /// <summary>Solve into the CALLER's buffer (round-33): the
+        /// engine's sub-step loop solves thousands of times per
+        /// frame — one fresh double[] per solve was pure gen0
+        /// churn. Same math as Solve(b), result written into x
+        /// (which must have _n entries); returns x.</summary>
+        public double[] Solve(double[] b, double[] x)
+        {
             if (b == null) throw new ArgumentNullException(nameof(b));
+            if (x == null) throw new ArgumentNullException(nameof(x));
             if (b.Length != _n)
                 throw new ArgumentException(
                     "right-hand side has " + b.Length + " entries, system has " + _n,
                     nameof(b));
+            if (x.Length != _n)
+                throw new ArgumentException(
+                    "solution buffer has " + x.Length + " entries, system has " + _n,
+                    nameof(x));
             if (!_factored)
                 throw new InvalidOperationException(
                     "Solve() was called before Factor();"
                     + (_failureDetail.Length > 0 ? " last state: " + _failureDetail : ""));
 
-            // y = P·b : apply the pivot order.
-            var y = new double[_n];
-            for (int i = 0; i < _n; i++) y[i] = b[_pivot[i]];
+            // y = P·b : apply the pivot order (into x).
+            for (int i = 0; i < _n; i++) x[i] = b[_pivot[i]];
 
             // L·y = P·b, forward. L is unit-diagonal.
             for (int r = 0; r < _n; r++)
             {
-                double sum = y[r];
+                double sum = x[r];
                 int baseR = r * _n;
-                for (int c = 0; c < r; c++) sum -= _lu[baseR + c] * y[c];
-                y[r] = sum;
+                for (int c = 0; c < r; c++) sum -= _lu[baseR + c] * x[c];
+                x[r] = sum;
             }
 
             // U·x = y, back.
-            var x = y;
             for (int r = _n - 1; r >= 0; r--)
             {
                 double sum = x[r];

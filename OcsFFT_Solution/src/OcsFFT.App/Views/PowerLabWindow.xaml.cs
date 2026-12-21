@@ -5146,15 +5146,15 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine != null)
             {
                 _simEngine.ProbeTrace = CollectProbe;
-                // Round-32 (the data-quality fix): the engine's
-                // march is pinned to the SESSION's grid for as long
-                // as the feed runs — one display sample per sub-step
-                // (1 MS/s = 1 µs) — so the trace the resample writes
-                // is true truth at the declared rate: the phase at
-                // fc reads the honest 45° instead of 27°, and the
-                // scope is never "starved" below its own setting.
+                // Round-33: ScopeGridHz now means "session accuracy
+                // mode" (tighter τ/f bounds, real-time exact
+                // landing, frame budget) — engaged ONLY while the
+                // session latch is OPEN. A closed session (scope on
+                // the physical board) runs the classic engine.
                 _simEngine.ScopeGridHz =
-                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen
+                        ? Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
+                        : 0.0;
             }
         }
 
@@ -5182,9 +5182,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void CollectProbe(double t, double v1, double v2, double v3)
         {
-            // One Step() is capped at 512 sub-steps — 4096 is a
-            // generous bound for a single 33 ms tick.
-            if (_probeT.Count >= 4096) return;
+            // Round-33: a session tick lands exactly on dt, so a
+            // ×1 33 ms tick can carry ~10k sub-steps (and ×100
+            // speed far more) — the old4096 bound silently cut the
+            // trace mid-tick and skewed the feed. 262144 points
+            // (≈8 MB across the four lists) is the honest ceiling;
+            // the feed chunking downstream handles any span.
+            if (_probeT.Count >= 262144) return;
             _probeT.Add(t);
             _probeV1.Add(v1);
             _probeV2.Add(v2);
@@ -5224,12 +5228,26 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
             int len = (int)Math.Round((t1 - t0) * sessionRate) + 1;
             if (len < 2) len = 2;
-            if (len > 65536) len = 65536;
             double step = (t1 - t0) / (len - 1);
             EnsureScopeHubRun();
-            FeedProbeChannel(0, _probeV1, t0, step, len);
-            FeedProbeChannel(1, _probeV2, t0, step, len);
-            FeedProbeChannel(2, _probeV3, t0, step, len);
+            // Round-33: feed the WHOLE span in ≤65536-sample
+            // pieces — the old single-call cap silently dropped
+            // everything past the first6.5 ms of a real-time tick
+            // at 10 MS/s (starvation dressed as a buffer limit).
+            for (int ch = 0; ch < 3; ch++)
+            {
+                System.Collections.Generic.List<double> vals =
+                    ch == 0 ? _probeV1 : ch == 1 ? _probeV2 : _probeV3;
+                int offset = 0;
+                while (offset < len)
+                {
+                    int take = len - offset;
+                    if (take > 65536) take = 65536;
+                    FeedProbeChannel(ch, vals, t0 + offset * step,
+                        step, take);
+                    offset += take;
+                }
+            }
             _probeT.Clear(); _probeV1.Clear();
             _probeV2.Clear(); _probeV3.Clear();
         }
@@ -5612,6 +5630,15 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen = open;
             ScopeSessionToggle.Content = open
                 ? "Close session" : "Open session";
+            // Round-33: the latch follows the toggle LIVE — a
+            // running engine enters or leaves session accuracy
+            // mode without a Stop/Play cycle.
+            if (_simEngine != null)
+            {
+                _simEngine.ScopeGridHz = open
+                    ? Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
+                    : 0.0;
+            }
             SetStatus(open
                 ? "Scope session OPEN — the bench feed drives the main scope."
                 : "Scope session CLOSED — the main scope reads the physical board (the sim keeps running).");

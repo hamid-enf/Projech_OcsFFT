@@ -123,6 +123,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-29: the series-L companion's history current —
             // the wire is an RLC line, not an ideal short.
             public double IPrev;
+            // Round-33 (the owner's FPS bottleneck): the stamp
+            // re-evaluated the full copper law (ρ(T), humidity)
+            // for EVERY sub-edge of EVERY wire on EVERY sub-step —
+            // with thousands of sub-steps per tick that physics was
+            // the hot loop. Temperature moves ~0.01 °C per
+            // sub-step, so the resistance is cached until it
+            // drifts more than 0.25 °C (≈0.1 % R — below the
+            // melt law's own tolerance).
+            public double RCached;
+            public double RCachedTempC = double.NaN;
         }
 
         private sealed class WireEdge
@@ -2034,24 +2044,32 @@ namespace Enf.OcsFFT.Core.PowerLab
             double h = ChooseStep(dtSeconds);
             int steps = (int)Math.Ceiling(dtSeconds / h - 1e-9);
             if (steps < 1) steps = 1;
-            int cap = ScopeGridHz > 0.0 ? 4096 : MaxSubstepsPerStep;
+            bool sessionMode = ScopeGridHz > 0.0;
+            // Round-33: a session tick lands EXACTLY on dt again —
+            // real-time clock, working ×10/×100/×1000 speed, and a
+            // feed at the declared rate (the round-32 cap of 4096
+            // sub-steps silently truncated the tick to ~4 ms of
+            // sim time: the clock crawled in milliseconds, the
+            // speed button did nothing, and the scope starved at
+            // ~4096·FPS samples/s no matter what Rate said). The
+            // count cap is now only an absurd-dt backstop; a
+            // wall-time BUDGET inside the loop keeps the frame
+            // alive when the circuit cannot keep up — it falls
+            // behind honestly instead of freezing the UI. Legacy
+            // (no session) keeps the round-32 law byte-identical.
+            int cap = sessionMode ? 200000 : MaxSubstepsPerStep;
             if (steps > cap)
             {
                 steps = cap;
-                if (ScopeGridHz <= 0.0)
+                if (!sessionMode)
                 {
-                    // Legacy (no session): uniform sub-steps that
-                    // land EXACTLY on dtSeconds — the simulation
-                    // clock never drifts from the requested time.
+                    // Legacy: uniform sub-steps that land EXACTLY
+                    // on dtSeconds — the simulation clock never
+                    // drifts from the requested time.
                     h = dtSeconds / steps;
                 }
-                // Round-32 session mode: keep ChooseStep's h —
-                // NEVER stretch it past the physics bound. The
-                // legacy dt/512 refit turned a 25 µs RC march into
-                // 64 µs and the owner's phase read 27° instead of
-                // the true 45°; a capped session tick now advances
-                // steps*h and the clock falls behind honestly (the
-                // engine's own law — see the cap's doc).
+                // Session: keep ChooseStep's h (never stretch past
+                // the accuracy bound) and fall behind honestly.
             }
             else
             {
@@ -2060,14 +2078,41 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // refit can only ever refine, never stretch.
                 h = dtSeconds / steps;
             }
+            long budgetTicks = long.MaxValue;
+            long budgetStamp = 0;
+            if (sessionMode)
+            {
+                double budgetS = dtSeconds * 0.45;
+                if (budgetS < 0.005) budgetS = 0.005;
+                if (budgetS > 0.030) budgetS = 0.030;
+                budgetTicks = (long)(budgetS
+                    * System.Diagnostics.Stopwatch.Frequency);
+                budgetStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
 
             var a = new double[total, total];
             var b = new double[total];
             var lu = new DenseLu(total);
             var x = new double[total];
+            // Round-33: solve INTO caller-owned buffers — one
+            // double[] per sub-step (thousands per tick) was pure
+            // gen0 churn (the owner's GC pressure).
+            var againBuf = new double[total];
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
+                // Round-33: session frame budget — checked every 64
+                // sub-steps (a timestamp read is ~20 ns; every step
+                // would not be). On expiry the tick stops mid-march:
+                // TimeSeconds has advanced only by what actually
+                // solved (the clock tells the truth) and the next
+                // tick continues from there.
+                if (sessionMode && (step & 63) == 0
+                    && System.Diagnostics.Stopwatch.GetTimestamp()
+                        - budgetStamp >= budgetTicks)
+                {
+                    break;
+                }
                 // Round-17: every sub-step starts from the honest
                 // voltage law; only a proven over-current flips a
                 // source into CC mode for the re-solve.
@@ -2103,7 +2148,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             + ") — check for a voltage loop with no resistance";
                         break;
                     }
-                    double[] solved = lu.Solve(b);
+                    double[] solved = lu.Solve(b, x);
                     if (solved == null)
                     {
                         Faulted = true;
@@ -2111,7 +2156,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                             + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
                         break;
                     }
-                    Array.Copy(solved, x, total);
+                    if (!ReferenceEquals(solved, x))
+                        Array.Copy(solved, x, total);
                     // CC clamp: at most four re-solves (sources
                     // interact; in practice one pass settles it).
                     if (limitPass < 4 && ApplyCurrentLimits(x))
@@ -2166,7 +2212,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 + ") — check for a voltage loop with no resistance";
                             break;
                         }
-                        double[] again = lu.Solve(b);
+                        double[] again = lu.Solve(b, againBuf);
                         if (again == null)
                         {
                             Faulted = true;
@@ -2280,6 +2326,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double ChooseStep(double dt)
         {
             double h = Math.Min(dt, MaxThermalStepSeconds);
+            // Round-33: while a scope SESSION runs, the march uses
+            // ACCURACY bounds (τ/20, 1/(200 f)) five-to-twenty
+            // times tighter than the classic display-era bounds —
+            // the phase at fc must read the honest 45° at ANY
+            // session rate. The DISPLAY grid is the resample's
+            // job (it still fills at the declared Rate), not the
+            // solver's: pinning h to 1/Rate cost33000 solves per
+            // tick and starved every frame (the owner's FPS 20
+            // and ~500 kS/s throughput). Legacy runs keep the
+            // classic τ/4 and 1/(20 f) exactly — untouched.
+            double tauDiv = ScopeGridHz > 0.0 ? 20.0 : 4.0;
+            double fDiv = ScopeGridHz > 0.0 ? 200.0 : 20.0;
             double minR = double.MaxValue;
             for (int i = 0; i < _rs.Count; i++)
                 if (_rs[i].Ohm > 0 && _rs[i].Ohm < minR) minR = _rs[i].Ohm;
@@ -2293,7 +2351,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double rC = c.RthOhm > 0.0 && !double.IsInfinity(c.RthOhm)
                     ? c.RthOhm : minR;
                 double tau = rC * c.Farad;
-                if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
+                if (tau > 0 && tau / tauDiv < h) h = tau / tauDiv;
             }
             for (int i = 0; i < _ls.Count; i++)
             {
@@ -2313,32 +2371,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? Math.Abs(l.Comp.IndDcrOhm) : 0.0;
                 if (dcr > rL) rL = dcr;
                 double tau = l.Henry / rL;
-                if (tau > 0 && tau / 4.0 < h) h = tau / 4.0;
+                if (tau > 0 && tau / tauDiv < h) h = tau / tauDiv;
             }
             for (int i = 0; i < _vs.Count; i++)
             {
                 double f = LiveFreq(_vs[i]);
                 if (f <= 0) continue;
-                double hs = 1.0 / (20.0 * f);
+                double hs = 1.0 / (fDiv * f);
                 if (hs < h) h = hs;
             }
             for (int i = 0; i < _is.Count; i++)
             {
                 double f = LiveFreq(_is[i]);
                 if (f <= 0) continue;
-                double hs = 1.0 / (20.0 * f);
+                double hs = 1.0 / (fDiv * f);
                 if (hs < h) h = hs;
             }
-            // Round-32: the SCOPE SESSION's grid is a hard bound —
-            // one display sample per sub-step (1 MS/s = 1 µs) — so
-            // the march is as fine as what the scope shows and the
-            // phase at fc reads the honest 45° (the owner's RC
-            // bench: R=1k, C=100nF, fc=1592 Hz).
-            if (ScopeGridHz > 0.0)
-            {
-                double hg = 1.0 / ScopeGridHz;
-                if (hg < h) h = hg;
-            }
+            // Round-33: the old hard pin h ≤ 1/ScopeGridHz is GONE —
+            // it demanded one solve per display sample (33000 per
+            // 33 ms tick at 1 MS/s), which is exactly the FPS-20 /
+            // 500 kS/s starvation the owner measured. The session
+            // divisors above carry the phase accuracy; the resample
+            // still writes the declared Rate grid on top.
             if (h < 1e-12) h = 1e-12;
             return h;
         }
@@ -2453,9 +2507,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int s = 0; s < edge.Subs.Count; s++)
                 {
                     WireSub sub = edge.Subs[s];
-                    double r = PowerLabWirePhysics.ResistanceOhm(
-                        sub.LengthMm, edge.DiameterMils, temp,
-                        AmbientHumidityPercent);
+                    // Round-33: the copper law (ρ(T), humidity) is
+                    // cached per sub-edge — it was re-evaluated for
+                    // every sub-edge on every sub-step and that was
+                    // the hot loop under the owner's FPS collapse.
+                    // Recompute only when the temperature drifted
+                    // more than 0.25 °C (≈0.1 % R).
+                    bool fresh = temp == sub.RCachedTempC
+                        || Math.Abs(temp - sub.RCachedTempC) <= 0.25;
+                    if (!fresh)
+                    {
+                        sub.RCached = PowerLabWirePhysics.ResistanceOhm(
+                            sub.LengthMm, edge.DiameterMils, temp,
+                            AmbientHumidityPercent);
+                        sub.RCachedTempC = temp;
+                    }
+                    double r = sub.RCached;
                     if (r <= 0) r = 1e-12;
                     // Round-29 (physics audit): the wire's OWN
                     // parasitics — the round-21 pending RLC cluster,
@@ -4720,6 +4787,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElR er = _rs[i];
                 SchematicComponent c = er.Comp;
                 if (c == null || er.Ohm <= 0.0) continue;
+                // Round-33 (the owner's2300 °C open-switch runaway):
+                // an OPEN switch contact carries no current — but
+                // the old law heated it on dv²/R with the FULL
+                // open-circuit voltage across the CLOSED contact
+                // resistance (megawatts toward a2000 °C target).
+                // Open = no I²R; it just cools toward ambient.
+                if (c.IsSwitch)
+                {
+                    bool contactClosed = c.SwitchPositions > 1
+                        ? (er.SwitchSlot == 0
+                            ? c.SwitchClosed : c.SwitchClosedB)
+                        : c.SwitchClosed;
+                    if (!contactClosed)
+                    {
+                        er.IPrev = 0.0;
+                        c.ThermalTempC += (AmbientTemperatureC
+                            - c.ThermalTempC) * step;
+                        continue;
+                    }
+                }
                 double dv = Volts(er.A) - Volts(er.B);
                 // Round-29: the HOT value, the same helper the stamp
                 // uses — IPrev and the dissipation both follow the
