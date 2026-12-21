@@ -477,7 +477,13 @@ namespace Enf.OcsFFT.Core
                         c.RatedPowerW = 1000.0;
                 }
             }
-            return TestCreate(sheet, ambient, deck);
+            // Round-31e: this line was caught by the bulk
+            // Create→TestCreate conversion — returning TestCreate
+            // here recursed forever and StackOverflow'd the FIRST
+            // engine fixture after the engine-less methods
+            // (SimulationEngineRunsThePhysics), killing the run
+            // right after WireJunctionsInterlock.
+            return PowerLabSimulationEngine.Create(sheet, ambient, deck);
         }
 
         // -------------------------------------------------------------- 1
