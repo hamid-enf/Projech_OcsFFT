@@ -363,6 +363,59 @@ with the red halo on, GD at 5 V/220 Ω → 13.5 mA @ 2.03 V,
 6 V reverse punctures the 5 V rating, and all three default
 sets land on the datasheet rows.
 
+## Round-13: the LAST diode batch — SMD survivors (landed)
+
+Three families in one round, closing the diode roadmap: the
+SS14/SS34 SMD schottkys (Vishay 88746 / onsemi SS32–SS310), the
+SA5.0A/SA12A/SA24A 500 W + SMCJ24A 1500 W clamps (Littelfuse),
+and the LTST-C190KGKT 0603 green SMD LED (Lite-On). Two new
+baked bodies: `DIODE-SOD128` (SMA-class, 4.8 × 2.5 mm) and
+`LED-C190G` (the exact C190 lens) — **bin 80 → 82 models**.
+
+### SMD schottkys
+
+| parameter | SS14 (SMA) | SS34 (SMC) | model |
+|---|---|---|---|
+| VRRM / IF | 40 V / 1.0 A | 40 V / 3.0 A | `MaxReverseV` / `MaxCurrentA` |
+| VF row | ≤ 0.50 V @ 1 A → Is 7.616e-7 | ≤ 0.50 V @ 3 A → Is 1.556e-5 | single row → Rs from the like-current run-10 class (0.1358 / 0.0618), N 1 |
+| IR @ rating | 0.2 mA | 0.5 mA | `DiodeLeakA` → gleak (mA class) |
+| PD | 1.42 W ((150−25)/88) | 2.27 W (RθJA 55) | `DiodePowerW` |
+| IFSM | 40 A | 100 A | EMA surge law |
+| CJ | 207 pF class (no row captured) | 377 pF class (distributor 200 pF agrees) | `DiodeCj0F` |
+| body | `DIODE-SOD128` (new bake) | `DIODE-TVS` (TO-277A nearest — no DO-214AB body in the census) | `Model3D` |
+
+### SA + SMCJ clamps (same two-anchor `ApplyTvs`, PD now a parameter)
+
+| part | VWM | VBR @ IT | VC @ Ipp | IR | PD | tempco | body |
+|---|---|---|---|---|---|---|---|
+| SA5.0A | 5.0 V | 6.40 V @ 10 mA | 9.2 V @ 55.4 A | 600 µA | 3.0 W | +5 mV/°C | `DIODE-DO201` |
+| SA12A | 12 V | 13.30 V @ 1 mA | 19.9 V @ 25.6 A | 1 µA | 3.0 W | +12 mV/°C | `DIODE-DO201` |
+| SA24A | 24 V | 26.70 V @ 1 mA | 38.9 V @ 13.1 A | 1 µA | 3.0 W | +28 mV/°C | `DIODE-DO201` |
+| SMCJ24A | 24 V | 26.70 V @ 1 mA | 38.9 V @ 38.6 A | 1 µA | 6.5 W | +28 mV/°C (αT 0.1 %) | `DIODE-TVS` (SMC-nearest) |
+
+### SMD LED
+
+| parameter | LTST-C190KGKT (0603 green) | model |
+|---|---|---|
+| VF | 1.90–2.40 V bins @ 20 mA → fit the bin midpoint 2.15 V (N 2, Rs 4 → Is 8.2e-20) | `Is` |
+| λd / λp | 571 / 574 nm → Eg = hc/λ = 2.17 eV | `DiodeEgEv` |
+| IF DC / peak | 30 / 80 mA | `DiodeMaxCurrentA` |
+| PD / VR / IR | 75 mW / 5 V / 10 µA @ 5 V | `PowerW` / `MaxReverseV` / `LeakA` |
+| body | `LED-C190G` — the exact LTST-C190GKT lens (new bake) | `Model3D` |
+
+**Documented gaps:** LTST-C190KRKT (red) has a full datasheet
+but the census carries no red 0603/0805 lens (green-only bodies);
+blue/white SMD part numbers have neither a captured row nor a
+body — they stay the class parts. `d-ss14`, `d-ss34`,
+`d-sa5-0a`, `d-sa12a`, `d-sa24a`, `d-smcj24a`,
+`d-ltst-c190kgkt` (7 parts, Power); bases untouched.
+Tests `SsSchottkyBehave` (0.46 A @ 0.41 V, 0.44 A @ 0.29 V,
+leaks 149/370 µA at 30 V, 60 V kills), `SaTvsBehave` (4 V
+standoff 0.43 mA no-burn, SA24A clamps 0.083 A @ 26.78 V under
+3.0 W, SMCJ24A 0.182 A @ 26.76 V under 6.5 W, all four
+defaults), `SmdLedBehave` (19 mA @ 2.14 V + halo, 6 V
+puncture, defaults).
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

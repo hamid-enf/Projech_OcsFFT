@@ -1567,6 +1567,84 @@ namespace Enf.OcsFFT.Core.PowerLab
                 });
             }
 
+            // Round-13: the LAST diode batch — SMD survivors by
+            // part number: the SS14/SS34 schottkys, the SA5.0A/
+            // SA12A/SA24A 500 W clamps + the SMCJ24A 1500 W SMD
+            // clamp, and the LTST-C190KGKT 0603 green LED.
+            string[] smdNames = { "SS14", "SS34", "SA5.0A",
+                "SA12A", "SA24A", "SMCJ24A", "LTST-C190KGKT" };
+            string[] smdIds = { "d-ss14", "d-ss34", "d-sa5-0a",
+                "d-sa12a", "d-sa24a", "d-smcj24a",
+                "d-ltst-c190kgkt" };
+            string[] smdNotes = {
+                "1 A / 40 V Schottky, SMA (DO-214AC) — VF ≤0.50 V"
+                    + " @1 A, IR 0.2 mA (Vishay 88746)",
+                "3 A / 40 V Schottky, SMC (DO-214AB) — VF ≤0.50 V"
+                    + " @3 A, IR 0.5 mA (onsemi SS32–SS310)",
+                "500 W TVS, DO-15 — VWM 5.0 V, VBR 6.40–7.00 V,"
+                    + " VC 9.2 V @55.4 A (Littelfuse)",
+                "500 W TVS, DO-15 — VWM 12 V, VBR 13.30–14.70 V,"
+                    + " VC 19.9 V @25.6 A (Littelfuse)",
+                "500 W TVS, DO-15 — VWM 24 V, VBR 26.70–29.50 V,"
+                    + " VC 38.9 V @13.1 A (Littelfuse)",
+                "1500 W TVS, SMC (DO-214AB) — VWM 24 V, VBR"
+                    + " 26.70–29.50 V, VC 38.9 V @38.6 A"
+                    + " (Littelfuse)",
+                "0603 green SMD LED (AlInGaP) — VF 1.9–2.4 V"
+                    + " @20 mA, λd 571 nm, IF 30 mA (Lite-On)" };
+            for (int mi = 0; mi < smdNames.Length; mi++)
+            {
+                bool isLed = mi == smdNames.Length - 1;
+                parts.Add(new LibraryPart
+                {
+                    Id = smdIds[mi],
+                    Name = smdNames[mi],
+                    Category = "Power",
+                    Designator = "D",
+                    Description = smdNotes[mi] + ".",
+                    DefaultValue = smdNames[mi],
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + smdNames[mi] + ": "
+                        + smdNotes[mi],
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = isLed
+                        ? new SymbolPrimitive[]
+                        {
+                            SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                            SymbolPrimitive.Polyline(
+                                -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                                -1.2, -1.2),
+                            SymbolPrimitive.Line(1.4, -1.2, 1.4,
+                                1.2),
+                            SymbolPrimitive.Line(1.4, 0, 3, 0),
+                            SymbolPrimitive.Line(0.0, -1.5, 1.0,
+                                -2.5),
+                            SymbolPrimitive.Line(1.0, -2.5, 0.55,
+                                -2.4),
+                            SymbolPrimitive.Line(0.7, -1.1, 1.7,
+                                -2.1),
+                            SymbolPrimitive.Line(1.7, -2.1, 1.25,
+                                -2.0)
+                        }
+                        : new SymbolPrimitive[]
+                        {
+                            SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                            SymbolPrimitive.Polyline(
+                                -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                                -1.2, -1.2),
+                            SymbolPrimitive.Line(1.4, -1.2, 1.4,
+                                1.2),
+                            SymbolPrimitive.Line(1.4, 0, 3, 0)
+                        }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

@@ -70,6 +70,9 @@ namespace Enf.OcsFFT.Core
             SchottkyPartsBehave();
             TvsPartsBehave();
             LedPartsBehave();
+            SsSchottkyBehave();
+            SaTvsBehave();
+            SmdLedBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -2580,6 +2583,420 @@ namespace Enf.OcsFFT.Core
                 && wGd.Model3D == "LED-D5G",
                 "WP7113GD defaults: Is fit @2.0 V/10 mA, IF"
                 + " 25 mA, green halo, 5 mm green body");
+        }
+
+        // ------------------------------------------------------- 8.11
+
+        /// <summary>Round-13a (SMD schottkys): SS14 (SMA, 1 A)
+        /// and SS34 (SMC, 3 A) land on their datasheet VF rows,
+        /// carry the mA-class SMD leakage, and the VRRM ladder
+        /// punctures at 60 V.</summary>
+        private static void SsSchottkyBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) SS14 forward: 5 V / 10 Ω → ≈ 0.46 A at
+            // ≈ 0.41 V (datasheet VF ≤ 0.50 V @ 1 A).
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-ss14", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "5";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "10";
+            sheet.AddLabel("HA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("HA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double i14 = e.ComponentCurrentA(rl.Id);
+            double vf14 = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(i14 > 0.44 && i14 < 0.48,
+                "SS14 at ≈ 0.46 A (5 V / 10 Ω) — inside the"
+                + " 1 A rating");
+            SelfTestHost.Check(vf14 > 0.38 && vf14 < 0.44,
+                "VF ≈ 0.41 V (fit on the datasheet's ≤ 0.50 V"
+                + " @ 1 A row)");
+
+            // (2) SS34 forward: 10 V / 22 Ω → ≈ 0.44 A at
+            // ≈ 0.29 V (≤ 0.50 V @ 3 A).
+            var sheet34 = new SchematicSheet();
+            SchematicComponent vs34 =
+                sheet34.AddComponent("vsource", 0, 0);
+            SchematicComponent d34 =
+                sheet34.AddComponent("d-ss34", 6, 0);
+            SchematicComponent r34 =
+                sheet34.AddComponent("resistor", 14, 0);
+            vs34.Value = "10";
+            vs34.SourceNoise = 0.0;
+            vs34.SourceRipple = 0.0;
+            r34.Value = "22";
+            sheet34.AddLabel("HA", 0, -3);
+            sheet34.AddLabel("GA", 0, 3);
+            sheet34.AddLabel("HA", 3, 0);
+            sheet34.AddLabel("MA", 9, 0);
+            sheet34.AddLabel("MA", 11, 0);
+            sheet34.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e34 =
+                PowerLabSimulationEngine.Create(sheet34, amb, null);
+            e34.Reset();
+            for (int i = 0; i < 40; i++) e34.Step(0.01);
+            double i34 = e34.ComponentCurrentA(r34.Id);
+            double vf34 = e34.ComponentVoltageV(d34.Id);
+            SelfTestHost.Check(i34 > 0.42 && i34 < 0.46,
+                "SS34 at ≈ 0.44 A (10 V / 22 Ω) — inside the"
+                + " 3 A rating");
+            SelfTestHost.Check(vf34 > 0.27 && vf34 < 0.32,
+                "VF ≈ 0.29 V (fit on the datasheet's ≤ 0.50 V"
+                + " @ 3 A row)");
+
+            // (3) Reverse ladder at 30 V: the 40 V parts hold,
+            // leaking their datasheet IR through gleak (149 µA /
+            // 370 µA with the 1 kΩ series); 60 V punctures both.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent d14 =
+                sheetR.AddComponent("d-ss14", 6, 0);
+            SchematicComponent r1 =
+                sheetR.AddComponent("resistor", 14, 0);
+            SchematicComponent d34r =
+                sheetR.AddComponent("d-ss34", 6, 8);
+            SchematicComponent r2 =
+                sheetR.AddComponent("resistor", 14, 8);
+            vR.Value = "30";
+            vR.SourceNoise = 0.0;
+            vR.SourceRipple = 0.0;
+            r1.Value = "1k";
+            r2.Value = "1k";
+            sheetR.AddLabel("PA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            sheetR.AddLabel("PA", 9, 0);
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("GA", 17, 0);
+            sheetR.AddLabel("PA", 9, 8);
+            sheetR.AddLabel("NB", 3, 8);
+            sheetR.AddLabel("NB", 11, 8);
+            sheetR.AddLabel("GA", 17, 8);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            SelfTestHost.Check(!d14.Burned && !d34r.Burned,
+                "30 V reverse is inside the 40 V VRRM rating");
+            double lk14 = eR.ComponentCurrentA(r1.Id);
+            SelfTestHost.Check(lk14 > 0.12e-3
+                && lk14 < 0.17e-3,
+                "SS14 leaks ≈ 149 µA at 30 V (datasheet IR"
+                + " 0.2 mA at rating)");
+            double lk34 = eR.ComponentCurrentA(r2.Id);
+            SelfTestHost.Check(lk34 > 0.30e-3
+                && lk34 < 0.40e-3,
+                "SS34 leaks ≈ 370 µA at 30 V (datasheet IR"
+                + " 0.5 mA at rating)");
+            vR.Value = "60";
+            eR.Reset();
+            for (int i = 0; i < 5; i++) eR.Step(0.01);
+            SelfTestHost.Check(d14.Burned && d34r.Burned,
+                "60 V reverse punctures both 40 V parts");
+
+            // (4) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent s14 =
+                sheetD.AddComponent("d-ss14", 0, 0);
+            SchematicComponent s34 =
+                sheetD.AddComponent("d-ss34", 8, 0);
+            SelfTestHost.Check(
+                Math.Abs(s14.DiodeIs - 7.616e-7) < 1e-19
+                && s14.DiodeRsOhm == 0.1358
+                && s14.DiodeMaxReverseV == 40.0
+                && s14.DiodeMaxCurrentA == 1.0
+                && Math.Abs(s14.DiodePowerW - 1.42) < 1e-12
+                && s14.DiodeLeakA == 2e-4
+                && Math.Abs(s14.DiodeCj0F - 207e-12) < 1e-15
+                && s14.DiodeTauRevS == 0.0
+                && s14.Model3D == "DIODE-SOD128"
+                && string.Equals(s14.DiodeKind, "schottky",
+                    StringComparison.Ordinal),
+                "SS14 defaults: 40 V / 1 A / 1.42 W (RθJA 88) /"
+                + " IR 0.2 mA / SMA-class body");
+            SelfTestHost.Check(
+                Math.Abs(s34.DiodeIs - 1.556e-5) < 1e-17
+                && s34.DiodeMaxCurrentA == 3.0
+                && Math.Abs(s34.DiodePowerW - 2.27) < 1e-12
+                && s34.DiodeLeakA == 5e-4
+                && s34.Model3D == "DIODE-TVS",
+                "SS34 defaults: 3 A / 2.27 W (RθJA 55) / IR"
+                + " 0.5 mA / SMC-nearest body");
+        }
+
+        // ------------------------------------------------------- 8.12
+
+        /// <summary>Round-13b (SA + SMCJ clamps): the SA5.0A/
+        /// SA12A/SA24A 500 W and SMCJ24A 1500 W rows land on both
+        /// datasheet anchors, the standoff holds with only the
+        /// datasheet IR, and each PD (3.0 / 6.5 W) is the heat
+        /// fuse.</summary>
+        private static void SaTvsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) SA5.0A standoff: 4 V (below VWM 5.0 and VBR
+            // 6.40) → no conduction, only the 600 µA-class gleak
+            // (≈ 429 µA through 1 kΩ).
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-sa5-0a", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "4";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "1k";
+            sheet.AddLabel("PA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("PA", 9, 0);      // K (reversed)
+            sheet.AddLabel("NA", 3, 0);
+            sheet.AddLabel("NA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 30; i++) e.Step(0.01);
+            double iOff = Math.Abs(e.ComponentCurrentA(rl.Id));
+            SelfTestHost.Check(iOff > 0.35e-3
+                && iOff < 0.50e-3,
+                "SA5.0A at 4 V standoff leaks ≈ 0.43 mA"
+                + " (datasheet IR 600 µA at VWM — no"
+                + " conduction)");
+            SelfTestHost.Check(!d.Burned,
+                "…and no burn: the clamp kind never dies of"
+                + " reverse voltage");
+
+            // (2) SA24A clamp: 45 V through 220 Ω → 0.083 A at
+            // ≈ 26.78 V (between VBR 26.70 and VC 38.9), power
+            // 2.22 W < the 3.0 W steady-state PD.
+            var sheetC = new SchematicSheet();
+            SchematicComponent vsC =
+                sheetC.AddComponent("vsource", 0, 0);
+            SchematicComponent dC =
+                sheetC.AddComponent("d-sa24a", 6, 0);
+            SchematicComponent rC =
+                sheetC.AddComponent("resistor", 14, 0);
+            vsC.Value = "45";
+            vsC.SourceNoise = 0.0;
+            vsC.SourceRipple = 0.0;
+            rC.Value = "220";
+            sheetC.AddLabel("PA", 0, -3);
+            sheetC.AddLabel("GA", 0, 3);
+            sheetC.AddLabel("PA", 9, 0);
+            sheetC.AddLabel("NA", 3, 0);
+            sheetC.AddLabel("NA", 11, 0);
+            sheetC.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eC =
+                PowerLabSimulationEngine.Create(sheetC, amb, null);
+            eC.Reset();
+            for (int i = 0; i < 40; i++) eC.Step(0.01);
+            double iCl = eC.ComponentCurrentA(rC.Id);
+            double vCl = Math.Abs(eC.ComponentVoltageV(dC.Id));
+            SelfTestHost.Check(iCl > 0.078 && iCl < 0.088,
+                "45 V / 220 Ω into SA24A clamps at ≈ 0.083 A"
+                + " (two-anchor slope exactly)");
+            SelfTestHost.Check(vCl > 26.7 && vCl < 26.9,
+                "…clamp voltage ≈ 26.78 V — just past the"
+                + " 26.70 V knee at this current");
+            SelfTestHost.Check(!dC.Burned,
+                "…and 2.22 W stays under the 3.0 W SA heat"
+                + " limit");
+
+            // (3) SMCJ24A clamp: 45 V through 100 Ω → 0.182 A
+            // at ≈ 26.76 V, power 4.88 W < 6.5 W (the SMC's
+            // bigger steady-state PD).
+            var sheetS = new SchematicSheet();
+            SchematicComponent vsS =
+                sheetS.AddComponent("vsource", 0, 0);
+            SchematicComponent dS =
+                sheetS.AddComponent("d-smcj24a", 6, 0);
+            SchematicComponent rS =
+                sheetS.AddComponent("resistor", 14, 0);
+            vsS.Value = "45";
+            vsS.SourceNoise = 0.0;
+            vsS.SourceRipple = 0.0;
+            rS.Value = "100";
+            sheetS.AddLabel("PA", 0, -3);
+            sheetS.AddLabel("GA", 0, 3);
+            sheetS.AddLabel("PA", 9, 0);
+            sheetS.AddLabel("NA", 3, 0);
+            sheetS.AddLabel("NA", 11, 0);
+            sheetS.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eS =
+                PowerLabSimulationEngine.Create(sheetS, amb, null);
+            eS.Reset();
+            for (int i = 0; i < 40; i++) eS.Step(0.01);
+            double iSm = eS.ComponentCurrentA(rS.Id);
+            double vSm = Math.Abs(eS.ComponentVoltageV(dS.Id));
+            SelfTestHost.Check(iSm > 0.175 && iSm < 0.190,
+                "45 V / 100 Ω into SMCJ24A clamps at ≈ 0.182 A"
+                + " (Ipp 38.6 A anchor)");
+            SelfTestHost.Check(vSm > 26.7 && vSm < 26.85,
+                "…clamp voltage ≈ 26.76 V");
+            SelfTestHost.Check(!dS.Burned,
+                "…and 4.88 W stays under the 6.5 W SMCJ heat"
+                + " limit");
+
+            // (4) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent a5 =
+                sheetD.AddComponent("d-sa5-0a", 0, 0);
+            SchematicComponent a12 =
+                sheetD.AddComponent("d-sa12a", 8, 0);
+            SchematicComponent a24 =
+                sheetD.AddComponent("d-sa24a", 16, 0);
+            SchematicComponent m24 =
+                sheetD.AddComponent("d-smcj24a", 24, 0);
+            SelfTestHost.Check(
+                a5.DiodeMaxReverseV == 5.0
+                && a5.DiodeMaxCurrentA == 55.4
+                && Math.Abs(a5.DiodePowerW - 3.0) < 1e-12
+                && a5.DiodeLeakA == 600e-6
+                && a5.DiodeBreakdownV > 6.39
+                && a5.DiodeBreakdownV < 6.41
+                && a5.DiodeBreakdownR > 0.040
+                && a5.DiodeBreakdownR < 0.041
+                && Math.Abs(a5.DiodeBvTempcoVC - 0.005) < 1e-12
+                && a5.Model3D == "DIODE-DO201",
+                "SA5.0A defaults: knee 6.400 V @ 10 mA, slope to"
+                + " 9.2 V @ 55.4 A, IR 600 µA, 3.0 W, +5 mV/°C");
+            SelfTestHost.Check(
+                a12.DiodeMaxReverseV == 12.0
+                && a12.DiodeMaxCurrentA == 25.6
+                && Math.Abs(a12.DiodeBvTempcoVC - 0.012) < 1e-12
+                && Math.Abs(a12.DiodeBreakdownV - 13.2997)
+                    < 1e-3,
+                "SA12A defaults: knee 13.300 V, Ipp 25.6 A,"
+                + " +12 mV/°C");
+            SelfTestHost.Check(
+                a24.DiodeMaxReverseV == 24.0
+                && a24.DiodeMaxCurrentA == 13.1
+                && Math.Abs(a24.DiodeBvTempcoVC - 0.028) < 1e-12
+                && Math.Abs(a24.DiodePowerW - 3.0) < 1e-12,
+                "SA24A defaults: VWM 24, Ipp 13.1 A, +28 mV/°C,"
+                + " 3.0 W");
+            SelfTestHost.Check(
+                m24.DiodeMaxCurrentA == 38.6
+                && Math.Abs(m24.DiodePowerW - 6.5) < 1e-12
+                && m24.DiodeBreakdownR > 0.306
+                && m24.DiodeBreakdownR < 0.307
+                && m24.Model3D == "DIODE-TVS"
+                && string.Equals(m24.DiodeKind, "tvs",
+                    StringComparison.Ordinal),
+                "SMCJ24A defaults: Ipp 38.6 A, PD 6.5 W, slope"
+                + " 0.316 Ω, the SMC body-nearest key");
+        }
+
+        // ------------------------------------------------------- 8.13
+
+        /// <summary>Round-13c (SMD LED): the LTST-C190KGKT 0603
+        /// green lands on its VF bin midpoint at 20 mA, glows,
+        /// and punctures past the 5 V reverse rating.</summary>
+        private static void SmdLedBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) Forward: 5 V / 150 Ω → ≈ 19 mA at ≈ 2.14 V —
+            // inside the 1.9–2.4 V bin window at ~20 mA — halo on.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-ltst-c190kgkt", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "5";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "150";
+            sheet.AddLabel("HA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("HA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iF = e.ComponentCurrentA(rl.Id);
+            double vf = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(iF > 17e-3 && iF < 21e-3,
+                "LTST-C190KGKT at ≈ 19 mA (5 V / 150 Ω) — inside"
+                + " the 30 mA DC rating, at the datasheet's"
+                + " 20 mA test point");
+            SelfTestHost.Check(vf > 2.05 && vf < 2.25,
+                "VF ≈ 2.14 V — inside the datasheet's 1.9–2.4 V"
+                + " bin window (bin-midpoint fit)");
+            SelfTestHost.Check(d.DiodeLight > 0.0,
+                "…and the green halo glows with the current");
+
+            // (2) The 5 V reverse rating: 6 V punctures.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vsR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent dR =
+                sheetR.AddComponent("d-ltst-c190kgkt", 6, 0);
+            SchematicComponent rR =
+                sheetR.AddComponent("resistor", 14, 0);
+            vsR.Value = "6";
+            vsR.SourceNoise = 0.0;
+            vsR.SourceRipple = 0.0;
+            rR.Value = "1k";
+            sheetR.AddLabel("PA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            sheetR.AddLabel("PA", 9, 0);      // K (reversed)
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 5; i++) eR.Step(0.01);
+            SelfTestHost.Check(dR.Burned,
+                "6 V reverse punctures the 5 V-rated"
+                + " LTST-C190KGKT");
+
+            // (3) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent w =
+                sheetD.AddComponent("d-ltst-c190kgkt", 0, 0);
+            SelfTestHost.Check(
+                Math.Abs(w.DiodeIs - 8.2e-20) < 1e-31
+                && w.DiodeN == 2.0
+                && w.DiodeRsOhm == 4.0
+                && w.DiodeMaxReverseV == 5.0
+                && w.DiodeMaxCurrentA == 0.030
+                && Math.Abs(w.DiodePowerW - 0.075) < 1e-12
+                && w.DiodeLeakA == 10e-6
+                && Math.Abs(w.DiodeEgEv - 2.17) < 1e-12
+                && string.Equals(w.DiodeColor, "green",
+                    StringComparison.Ordinal)
+                && w.Model3D == "LED-C190G"
+                && string.Equals(w.DiodeKind, "led",
+                    StringComparison.Ordinal),
+                "LTST-C190KGKT defaults: bin-midpoint Is fit,"
+                + " IF 30 mA, PD 75 mW, IR 10 µA, λd 571 nm →"
+                + " Eg 2.17 eV, green halo, the exact C190 body");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

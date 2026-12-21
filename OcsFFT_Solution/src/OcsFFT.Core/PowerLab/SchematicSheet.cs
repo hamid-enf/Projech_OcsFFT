@@ -659,6 +659,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "d-wp7113gd":
                     comp.Model3D = "LED-D5G";
                     break;
+                case "d-ss14":
+                    comp.Model3D = "DIODE-SOD128";
+                    break;
+                case "d-ss34":
+                    comp.Model3D = "DIODE-TVS";
+                    break;
+                case "d-sa5-0a":
+                case "d-sa12a":
+                case "d-sa24a":
+                    comp.Model3D = "DIODE-DO201";
+                    break;
+                case "d-smcj24a":
+                    comp.Model3D = "DIODE-TVS";
+                    break;
+                case "d-ltst-c190kgkt":
+                    comp.Model3D = "LED-C190G";
+                    break;
             }
 
             // ------------------------ round-6: the ordinary family
@@ -901,23 +918,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 case "d-p6ke6-8a":
                     ApplyTvs(comp, 5.8, 6.45, 0.010, 10.5, 57.1,
-                        1000e-6, 0.003876, "DIODE-DO201");
+                        1000e-6, 0.003876, 5.0, "DIODE-DO201");
                     break;
                 case "d-p6ke12a":
                     ApplyTvs(comp, 10.2, 11.4, 0.001, 16.7, 35.9,
-                        5e-6, 0.00936, "DIODE-DO201");
+                        5e-6, 0.00936, 5.0, "DIODE-DO201");
                     break;
                 case "d-p6ke24a":
                     ApplyTvs(comp, 20.5, 22.8, 0.001, 33.2, 18.1,
-                        1e-6, 0.02256, "DIODE-DO201");
+                        1e-6, 0.02256, 5.0, "DIODE-DO201");
                     break;
                 case "d-1-5ke6-8ca":
                     ApplyTvs(comp, 5.8, 6.45, 0.010, 10.5, 144.8,
-                        1000e-6, 0.003876, "DIODE-DO201");
+                        1000e-6, 0.003876, 5.0, "DIODE-DO201");
                     break;
                 case "d-1-5ke24ca":
                     ApplyTvs(comp, 20.5, 22.8, 0.001, 33.2, 45.8,
-                        1e-6, 0.02256, "DIODE-DO201");
+                        1e-6, 0.02256, 5.0, "DIODE-DO201");
                     break;
             }
 
@@ -992,6 +1009,107 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.DiodeColor = "green";
                     break;
             }
+
+            // ------------------------ round-13: the LAST diode
+            // family batch — the SMD survivors. SS14/SS34
+            // schottkys (Vishay 88746 / onsemi SS32-S310), the
+            // SA5.0A/SA12A/SA24A 500 W clamps + the SMCJ24A
+            // 1500 W SMD clamp (Littelfuse), and the LTST-C190KGKT
+            // 0603 green SMD LED (Lite-On). Datasheet part
+            // numbers only; every base part untouched.
+            switch (part.Id)
+            {
+                case "d-ss14":
+                    // SS14 (SMA DO-214AC): VRRM 40 V, IF 1 A,
+                    // VF ≤ 0.50 V @ 1 A (single row → Rs from the
+                    // like-current 1N581x class, Is fitted to the
+                    // row), IR 0.2 mA, IFSM 40 A, RθJA 88 K/W →
+                    // PD 1.42 W, TJ 150 °C.
+                    comp.DiodeKind = "schottky";
+                    comp.DiodeIs = 7.616e-7;
+                    comp.DiodeN = 1.0;
+                    comp.DiodeRsOhm = 0.1358;
+                    comp.DiodeEgEv = 0.7;
+                    comp.DiodeBreakdownV = 40.0;
+                    comp.DiodeBreakdownR = 2.0;
+                    comp.DiodeMaxReverseV = 40.0;
+                    comp.DiodeMaxCurrentA = 1.0;
+                    comp.DiodePowerW = 1.42;
+                    comp.DiodeLeakA = 2e-4;
+                    comp.DiodeCj0F = 207e-12;
+                    comp.DiodeVjV = 0.7;
+                    comp.DiodeCjExp = 0.333;
+                    comp.DiodeTauRevS = 0.0;
+                    break;
+                case "d-ss34":
+                    // SS34 (SMC DO-214AB): VRRM 40 V, IF 3 A,
+                    // VF ≤ 0.50 V @ 3 A (Rs from the 1N582x
+                    // class), IR 0.5 mA, IFSM 100 A, PD 2.27 W
+                    // (RθJA 55 K/W), TJ 150 °C.
+                    comp.DiodeKind = "schottky";
+                    comp.DiodeIs = 1.556e-5;
+                    comp.DiodeN = 1.0;
+                    comp.DiodeRsOhm = 0.0618;
+                    comp.DiodeEgEv = 0.7;
+                    comp.DiodeBreakdownV = 40.0;
+                    comp.DiodeBreakdownR = 2.0;
+                    comp.DiodeMaxReverseV = 40.0;
+                    comp.DiodeMaxCurrentA = 3.0;
+                    comp.DiodePowerW = 2.27;
+                    comp.DiodeLeakA = 5e-4;
+                    comp.DiodeCj0F = 377e-12;
+                    comp.DiodeVjV = 0.7;
+                    comp.DiodeCjExp = 0.333;
+                    comp.DiodeTauRevS = 0.0;
+                    break;
+                case "d-sa5-0a":
+                    // SA5.0A (500 W, DO-15): VWM 5.0, VBR 6.40 @
+                    // 10 mA, VC 9.2 @ 55.4 A, IR 600 µA, PD 3.0 W,
+                    // ΔVBR +5 mV/°C.
+                    ApplyTvs(comp, 5.0, 6.40, 0.010, 9.2, 55.4,
+                        600e-6, 0.005, 3.0, "DIODE-DO201");
+                    break;
+                case "d-sa12a":
+                    // SA12A: VWM 12, VBR 13.30 @ 1 mA, VC 19.9 @
+                    // 25.6 A, IR 1 µA, PD 3.0 W, +12 mV/°C.
+                    ApplyTvs(comp, 12.0, 13.30, 0.001, 19.9,
+                        25.6, 1e-6, 0.012, 3.0, "DIODE-DO201");
+                    break;
+                case "d-sa24a":
+                    // SA24A: VWM 24, VBR 26.70 @ 1 mA, VC 38.9 @
+                    // 13.1 A, IR 1 µA, PD 3.0 W, +28 mV/°C.
+                    ApplyTvs(comp, 24.0, 26.70, 0.001, 38.9,
+                        13.1, 1e-6, 0.028, 3.0, "DIODE-DO201");
+                    break;
+                case "d-smcj24a":
+                    // SMCJ24A (1500 W, DO-214AB/SMC): VWM 24,
+                    // VBR 26.70 @ 1 mA, VC 38.9 @ 38.6 A, IR 1 µA,
+                    // PD 6.5 W, αT 0.1 %/°C typ → 0.028 V/°C.
+                    ApplyTvs(comp, 24.0, 26.70, 0.001, 38.9,
+                        38.6, 1e-6, 0.028, 6.5, "DIODE-TVS");
+                    break;
+                case "d-ltst-c190kgkt":
+                    // LTST-C190KGKT (0603 green AlInGaP): VF bin
+                    // 1.90–2.40 V @ 20 mA → fit the bin midpoint
+                    // 2.15 V (N 2, Rs 4), λd 571 nm → Eg 2.17 eV,
+                    // IF DC 30 mA, PD 75 mW, VR 5 V, IR 10 µA.
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 8.2e-20;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.030;
+                    comp.DiodePowerW = 0.075;
+                    comp.DiodeLeakA = 10e-6;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.17;
+                    comp.DiodeTauRevS = 0.0;
+                    comp.DiodeColor = "green";
+                    break;
+            }
         }
 
         /// <summary>One P6KE/1.5KE datasheet row (Littelfuse /
@@ -1002,14 +1120,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// bv = VBR − IT·slope, so BOTH limits land exactly.
         /// Rs = 0.01 Ω bulk (all slopes exceed it). VWM is the
         /// working standoff → gleak anchor; IR at VWM → LeakA;
-        /// PowerW 5.0 W (steady-state PD — sustained overstress
+        /// pdW is the datasheet steady-state PD (P6KE/1.5KE
+        /// 5.0 W, SA 3.0 W, SMCJ 6.5 W — sustained overstress
         /// dies of heat, never of reverse voltage: kind "tvs"
         /// is clamp-exempt); tempco in V/°C from the datasheet
-        /// %/°C × nominal V.</summary>
+        /// %/°C × nominal V (or the mV/°C row).</summary>
         private static void ApplyTvs(
             SchematicComponent comp, double vwm, double vbrMin,
             double itA, double vc, double ippA, double irA,
-            double tempcoVC, string model3d)
+            double tempcoVC, double pdW, string model3d)
         {
             double slope = (vc - vbrMin) / (ippA - itA);
             double bv = vbrMin - itA * slope;
@@ -1020,7 +1139,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.DiodeBreakdownR = slope - 0.01;
             comp.DiodeMaxReverseV = vwm;
             comp.DiodeMaxCurrentA = ippA;
-            comp.DiodePowerW = 5.0;
+            comp.DiodePowerW = pdW;
             comp.DiodeLeakA = irA;
             comp.DiodeCj0F = 100e-12;
             comp.DiodeBvTempcoVC = tempcoVC;
