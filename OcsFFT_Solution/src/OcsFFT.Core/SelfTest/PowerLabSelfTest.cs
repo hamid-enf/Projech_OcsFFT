@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.Core
             OrdinaryDiodesBehave();
             BridgePartsBehave();
             ZenerPartsBehave();
+            FastDiodesBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1937,6 +1938,197 @@ namespace Enf.OcsFFT.Core
                 e.ComponentCurrentA(rr.Id),
                 z.Burned ? 1.0 : 0.0
             };
+        }
+
+        // ------------------------------------------------------- 8.7
+
+        /// <summary>Round-9 (the fast family): the UF400x
+        /// ultrafast ladder and the 1N4148 behave per their
+        /// datasheets — the VF fit hits UF's typ 1.0 V @ 1 A, the
+        /// trr (50/75 ns) discharges as a sub-mA recovery spike
+        /// then blocks, the VRRM ladder decides who punctures,
+        /// and every rating lands on the defaults.</summary>
+        private static void FastDiodesBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) UF4007 forward: 10 V / 12 Ω → ≈ 0.75 A with VF
+            // ≈ 0.96 V (fit: typ 1.0 V @ 1 A, max 1.7 V).
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-uf4007", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "10";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "12";
+            sheet.AddLabel("HA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("HA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iF = e.ComponentCurrentA(rl.Id);
+            double vf = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(iF > 0.72 && iF < 0.79,
+                "UF4007 at ≈ 0.75 A (10 V / 12 Ω) — inside the"
+                + " 1 A average-current rating");
+            SelfTestHost.Check(vf > 0.93 && vf < 0.99,
+                "VF ≈ 0.96 V (fit hits the datasheet's typ 1.0 V"
+                + " @ 1 A, under the 1.7 V max)");
+
+            // (2) The 75 ns recovery: flip to −10 V — a sub-mA
+            // spike (Qrr = τ·IF ≈ 56 nC), then the junction blocks
+            // (gleak ≈ 100 nA at 10 V).
+            vs.Value = "-10";
+            e.Step(0.01);
+            double iRec = e.ComponentCurrentA(d.Id);
+            SelfTestHost.Check(iRec < -0.5e-3,
+                "the flipped UF4007 discharges trr (75 ns class)"
+                + " as recovery current");
+            for (int i = 0; i < 10; i++) e.Step(0.01);
+            SelfTestHost.Check(
+                Math.Abs(e.ComponentCurrentA(d.Id)) < 1e-6,
+                "recovery done — the ultrafast junction blocks"
+                + " (leakage ≈ 100 nA at 10 V)");
+
+            // (3) 1N4148 forward: 10 V / 1 kΩ → ≈ 9.3 mA.
+            var sheetS = new SchematicSheet();
+            SchematicComponent vsS =
+                sheetS.AddComponent("vsource", 0, 0);
+            SchematicComponent ds =
+                sheetS.AddComponent("d-1n4148", 6, 0);
+            SchematicComponent rs =
+                sheetS.AddComponent("resistor", 14, 0);
+            vsS.Value = "10";
+            vsS.SourceNoise = 0.0;
+            vsS.SourceRipple = 0.0;
+            rs.Value = "1k";
+            sheetS.AddLabel("HA", 0, -3);
+            sheetS.AddLabel("GA", 0, 3);
+            sheetS.AddLabel("HA", 3, 0);
+            sheetS.AddLabel("MA", 9, 0);
+            sheetS.AddLabel("MA", 11, 0);
+            sheetS.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eS =
+                PowerLabSimulationEngine.Create(sheetS, amb, null);
+            eS.Reset();
+            for (int i = 0; i < 40; i++) eS.Step(0.01);
+            double iS = eS.ComponentCurrentA(rs.Id);
+            double vfS = eS.ComponentVoltageV(ds.Id);
+            SelfTestHost.Check(iS > 9.0e-3 && iS < 9.7e-3,
+                "1N4148 at 9.3 mA (10 V / 1 kΩ) — VF ≈ 0.71 V"
+                + " (fit under the datasheet's 1.0 V @ 10 mA)");
+            SelfTestHost.Check(vfS > 0.65 && vfS < 0.78,
+                "…forward drop inside the datasheet window");
+
+            // (4) The VRRM ladder at reverse stress: 90 V kills
+            // the 75 V 1N4148, 60 V kills the 50 V UF4001, and
+            // the 1000 V UF4007 holds 90 V leaking ≈ 0.9 µA
+            // (10 µA × 90/1000).
+            var sheetR = new SchematicSheet();
+            SchematicComponent v1 =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent d4148 =
+                sheetR.AddComponent("d-1n4148", 6, 0);
+            SchematicComponent r1 =
+                sheetR.AddComponent("resistor", 14, 0);
+            SchematicComponent v2 =
+                sheetR.AddComponent("vsource", 0, 8);
+            SchematicComponent duf1 =
+                sheetR.AddComponent("d-uf4001", 6, 8);
+            SchematicComponent r2 =
+                sheetR.AddComponent("resistor", 14, 8);
+            SchematicComponent v3 =
+                sheetR.AddComponent("vsource", 0, 16);
+            SchematicComponent duf7 =
+                sheetR.AddComponent("d-uf4007", 6, 16);
+            SchematicComponent r3 =
+                sheetR.AddComponent("resistor", 14, 16);
+            v1.Value = "90";
+            v2.Value = "60";
+            v3.Value = "90";
+            r1.Value = "10k";
+            r2.Value = "10k";
+            r3.Value = "10k";
+            v1.SourceNoise = 0.0; v1.SourceRipple = 0.0;
+            v2.SourceNoise = 0.0; v2.SourceRipple = 0.0;
+            v3.SourceNoise = 0.0; v3.SourceRipple = 0.0;
+            sheetR.AddLabel("PA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            sheetR.AddLabel("PA", 9, 0);      // K (reversed)
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("GA", 17, 0);
+            sheetR.AddLabel("PB", 0, 5);
+            sheetR.AddLabel("GB", 0, 11);
+            sheetR.AddLabel("PB", 9, 8);
+            sheetR.AddLabel("NB", 3, 8);
+            sheetR.AddLabel("NB", 11, 8);
+            sheetR.AddLabel("GB", 17, 8);
+            sheetR.AddLabel("PC", 0, 13);
+            sheetR.AddLabel("QC", 0, 19);
+            sheetR.AddLabel("PC", 9, 16);
+            sheetR.AddLabel("NC", 3, 16);
+            sheetR.AddLabel("NC", 11, 16);
+            sheetR.AddLabel("QC", 17, 16);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            SelfTestHost.Check(d4148.Burned,
+                "90 V reverse punctures the 75 V 1N4148 (VR"
+                + " working rating)");
+            SelfTestHost.Check(duf1.Burned,
+                "60 V reverse punctures the 50 V UF4001 (VRRM"
+                + " ladder)");
+            SelfTestHost.Check(!duf7.Burned,
+                "the 1000 V UF4007 holds 90 V reverse");
+            double iLeak = eR.ComponentCurrentA(r3.Id);
+            SelfTestHost.Check(iLeak > 0.5e-6 && iLeak < 1.5e-6,
+                "UF4007 reverse leakage ≈ 0.9 µA (datasheet IR"
+                + " 10 µA at rating, gleak companion)");
+
+            // (5) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent u7 =
+                sheetD.AddComponent("d-uf4007", 0, 0);
+            SchematicComponent u1 =
+                sheetD.AddComponent("d-uf4001", 8, 0);
+            SchematicComponent s48 =
+                sheetD.AddComponent("d-1n4148", 16, 0);
+            SelfTestHost.Check(
+                u7.DiodeMaxReverseV == 1000.0
+                && u7.DiodeMaxCurrentA == 1.0
+                && Math.Abs(u7.DiodePowerW - 2.08) < 1e-12
+                && u7.DiodeTauRevS == 75e-9
+                && Math.Abs(u7.DiodeCj0F - 32e-12) < 1e-15
+                && u7.DiodeLeakA == 10e-6
+                && u7.Model3D == "DIODE-DO41",
+                "UF4007 defaults: 1000 V / 1 A / 2.08 W (RθJA 60"
+                + " K/W) / trr 75 ns / CJ 17 pF / DO-41");
+            SelfTestHost.Check(
+                u1.DiodeMaxReverseV == 50.0
+                && u1.DiodeTauRevS == 50e-9,
+                "UF4001 ladder step: VRRM 50 V, trr 50 ns");
+            SelfTestHost.Check(
+                s48.DiodeMaxReverseV == 75.0
+                && s48.DiodeMaxCurrentA == 0.3
+                && Math.Abs(s48.DiodePowerW - 0.5) < 1e-12
+                && s48.DiodeTauRevS == 4e-9
+                && Math.Abs(s48.DiodeCj0F - 4e-12) < 1e-15
+                && s48.Model3D == "DIODE-DO35"
+                && string.Equals(s48.DiodeKind, "signal",
+                    StringComparison.Ordinal),
+                "1N4148 defaults: 75 V / 300 mA / 0.5 W / trr"
+                + " 4 ns / CT 4 pF / DO-35 body");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

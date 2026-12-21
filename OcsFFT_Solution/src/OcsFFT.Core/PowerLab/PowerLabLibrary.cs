@@ -1284,6 +1284,86 @@ namespace Enf.OcsFFT.Core.PowerLab
                 });
             }
 
+            // Round-9: the fast family — the UF400x ultrafast
+            // ladder (Vishay 88755: 50…1000 V) + the 1N4148, the
+            // most-used signal switch (Diodes DS12019). Datasheet
+            // part numbers only; the base signal/standard parts
+            // stay as they are.
+            parts.Add(new LibraryPart
+            {
+                Id = "d-1n4148",
+                Name = "1N4148",
+                Category = "Power",
+                Designator = "D",
+                Description = "75 V / 300 mA fast signal switch "
+                    + "(DO-35) — trr 4 ns, CT 4 pF, VF ≤ 1.0 V at "
+                    + "10 mA (Diodes DS12019 / Vishay 81857).",
+                DefaultValue = "1N4148",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "datasheet 1N4148: VR 75 V, IFM 300 mA, "
+                    + "PD 0.5 W, trr 4 ns, CT 4 pF @0 V, IR 5 µA",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0,
+                        PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0,
+                        PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            string[] ufNames = { "UF4001", "UF4002", "UF4003",
+                "UF4004", "UF4005", "UF4006", "UF4007" };
+            int[] ufVrrm = { 50, 100, 200, 400, 600, 800, 1000 };
+            for (int ui = 0; ui < ufNames.Length; ui++)
+            {
+                string un = ufNames[ui];
+                int uv = ufVrrm[ui];
+                string trrTxt = ui < 3 ? "50" : "75";
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + un.ToLowerInvariant(),
+                    Name = un,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "1.0 A ultrafast rectifier "
+                        + "(DO-41) — VRRM " + uv.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V, trr " + trrTxt + " ns, VF typ 1.0 V "
+                        + "at 1 A (Vishay 88755).",
+                    DefaultValue = un,
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + un + ": VRRM "
+                        + uv.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V, IF 1 A, trr " + trrTxt + " ns, "
+                        + "IR 10 µA, CJ 17 pF",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                            -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

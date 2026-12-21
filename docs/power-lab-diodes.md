@@ -251,6 +251,32 @@ clamps at 12.0 V ≈ 20.5 mA ≈ Izt (inside the 11.40…12.60 V
 window), +0.47 V/60 K vs −0.13 V/60 K temperature drift (the sign
 flip), and 9.1 V reverse leaks ≈ 5 µA at VR.
 
+## Round-9: the fast family by datasheet (landed)
+
+The `UF4001…UF4007` ultrafast rectifier ladder (Vishay 88755 /
+onsemi / Fairchild — VRRM 50…1000 V) + the `1N4148` (Diodes
+DS12019 / Vishay 81857), the most-used signal switch; base
+`d-signal`/`diode` untouched.
+
+| parameter | UF4001…UF4007 (7 parts) | 1N4148 | model |
+|---|---|---|---|
+| VRRM | 50/100/200/400/600/800/1000 V | 75 V working (100 V non-rep. peak) | `DiodeBreakdownV`/`MaxReverseV` |
+| IF | 1.0 A avg @ 55 °C | 300 mA cont / 150 mA avg | `DiodeMaxCurrentA` 1.0 / 0.3 |
+| VF | typ 1.0 V, max 1.7 V @ 1 A → fit **1.000 V** | ≤ 1.0 V @ 10 mA → fit ≈ 0.71 V | `Is` 5.2e-15 / 1e-14, `N` 1, `Rs` 0.15 / 0.1 |
+| trr | **50 ns** (4001–4003), **75 ns** (4004–4007) | **4 ns** | `DiodeTauRevS` → the run-4 recovery law |
+| IR @ rating | 10 µA @ 25 °C | 5 µA @ 75 V | `DiodeLeakA` → gleak companion |
+| CJ | 17 pF @ 4 V → Cj0 ≈ 32 pF | 4 pF **@ 0 V** → Cj0 = 4 pF | `DiodeCj0F` (Vj 0.7, m 0.333) |
+| PD | 2.08 W ((150−25)/60, RθJA 60 K/W) | 0.5 W (RθJA 300 K/W) | `DiodePowerW` |
+| IFSM | 30 A (8.3 ms) | 2 A @ 1 µs | EMA surge law (round-4) |
+| body | DO-41 → `DIODE-DO41` | DO-35 → `DIODE-DO35` (the lib's exact `1N4148_Stand` STEP) | `Model3D` |
+
+`d-uf4001` … `d-uf4007` + `d-1n4148` (8 parts, Power); 80 baked
+bodies unchanged. Test `FastDiodesBehave`: UF4007 forward
+0.75 A @ 0.96 V, the 75 ns flip discharges ≈ −0.93 mA then
+blocks at ≈ 100 nA, 1N4148 9.3 mA @ 0.71 V, 90 V kills the 75 V
+part / 60 V kills UF4001 / UF4007 holds 90 V leaking 0.9 µA,
+and all three default sets land on the datasheet rows.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

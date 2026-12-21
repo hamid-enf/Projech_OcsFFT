@@ -804,6 +804,97 @@ namespace Enf.OcsFFT.Core.PowerLab
                         5e-6, 0.0775);
                     break;
             }
+
+            // ------------------------ round-9: the fast family
+            // The UF4001…UF4007 ultrafast rectifier ladder (Vishay
+            // 88755 / onsemi / Fairchild — VRRM 50…1000 V, trr
+            // 50 ns on the low-voltage half, 75 ns on the
+            // high-voltage half) + the 1N4148, the most popular
+            // signal switch of all (Diodes DS12019 / Vishay
+            // 81857). The base `d-signal`/`d-diode` stay as-is.
+            switch (part.Id)
+            {
+                case "d-1n4148":
+                    Apply1N4148(comp);
+                    break;
+                case "d-uf4001":
+                    ApplyUf400x(comp, 50.0, 50e-9);
+                    break;
+                case "d-uf4002":
+                    ApplyUf400x(comp, 100.0, 50e-9);
+                    break;
+                case "d-uf4003":
+                    ApplyUf400x(comp, 200.0, 50e-9);
+                    break;
+                case "d-uf4004":
+                    ApplyUf400x(comp, 400.0, 75e-9);
+                    break;
+                case "d-uf4005":
+                    ApplyUf400x(comp, 600.0, 75e-9);
+                    break;
+                case "d-uf4006":
+                    ApplyUf400x(comp, 800.0, 75e-9);
+                    break;
+                case "d-uf4007":
+                    ApplyUf400x(comp, 1000.0, 75e-9);
+                    break;
+            }
+        }
+
+        /// <summary>The UF400x ultrafast ladder's shared numbers —
+        /// the parts differ ONLY in VRRM (50…1000 V) and trr
+        /// (50 ns ≤ UF4003, 75 ns ≥ UF4004, Vishay's table). Per
+        /// datasheet: IF(AV) 1 A, VF typ 1.0 V / max 1.7 V @ 1 A
+        /// (Is/N/Rs fit lands 1.000 V), IR 10 µA at rating,
+        /// CJ 17 pF @ 4 V (→ Cj0 ≈ 32 pF), IFSM 30 A, RθJA 60 K/W
+        /// → PD = (150−25)/60 = 2.08 W, DO-41 body.</summary>
+        private static void ApplyUf400x(
+            SchematicComponent comp, double vrrm, double trrS)
+        {
+            comp.DiodeKind = "std";
+            comp.DiodeIs = 5.2e-15;
+            comp.DiodeN = 1.0;
+            comp.DiodeRsOhm = 0.15;
+            comp.DiodeEgEv = 1.12;
+            comp.DiodeBreakdownV = vrrm;
+            comp.DiodeBreakdownR = 50.0;
+            comp.DiodeMaxReverseV = vrrm;
+            comp.DiodeMaxCurrentA = 1.0;
+            comp.DiodePowerW = 2.08;
+            comp.DiodeLeakA = 10e-6;
+            comp.DiodeCj0F = 32e-12;
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = trrS;
+            comp.Model3D = "DIODE-DO41";
+        }
+
+        /// <summary>1N4148 (Diodes DS12019 / Vishay 81857): the
+        /// ubiquitous DO-35 signal switch — working reverse 75 V
+        /// (100 V non-repetitive peak), IFM 300 mA / IO 150 mA,
+        /// PD 500 mW (RθJA 300 K/W), trr 4 ns, CT 4 pF measured at
+        /// VR = 0 (so Cj0 = 4 pF directly), IR ≤ 5 µA at 75 V,
+        /// VF ≤ 1.0 V @ 10 mA (fit ≈ 0.71 V typ). Kind "signal"
+        /// as the base class; the body is the exact STEP the lib
+        /// carries (1N4148_Stand → DIODE-DO35).</summary>
+        private static void Apply1N4148(SchematicComponent comp)
+        {
+            comp.DiodeKind = "signal";
+            comp.DiodeIs = 1e-14;
+            comp.DiodeN = 1.0;
+            comp.DiodeRsOhm = 0.1;
+            comp.DiodeEgEv = 1.12;
+            comp.DiodeBreakdownV = 75.0;
+            comp.DiodeBreakdownR = 50.0;
+            comp.DiodeMaxReverseV = 75.0;
+            comp.DiodeMaxCurrentA = 0.3;
+            comp.DiodePowerW = 0.5;
+            comp.DiodeLeakA = 5e-6;
+            comp.DiodeCj0F = 4e-12;
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = 4e-9;
+            comp.Model3D = "DIODE-DO35";
         }
 
         /// <summary>One 1N47xxA datasheet row (Central R2 table).
