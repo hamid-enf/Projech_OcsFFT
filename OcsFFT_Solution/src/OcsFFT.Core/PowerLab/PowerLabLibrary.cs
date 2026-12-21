@@ -1512,6 +1512,61 @@ namespace Enf.OcsFFT.Core.PowerLab
                 });
             }
 
+            // Round-12: LED part numbers — the Kingbright WP7113
+            // 5 mm (T-1 3/4) indicator trio, the most-used THT
+            // LED family. Datasheet rows; blue/white stay the
+            // round-4 class parts (no 5 mm THT blue/white lens
+            // in the ChilaBoard census).
+            string[] wpNames = { "WP7113ID", "WP7113YD",
+                "WP7113GD" };
+            string[] wpIds = { "d-wp7113id", "d-wp7113yd",
+                "d-wp7113gd" };
+            string[] wpDesc = {
+                "High-efficiency red 627 nm (GaAsP/GaP) — "
+                    + "VF typ 1.9 V @ 10 mA, IF 30 mA, VR 5 V",
+                "Yellow 590 nm (GaAsP/GaP) — VF typ 1.95 V "
+                    + "@ 10 mA, IF 30 mA, VR 5 V",
+                "Green 565 nm (GaP) — VF typ 2.0 V @ 10 mA, "
+                    + "IF DC 25 mA, VR 5 V" };
+            for (int wi = 0; wi < wpNames.Length; wi++)
+            {
+                parts.Add(new LibraryPart
+                {
+                    Id = wpIds[wi],
+                    Name = wpNames[wi],
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "5 mm (T-1 3/4) indicator LED "
+                        + "— " + wpDesc[wi] + " (Kingbright "
+                        + "datasheet).",
+                    DefaultValue = wpNames[wi],
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + wpNames[wi] + ": "
+                        + wpDesc[wi],
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                            -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0),
+                        // two emission arrows leaving the body
+                        SymbolPrimitive.Line(0.0, -1.5, 1.0, -2.5),
+                        SymbolPrimitive.Line(1.0, -2.5, 0.55, -2.4),
+                        SymbolPrimitive.Line(0.7, -1.1, 1.7, -2.1),
+                        SymbolPrimitive.Line(1.7, -2.1, 1.25, -2.0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

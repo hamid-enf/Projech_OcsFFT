@@ -650,6 +650,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "d-led-white":
                     comp.Model3D = "LED-1006W";
                     break;
+                case "d-wp7113id":
+                    comp.Model3D = "LED-D5R";
+                    break;
+                case "d-wp7113yd":
+                    comp.Model3D = "LED-D5Y";
+                    break;
+                case "d-wp7113gd":
+                    comp.Model3D = "LED-D5G";
+                    break;
             }
 
             // ------------------------ round-6: the ordinary family
@@ -909,6 +918,78 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "d-1-5ke24ca":
                     ApplyTvs(comp, 20.5, 22.8, 0.001, 33.2, 45.8,
                         1e-6, 0.02256, "DIODE-DO201");
+                    break;
+            }
+
+            // ------------------------ round-12: LED part numbers
+            // — the Kingbright WP7113 5 mm (T-1 3/4) indicator
+            // trio with exact datasheet rows: ID (high-efficiency
+            // red, 627 nm), YD (yellow, 590 nm), GD (green GaP,
+            // 565 nm). VF typ at the datasheet test current
+            // (10 mA) → Is with the class N = 2 / Rs = 4; Eg =
+            // hc/λ from the datasheet wavelength; VR 5 V and IR
+            // 10 µA from the ratings table; IF DC 30/30/25 mA.
+            // Blue/white stay the round-4 class parts — the
+            // ChilaBoard LED.Pcblib census has NO blue/white 5 mm
+            // THT lens (documented). Base d-led untouched.
+            switch (part.Id)
+            {
+                case "d-wp7113id":
+                    // WP7113ID: VF 1.9 V typ (2.3 max) @ 10 mA,
+                    // 627 nm peak / 617 nm dominant, IF 30 mA.
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 2.381e-18;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.030;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeLeakA = 10e-6;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 1.98;
+                    comp.DiodeTauRevS = 0.0;
+                    comp.DiodeColor = "red";
+                    break;
+                case "d-wp7113yd":
+                    // WP7113YD: VF 1.95 V typ (2.4 max) @ 10 mA,
+                    // 590 nm, IF 30 mA.
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 9.051e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.030;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeLeakA = 10e-6;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.10;
+                    comp.DiodeTauRevS = 0.0;
+                    comp.DiodeColor = "yellow";
+                    break;
+                case "d-wp7113gd":
+                    // WP7113GD: VF 2.0 V typ (2.4 max) @ 10 mA,
+                    // 565 nm, IF DC 25 mA.
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 3.441e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.025;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeLeakA = 10e-6;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.19;
+                    comp.DiodeTauRevS = 0.0;
+                    comp.DiodeColor = "green";
                     break;
             }
         }

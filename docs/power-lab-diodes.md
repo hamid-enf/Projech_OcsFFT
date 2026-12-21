@@ -334,6 +334,35 @@ clamps at 0.151 A / 22.89 V under the 5 W heat limit, the
 6.8 V class leaks its 1 mA at VWM, and every default lands on
 the two-anchor computation.
 
+## Round-12: LED part numbers — the Kingbright WP7113 trio (landed)
+
+The `WP7113ID` (high-efficiency red, 627 nm) / `WP7113YD`
+(yellow, 590 nm) / `WP7113GD` (green GaP, 565 nm) 5 mm
+(T-1 3/4) indicator LEDs — Kingbright datasheets; base `d-led`
+and the round-4 colour class parts untouched.
+
+| parameter | WP7113ID | WP7113YD | WP7113GD | model |
+|---|---|---|---|---|
+| VF typ (max) @ test | 1.9 (2.3) V @ 10 mA | 1.95 (2.4) V @ 10 mA | 2.0 (2.4) V @ 10 mA | `Is` 2.381e-18 / 9.051e-19 / 3.441e-19 (fit, N 2, Rs 4) |
+| λ peak / dom | 627 / 617 nm | 590 nm | 565 nm | `DiodeEgEv` = hc/λ → 1.98 / 2.10 / 2.19 eV |
+| IF DC / peak | 30 / 160 mA | 30 mA class | **25 mA** / class | `DiodeMaxCurrentA` 0.030 / 0.030 / 0.025 |
+| VR / IR | 5 V / ≤10 µA | 5 V / 10 µA class | 5 V / 10 µA class | `MaxReverseV` + `DiodeLeakA` → gleak |
+| PD | 100 mW family (no per-part PD row captured) | same | same | `DiodePowerW` |
+| CJ | 30 pF family | 30 pF | 30 pF | `DiodeCj0F` (Vj 1.5 LED) |
+| TC VF | −1.9 mV/°C (datasheet) — matches the emergent Is(T) slope | — | — | (no fudge; run-4 law) |
+| body | `LED-D5R` | `LED-D5Y` | `LED-D5G` | `Model3D` (baked 5 mm lenses) |
+
+`d-wp7113id`, `d-wp7113yd`, `d-wp7113gd` (3 parts, Power); 80
+baked bodies unchanged. **Documented gap:** the ChilaBoard
+LED.PcbLib census carries no blue or white 5 mm THT lens (blue/
+white exist only as 0402/1006 chips), so blue/white part
+numbers stay the round-4 class parts `d-led-blue` /
+`d-led-white` rather than growing a wrong-package body.
+Test `LedPartsBehave`: ID at 5 V/150 Ω → 20.15 mA @ 1.98 V
+with the red halo on, GD at 5 V/220 Ω → 13.5 mA @ 2.03 V,
+6 V reverse punctures the 5 V rating, and all three default
+sets land on the datasheet rows.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

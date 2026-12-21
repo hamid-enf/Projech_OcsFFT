@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Core
             FastDiodesBehave();
             SchottkyPartsBehave();
             TvsPartsBehave();
+            LedPartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -2428,6 +2429,157 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(p68.DiodeCj0F - 100e-12) < 1e-15,
                 "P6KE6.8A defaults: Ipp 57.1 A (600 W), knee"
                 + " 6.449 V, slope 0.061 Ω, CJ family 100 pF");
+        }
+
+        // ------------------------------------------------------- 8.10
+
+        /// <summary>Round-12 (LED part numbers): the Kingbright
+        /// WP7113 5 mm trio behaves per its datasheets — VF typ
+        /// at the 10 mA test current, emission glows with the
+        /// forward current, the 5 V reverse rating punctures at
+        /// 6 V, and every rating lands on the defaults.</summary>
+        private static void LedPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) WP7113ID (red) at 5 V / 150 Ω → ≈ 20 mA,
+            // VF ≈ 1.98 V (typ 1.9 V @ 10 mA, max 2.3 V), and
+            // the emission halo is ON.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-wp7113id", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "5";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "150";
+            sheet.AddLabel("HA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("HA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iR = e.ComponentCurrentA(rl.Id);
+            double vfR = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(iR > 18e-3 && iR < 22e-3,
+                "WP7113ID at ≈ 20 mA (5 V / 150 Ω) — inside the"
+                + " 30 mA DC rating");
+            SelfTestHost.Check(vfR > 1.9 && vfR < 2.1,
+                "VF ≈ 1.98 V (datasheet typ 1.9 V @ 10 mA, max"
+                + " 2.3 V)");
+            SelfTestHost.Check(d.DiodeLight > 0.0,
+                "…and the red emission halo glows with the"
+                + " forward current");
+
+            // (2) WP7113GD (green) at 5 V / 220 Ω → ≈ 13.5 mA,
+            // VF ≈ 2.03 V (typ 2.0 V @ 10 mA) — the green row.
+            var sheetG = new SchematicSheet();
+            SchematicComponent vsG =
+                sheetG.AddComponent("vsource", 0, 0);
+            SchematicComponent dG =
+                sheetG.AddComponent("d-wp7113gd", 6, 0);
+            SchematicComponent rG =
+                sheetG.AddComponent("resistor", 14, 0);
+            vsG.Value = "5";
+            vsG.SourceNoise = 0.0;
+            vsG.SourceRipple = 0.0;
+            rG.Value = "220";
+            sheetG.AddLabel("HA", 0, -3);
+            sheetG.AddLabel("GA", 0, 3);
+            sheetG.AddLabel("HA", 3, 0);
+            sheetG.AddLabel("MA", 9, 0);
+            sheetG.AddLabel("MA", 11, 0);
+            sheetG.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eG =
+                PowerLabSimulationEngine.Create(sheetG, amb, null);
+            eG.Reset();
+            for (int i = 0; i < 40; i++) eG.Step(0.01);
+            double iG = eG.ComponentCurrentA(rG.Id);
+            double vfG = eG.ComponentVoltageV(dG.Id);
+            SelfTestHost.Check(iG > 12e-3 && iG < 15e-3,
+                "WP7113GD at ≈ 13.5 mA (5 V / 220 Ω) — inside"
+                + " the 25 mA DC rating");
+            SelfTestHost.Check(vfG > 1.98 && vfG < 2.10,
+                "VF ≈ 2.03 V (datasheet typ 2.0 V @ 10 mA)");
+            SelfTestHost.Check(dG.DiodeLight > 0.0,
+                "…and the green halo glows");
+
+            // (3) The 5 V reverse rating: 6 V reverse punctures
+            // (kind "led" is NOT a clamp family).
+            var sheetR = new SchematicSheet();
+            SchematicComponent vsR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent dR =
+                sheetR.AddComponent("d-wp7113id", 6, 0);
+            SchematicComponent rR =
+                sheetR.AddComponent("resistor", 14, 0);
+            vsR.Value = "6";
+            vsR.SourceNoise = 0.0;
+            vsR.SourceRipple = 0.0;
+            rR.Value = "1k";
+            sheetR.AddLabel("PA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            sheetR.AddLabel("PA", 9, 0);      // K (reversed)
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 5; i++) eR.Step(0.01);
+            SelfTestHost.Check(dR.Burned,
+                "6 V reverse punctures the 5 V-rated WP7113ID"
+                + " (VR rating)");
+
+            // (4) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent wId =
+                sheetD.AddComponent("d-wp7113id", 0, 0);
+            SchematicComponent wYd =
+                sheetD.AddComponent("d-wp7113yd", 8, 0);
+            SchematicComponent wGd =
+                sheetD.AddComponent("d-wp7113gd", 16, 0);
+            SelfTestHost.Check(
+                Math.Abs(wId.DiodeIs - 2.381e-18) < 1e-30
+                && wId.DiodeN == 2.0
+                && wId.DiodeRsOhm == 4.0
+                && wId.DiodeMaxReverseV == 5.0
+                && wId.DiodeMaxCurrentA == 0.030
+                && wId.DiodeLeakA == 10e-6
+                && Math.Abs(wId.DiodeEgEv - 1.98) < 1e-12
+                && wId.DiodeTauRevS == 0.0
+                && string.Equals(wId.DiodeColor, "red",
+                    StringComparison.Ordinal)
+                && wId.Model3D == "LED-D5R"
+                && string.Equals(wId.DiodeKind, "led",
+                    StringComparison.Ordinal),
+                "WP7113ID defaults: Is fit @1.9 V/10 mA, VR 5 V,"
+                + " IF 30 mA, IR 10 µA, Eg = hc/627 nm, red halo,"
+                + " 5 mm red body");
+            SelfTestHost.Check(
+                Math.Abs(wYd.DiodeIs - 9.051e-19) < 1e-30
+                && string.Equals(wYd.DiodeColor, "yellow",
+                    StringComparison.Ordinal)
+                && Math.Abs(wYd.DiodeEgEv - 2.10) < 1e-12
+                && wYd.Model3D == "LED-D5Y",
+                "WP7113YD defaults: Is fit @1.95 V/10 mA, yellow"
+                + " halo, 5 mm yellow body");
+            SelfTestHost.Check(
+                Math.Abs(wGd.DiodeIs - 3.441e-19) < 1e-30
+                && wGd.DiodeMaxCurrentA == 0.025
+                && string.Equals(wGd.DiodeColor, "green",
+                    StringComparison.Ordinal)
+                && Math.Abs(wGd.DiodeEgEv - 2.19) < 1e-12
+                && wGd.Model3D == "LED-D5G",
+                "WP7113GD defaults: Is fit @2.0 V/10 mA, IF"
+                + " 25 mA, green halo, 5 mm green body");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the
