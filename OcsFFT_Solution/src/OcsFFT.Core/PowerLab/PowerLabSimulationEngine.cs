@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // PowerLabSimulationEngine — the simulation engine round.
 //
 // What this is: the Power Lab's transient engine. The owner's contract
@@ -429,6 +429,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double LastI;
             public double LastG;
             public int LastRegion;   // 0 normal, 1 breakdown
+            /// <summary>SolveCount at the moment this junction was
+            /// last stamped — DumpCircuit shows stamp-vs-solve
+            /// staleness when a fixture's KCL looks impossible.</summary>
+            public long StampAtSolve;
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -3229,6 +3233,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             d.LastI = i;
             d.LastG = g;
             d.LastRegion = region;
+            d.StampAtSolve = SolveCount;
             StampG(a, d.A, d.K, g + gj);
             // Norton constant + BE history inject the way ElC does
             // (+ into A, − into K): net A→K current =
@@ -3764,6 +3769,72 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (n == 0) sb.Append(" |NO-ElD");
             sb.Append(" march=").Append(MarchIters)
               .Append(" d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
+        /// <summary>Round-31: the WHOLE deck in one string — every
+        /// used vertex (id/name/row/voltage), every R (endpoints,
+        /// value, owner, node-derived current), every junction
+        /// (companion current at the COMMITTED voltages vs IfLast,
+        /// plus the solve# it was stamped at) and every source.
+        /// The KCL microscope: if an element's node-current and
+        /// companion-current disagree, the stamp in the matrix is
+        /// not the stamp being read.</summary>
+        public string DumpCircuit()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("fault=").Append(Faulted)
+              .Append(" solve#").Append(SolveCount);
+            if (!string.IsNullOrEmpty(FailureDetail))
+                sb.Append(" why='").Append(FailureDetail).Append("'");
+            sb.Append(" march=").Append(MarchIters)
+              .Append("d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" |V");
+            for (int v = 0; v < _vertices.Count; v++)
+            {
+                Vertex vt = _vertices[v];
+                if (!vt.Used && vt.DisplayName == null) continue;
+                sb.Append(" ").Append(v).Append(":")
+                  .Append(vt.DisplayName ?? vt.Key)
+                  .Append(" r").Append(vt.Row)
+                  .Append("=").Append(Volts(v).ToString(
+                      "G4", CultureInfo.InvariantCulture));
+            }
+            sb.Append(" |R");
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR er = _rs[i];
+                double r = er.Ohm > 0.0 ? er.Ohm : 1e-12;
+                sb.Append(" ").Append(er.A).Append("-").Append(er.B)
+                  .Append(" R=").Append(er.Ohm.ToString(
+                      "G4", CultureInfo.InvariantCulture));
+                if (er.Comp != null) sb.Append("@").Append(er.Comp.Id);
+                sb.Append(" i=").Append(((Volts(er.A) - Volts(er.B)) / r)
+                    .ToString("G3", CultureInfo.InvariantCulture));
+            }
+            sb.Append(" |D");
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                double vdC = Volts(d.A) - Volts(d.K);
+                sb.Append(" ").Append(d.A).Append("-").Append(d.K);
+                if (d.Comp != null) sb.Append("@").Append(d.Comp.Id);
+                sb.Append(" vd=").Append(vdC.ToString(
+                    "G4", CultureInfo.InvariantCulture));
+                sb.Append(" iKit=").Append((d.GStamp * vdC - d.IeqStamp)
+                    .ToString("G3", CultureInfo.InvariantCulture));
+                sb.Append(" IfL=").Append(d.IfLast.ToString(
+                    "G3", CultureInfo.InvariantCulture));
+                sb.Append(" s@").Append(d.StampAtSolve);
+            }
+            sb.Append(" |SRC");
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                ElV ev = _vs[i];
+                sb.Append(" ").Append(ev.A).Append("-").Append(ev.B)
+                  .Append(" Rs=").Append((ev.RsPos + ev.RsNeg).ToString(
+                      "G4", CultureInfo.InvariantCulture));
+            }
             return sb.ToString();
         }
 

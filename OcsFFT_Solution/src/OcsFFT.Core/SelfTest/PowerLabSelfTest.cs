@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / PowerLabSelfTest.cs
 // ---------------------------------------------------------------------
 // The Power Lab's own battery: catalog integrity, placement/designator
@@ -878,7 +878,7 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchWelded && s.SwitchClosed,
                 "a break over the rated current welds the contacts"
-                + " shut", detail: () => $"{SelfTestHost.V(() => s.SwitchWelded)} | {SelfTestHost.V(() => s.SwitchClosed)} | Iinterrupt={SelfTestHost.V(() => s.SwitchInterruptedCurrent)} | IarcF={SelfTestHost.V(() => s.SwitchArcFactor)}");
+                + " shut", detail: () => $"{SelfTestHost.V(() => s.SwitchWelded)} | {SelfTestHost.V(() => s.SwitchClosed)} | Iinterrupt={SelfTestHost.V(() => s.SwitchInterruptedCurrent)} | IarcF={SelfTestHost.V(() => s.SwitchArcFactor)} || {e.DumpCircuit()}");
             s.SwitchDesired = false;
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchClosed,
@@ -1579,7 +1579,7 @@ namespace Enf.OcsFFT.Core
                 + " datasheet's 1.0 V VF envelope", detail: () => $"{SelfTestHost.V(() => i7)}");
             SelfTestHost.Check(vf7 > 0.8 && vf7 < 1.05,
                 "VF(1 A) ≈ 0.91 V (the MODPEX fit, under the"
-                + " datasheet MAX)", detail: () => $"{SelfTestHost.V(() => vf7)} || {e.DiodeDebug(d7.Id)}");
+                + " datasheet MAX)", detail: () => $"{SelfTestHost.V(() => vf7)} || {e.DiodeDebug(d7.Id)} || {e.DumpCircuit()}");
             SelfTestHost.Check(Math.Abs(vf7 - vf1) < 0.002,
                 "the ladder shares ONE fit — 1N4001 and 1N4007"
                 + " drop the same VF (only VRRM differs)", detail: () => $"{SelfTestHost.V(() => vf7 - vf1)}");
@@ -2827,7 +2827,7 @@ namespace Enf.OcsFFT.Core
                 + " (two-anchor slope exactly)", detail: () => $"{SelfTestHost.V(() => iCl)} || {eC.DiodeDebug(dC.Id)}");
             SelfTestHost.Check(vCl > 26.7 && vCl < 26.9,
                 "…clamp voltage ≈ 26.78 V — just past the"
-                + " 26.70 V knee at this current", detail: () => $"{SelfTestHost.V(() => vCl)} || {eC.DiodeDebug(dC.Id)}");
+                + " 26.70 V knee at this current", detail: () => $"{SelfTestHost.V(() => vCl)} || {eC.DiodeDebug(dC.Id)} || {eC.DumpCircuit()}");
             SelfTestHost.Check(!dC.Burned,
                 "…and 2.22 W stays under the 3.0 W SA heat"
                 + " limit", detail: () => $"{SelfTestHost.V(() => dC.Burned)}");
@@ -3245,6 +3245,11 @@ namespace Enf.OcsFFT.Core
             sheetH.AddLabel("GA", 0, 3);
             sheetH.AddLabel("VA", 3, 0);
             sheetH.AddLabel("GA", 9, 0);
+            // Ideal net links: the datasheet law Ihold = V / R25
+            // assumes bench leads of zero ohms (the label bus'
+            // default10 mm × 10 mil leads would eat79 mV here).
+            for (int li = 0; li < sheetH.Labels.Count; li++)
+                sheetH.Labels[li].LengthMm = 0.0;
             PowerLabSimulationEngine eH =
                 PowerLabSimulationEngine.Create(sheetH, amb, null);
             eH.Reset();
@@ -3309,6 +3314,9 @@ namespace Enf.OcsFFT.Core
             sheetR.AddLabel("GA", 0, 3);
             sheetR.AddLabel("VA", 3, 0);
             sheetR.AddLabel("GA", 9, 0);
+            // Ideal net links — same datasheet-law fixture as above.
+            for (int li = 0; li < sheetR.Labels.Count; li++)
+                sheetR.Labels[li].LengthMm = 0.0;
             PowerLabSimulationEngine eR =
                 PowerLabSimulationEngine.Create(sheetR, amb, null);
             eR.Reset();
