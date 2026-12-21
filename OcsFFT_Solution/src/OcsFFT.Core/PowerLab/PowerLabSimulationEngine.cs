@@ -353,7 +353,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         private sealed class ElI
         {
             public int A, B;
-            public double Dc;
+            // Round-15 build fix: no Dc here — a current source's
+            // DC value lives in Amp (the old parser wrote Dc only
+            // on the SINE path and nothing ever read it: CS0649).
             public double Offset;
             public double Amp;
             public double FreqHz;
@@ -1089,7 +1091,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // (The BJT skips this list because its pins are label-
             // wired by the pin law; diodes wire with real wires.)
             for (int i = 0; i < eng._ds.Count; i++)
-                IslandUnion(islandParent, eng._ds[i].A, eng._ds[i].B);
+                IslandUnion(islandParent, eng._ds[i].A, eng._ds[i].K);
 
             // The datum of each island, among its USED vertices: a
             // Ground symbol wins over the first-seen node.
@@ -3306,6 +3308,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (sc.SwitchArcFactor > 1.0)
                     sc.SwitchArcFactor = 1.0 + (sc.SwitchArcFactor - 1.0)
                         * Math.Exp(-h / 0.05);
+                // Round-15 build fix: ONE bounce window per
+                // component per step, declared before either path
+                // uses it — the multi-throw transfer below ran
+                // ahead of the old declaration (CS0841).
+                double bounceWindow = sc.SwitchBounceMs > 0.0
+                    ? sc.SwitchBounceMs * 1e-3 : 0.0;
                 // Multi-throw path (round-30e): the HANDLE follows
                 // the request; each throw's CONTACT chatters toward
                 // its slot request with the same random window —
@@ -3447,8 +3455,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sc.SwitchNextFlipS = -1.0;
                     continue;
                 }
-                double bounceWindow = sc.SwitchBounceMs > 0.0
-                    ? sc.SwitchBounceMs * 1e-3 : 0.0;
                 if (sc.SwitchBounceEndS >= 0.0)
                 {
                     if (TimeSeconds >= sc.SwitchBounceEndS)

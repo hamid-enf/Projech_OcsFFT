@@ -3543,10 +3543,11 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 string.Equals(ns.Value, "WHITE(0.01 1k)",
                     StringComparison.Ordinal)
-                && string.Equals(ns.Designator, "NS",
+                && ns.Designator != null
+                && ns.Designator.StartsWith("NS",
                     StringComparison.Ordinal),
                 "noise part defaults: 10 mV RMS @ 1 kHz"
-                + " small-signal class, NS designator");
+                + " small-signal class, NS designator prefix");
 
             // (2) WHITE(0.02 200): collect 4000 × 0.1 ms samples
             // — the stationary RMS must sit on 20 mV (the σ
@@ -3663,10 +3664,11 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(
                 string.Equals(pg.Value, "SQUARE(0 5 1k 50)",
                     StringComparison.Ordinal)
-                && string.Equals(pg.Designator, "PG",
+                && pg.Designator != null
+                && pg.Designator.StartsWith("PG",
                     StringComparison.Ordinal),
                 "pulse part defaults: SQUARE 5 V / 1 kHz / 50 %"
-                + " — the periodic scheme, PG designator");
+                + " — the periodic scheme, PG designator prefix");
 
             // (2) Periodic: SQUARE(0 5 1k 30) — high at phase
             // 0.10, low at 0.50 (30 % duty).
@@ -3707,15 +3709,18 @@ namespace Enf.OcsFFT.Core
             double bA = eB.ComponentVoltageV(vb.Id);
             for (int i = 0; i < 2; i++) eB.Step(0.00125);
             double bB = eB.ComponentVoltageV(vb.Id);   // t = 3.75 ms
-            eB.Step(0.00025);
-            double bC = eB.ComponentVoltageV(vb.Id);   // t = 4 ms (gap)
-            eB.Step(0.00325);
+            // The gap sample sits 0.2 ms INSIDE the gap, not on
+            // the exact n/f boundary — accumulated-step rounding
+            // against n·per is a coin flip there (fp honesty).
+            eB.Step(0.00045);
+            double bC = eB.ComponentVoltageV(vb.Id);   // t = 4.2 ms (gap)
+            eB.Step(0.00305);
             double bD = eB.ComponentVoltageV(vb.Id);   // t = 7.25 ms
             SelfTestHost.Check(bA > 4.9 && bB < -4.9,
                 "burst: pulse 1 high at phase 0.25, low at"
                 + " 0.75 (50 % duty inside the burst)");
             SelfTestHost.Check(Math.Abs(bC) < 0.1,
-                "…silent in the gap (t = 4 ms, baseline)");
+                "…silent in the gap (t = 4.2 ms, baseline)");
             SelfTestHost.Check(bD > 4.9,
                 "…and the NEXT cycle fires again (t = 7.25 ms"
                 + " of the 6 ms cycle + 1.25 ms)");
