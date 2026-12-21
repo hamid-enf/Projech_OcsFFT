@@ -878,7 +878,7 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchWelded && s.SwitchClosed,
                 "a break over the rated current welds the contacts"
-                + " shut", detail: () => $"{SelfTestHost.V(() => s.SwitchWelded)} | {SelfTestHost.V(() => s.SwitchClosed)} | Iinterrupt={SelfTestHost.V(() => s.SwitchInterruptedCurrent)} | IarcF={SelfTestHost.V(() => s.SwitchArcFactor)} || {e.DumpCircuit()}");
+                + " shut", detail: () => $"{SelfTestHost.V(() => s.SwitchWelded)} | {SelfTestHost.V(() => s.SwitchClosed)} | Iinterrupt={SelfTestHost.V(() => s.SwitchInterruptedCurrent)} | IarcF={SelfTestHost.V(() => s.SwitchArcFactor)} || {e.DumpRow("R1.1")} {e.DumpRow("S1.2")} || {e.DumpCircuit()}");
             s.SwitchDesired = false;
             e.Step(0.005);
             SelfTestHost.Check(s.SwitchClosed,
@@ -1579,7 +1579,7 @@ namespace Enf.OcsFFT.Core
                 + " datasheet's 1.0 V VF envelope", detail: () => $"{SelfTestHost.V(() => i7)}");
             SelfTestHost.Check(vf7 > 0.8 && vf7 < 1.05,
                 "VF(1 A) ≈ 0.91 V (the MODPEX fit, under the"
-                + " datasheet MAX)", detail: () => $"{SelfTestHost.V(() => vf7)} || {e.DiodeDebug(d7.Id)} || {e.DumpCircuit()}");
+                + " datasheet MAX)", detail: () => $"{SelfTestHost.V(() => vf7)} || {e.DiodeDebug(d7.Id)} || {e.DumpRow("R1.1")} {e.DumpRow("D1.A")} || {e.DumpCircuit()}");
             SelfTestHost.Check(Math.Abs(vf7 - vf1) < 0.002,
                 "the ladder shares ONE fit — 1N4001 and 1N4007"
                 + " drop the same VF (only VRRM differs)", detail: () => $"{SelfTestHost.V(() => vf7 - vf1)}");
@@ -2827,7 +2827,7 @@ namespace Enf.OcsFFT.Core
                 + " (two-anchor slope exactly)", detail: () => $"{SelfTestHost.V(() => iCl)} || {eC.DiodeDebug(dC.Id)}");
             SelfTestHost.Check(vCl > 26.7 && vCl < 26.9,
                 "…clamp voltage ≈ 26.78 V — just past the"
-                + " 26.70 V knee at this current", detail: () => $"{SelfTestHost.V(() => vCl)} || {eC.DiodeDebug(dC.Id)} || {eC.DumpCircuit()}");
+                + " 26.70 V knee at this current", detail: () => $"{SelfTestHost.V(() => vCl)} || {eC.DiodeDebug(dC.Id)} || {eC.DumpRow("R1.1")} {eC.DumpRow("D1.A")} || {eC.DumpCircuit()}");
             SelfTestHost.Check(!dC.Burned,
                 "…and 2.22 W stays under the 3.0 W SA heat"
                 + " limit", detail: () => $"{SelfTestHost.V(() => dC.Burned)}");

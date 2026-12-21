@@ -2151,6 +2151,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         _lastResidRow = r;
                     }
                 }
+                _lastA = a;
+                _lastB = b;
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 AdvanceComponentThermals(h);
@@ -3321,6 +3323,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// or a dump that mis-reconstructs the stamp (residual ~0).</summary>
         private double _lastResid;
         private int _lastResidRow = -1;
+        /// <summary>Round-31: the exact (a, b) of the last committed
+        /// solve — DumpRow prints a matrix row verbatim from it, so
+        /// a KCL paradox stops needing reconstruction.</summary>
+        private double[,] _lastA;
+        private double[] _lastB;
 
         private void CommitHistory(double[] x, double h)
         {
@@ -3796,6 +3803,55 @@ namespace Enf.OcsFFT.Core.PowerLab
             return sb.ToString();
         }
 
+        /// <summary>Round-31: the matrix row of a named pin, verbatim
+        /// — every nonzero a[r,c] with the committed x[c], plus b[r]
+        /// and the row's own a·x−b. If a hand KCL disagrees with the
+        /// solve, this shows which term the hand missed.</summary>
+        public string DumpRow(string pinName)
+        {
+            int vi = -1;
+            if (_vertexByPin != null)
+                _vertexByPin.TryGetValue(pinName, out vi);
+            if (vi < 0)
+            {
+                for (int v = 0; v < _vertices.Count; v++)
+                {
+                    if (_vertices[v].DisplayName == pinName)
+                    {
+                        vi = v;
+                        break;
+                    }
+                }
+            }
+            if (vi < 0) return "row[" + pinName + "]=not-found";
+            int r = RowOf(vi);
+            if (r < 0) return "row[" + pinName + "]=datum";
+            if (_lastA == null || _lastB == null
+                || r >= _lastA.GetLength(0))
+                return "row[" + pinName + "]=no-solve";
+            var sb = new System.Text.StringBuilder();
+            sb.Append("row[").Append(pinName).Append(" r")
+              .Append(r).Append("]");
+            double acc = 0.0;
+            int cols = _lastA.GetLength(1);
+            for (int c = 0; c < cols; c++)
+            {
+                double coef = _lastA[r, c];
+                if (coef == 0.0) continue;
+                double xv = (_lastX != null && c < _lastX.Length)
+                    ? _lastX[c] : 0.0;
+                sb.Append(" ").Append(c).Append(":")
+                  .Append(coef.ToString("G4", CultureInfo.InvariantCulture))
+                  .Append("*").Append(xv.ToString("G3", CultureInfo.InvariantCulture));
+                acc += coef * xv;
+            }
+            double bR = r < _lastB.Length ? _lastB[r] : 0.0;
+            sb.Append(" b=").Append(bR.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" a.x-b=").Append((acc - bR).ToString(
+                "G3", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
         /// <summary>Round-31: the WHOLE deck in one string — every
         /// used vertex (id/name/row/voltage), every R (endpoints,
         /// value, owner, node-derived current), every junction
@@ -3858,6 +3914,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                   .Append(" R=").Append(er.Ohm.ToString(
                       "G4", CultureInfo.InvariantCulture));
                 if (er.Comp != null) sb.Append("@").Append(er.Comp.Id);
+                if (er.Comp != null)
+                    sb.Append(" Reff=").Append(ResEffectiveOhm(er).ToString(
+                        "G4", CultureInfo.InvariantCulture));
                 sb.Append(" i=").Append(((Volts(er.A) - Volts(er.B)) / r)
                     .ToString("G3", CultureInfo.InvariantCulture));
             }
