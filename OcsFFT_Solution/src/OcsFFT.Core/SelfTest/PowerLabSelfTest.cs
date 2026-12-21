@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core
             SwitchPositionsWork();
             DiodeFamiliesBehave();
             DiodePerformancePhysics();
+            OrdinaryDiodesBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1499,6 +1500,172 @@ namespace Enf.OcsFFT.Core
                 && red.Model3D == "LED-D5R"
                 && blu.Model3D == "LED-0402B",
                 "each family carries its baked STEP body");
+        }
+
+        // ------------------------------------------------------- 8.4
+
+        /// <summary>Round-6 (the ordinary family): the 1N400x
+        /// ladder behaves per its datasheet — the shared fit puts
+        /// VF(1 A) ≈ 0.91 V (under the 1.0 V MAX), the VRRM ladder
+        /// decides who dies at 100 V reverse, IR = 5 µA at the
+        /// rating, trr = 2 µs discharges as recovery current, and
+        /// the 3 A 1N5408 carries its own DO-201 numbers.</summary>
+        private static void OrdinaryDiodesBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1)+(2)+(3) Two forward loops side by side — the
+            // ladder shares ONE fit, so a 50 V 1N4001 and a 1000 V
+            // 1N4007 drop the same VF; then the flip feeds the
+            // trr (2 µs) recovery check.
+            var sheet = new SchematicSheet();
+            SchematicComponent vA =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d7 =
+                sheet.AddComponent("d-1n4007", 6, 0);
+            SchematicComponent rA =
+                sheet.AddComponent("resistor", 14, 0);
+            SchematicComponent vB =
+                sheet.AddComponent("vsource", 0, 8);
+            SchematicComponent d1 =
+                sheet.AddComponent("d-1n4001", 6, 8);
+            SchematicComponent rB =
+                sheet.AddComponent("resistor", 14, 8);
+            vA.Value = "10";
+            vB.Value = "10";
+            rA.Value = "9.1";
+            rB.Value = "9.1";
+            vA.SourceNoise = 0.0;
+            vA.SourceRipple = 0.0;
+            vB.SourceNoise = 0.0;
+            vB.SourceRipple = 0.0;
+            sheet.AddLabel("HA", 0, -3);      // vA.pos
+            sheet.AddLabel("GA", 0, 3);       // vA.neg
+            sheet.AddLabel("HA", 3, 0);       // d7.A
+            sheet.AddLabel("MA", 9, 0);       // d7.K
+            sheet.AddLabel("MA", 11, 0);      // rA.1
+            sheet.AddLabel("GA", 17, 0);      // rA.2
+            sheet.AddLabel("HB", 0, 5);       // vB.pos
+            sheet.AddLabel("GB", 0, 11);      // vB.neg
+            sheet.AddLabel("HB", 3, 8);       // d1.A
+            sheet.AddLabel("MB", 9, 8);       // d1.K
+            sheet.AddLabel("MB", 11, 8);      // rB.1
+            sheet.AddLabel("GB", 17, 8);      // rB.2
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double vf7 = e.ComponentVoltageV(d7.Id);
+            double vf1 = e.ComponentVoltageV(d1.Id);
+            double i7 = e.ComponentCurrentA(rA.Id);
+            SelfTestHost.Check(i7 > 0.9 && i7 < 1.06,
+                "1N4007 at ≈1 A (10 V / 9.1 Ω) — inside the"
+                + " datasheet's 1.0 V VF envelope");
+            SelfTestHost.Check(vf7 > 0.8 && vf7 < 1.05,
+                "VF(1 A) ≈ 0.91 V (the MODPEX fit, under the"
+                + " datasheet MAX)");
+            SelfTestHost.Check(Math.Abs(vf7 - vf1) < 0.002,
+                "the ladder shares ONE fit — 1N4001 and 1N4007"
+                + " drop the same VF (only VRRM differs)");
+
+            // (4) Reverse recovery: flip the 1000 V source — the
+            // 2 µs storage charge discharges as a real reverse
+            // current, then the junction blocks.
+            vA.Value = "-10";
+            e.Step(0.01);
+            double iRec = e.ComponentCurrentA(d7.Id);
+            SelfTestHost.Check(iRec < -0.005,
+                "the flipped 1N4007 discharges trr (2 µs class)"
+                + " as reverse-recovery current");
+            for (int i = 0; i < 10; i++) e.Step(0.01);
+            SelfTestHost.Check(
+                Math.Abs(e.ComponentCurrentA(d7.Id)) < 1e-6,
+                "recovery done — the ordinary junction blocks again");
+
+            // (5) The VRRM ladder decides who survives 100 V
+            // reverse: the 50 V 1N4001 punctures, the 400 V and
+            // 1000 V parts hold (and the 1000 V part leaks its
+            // datasheet 5 µA·(100/1000) ≈ 0.5 µA).
+            var sheetR = new SchematicSheet();
+            SchematicComponent vs1 =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent d4001 =
+                sheetR.AddComponent("d-1n4001", 6, 0);
+            SchematicComponent rr1 =
+                sheetR.AddComponent("resistor", 14, 0);
+            SchematicComponent vs4 =
+                sheetR.AddComponent("vsource", 0, 8);
+            SchematicComponent d4004 =
+                sheetR.AddComponent("d-1n4004", 6, 8);
+            SchematicComponent rr4 =
+                sheetR.AddComponent("resistor", 14, 8);
+            SchematicComponent vs7 =
+                sheetR.AddComponent("vsource", 0, 16);
+            SchematicComponent d4007 =
+                sheetR.AddComponent("d-1n4007", 6, 16);
+            SchematicComponent rr7 =
+                sheetR.AddComponent("resistor", 14, 16);
+            vs1.Value = "100";
+            vs4.Value = "100";
+            vs7.Value = "100";
+            rr1.Value = "10k";
+            rr4.Value = "10k";
+            rr7.Value = "10k";
+            vs1.SourceNoise = 0.0; vs1.SourceRipple = 0.0;
+            vs4.SourceNoise = 0.0; vs4.SourceRipple = 0.0;
+            vs7.SourceNoise = 0.0; vs7.SourceRipple = 0.0;
+            sheetR.AddLabel("PA", 0, -3);
+            sheetR.AddLabel("QA", 0, 3);
+            sheetR.AddLabel("PA", 9, 0);      // K of 4001 (reversed)
+            sheetR.AddLabel("NA", 3, 0);
+            sheetR.AddLabel("NA", 11, 0);
+            sheetR.AddLabel("QA", 17, 0);
+            sheetR.AddLabel("PB", 0, 5);
+            sheetR.AddLabel("QB", 0, 11);
+            sheetR.AddLabel("PB", 9, 8);
+            sheetR.AddLabel("NB", 3, 8);
+            sheetR.AddLabel("NB", 11, 8);
+            sheetR.AddLabel("QB", 17, 8);
+            sheetR.AddLabel("PC", 0, 13);
+            sheetR.AddLabel("QC", 0, 19);
+            sheetR.AddLabel("PC", 9, 16);
+            sheetR.AddLabel("NC", 3, 16);
+            sheetR.AddLabel("NC", 11, 16);
+            sheetR.AddLabel("QC", 17, 16);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            SelfTestHost.Check(d4001.Burned,
+                "100 V reverse punctures the 50 V 1N4001 (VRRM"
+                + " ladder)");
+            SelfTestHost.Check(!d4004.Burned && !d4007.Burned,
+                "the 400 V and 1000 V parts hold 100 V reverse");
+            double iLeak = eR.ComponentCurrentA(rr7.Id);
+            SelfTestHost.Check(iLeak > 0.2e-6 && iLeak < 1.0e-6,
+                "1N4007 reverse leakage ≈ 0.5 µA (datasheet IR"
+                + " 5 µA at rating, ohmic companion)");
+
+            // (6) The 3 A workhorse carries its own numbers.
+            var sheetF = new SchematicSheet();
+            SchematicComponent big =
+                sheetF.AddComponent("d-1n5408", 0, 0);
+            SelfTestHost.Check(big.DiodeMaxCurrentA == 3.0
+                && big.DiodeMaxReverseV == 1000.0
+                && big.DiodePowerW == 5.0
+                && Math.Abs(big.DiodeCj0F - 56e-12) < 1e-15
+                && big.DiodeTauRevS == 20e-6
+                && big.Model3D == "DIODE-DO201",
+                "1N5408: 3 A / 1000 V / 5 W, CT 30 pF @4 V (Cj0"
+                + " 56 pF), slow-junction class, DO-201 body");
+            SchematicComponent small =
+                sheetF.AddComponent("d-1n4001", 6, 0);
+            SelfTestHost.Check(small.DiodeMaxReverseV == 50.0
+                && small.DiodeLeakA == 5e-6
+                && small.DiodeTauRevS == 2e-6
+                && small.Model3D == "DIODE-DO41",
+                "1N4001: VRRM 50 V ladder step, IR 5 µA, trr 2 µs,"
+                + " DO-41 body");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

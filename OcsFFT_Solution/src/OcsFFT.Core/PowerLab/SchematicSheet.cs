@@ -651,6 +651,93 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.Model3D = "LED-1006W";
                     break;
             }
+
+            // ------------------------ round-6: the ordinary family
+            // The 1N400x ladder (the most-used rectifier series in
+            // existence) + the 3 A workhorse. Datasheet citations:
+            // Vishay 88503 / Diodes DS28002 (1N4001–1N4007) and
+            // Vishay 88516 / Diodes DS28007 (1N5400–1N5408); the
+            // exponential fit (Is, N, Rs) follows the widely
+            // circulated MODPEX card D1N4007 (VF(1 A) ≈ 0.91 V,
+            // under the datasheet's 1.0/1.1 V MAX), while Cj, IR,
+            // trr and every rating come straight from the
+            // datasheet tables. The ladder differs ONLY in VRRM.
+            switch (part.Id)
+            {
+                case "d-1n4001":
+                    ApplyOrdinary1N(comp, 50.0);
+                    break;
+                case "d-1n4002":
+                    ApplyOrdinary1N(comp, 100.0);
+                    break;
+                case "d-1n4003":
+                    ApplyOrdinary1N(comp, 200.0);
+                    break;
+                case "d-1n4004":
+                    ApplyOrdinary1N(comp, 400.0);
+                    break;
+                case "d-1n4005":
+                    ApplyOrdinary1N(comp, 600.0);
+                    break;
+                case "d-1n4006":
+                    ApplyOrdinary1N(comp, 800.0);
+                    break;
+                case "d-1n4007":
+                    ApplyOrdinary1N(comp, 1000.0);
+                    break;
+                case "d-1n5408":
+                    // 3 A / 1000 V DO-201AD workhorse (Vishay 88516):
+                    // VF ≤ 1.2 V @ 3 A (fit ≈ 1.1 V typical), IR 5 µA,
+                    // CT 30 pF @ 4 V (Cj0 ≈ 56 pF through the
+                    // datasheet's Vj/m), IFSM 200 A, RθJA 15–25 K/W
+                    // → PD ≈ (150−25)/25 = 5 W. Slow diffused
+                    // junction — no trr in the datasheet, the class
+                    // 20 µs stands (documented, not invented).
+                    comp.DiodeKind = "std";
+                    comp.DiodeIs = 7.02767e-9;
+                    comp.DiodeN = 1.80803;
+                    comp.DiodeRsOhm = 0.046;
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeBreakdownV = 1000.0;
+                    comp.DiodeBreakdownR = 50.0;
+                    comp.DiodeMaxReverseV = 1000.0;
+                    comp.DiodeMaxCurrentA = 3.0;
+                    comp.DiodePowerW = 5.0;
+                    comp.DiodeLeakA = 5e-6;
+                    comp.DiodeCj0F = 56e-12;
+                    comp.DiodeVjV = 0.7;
+                    comp.DiodeCjExp = 0.333;
+                    comp.DiodeTauRevS = 20e-6;
+                    comp.Model3D = "DIODE-DO201";
+                    break;
+            }
+        }
+
+        /// <summary>The 1N400x ladder's shared numbers — the seven
+        /// parts differ ONLY in VRRM (50…1000 V), exactly as the
+        /// datasheet table reads. VF fit ≈ 0.91 V @ 1 A (card),
+        /// IR = 5 µA @ rating, trr = 2 µs typ, Cj0 = 15 pF
+        /// (8 pF @ 4 V / 1 MHz through Vj 0.7, m 0.333), IF = 1 A,
+        /// PD = (150−25)/RθJA 100 = 1.25 W, DO-41 body.</summary>
+        private static void ApplyOrdinary1N(
+            SchematicComponent comp, double vrrm)
+        {
+            comp.DiodeKind = "std";
+            comp.DiodeIs = 7.02767e-9;
+            comp.DiodeN = 1.80803;
+            comp.DiodeRsOhm = 0.0341512;
+            comp.DiodeEgEv = 1.12;
+            comp.DiodeBreakdownV = vrrm;
+            comp.DiodeBreakdownR = 50.0;
+            comp.DiodeMaxReverseV = vrrm;
+            comp.DiodeMaxCurrentA = 1.0;
+            comp.DiodePowerW = 1.25;
+            comp.DiodeLeakA = 5e-6;
+            comp.DiodeCj0F = 15e-12;
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = 2e-6;
+            comp.Model3D = "DIODE-DO41";
         }
 
         /// <summary>Remove a component and every wire attached to it. A

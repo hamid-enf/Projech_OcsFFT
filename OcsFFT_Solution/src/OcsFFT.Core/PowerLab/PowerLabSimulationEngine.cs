@@ -2584,6 +2584,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 i = -isat + (vd + bv) / rdyn;
                 g = 1.0 / rdyn;
             }
+            // Round-6 (datasheet leakage): the generation component
+            // IR at the rating — a smooth ohmic companion
+            // G = IR/VRRM (continuous at 0 V, negligible forward:
+            // G·Vf ≈ pA at nS slopes). Anchored BEFORE ieq, so the
+            // Norton pair stays consistent; the readback adds
+            // G·Vd.
+            double gleak = 0.0;
+            if (dc != null && dc.DiodeLeakA > 0.0
+                && dc.DiodeMaxReverseV > 1e-9)
+                gleak = dc.DiodeLeakA / dc.DiodeMaxReverseV;
+            g += gleak;
             double ieq = i - g * vlin;
             double gj = 0.0;
             double icHist = 0.0;
@@ -2625,7 +2636,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // (g+gj)·Vd − (−ieq + icHist) = i + gj·(Vd − Vprev).
             AddRhs(b, d.A, -ieq + icHist);
             AddRhs(b, d.K, ieq - icHist);
-            d.IfLast = i + gj * (vd - d.Vprev);
+            d.IfLast = i + gleak * vd + gj * (vd - d.Vprev);
             if (dc != null && string.Equals(dc.DiodeKind, "led",
                     StringComparison.Ordinal))
             {

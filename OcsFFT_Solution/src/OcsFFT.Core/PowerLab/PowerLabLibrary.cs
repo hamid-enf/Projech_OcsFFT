@@ -1056,6 +1056,81 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 });
             }
+            // Round-6: the ordinary family — the 1N400x ladder (the
+            // most-used rectifier series) + the 3 A workhorse, as
+            // datasheet part numbers. The seven ladder parts share
+            // one physics block and differ ONLY in VRRM.
+            string[] ordNames = { "1N4001", "1N4002", "1N4003",
+                "1N4004", "1N4005", "1N4006", "1N4007" };
+            int[] ordVrrm = { 50, 100, 200, 400, 600, 800, 1000 };
+            for (int oi = 0; oi < ordNames.Length; oi++)
+            {
+                string pn = ordNames[oi];
+                int vr = ordVrrm[oi];
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + pn.ToLowerInvariant(),
+                    Name = pn,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "1.0 A standard-recovery rectifier"
+                        + " (DO-41) — VRRM " + vr.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V, VF ≤ 1.0 V at 1 A, IR 5 µA (Vishay "
+                        + "88503 / Diodes DS28002).",
+                    DefaultValue = pn,
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + pn + ": VRRM "
+                        + vr.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V, IF 1 A, VF ≤1.0 V @1 A, IR 5 µA, "
+                        + "trr 2 µs typ",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+            parts.Add(new LibraryPart
+            {
+                Id = "d-1n5408",
+                Name = "1N5408",
+                Category = "Power",
+                Designator = "D",
+                Description = "3.0 A standard-recovery rectifier "
+                    + "(DO-201AD) — VRRM 1000 V, VF ≤ 1.2 V at 3 A, "
+                    + "IR 5 µA, IFSM 200 A (Vishay 88516).",
+                DefaultValue = "1N5408",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "datasheet 1N5408: VRRM 1000 V, IF 3 A, "
+                    + "VF ≤1.2 V @3 A, IR 5 µA, CT 30 pF @4 V",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

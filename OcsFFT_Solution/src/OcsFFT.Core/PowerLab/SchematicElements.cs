@@ -265,6 +265,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// minority storage). Feeds the diffusion capacitance
         /// Cd = τ·g.</summary>
         public double DiodeTauRevS { get; set; }
+        /// <summary>Datasheet reverse leakage at the RATING (A,
+        /// 25 °C) — the generation component the ideal Is cannot
+        /// carry (1N400x IR = 5 µA @ VRRM while Is ≈ 7 nA sets the
+        /// forward curve). Stamped as a smooth ohmic companion
+        /// G = IR/VRRM across the junction (continuous at 0 V);
+        /// 0 = ideal-Is leakage only.</summary>
+        public double DiodeLeakA { get; set; }
 
         // -------------------------------------------------------
         // Inductor reality (round-25): the coil's own datasheet

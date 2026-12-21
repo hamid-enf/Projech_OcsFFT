@@ -159,6 +159,31 @@ the bake script is idempotent and stays untracked
 resolves `comp.IsDiode` → `Model3D`, and the bin carries **78
 models** (60 round-23 + 6 switches + 12 diode/LED).
 
+## Round-6: the ordinary family by datasheet (landed)
+
+Popular part numbers, one physics block each — the seven-part
+`1N400x` ladder (Vishay 88503 / Diodes DS28002) and the 3 A
+`1N5408` workhorse (Vishay 88516); base `diode` untouched.
+
+| parameter | 1N4001…1N4007 | 1N5408 | model |
+|---|---|---|---|
+| VRRM | 50/100/200/400/600/800/1000 V | 1000 V | `DiodeBreakdownV`/`MaxReverseV` = ladder step |
+| IF(AV) | 1.0 A @ 75 °C | 3.0 A @ 100 °C | `DiodeMaxCurrentA` |
+| VF | ≤ 1.0 V @ 1 A (fit ≈ 0.91 V typ) | ≤ 1.2 V @ 3 A (fit ≈ 1.1 V) | `Is` 7.02767e-9, `N` 1.80803, `Rs` 0.034/0.046 Ω (MODPEX-card class) |
+| IR @ rating | 5.0 µA @ 25 °C | 5 µA @ 25 °C | **`DiodeLeakA`** → smooth `gleak = IR/VRRM` companion (new, run-6): continuous at 0 V, negligible forward (nS slopes), exact at the rating |
+| trr | 2.0 µs typ @ 0.5 A/−1 A | not specified (slow diffused) | `DiodeTauRevS` 2 µs / 20 µs class |
+| CJ | 8 pF @ 4 V, 1 MHz (→ Cj0 ≈ 15 pF, Vj 0.7, m 0.333) | 30 pF @ 4 V (→ ≈ 56 pF) | `DiodeCj0F`/`VjV`/`CjExp` |
+| PD / body | 1.25 W ((150−25)/100) · DO-41 | ≈ 5 W ((150−25)/25) · DO-201AD | `DiodePowerW`, `Model3D` `DIODE-DO41`/`DIODE-DO201` |
+| IFSM | 30 A (8.3 ms), I²t 3.7 A²s | 200 A (8.3 ms) | EMA surge law (round-4) |
+
+`d-1n4001` … `d-1n4007` + `d-1n5408` (8 parts, category Power);
+79 baked bodies after the round-5 set (added `DIODE-DO201`).
+Test `OrdinaryDiodesBehave`: VF ≈ 0.91 V @ 1 A inside the datasheet
+envelope, ladder Vf equality (only VRRM differs), 100 V reverse
+punctures the 50 V part while the 400/1000 V parts hold, leakage
+≈ 0.5 µA at 100 V (5 µA × 100/1000), trr flip discharges then
+blocks, and both bodies/ratings land on the defaults.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and
