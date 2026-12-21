@@ -877,6 +877,74 @@ namespace Enf.OcsFFT.Core.PowerLab
                         3.0, 2e-3, 377e-12, 40.0, "DIODE-SCHOTTKY");
                     break;
             }
+
+            // ------------------------ round-11: the TVS family
+            // by part number. The P6KE6.8A/12A/24A (600 W, DO-15)
+            // and 1.5KE6.8CA/1.5KE24CA (1500 W, DO-201) clamps —
+            // Littelfuse / Vishay / onsemi / Rectron tables. Two
+            // datasheet anchors per part (VBR min @ IT, VC @ Ipp)
+            // → the clamp's knee bv and slope Rdyn exactly;
+            // VWM is the gleak anchor, the VBR tempco rides the
+            // run-8 law, sustained overstress cooks it (5 W),
+            // reverse voltage never does (clamp kind). Base
+            // d-tvs untouched.
+            switch (part.Id)
+            {
+                case "d-p6ke6-8a":
+                    ApplyTvs(comp, 5.8, 6.45, 0.010, 10.5, 57.1,
+                        1000e-6, 0.003876, "DIODE-DO201");
+                    break;
+                case "d-p6ke12a":
+                    ApplyTvs(comp, 10.2, 11.4, 0.001, 16.7, 35.9,
+                        5e-6, 0.00936, "DIODE-DO201");
+                    break;
+                case "d-p6ke24a":
+                    ApplyTvs(comp, 20.5, 22.8, 0.001, 33.2, 18.1,
+                        1e-6, 0.02256, "DIODE-DO201");
+                    break;
+                case "d-1-5ke6-8ca":
+                    ApplyTvs(comp, 5.8, 6.45, 0.010, 10.5, 144.8,
+                        1000e-6, 0.003876, "DIODE-DO201");
+                    break;
+                case "d-1-5ke24ca":
+                    ApplyTvs(comp, 20.5, 22.8, 0.001, 33.2, 45.8,
+                        1e-6, 0.02256, "DIODE-DO201");
+                    break;
+            }
+        }
+
+        /// <summary>One P6KE/1.5KE datasheet row (Littelfuse /
+        /// Vishay / onsemi / Rectron). The clamp law's terminal
+        /// line is |Vd| = bv + i·(Rdyn + Rs); anchoring it on the
+        /// table's two points — VBR min at IT and VC at Ipp —
+        /// gives slope = (VC − VBR)/(Ipp − IT) and the knee
+        /// bv = VBR − IT·slope, so BOTH limits land exactly.
+        /// Rs = 0.01 Ω bulk (all slopes exceed it). VWM is the
+        /// working standoff → gleak anchor; IR at VWM → LeakA;
+        /// PowerW 5.0 W (steady-state PD — sustained overstress
+        /// dies of heat, never of reverse voltage: kind "tvs"
+        /// is clamp-exempt); tempco in V/°C from the datasheet
+        /// %/°C × nominal V.</summary>
+        private static void ApplyTvs(
+            SchematicComponent comp, double vwm, double vbrMin,
+            double itA, double vc, double ippA, double irA,
+            double tempcoVC, string model3d)
+        {
+            double slope = (vc - vbrMin) / (ippA - itA);
+            double bv = vbrMin - itA * slope;
+            comp.DiodeKind = "tvs";
+            comp.DiodeIs = 1e-12;
+            comp.DiodeRsOhm = 0.01;
+            comp.DiodeBreakdownV = bv;
+            comp.DiodeBreakdownR = slope - 0.01;
+            comp.DiodeMaxReverseV = vwm;
+            comp.DiodeMaxCurrentA = ippA;
+            comp.DiodePowerW = 5.0;
+            comp.DiodeLeakA = irA;
+            comp.DiodeCj0F = 100e-12;
+            comp.DiodeBvTempcoVC = tempcoVC;
+            comp.DiodeTauRevS = 0.0;
+            comp.Model3D = model3d;
         }
 
         /// <summary>One 1N581x/1N582x datasheet row (Vishay

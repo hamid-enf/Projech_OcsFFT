@@ -304,6 +304,36 @@ the 20 V part while the 40 V parts hold leaking 0.73 / 1.43 mA
 (datasheet IR scaled through gleak), and both default sets land
 on the tables.
 
+## Round-11: the TVS family by part number (landed)
+
+The `P6KE6.8A/P6KE12A/P6KE24A` (600 W, DO-15) and
+`1.5KE6.8CA/1.5KE24CA` (1500 W, DO-201) clamps (Littelfuse /
+Vishay 88369 / onsemi / Rectron); base `d-tvs` untouched.
+Unidirectional "A" / bidirectional "CA" popular values only.
+
+| parameter | P6KE6.8A / 12A / 24A | 1.5KE6.8CA / 24CA | model |
+|---|---|---|---|
+| VWM (standoff) | 5.8 / 10.2 / 20.5 V | 5.8 / 20.5 V | `DiodeMaxReverseV` → gleak anchor |
+| VBR min @ IT | 6.45 (10 mA) / 11.4 (1 mA) / 22.8 (1 mA) | 6.45 (10 mA) / 22.8 (1 mA) | clamp knee **bv = VBR − IT·slope** |
+| VC @ Ipp | 10.5 V @ 57.1 A / 16.7 @ 35.9 / 33.2 @ 18.1 | 10.5 @ 144.8 A / 33.2 @ 45.8 | clamp slope **Rdyn = (VC−VBR)/(Ipp−IT) − Rs** |
+| IR @ VWM | 1000 / 5 / 1 µA | 1000 / 1 µA | `DiodeLeakA` → gleak (mA class on the 6.8 V parts) |
+| PPPM | 600 W (10/1000 µs) | 1500 W | (pulse rating → Ipp column) |
+| PD (steady) | 5.0 W | 5.0 W (Littelfuse 6.5) | `DiodePowerW` — sustained overstress dies of heat |
+| VBR tempco | +0.057 / +0.078 / +0.094 %/°C → 0.003876 / 0.00936 / 0.02256 V/°C | same pairs | `DiodeBvTempcoVC` (run-8 law) |
+| CJ | 100 pF family (no per-part table captured) | 100 pF | `DiodeCj0F` |
+| body | DO-15 ≈ DO-201 envelope → `DIODE-DO201` | DO-201 exact → `DIODE-DO201` | `Model3D` |
+
+The clamp law's terminal line `|Vd| = bv + i·(Rdyn + Rs)` is
+anchored on BOTH table points, so V(IT) = VBR min and
+V(Ipp) = VC hold exactly (Rs = 0.01 Ω bulk, all slopes exceed
+it). `d-p6ke6-8a`, `d-p6ke12a`, `d-p6ke24a`, `d-1-5ke6-8ca`,
+`d-1-5ke24ca` (5 parts, Power); 80 baked bodies unchanged.
+Test `TvsPartsBehave`: 15 V standoff leaks 0.7 µA (no
+conduction, no burn — clamp kind), 30 V / 47 Ω into P6KE24A
+clamps at 0.151 A / 22.89 V under the 5 W heat limit, the
+6.8 V class leaks its 1 mA at VWM, and every default lands on
+the two-anchor computation.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

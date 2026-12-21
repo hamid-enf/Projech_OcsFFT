@@ -1460,6 +1460,58 @@ namespace Enf.OcsFFT.Core.PowerLab
                 });
             }
 
+            // Round-11: the TVS family by part number — the
+            // P6KE6.8A/12A/24A (600 W, DO-15) and the 1.5KE6.8CA/
+            // 1.5KE24CA (1500 W, DO-201) clamps (Littelfuse /
+            // Vishay / onsemi). Unidirectional "A" / bidirectional
+            // "CA" popular values only.
+            string[] tvsNames = { "P6KE6.8A", "P6KE12A",
+                "P6KE24A", "1.5KE6.8CA", "1.5KE24CA" };
+            string[] tvsIds = { "d-p6ke6-8a", "d-p6ke12a",
+                "d-p6ke24a", "d-1-5ke6-8ca", "d-1-5ke24ca" };
+            string[] tvsNotes = {
+                "600 W, VWM 5.8 V, VBR 6.45-7.14 V, VC 10.5 V",
+                "600 W, VWM 10.2 V, VBR 11.4-12.6 V, VC 16.7 V",
+                "600 W, VWM 20.5 V, VBR 22.8-25.2 V, VC 33.2 V",
+                "1500 W, VWM 5.8 V, VBR 6.45-7.14 V, VC 10.5 V",
+                "1500 W, VWM 20.5 V, VBR 22.8-25.2 V, VC 33.2 V" };
+            for (int ti = 0; ti < tvsNames.Length; ti++)
+            {
+                parts.Add(new LibraryPart
+                {
+                    Id = tvsIds[ti],
+                    Name = tvsNames[ti],
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "Transient voltage suppressor "
+                        + "(TVS) — " + tvsNotes[ti] + " "
+                        + "(Littelfuse / Vishay datasheet).",
+                    DefaultValue = tvsNames[ti],
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + tvsNames[ti] + ": "
+                        + tvsNotes[ti],
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0,
+                            -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        // the TVS cathode "wings" (zener-style)
+                        SymbolPrimitive.Line(0.6, -1.2, 1.4, -1.2),
+                        SymbolPrimitive.Line(1.4, 1.2, 2.0, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

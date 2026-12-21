@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.Core
             ZenerPartsBehave();
             FastDiodesBehave();
             SchottkyPartsBehave();
+            TvsPartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -2287,6 +2288,146 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(s17.DiodeIs - 5.268e-6) < 1e-18,
                 "1N5817 ladder step: VRRM 20 V, own two-point"
                 + " fit (VF 0.45/0.75 V)");
+        }
+
+        // ------------------------------------------------------- 8.9
+
+        /// <summary>Round-11 (the TVS family by part number): the
+        /// P6KE6.8A/12A/24A (600 W) and 1.5KE6.8CA/1.5KE24CA
+        /// (1500 W) clamps land on BOTH datasheet anchors — VBR
+        /// min at IT and VC at Ipp — the standoff leaks only the
+        /// datasheet IR, and sustained overstress dies of heat
+        /// (5 W) while reverse voltage never kills a clamp.</summary>
+        private static void TvsPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) Standoff: P6KE24A at 15 V (below VWM 20.5 V and
+            // VBR 22.8 V) — no conduction, only the 1 µA-class
+            // gleak (≈ 0.7 µA here).
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d =
+                sheet.AddComponent("d-p6ke24a", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "15";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "1k";
+            sheet.AddLabel("PA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("PA", 9, 0);      // K (reversed)
+            sheet.AddLabel("NA", 3, 0);
+            sheet.AddLabel("NA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 30; i++) e.Step(0.01);
+            double iOff = Math.Abs(e.ComponentCurrentA(rl.Id));
+            SelfTestHost.Check(iOff < 10e-6,
+                "P6KE24A at 15 V standoff — no conduction"
+                + " (leakage ≈ 0.7 µA, datasheet IR 1 µA at"
+                + " VWM)");
+            SelfTestHost.Check(!d.Burned,
+                "…and no burn: the clamp kind never dies of"
+                + " reverse voltage");
+
+            // (2) Clamp: 30 V through 47 Ω into P6KE24A — the
+            // terminal line lands between VBR min (22.8) and VC
+            // (33.2): 0.151 A at ≈ 22.89 V, power 3.46 W < the
+            // 5 W steady-state PD (no heat death either).
+            vs.Value = "30";
+            rl.Value = "47";
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iCl = e.ComponentCurrentA(rl.Id);
+            double vCl = Math.Abs(e.ComponentVoltageV(d.Id));
+            SelfTestHost.Check(iCl > 0.145 && iCl < 0.160,
+                "30 V / 47 Ω into P6KE24A clamps at ≈ 0.151 A"
+                + " (slope from VBR→VC exactly)");
+            SelfTestHost.Check(vCl > 22.8 && vCl < 23.0,
+                "…clamp voltage ≈ 22.89 V — inside the table's"
+                + " 22.8…33.2 V window at this current");
+            SelfTestHost.Check(!d.Burned,
+                "…and 3.46 W stays under the 5 W steady-state"
+                + " rating (sustained overstress cooks it,"
+                + " surges are what it is for)");
+
+            // (3) The 6.8 V class's big standoff leakage: at
+            // VWM 5.8 V the P6KE6.8A leaks its datasheet 1 mA.
+            var sheetL = new SchematicSheet();
+            SchematicComponent vsL =
+                sheetL.AddComponent("vsource", 0, 0);
+            SchematicComponent dL =
+                sheetL.AddComponent("d-p6ke6-8a", 6, 0);
+            SchematicComponent rL =
+                sheetL.AddComponent("resistor", 14, 0);
+            vsL.Value = "5.8";
+            vsL.SourceNoise = 0.0;
+            vsL.SourceRipple = 0.0;
+            rL.Value = "100";
+            sheetL.AddLabel("PA", 0, -3);
+            sheetL.AddLabel("GA", 0, 3);
+            sheetL.AddLabel("PA", 9, 0);
+            sheetL.AddLabel("NA", 3, 0);
+            sheetL.AddLabel("NA", 11, 0);
+            sheetL.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eL =
+                PowerLabSimulationEngine.Create(sheetL, amb, null);
+            eL.Reset();
+            for (int i = 0; i < 30; i++) eL.Step(0.01);
+            double iLk = Math.Abs(eL.ComponentCurrentA(rL.Id));
+            SelfTestHost.Check(iLk > 0.90e-3 && iLk < 1.10e-3,
+                "P6KE6.8A at its 5.8 V standoff leaks ≈ 0.98 mA"
+                + " (datasheet IR = 1000 µA — the big 6.8 V"
+                + " class leakage)");
+
+            // (4) The datasheet rows land on the defaults: the
+            // knee/slope pair is computed from the table's two
+            // anchors, VWM+IR feed gleak, tempco is V/°C.
+            var sheetD = new SchematicSheet();
+            SchematicComponent t12 =
+                sheetD.AddComponent("d-p6ke12a", 0, 0);
+            SchematicComponent t68 =
+                sheetD.AddComponent("d-1-5ke6-8ca", 8, 0);
+            SchematicComponent p68 =
+                sheetD.AddComponent("d-p6ke6-8a", 16, 0);
+            SelfTestHost.Check(
+                t12.DiodeBreakdownV > 11.39
+                && t12.DiodeBreakdownV < 11.41
+                && t12.DiodeBreakdownR > 0.137
+                && t12.DiodeBreakdownR < 0.138
+                && t12.DiodeMaxReverseV == 10.2
+                && t12.DiodeMaxCurrentA == 35.9
+                && t12.DiodeLeakA == 5e-6
+                && Math.Abs(t12.DiodePowerW - 5.0) < 1e-12
+                && Math.Abs(t12.DiodeBvTempcoVC - 0.00936) < 1e-12
+                && Math.Abs(t12.DiodeRsOhm - 0.01) < 1e-12
+                && t12.Model3D == "DIODE-DO201"
+                && string.Equals(t12.DiodeKind, "tvs",
+                    StringComparison.Ordinal),
+                "P6KE12A defaults: knee 11.400 V @ 1 mA, slope"
+                + " to 16.7 V @ 35.9 A, VWM 10.2 V, IR 5 µA,"
+                + " 5 W, tempco +0.078 %/°C");
+            SelfTestHost.Check(
+                t68.DiodeMaxReverseV == 5.8
+                && t68.DiodeMaxCurrentA == 144.8
+                && t68.DiodeLeakA == 1000e-6
+                && Math.Abs(t68.DiodeBreakdownV - 6.4497) < 1e-4,
+                "1.5KE6.8CA defaults: VWM 5.8 V, Ipp 144.8 A"
+                + " (1500 W), IR 1 mA, knee 6.450 V @ 10 mA");
+            SelfTestHost.Check(
+                p68.DiodeMaxCurrentA == 57.1
+                && p68.DiodeBreakdownV > 6.44
+                && p68.DiodeBreakdownV < 6.46
+                && p68.DiodeBreakdownR > 0.060
+                && p68.DiodeBreakdownR < 0.061
+                && Math.Abs(p68.DiodeCj0F - 100e-12) < 1e-15,
+                "P6KE6.8A defaults: Ipp 57.1 A (600 W), knee"
+                + " 6.449 V, slope 0.061 Ω, CJ family 100 pF");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the
