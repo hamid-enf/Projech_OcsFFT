@@ -407,6 +407,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             /// that collapses the instantaneous g, so the recovery
             /// current has something to discharge.</summary>
             public double GLast;
+            /// <summary>Round-16: the stamped Norton pair (g+gj,
+            /// −ieq+icHist). CommitHistory re-evaluates the branch
+            /// current at the COMMITTED voltages from these — IfLast
+            /// used to be the junction current at the linearization
+            /// point, and on the first-step jump that reads the
+            /// capped exponential (~1e6 A): DetectBurns judged the
+            /// transient an instant catastrophe, every forward
+            /// diode burned at sub-step 2, and the whole junction
+            /// test block read an open.</summary>
+            public double GStamp;
+            public double IeqStamp;
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -2043,9 +2054,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // rail — which tripped the 0.25 W burn law on switch-
                 // on and froze the part at 0 V / 0 A (his round-26
                 // BJT failure). Same re-solve pattern as the CC
-                // clamp, gated on having transistors: zero cost for
-                // plain R/C/L sheets.
-                if (_qs.Count > 0)
+                // clamp, gated on having transistors OR diodes: zero
+                // cost for plain R/C/L sheets. Round-16: the diode's
+                // single-shot exponential needs the same march — one
+                // linearization per sub-step walks ~nv at a time from
+                // the first-step open (10 V) down to the knee, so a
+                // short fixture would read mid-descent; inside the
+                // loop it lands in a couple of passes.
+                if (_qs.Count > 0 || _ds.Count > 0)
                 {
                     for (int n = 0; n < 14; n++)
                     {
@@ -3190,6 +3206,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             AddRhs(b, d.A, -ieq + icHist);
             AddRhs(b, d.K, ieq - icHist);
             d.IfLast = i + gleak * vd + gj * (vd - d.Vprev);
+            // Round-16: keep the Norton pair so CommitHistory can
+            // re-evaluate IfLast at the COMMITTED voltages (see
+            // ElD.GStamp) — the line above is only the pre-solve
+            // estimate the LED emission uses.
+            d.GStamp = g + gj;
+            d.IeqStamp = -ieq + icHist;
             if (dc != null && string.Equals(dc.DiodeKind, "led",
                     StringComparison.Ordinal))
             {
@@ -3269,7 +3291,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             // for the depletion-cap companion — committed with the
             // L's (the terminal voltage at the end of the step).
             for (int i = 0; i < _ds.Count; i++)
-                _ds[i].Vprev = Volts(_ds[i].A) - Volts(_ds[i].K);
+            {
+                ElD d = _ds[i];
+                d.Vprev = Volts(d.A) - Volts(d.K);
+                // Round-16: the honest branch current — the stamped
+                // Norton pair evaluated at the COMMITTED voltages,
+                // not the pre-solve exponent (ElD.GStamp). DetectBurns
+                // and the pin-current readback both judge this value;
+                // the linearization-point one reads ~1e6 A during the
+                // first-step jump and burned every forward diode.
+                d.IfLast = d.Comp != null && d.Comp.Burned
+                    ? 0.0
+                    : d.GStamp * d.Vprev - d.IeqStamp;
+            }
         }
 
         // ------------------------------------------------------ thermal

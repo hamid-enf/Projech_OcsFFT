@@ -484,10 +484,10 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(23, PowerLabLibrary.All.Length,
-                "the Power Lab ships twenty-three parts"
-                + " (20 stock + CH1-CH3 scope probes — round-15"
-                + " added the noise and pulse generators)");
+            SelfTestHost.CheckEqual(100, PowerLabLibrary.All.Length,
+                "the Power Lab ships one hundred parts (45 stock"
+                + " rows + 56 generated family/probe rows, after"
+                + " round-16 removed Run-3's duplicate diode row)");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 
@@ -6387,6 +6387,11 @@ namespace Enf.OcsFFT.Core
             cb.Value = "10k";
             cu.Value = "10k";
             cv.SourceNoise = 0.0;
+            cv.SourceTempcoPpm = 0.0;   // measure the ARMS' TCR, not
+                                        // the source's — round-16: the
+                                        // default 50 ppm at 25 °C
+                                        // (ref 20) scaled this fixture
+                                        // by 1.00025 → v=5.0012
             coldSheet.AddWire(WireEndpoint.OnPin(cv.Id, "pos"),
                 WireEndpoint.OnPin(cb.Id, "1"));
             coldSheet.AddWire(WireEndpoint.OnPin(cb.Id, "2"),
@@ -6416,6 +6421,7 @@ namespace Enf.OcsFFT.Core
             hb.Value = "10k";
             hu.Value = "10k";
             hv.SourceNoise = 0.0;
+            hv.SourceTempcoPpm = 0.0;   // arms' TCR only (round-16)
             hotSheet.AddWire(WireEndpoint.OnPin(hv.Id, "pos"),
                 WireEndpoint.OnPin(hb.Id, "1"));
             hotSheet.AddWire(WireEndpoint.OnPin(hb.Id, "2"),
@@ -6456,6 +6462,7 @@ namespace Enf.OcsFFT.Core
             ll.IndDcrOhm = 10.0;
             ll.IndIsatA = 0.0;     // saturation off — this is the DCR law
             lv.SourceNoise = 0.0;
+            lv.SourceTempcoPpm = 0.0;   // DCR law only (round-16)
             lc.AddWire(WireEndpoint.OnPin(lv.Id, "pos"),
                 WireEndpoint.OnPin(lr.Id, "1"));
             lc.AddWire(WireEndpoint.OnPin(lr.Id, "2"),
@@ -6485,6 +6492,7 @@ namespace Enf.OcsFFT.Core
             ll2.IndDcrOhm = 10.0;
             ll2.IndIsatA = 0.0;
             hv2.SourceNoise = 0.0;
+            hv2.SourceTempcoPpm = 0.0;  // DCR law only (round-16)
             lh.AddWire(WireEndpoint.OnPin(hv2.Id, "pos"),
                 WireEndpoint.OnPin(lr2.Id, "1"));
             lh.AddWire(WireEndpoint.OnPin(lr2.Id, "2"),

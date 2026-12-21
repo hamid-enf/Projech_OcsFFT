@@ -864,33 +864,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             // carries four: P (+), N (−), AC1, AC2. The physics lives
             // in the solve (StampDiode: Shockley + breakdown +
             // depletion C); these entries carry the family symbols and
-            // the class ratings ApplyDiodeDefaults installs.
-            parts.Add(new LibraryPart
-            {
-                Id = "diode",
-                Name = "Diode (standard)",
-                Category = "Power",
-                Designator = "D",
-                Description = "General-purpose PN junction rectifier — "
-                    + "the family's base member.",
-                DefaultValue = "std",
-                SpiceTemplate = "D{ref} {n1} {n2} {value}",
-                ModelNote = "Shockley junction (Is1e-12, n1) — rectifies; "
-                    + "reverse beyond its Vr rating punctures and burns",
-                Pins = new PartPin[]
-                {
-                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
-                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
-                },
-                Symbol = new SymbolPrimitive[]
-                {
-                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
-                    SymbolPrimitive.Polyline(
-                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
-                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
-                    SymbolPrimitive.Line(1.4, 0, 3, 0)
-                }
-            });
+            // the class ratings ApplyDiodeDefaults installs. (The
+            // base junction itself is the Semiconductors "diode" part
+            // above — round-16 removed a shadowed duplicate row with
+            // the same id, which failed the unique-ids invariant.)
             parts.Add(new LibraryPart
             {
                 Id = "d-signal",
