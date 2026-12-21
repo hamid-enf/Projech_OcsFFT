@@ -415,6 +415,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double SourceRipple { get; set; } = 0.0005;
         public double SourceRippleHz { get; set; } = 100.0;
 
+        /// <summary>Generator edge time (s) — the finite rise/fall
+        /// of a real function generator's square/saw/burst/pulse
+        /// edges (round-15). 30 ns is the bench class; the edge is
+        /// a smoothstep over this duration, so a zoomed-in view
+        /// shows the slope, not a mathematical cliff. Sine and
+        /// triangle are naturally continuous and ignore it.</summary>
+        public double SourceRiseTimeS { get; set; } = 30e-9;
+
         /// <summary>Insulation leakage across the terminals (Ω) —
         /// scaled by ambient humidity (±10 % over 0..100 %RH). The
         /// humidity effect on a real source's output.</summary>

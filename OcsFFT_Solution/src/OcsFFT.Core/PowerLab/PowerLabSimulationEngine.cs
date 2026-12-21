@@ -171,12 +171,6 @@ namespace Enf.OcsFFT.Core.PowerLab
             public SchematicComponent Comp;   // round-25: live fields
         }
 
-        /// <summary>Round-25: the inductor's companion conductance g
-        /// and history factor k — ONE implementation shared by the
-        /// stamp and the state commit (duplicated math is how the
-        /// two drift apart). Model: DCR in series, soft saturation
-        /// L/(1+(I/Isat)²); with DCR=0 and Isat off this is exactly
-        /// the old ideal-L pair (g=h/L, k=1).</summary>
         /// <summary>Round-29: the resistor's temperature-corrected
         /// value — film/wirewound TCR in ppm/°C against the 25 °C
         /// reference every other tempco in this engine uses. ONE
@@ -258,6 +252,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             g = gMov + gleak;
         }
 
+        /// <summary>Round-25: the inductor's companion conductance g
+        /// and history factor k — ONE implementation shared by the
+        /// stamp and the state commit (duplicated math is how the
+        /// two drift apart). Model: DCR in series, soft saturation
+        /// L/(1+(I/Isat)²); with DCR=0 and Isat off this is exactly
+        /// the old ideal-L pair (g=h/L, k=1).</summary>
         private static void LCompanion(ElL l, double h,
             out double g, out double k)
         {
@@ -295,6 +295,29 @@ namespace Enf.OcsFFT.Core.PowerLab
                 k = 1.0;
             }
         }
+        /// <summary>Round-15: the extra waveform arguments and the
+        /// stateful bits of the non-DC generators — duty/burst/
+        /// poisson geometry, the white-noise filter memory and the
+        /// Poisson spike scheduler. One instance per ElV/ElI; the
+        /// args are set by ParseSourceValue, the state advances
+        /// only when the stamp asks (readbacks evaluate without
+        /// consuming randomness or moving the schedule).</summary>
+        private sealed class WaveGen
+        {
+            // ---- arguments (parse fills these) ----
+            public double DutyPct = 50.0;   // square/burst high fraction
+            public double BurstN;           // pulses per burst (wave 5)
+            public double BurstGapS;        // silence after each burst
+            public double WidthS;           // poisson pulse width (wave 6)
+            public double FcHz;             // white-noise corner (wave 7)
+            public double SpikeRateHz;      // spike arrival rate (wave 8)
+            public double SpikeDecayS;      // spike exponential decay
+            // ---- runtime state (eval advances on the stamp path) ----
+            public double NoiseY;           // one-pole filter memory
+            public double NextSpikeT = -1.0;// next Poisson arrival (s)
+            public double SpikeStartT = -1.0;
+            public double SpikeAmp;
+        }
         private sealed class ElV
         {
             public int A, B;
@@ -303,6 +326,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Amp;
             public double FreqHz;
             public bool Sine;
+            // Round-15: waveform kind — 0 DC, 1 sine, 2 square,
+            // 3 triangle, 4 sawtooth, 5 burst, 6 poisson pulse
+            // train, 7 white noise, 8 spikes. Sine stays the
+            // "not DC" gate the ripple/variable paths trust; the
+            // parser keeps the two in step.
+            public int Wave;
+            public WaveGen G = new WaveGen();
+            public double RiseS;   // edge time from SourceRiseTimeS
             // Real-source layer (round-14), canonical SI:
             public double RsPos;        // series output Z, pos lead (ohm)
             public double RsNeg;        // series output Z, neg lead (ohm)
@@ -327,6 +358,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Amp;
             public double FreqHz;
             public bool Sine;
+            public int Wave;            // round-15: same kinds as ElV
+            public WaveGen G = new WaveGen();
+            public double RiseS;
             public double ShuntOhm;     // output impedance across terminals
             public double CapF;
             public double NoiseRms;     // additive white noise (A rms)
@@ -924,14 +958,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                     el.RippleVpp = comp.SourceRipple;
                     el.RippleHz = comp.SourceRippleHz;
                     el.LeakOhm = comp.SourceLeakOhm;
+                    el.RiseS = comp.SourceRiseTimeS;
                     el.Comp = comp;
                     eng._vs.Add(el);
                 }
                 else // I
                 {
                     var el = new ElI { A = va, B = vb };
-                    if (value.Trim().StartsWith("SINE",
-                        StringComparison.OrdinalIgnoreCase))
+                    // Round-15: every waveform kind parses (was
+                    // SINE-only); a bare number keeps its warning.
+                    if (LooksLikeWaveformValue(value))
                     {
                         ParseSourceValue(value, el);
                     }
@@ -953,6 +989,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     el.RippleVpp = comp.SourceRipple;
                     el.RippleHz = comp.SourceRippleHz;
                     el.LeakOhm = comp.SourceLeakOhm;
+                    el.RiseS = comp.SourceRiseTimeS;
                     el.Comp = comp;
                     eng._is.Add(el);
                 }
@@ -1414,60 +1451,220 @@ namespace Enf.OcsFFT.Core.PowerLab
             return value * mult;
         }
 
-        private static void ParseSourceValue(string value, ElV el)
+        /// <summary>The kinds a source Value may name (round-15) —
+        /// the gate deck-matching and the netlist's DC-strip use,
+        /// so a new kind only has to be added HERE and in
+        /// ParseWaveValue.</summary>
+        private static readonly string[] SourceWaveKinds = {
+            "SINE", "SQUARE", "TRIANGLE", "SAWTOOTH", "BURST",
+            "POISSON", "WHITE", "SPIKES" };
+
+        private static bool LooksLikeWaveformValue(string value)
         {
-            string v = value.Trim();
-            if (v.StartsWith("SINE", StringComparison.OrdinalIgnoreCase)
-                && v.IndexOf('(') >= 0)
-            {
-                int open = v.IndexOf('(');
-                int close = v.LastIndexOf(')');
-                string inner = close > open
-                    ? v.Substring(open + 1, close - open - 1) : "";
-                string[] parts = inner.Split(new char[] { ' ', '\t' },
-                    StringSplitOptions.RemoveEmptyEntries);
-                el.Sine = true;
-                el.Offset = parts.Length > 0 ? ParseNumberOrZero(parts[0]) : 0.0;
-                el.Amp = parts.Length > 1 ? ParseNumberOrZero(parts[1]) : 1.0;
-                el.FreqHz = parts.Length > 2 ? ParseNumberOrZero(parts[2]) : 50.0;
-                el.Dc = 0.0;
-                return;
-            }
-            if (v.StartsWith("DC", StringComparison.OrdinalIgnoreCase))
-                v = v.Substring(2).Trim();
-            el.Sine = false;
-            el.Dc = ParseNumberOrZero(v);
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            string s = value.Trim();
+            if (s.IndexOf('(') >= 0) return true;
+            for (int i = 0; i < SourceWaveKinds.Length; i++)
+                if (s.StartsWith(SourceWaveKinds[i],
+                    StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
 
-        /// <summary>SINE(...) parsing for current sources — the same
-        /// syntax voltage sources use (round-14: AC current support;
-        /// the DC path keeps the numeric amp).</summary>
-        private static void ParseSourceValue(string value, ElI el)
+        /// <summary>Round-15: the ONE parser for every source Value
+        /// kind — SINE(offset amp freq), SQUARE(o a f [duty]),
+        /// TRIANGLE(o a f), SAWTOOTH(o a f), BURST(o a f duty n
+        /// gap), POISSON(o a rate width), WHITE(rms fc),
+        /// SPIKES(amp rate decay), plus plain DC. Voltage and
+        /// current sources share it, so the grammars cannot drift
+        /// apart (the one-math contract applied to syntax). Each
+        /// kind's arg list is documented in docs/power-lab-sources.md.</summary>
+        private static void ParseWaveValue(string value,
+            out int wave, out double dc, out double offset,
+            out double amp, out double freq, WaveGen g)
         {
+            wave = 0;
+            dc = 0.0;
+            offset = 0.0;
+            amp = 1.0;
+            freq = 50.0;
             string v = value.Trim();
-            if (v.StartsWith("SINE", StringComparison.OrdinalIgnoreCase)
-                && v.IndexOf('(') >= 0)
+            int open = v.IndexOf('(');
+            int close = v.LastIndexOf(')');
+            if (open >= 0 && close > open)
             {
-                int open = v.IndexOf('(');
-                int close = v.LastIndexOf(')');
-                string inner = close > open
-                    ? v.Substring(open + 1, close - open - 1) : "";
+                string kind = v.Substring(0, open).Trim();
+                string inner = v.Substring(open + 1, close - open - 1);
                 string[] parts = inner.Split(new char[] { ' ', '\t' },
                     StringSplitOptions.RemoveEmptyEntries);
-                el.Sine = true;
-                el.Offset = parts.Length > 0
-                    ? ParseNumberOrZero(parts[0]) : 0.0;
-                el.Amp = parts.Length > 1
-                    ? ParseNumberOrZero(parts[1]) : 1.0;
-                el.FreqHz = parts.Length > 2
-                    ? ParseNumberOrZero(parts[2]) : 50.0;
-                el.Dc = 0.0;
-                return;
+                double a0 = parts.Length > 0 ? ParseNumberOrZero(parts[0]) : 0.0;
+                double a1 = parts.Length > 1 ? ParseNumberOrZero(parts[1]) : 0.0;
+                double a2 = parts.Length > 2 ? ParseNumberOrZero(parts[2]) : 0.0;
+                double a3 = parts.Length > 3 ? ParseNumberOrZero(parts[3]) : 0.0;
+                double a4 = parts.Length > 4 ? ParseNumberOrZero(parts[4]) : 0.0;
+                double a5 = parts.Length > 5 ? ParseNumberOrZero(parts[5]) : 0.0;
+                if (kind.Equals("SINE", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 1;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 ? a2 : 50.0;
+                    return;
+                }
+                if (kind.Equals("SQUARE", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 2;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 ? a2 : 50.0;
+                    g.DutyPct = parts.Length > 3 ? a3 : 50.0;
+                    return;
+                }
+                if (kind.Equals("TRIANGLE", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 3;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 ? a2 : 50.0;
+                    return;
+                }
+                if (kind.Equals("SAWTOOTH", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 4;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 ? a2 : 50.0;
+                    return;
+                }
+                if (kind.Equals("BURST", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 5;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 && a2 > 0.0 ? a2 : 50.0;
+                    g.DutyPct = parts.Length > 3 ? a3 : 50.0;
+                    g.BurstN = parts.Length > 4 && a4 > 0.0 ? a4 : 4.0;
+                    g.BurstGapS = parts.Length > 5 ? a5 : 1.0 / freq;
+                    return;
+                }
+                if (kind.Equals("POISSON", StringComparison.OrdinalIgnoreCase))
+                {
+                    wave = 6;
+                    offset = a0;
+                    amp = parts.Length > 1 ? a1 : 1.0;
+                    freq = parts.Length > 2 && a2 > 0.0 ? a2 : 100.0;
+                    g.WidthS = parts.Length > 3 && a3 > 0.0 ? a3 : 1e-4;
+                    return;
+                }
+                if (kind.Equals("WHITE", StringComparison.OrdinalIgnoreCase))
+                {
+                    // WHITE(rms fc): no offset — the Value box is
+                    // the terminal RMS, the freq box the corner.
+                    wave = 7;
+                    offset = 0.0;
+                    amp = parts.Length > 0 && a0 > 0.0 ? a0 : 0.01;
+                    freq = 50.0;
+                    g.FcHz = parts.Length > 1 && a1 > 0.0 ? a1 : 1000.0;
+                    return;
+                }
+                if (kind.Equals("SPIKES", StringComparison.OrdinalIgnoreCase))
+                {
+                    // SPIKES(amp rate decay): Poisson arrivals,
+                    // exponential tails — the EMI-burst generator.
+                    wave = 8;
+                    offset = 0.0;
+                    amp = parts.Length > 0 ? a0 : 1.0;
+                    freq = 50.0;
+                    g.SpikeRateHz = parts.Length > 1 && a1 > 0.0 ? a1 : 100.0;
+                    g.SpikeDecayS = parts.Length > 2 && a2 > 0.0 ? a2 : 1e-4;
+                    return;
+                }
+                // Unknown group — fall through to the numeric path
+                // (the parenthesised text parses as 0, like the old
+                // parser did for anything that was not SINE).
             }
             if (v.StartsWith("DC", StringComparison.OrdinalIgnoreCase))
                 v = v.Substring(2).Trim();
-            el.Sine = false;
-            el.Amp = ParseNumberOrZero(v);
+            wave = 0;
+            dc = ParseNumberOrZero(v);
+        }
+
+        private static void ParseSourceValue(string value, ElV el)
+        {
+            int wave;
+            double dc, off, amp, freq;
+            ParseWaveValue(value, out wave, out dc, out off, out amp,
+                out freq, el.G);
+            el.Wave = wave;
+            el.Sine = wave != 0;
+            if (wave == 0)
+            {
+                el.Dc = dc;
+                return;
+            }
+            el.Dc = 0.0;
+            el.Offset = off;
+            el.Amp = amp;
+            el.FreqHz = freq;
+        }
+
+        /// <summary>UI-side source Value introspection (round-15):
+        /// the SAME ParseWaveValue the engine runs, surfaced as a
+        /// plain DTO so the Properties panel can fill its boxes
+        /// from any Value string — one parser, no drift.</summary>
+        public sealed class SourceValueInfo
+        {
+            public int Wave;               // 0 DC … 8 spikes
+            public double Dc, Offset, Amp, FreqHz;
+            public double DutyPct = 50.0;
+            public double BurstN, BurstGapS, WidthS;
+            public double FcHz, SpikeRateHz, SpikeDecayS;
+        }
+
+        public static SourceValueInfo ParseSourceInfo(string value)
+        {
+            var g = new WaveGen();
+            int wave;
+            double dc, off, amp, freq;
+            ParseWaveValue(value, out wave, out dc, out off, out amp,
+                out freq, g);
+            return new SourceValueInfo
+            {
+                Wave = wave,
+                Dc = dc,
+                Offset = off,
+                Amp = amp,
+                FreqHz = freq,
+                DutyPct = g.DutyPct,
+                BurstN = g.BurstN,
+                BurstGapS = g.BurstGapS,
+                WidthS = g.WidthS,
+                FcHz = g.FcHz,
+                SpikeRateHz = g.SpikeRateHz,
+                SpikeDecayS = g.SpikeDecayS
+            };
+        }
+
+        /// <summary>Current sources parse through the SAME
+        /// ParseWaveValue as voltage sources (round-15: every kind,
+        /// not just SINE) — only the DC landing spot differs (the
+        /// amp, where a current source's value has always lived).</summary>
+        private static void ParseSourceValue(string value, ElI el)
+        {
+            int wave;
+            double dc, off, amp, freq;
+            ParseWaveValue(value, out wave, out dc, out off, out amp,
+                out freq, el.G);
+            el.Wave = wave;
+            el.Sine = wave != 0;
+            if (wave == 0)
+            {
+                el.Amp = dc;
+                return;
+            }
+            el.Offset = off;
+            el.Amp = amp;
+            el.FreqHz = freq;
         }
 
         private static double ParseNumberOrZero(string s)
@@ -1511,8 +1708,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             for (int i = 2; i < tokens.Count; i++)
             {
-                if (tokens[i].StartsWith("SINE",
-                    StringComparison.OrdinalIgnoreCase))
+                // Round-15: every waveform kind (SINE…SPIKES) is
+                // its own value token, not just SINE.
+                if (LooksLikeWaveformValue(tokens[i]))
                     return tokens[i];
             }
             return tokens[tokens.Count - 1];
@@ -1543,11 +1741,11 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private bool ValueMatches(string compId, string deckValue)
         {
-            // A SINE deck value compares as a source, not a number
-            // (round-14: this used to fall through to the numeric
-            // bail and warned on every AC run — for V and I alike).
-            if (deckValue.StartsWith("SINE",
-                StringComparison.OrdinalIgnoreCase))
+            // A waveform deck value compares as a source, not a
+            // number (round-14 SINE-only; round-15: every kind —
+            // the KIND and all its args must match, so a deck that
+            // says SQUARE(…) cannot satisfy an engine on SINE(…)).
+            if (LooksLikeWaveformValue(deckValue))
             {
                 for (int i = 0; i < _vs.Count; i++)
                 {
@@ -1557,9 +1755,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ElV eng = _vs[i];
                     if (deckSource.Sine != eng.Sine) return false;
                     if (!eng.Sine) return Near(deckSource.Dc, eng.Dc);
-                    return Near(deckSource.Offset, eng.Offset)
-                        && Near(deckSource.Amp, eng.Amp)
-                        && Near(deckSource.FreqHz, eng.FreqHz);
+                    return WaveArgsMatch(deckSource, eng);
                 }
                 for (int i = 0; i < _is.Count; i++)
                 {
@@ -1569,9 +1765,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ElI eng = _is[i];
                     if (deckSource.Sine != eng.Sine) return false;
                     if (!eng.Sine) return Near(deckSource.Amp, eng.Amp);
-                    return Near(deckSource.Offset, eng.Offset)
-                        && Near(deckSource.Amp, eng.Amp)
-                        && Near(deckSource.FreqHz, eng.FreqHz);
+                    return WaveArgsMatch(deckSource, eng);
                 }
                 return false;
             }
@@ -1598,7 +1792,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int i = 0; i < _is.Count; i++)
                     if (PinOwned(_is[i].A, compId)) { engine = _is[i].Amp; break; }
             if (double.IsNaN(engine)) return false;
-            // A SINE deck value compares as a source, not a number.
+            // A waveform deck value compares as a source, not a
+            // number (the numeric path can still land here when the
+            // engine side is AC — round-15: kind + args).
             for (int i = 0; i < _vs.Count; i++)
             {
                 if (!PinOwned(_vs[i].A, compId)) continue;
@@ -1606,12 +1802,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ParseSourceValue(deckValue, deckSource);
                 ElV eng = _vs[i];
                 if (deckSource.Sine != eng.Sine) return false;
-                if (eng.Sine)
-                {
-                    return Near(deckSource.Offset, eng.Offset)
-                        && Near(deckSource.Amp, eng.Amp)
-                        && Near(deckSource.FreqHz, eng.FreqHz);
-                }
+                if (eng.Sine) return WaveArgsMatch(deckSource, eng);
                 return Near(deckSource.Dc, eng.Dc);
             }
             return Math.Abs(engine - deck)
@@ -1622,6 +1813,41 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             return Math.Abs(a - b)
                 <= 1e-9 * Math.Max(1.0, Math.Abs(b));
+        }
+
+        /// <summary>Deck-vs-engine source equality (round-15): the
+        /// waveform KIND and every argument must match — duty,
+        /// burst geometry, poisson width, noise corner, spike
+        /// rate/decay all count. Defaults are shared by both
+        /// parsers, so omitted args compare equal.</summary>
+        private static bool WaveArgsMatch(ElV d, ElV e)
+        {
+            return d.Wave == e.Wave
+                && Near(d.Offset, e.Offset)
+                && Near(d.Amp, e.Amp)
+                && Near(d.FreqHz, e.FreqHz)
+                && Near(d.G.DutyPct, e.G.DutyPct)
+                && Near(d.G.BurstN, e.G.BurstN)
+                && Near(d.G.BurstGapS, e.G.BurstGapS)
+                && Near(d.G.WidthS, e.G.WidthS)
+                && Near(d.G.FcHz, e.G.FcHz)
+                && Near(d.G.SpikeRateHz, e.G.SpikeRateHz)
+                && Near(d.G.SpikeDecayS, e.G.SpikeDecayS);
+        }
+
+        private static bool WaveArgsMatch(ElI d, ElI e)
+        {
+            return d.Wave == e.Wave
+                && Near(d.Offset, e.Offset)
+                && Near(d.Amp, e.Amp)
+                && Near(d.FreqHz, e.FreqHz)
+                && Near(d.G.DutyPct, e.G.DutyPct)
+                && Near(d.G.BurstN, e.G.BurstN)
+                && Near(d.G.BurstGapS, e.G.BurstGapS)
+                && Near(d.G.WidthS, e.G.WidthS)
+                && Near(d.G.FcHz, e.G.FcHz)
+                && Near(d.G.SpikeRateHz, e.G.SpikeRateHz)
+                && Near(d.G.SpikeDecayS, e.G.SpikeDecayS);
         }
 
         private bool PinOwned(int vertex, string compId)
@@ -1678,6 +1904,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _rs[i].LastFlipT = 0;
                 _rs[i].Flipped = false;
             }
+            // Round-15: a fresh run gets fresh generator state —
+            // the white filter memory and the Poisson schedules
+            // must not leak across runs (a stale next-arrival time
+            // would silence the first spikes of the new run).
+            for (int i = 0; i < _vs.Count; i++) ResetWaveGen(_vs[i].G);
+            for (int i = 0; i < _is.Count; i++) ResetWaveGen(_is[i].G);
             _pendingBroken.Clear();
             _pendingBurned.Clear();
             // A fresh run starts from virgin copper: the sheet's
@@ -1986,25 +2218,57 @@ namespace Enf.OcsFFT.Core.PowerLab
             return h;
         }
 
-        /// <summary>The frequency ChooseStep must honour: the live
-        /// variable-mode command when a source is in variable mode,
-        /// else the parsed value (round-17).</summary>
+        /// <summary>The frequency ChooseStep must honour for a
+        /// waveform (round-15): the periodic kinds through their
+        /// FreqHz (or the live variable override); POISSON resolves
+        /// on max(rate, 1/width); SPIKES on max(rate, 1/decay);
+        /// WHITE returns 0 — its one-pole scales itself to any
+        /// step size (the filter math is exact at every h), so a
+        /// 10 MHz corner must not force nano-step solves.</summary>
+        private static double WaveLiveFreq(int wave, WaveGen g,
+            double freqHz, SchematicComponent comp)
+        {
+            if (wave == 0) return 0.0;
+            if (comp != null && comp.SourceVariable
+                && comp.SourceVarFreqHz > 0.0)
+                return comp.SourceVarFreqHz;
+            switch (wave)
+            {
+                case 6:
+                {
+                    double w = g.WidthS > 0.0 ? 1.0 / g.WidthS : 0.0;
+                    return Math.Max(freqHz, w);
+                }
+                case 7:
+                    return 0.0;
+                case 8:
+                {
+                    double d = g.SpikeDecayS > 0.0
+                        ? 1.0 / g.SpikeDecayS : 0.0;
+                    return Math.Max(g.SpikeRateHz, d);
+                }
+                default:
+                    return freqHz;
+            }
+        }
+
         private static double LiveFreq(ElV v)
         {
-            if (!v.Sine) return 0.0;
-            if (v.Comp != null && v.Comp.SourceVariable
-                && v.Comp.SourceVarFreqHz > 0.0)
-                return v.Comp.SourceVarFreqHz;
-            return v.FreqHz;
+            return WaveLiveFreq(v.Wave, v.G, v.FreqHz, v.Comp);
         }
 
         private static double LiveFreq(ElI s)
         {
-            if (!s.Sine) return 0.0;
-            if (s.Comp != null && s.Comp.SourceVariable
-                && s.Comp.SourceVarFreqHz > 0.0)
-                return s.Comp.SourceVarFreqHz;
-            return s.FreqHz;
+            return WaveLiveFreq(s.Wave, s.G, s.FreqHz, s.Comp);
+        }
+
+        private static void ResetWaveGen(WaveGen g)
+        {
+            if (g == null) return;
+            g.NoiseY = 0.0;
+            g.NextSpikeT = -1.0;
+            g.SpikeStartT = -1.0;
+            g.SpikeAmp = 0.0;
         }
 
         private void ClearLimitFlags()
@@ -2307,7 +2571,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElI s = _is[i];
                 // Time-varying amplitude: DC or SINE with tempco,
                 // ripple and noise — the same real-source layer.
-                double amp = SourceAmps(s, TimeSeconds + h);
+                double amp = SourceAmps(s, TimeSeconds + h, h, true);
                 AddRhs(b, s.A, -amp);
                 AddRhs(b, s.B, amp);
                 if (s.ShuntOhm > 0.0)
@@ -2332,7 +2596,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the source is evaluated at t + h, so the committed
                 // sample lands exactly on TimeSeconds. The EMF carries
                 // tempco, DC ripple and the per-step noise draw.
-                b[row] = SourceEmf(v, TimeSeconds + h);
+                b[row] = SourceEmf(v, TimeSeconds + h, h);
                 StampSourceShunt(a, b, h, v.A, v.B, v.LeakOhm, v.CapF);
                 // Round-17 CURRENT LIMIT: while clamped, the branch
                 // row stops being a voltage law and becomes i = limit
@@ -2353,10 +2617,194 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int r = 0; r < _rows; r++) a[r, r] += GminSiemens;
         }
 
-        /// <summary>The source EMF at time t: waveform x temperature
-        /// coefficient (20 C reference), plus DC ripple, plus this
-        /// step's noise draw — the real-source layer (round-14).</summary>
-        private double SourceEmf(ElV v, double t)
+        /// <summary>Soft-edge level for a duty-cycle waveform
+        /// (round-15): 1 inside the high band, 0 outside, a
+        /// smoothstep over the edge fraction e on BOTH edges —
+        /// including the wrap at p = 0, which is why the
+        /// inside-distance is taken on the circle. e = 0 is the
+        /// ideal step. Ported verbatim from the Python pre-check.</summary>
+        private static double DutyLevel(double p, double duty, double e)
+        {
+            p -= Math.Floor(p);
+            if (duty <= 0.0) return 0.0;
+            if (duty >= 1.0) return 1.0;
+            if (e <= 1e-15) return p < duty ? 1.0 : 0.0;
+            if (e > 0.49) e = 0.49;
+            double d;
+            if (p <= duty) d = Math.Min(p, duty - p);
+            else d = -Math.Min(p - duty, 1.0 - p);
+            double x = d / e;
+            if (x < -1.0) x = -1.0;
+            else if (x > 1.0) x = 1.0;
+            double s = 0.5 * (x + 1.0);
+            return s * s * (3.0 - 2.0 * s);
+        }
+
+        /// <summary>The generator waveform at time t — the one
+        /// evaluator every source kind shares (round-15). The
+        /// kinds: 1 sine, 2 square (duty), 3 triangle, 4 sawtooth
+        /// (slew flyback), 5 burst (n pulses + gap), 6 poisson
+        /// pulse train, 7 band-limited white (one-pole, RMS-scaled
+        /// so the stationary output equals amp at ANY step size),
+        /// 8 poisson spikes (exponential tails, slewed onset).
+        /// advance=false is the readback path: the filter keeps its
+        /// memory and the spike schedule does not move, so a panel
+        /// refresh never consumes randomness or fires events.</summary>
+        private double EvalWaveform(WaveGen g, int wave,
+            double offset, double amp, double freq,
+            double riseS, double t, double h, bool advance)
+        {
+            switch (wave)
+            {
+                case 1:
+                    return offset + amp
+                        * Math.Sin(2.0 * Math.PI * freq * t);
+                case 2:
+                {
+                    double e = freq > 0.0 ? riseS * freq : 0.0;
+                    double L = DutyLevel(t * freq,
+                        g.DutyPct * 0.01, e);
+                    return offset + amp * (2.0 * L - 1.0);
+                }
+                case 3:
+                {
+                    double p = t * freq;
+                    p -= Math.Floor(p);
+                    return offset + amp * (p < 0.5
+                        ? 4.0 * p - 1.0
+                        : 3.0 - 4.0 * p);
+                }
+                case 4:
+                {
+                    double p = t * freq;
+                    p -= Math.Floor(p);
+                    double e = freq > 0.0 ? riseS * freq : 0.0;
+                    if (e > 0.45) e = 0.45;
+                    if (e <= 1e-15) e = 1e-15;
+                    if (p < 1.0 - e)
+                        return offset + amp
+                            * (2.0 * p / (1.0 - e) - 1.0);
+                    double q = (p - (1.0 - e)) / e;
+                    return offset + amp * (1.0 - 2.0 * q);
+                }
+                case 5:
+                {
+                    // Burst: n pulses at freq, then gap seconds of
+                    // baseline — a pure function of t (stateless).
+                    double per = freq > 0.0 ? 1.0 / freq : 1.0;
+                    double n = g.BurstN > 0.0 ? g.BurstN : 4.0;
+                    double gap = g.BurstGapS >= 0.0
+                        ? g.BurstGapS : per;
+                    double cycle = n * per + gap;
+                    if (cycle <= 0.0) return offset;
+                    double tc = t % cycle;
+                    if (tc < 0.0) tc += cycle;
+                    if (tc >= n * per) return offset;
+                    double e = freq > 0.0 ? riseS * freq : 0.0;
+                    double L = DutyLevel(tc * freq,
+                        g.DutyPct * 0.01, e);
+                    return offset + amp * (2.0 * L - 1.0);
+                }
+                case 6:
+                {
+                    // Poisson pulse train: rectangular pulses of
+                    // WidthS at random arrivals (exponential
+                    // inter-arrival), slew edges from riseS.
+                    if (advance && freq > 0.0)
+                    {
+                        if (g.NextSpikeT < 0.0)
+                        {
+                            g.NextSpikeT = t - Math.Log(
+                                Math.Max(NextUniform(), 1e-12))
+                                / freq;
+                        }
+                        while (t >= g.NextSpikeT)
+                        {
+                            g.SpikeStartT = g.NextSpikeT;
+                            g.NextSpikeT += -Math.Log(
+                                Math.Max(NextUniform(), 1e-12))
+                                / freq;
+                        }
+                    }
+                    double dt = t - g.SpikeStartT;
+                    double w = g.WidthS > 0.0 ? g.WidthS : 1e-4;
+                    if (dt < 0.0 || dt > w) return offset;
+                    double tr = riseS > 0.0 ? riseS : 1e-15;
+                    if (tr > 0.5 * w) tr = 0.5 * w;
+                    double up = Math.Min(dt / tr, 1.0);
+                    double dn = Math.Min((w - dt) / tr, 1.0);
+                    up = up * up * (3.0 - 2.0 * up);
+                    dn = dn * dn * (3.0 - 2.0 * dn);
+                    return offset + amp * Math.Min(up, dn);
+                }
+                case 7:
+                {
+                    // Band-limited white: a one-pole filter fed by
+                    // per-step Gaussian draws scaled so the
+                    // STATIONARY output RMS equals amp at any step
+                    // size (var(y) = var(x)·α/(2−α),
+                    // α = 1 − e^(−2π·fc·h)).
+                    if (advance && h > 0.0 && amp > 0.0)
+                    {
+                        double alpha = 1.0 - Math.Exp(
+                            -2.0 * Math.PI * g.FcHz * h);
+                        if (alpha < 1e-9) alpha = 1e-9;
+                        if (alpha > 1.0) alpha = 1.0;
+                        double sx = amp * Math.Sqrt(
+                            (2.0 - alpha) / alpha);
+                        g.NoiseY += alpha
+                            * (sx * NextGaussian() - g.NoiseY);
+                    }
+                    return offset + g.NoiseY;
+                }
+                case 8:
+                {
+                    // Poisson spikes: exponential tails with a
+                    // slewed onset; ONE event is tracked (a new
+                    // arrival replaces the old — honest while
+                    // rate × decay ≪ 1, documented in
+                    // docs/power-lab-sources.md).
+                    if (advance && g.SpikeRateHz > 0.0)
+                    {
+                        if (g.NextSpikeT < 0.0)
+                        {
+                            g.NextSpikeT = t - Math.Log(
+                                Math.Max(NextUniform(), 1e-12))
+                                / g.SpikeRateHz;
+                        }
+                        if (t >= g.NextSpikeT)
+                        {
+                            g.SpikeStartT = g.NextSpikeT;
+                            g.SpikeAmp = amp * (0.7
+                                + 0.6 * NextUniform());
+                            g.NextSpikeT = t - Math.Log(
+                                Math.Max(NextUniform(), 1e-12))
+                                / g.SpikeRateHz;
+                        }
+                    }
+                    double dt = t - g.SpikeStartT;
+                    if (dt < 0.0) return offset;
+                    double tau = g.SpikeDecayS > 0.0
+                        ? g.SpikeDecayS : 1e-4;
+                    double tr = riseS > 0.0 ? riseS : 1e-15;
+                    if (tr > tau) tr = tau;
+                    double rs = Math.Min(dt / tr, 1.0);
+                    rs = rs * rs * (3.0 - 2.0 * rs);
+                    return offset + g.SpikeAmp
+                        * rs * Math.Exp(-dt / tau);
+                }
+                default:
+                    return offset;
+            }
+        }
+
+        /// <summary>The source EMF at time t: the shared waveform
+        /// evaluator x temperature coefficient (20 °C reference),
+        /// plus DC ripple, plus this step's noise draw — the
+        /// real-source layer (round-14/15). h feeds the white
+        /// filter's step-size-exact scaling; this call is the
+        /// STAMP, so it always advances generator state.</summary>
+        private double SourceEmf(ElV v, double t, double h)
         {
             // Round-22: a Value typed while the sim RUNS must reach the
             // engine live (the old build-time parse froze it at Play —
@@ -2391,8 +2839,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 else dc = cmd;
             }
+            // Round-15: every non-DC kind flows through the shared
+            // evaluator (the stamp always advances its state).
             double e = v.Sine
-                ? offset + amp * Math.Sin(2.0 * Math.PI * freq * t)
+                ? EvalWaveform(v.G, v.Wave, offset, amp, freq,
+                    v.RiseS, t, h, true)
                 : dc;
             e *= ThermalFactor(v.TempcoPpm);
             if (!v.Sine && v.RippleVpp > 0.0 && v.RippleHz > 0.0)
@@ -2404,7 +2855,8 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         /// <summary>The current source's amplitude at time t — the
         /// same waveform x tempco x ripple x noise treatment.</summary>
-        private double SourceAmps(ElI s, double t)
+        private double SourceAmps(ElI s, double t, double h,
+            bool advance)
         {
             // Round-22: live typed-Value edits, exactly like SourceEmf.
             if (s.Comp != null && !s.Comp.SourceVariable
@@ -2432,8 +2884,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 else amp = cmd;
             }
+            // Round-15: the shared evaluator; the stamp advances
+            // state, the readback path (advance = false) does not.
             double value = s.Sine
-                ? offset + amp * Math.Sin(2.0 * Math.PI * freq * t)
+                ? EvalWaveform(s.G, s.Wave, offset, amp, freq,
+                    s.RiseS, t, h, advance)
                 : amp;
             value *= ThermalFactor(s.TempcoPpm);
             if (!s.Sine && s.RippleVpp > 0.0 && s.RippleHz > 0.0)
@@ -3369,7 +3824,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int i = 0; i < _is.Count; i++)
                 {
                     if (_is[i].Comp == comp)
-                        return SourceAmps(_is[i], TimeSeconds);
+                        // Readback: evaluate the live waveform
+                        // WITHOUT advancing its state (round-15) —
+                        // a panel refresh must not consume
+                        // randomness or move a spike schedule.
+                        return SourceAmps(_is[i], TimeSeconds,
+                            0.0, false);
                 }
                 return double.NaN;
             }

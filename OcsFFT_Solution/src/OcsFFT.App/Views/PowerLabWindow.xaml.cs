@@ -636,9 +636,6 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture) + " mil.");
         }
 
-        /// <summary>Double-click in the Wire tool: end the wire at
-        /// this free cell — the gesture that taps onto another wire's
-        /// body (the netlist joins the T-tap).</summary>
         /// <summary>One handler for both gestures the canvas raises:
         /// a click on a terminal free end (pad-like hot spot) and a
         /// click that ends a wire on a body. Idle -> START there (free
@@ -2037,10 +2034,6 @@ namespace Enf.OcsFFT.App.Views
             return new GeometryModel3D(mesh, mat);
         }
 
-        /// <summary>Rebuild the 3D preview for the selected part —
-        /// a real color-coded DIP resistor, an SMD chip, or a
-        /// placeholder block for parts whose ChilaBoard STEP model
-        /// has not been imported yet (library phase, step by step).</summary>
         /// <summary>Round-24: a smooth double-sided tube (axis +X)
         /// for value bands on STEP bodies that ship without band
         /// meshes — flush with the body, never a protruding box.</summary>
@@ -2128,6 +2121,10 @@ namespace Enf.OcsFFT.App.Views
             return found;
         }
 
+        /// <summary>Rebuild the 3D preview for the selected part —
+        /// a real color-coded DIP resistor, an SMD chip, or a
+        /// placeholder block for parts whose ChilaBoard STEP model
+        /// has not been imported yet (library phase, step by step).</summary>
         private void BuildCube(SchematicComponent comp)
         {
             PartCube.Children.Clear();
@@ -3064,8 +3061,12 @@ namespace Enf.OcsFFT.App.Views
 
         private static bool IsSourcePart(SchematicComponent comp)
         {
+            // Round-15: the source family now includes the noise
+            // and pulse-train generators — same panel, same Value
+            // grammar (they are voltage sources underneath).
             return comp != null
-                && (comp.PartId == "vsource" || comp.PartId == "isource");
+                && (comp.PartId == "vsource" || comp.PartId == "isource"
+                    || comp.PartId == "noise" || comp.PartId == "pulse");
         }
 
         private static double ComboFactor(ComboBox box)
@@ -3170,41 +3171,20 @@ namespace Enf.OcsFFT.App.Views
             }
 
             string value = component.Value ?? "";
-            bool sine = value.Trim().StartsWith("SINE",
-                StringComparison.OrdinalIgnoreCase);
-            double amp = 0.0, offset = 0.0, freq = 50.0;
-            if (!sine)
-            {
-                amp = PowerLabSimulationEngine.ParseSpiceValue(value);
-                if (double.IsNaN(amp)) amp = 0.0;
-            }
-            else
-            {
-                int open = value.IndexOf('(');
-                int close = value.LastIndexOf(')');
-                string inner = close > open
-                    ? value.Substring(open + 1, close - open - 1) : "";
-                string[] parts = inner.Split(
-                    new char[] { ' ', '\t' },
-                    StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length > 0)
-                {
-                    offset = PowerLabSimulationEngine.ParseSpiceValue(parts[0]);
-                    if (double.IsNaN(offset)) offset = 0.0;
-                }
-                if (parts.Length > 1)
-                {
-                    amp = PowerLabSimulationEngine.ParseSpiceValue(parts[1]);
-                    if (double.IsNaN(amp)) amp = 0.0;
-                }
-                if (parts.Length > 2)
-                {
-                    freq = PowerLabSimulationEngine.ParseSpiceValue(parts[2]);
-                    if (double.IsNaN(freq) || freq <= 0) freq = 50.0;
-                }
-            }
+            // Round-15: ONE parser fills the panel — the engine's
+            // ParseSourceInfo reads any kind (DC…spikes), so the
+            // boxes and ParseWaveValue can never drift apart.
+            PowerLabSimulationEngine.SourceValueInfo info =
+                PowerLabSimulationEngine.ParseSourceInfo(value);
+            int wave = info.Wave;
+            double amp = wave == 0 ? info.Dc : info.Amp;
+            double offset = wave == 0 ? 0.0 : info.Offset;
+            double freq = wave == 0 ? 50.0 : info.FreqHz;
+            if (double.IsNaN(amp)) amp = 0.0;
+            if (double.IsNaN(offset)) offset = 0.0;
+            if (double.IsNaN(freq) || freq <= 0) freq = 50.0;
 
-            SourceWaveBox.SelectedIndex = sine ? 1 : 0;
+            SourceWaveBox.SelectedIndex = wave;
             int vi = BestUnitIndex(amp, SourceValueUnitBox);
             SourceValueUnitBox.SelectedIndex = vi;
             SourceValueBox.Text = PowerLabGeometry.FormatSpice(
@@ -3216,16 +3196,36 @@ namespace Enf.OcsFFT.App.Views
             SourceFreqBox.Text = PowerLabGeometry.FormatSpice(
                 freq / FactorAt(SourceFreqUnitBox, fi));
 
-            SourceOffsetLabel.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceOffsetRow.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceFreqLabel.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceFreqRow.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
+            // The kind-specific boxes (round-15): duty, burst
+            // count/gap, poisson width / spike decay.
+            double duty = info.DutyPct;
+            if (double.IsNaN(duty) || duty <= 0) duty = 50.0;
+            SourceDutyBox.Text = PowerLabGeometry.FormatSpice(duty);
+            double count = info.BurstN;
+            if (double.IsNaN(count) || count <= 0) count = 4.0;
+            SourceCountBox.Text = PowerLabGeometry.FormatSpice(count);
+            double gap = info.BurstGapS;
+            if (double.IsNaN(gap) || gap < 0)
+                gap = freq > 0 ? 1.0 / freq : 0.002;
+            int gi = BestUnitIndex(gap, SourceGapUnitBox);
+            if (gi < 0) gi = 1;
+            SourceGapUnitBox.SelectedIndex = gi;
+            SourceGapBox.Text = PowerLabGeometry.FormatSpice(
+                gap / FactorAt(SourceGapUnitBox, gi));
+            double wd = wave == 8
+                ? info.SpikeDecayS : info.WidthS;
+            if (double.IsNaN(wd) || wd <= 0) wd = 1e-4;
+            int wi = BestUnitIndex(wd, SourceWidthUnitBox);
+            if (wi < 0) wi = 2;
+            SourceWidthUnitBox.SelectedIndex = wi;
+            SourceWidthBox.Text = PowerLabGeometry.FormatSpice(
+                wd / FactorAt(SourceWidthUnitBox, wi));
 
-            bool isV = component.PartId == "vsource";
+            ApplyWaveRowVisibility(wave);
+
+            // Round-15: noise/pulse are voltage sources too — the
+            // Rn row follows the family, not the literal PartId.
+            bool isV = !isCurrent;
             SourceRnBox.Visibility = isV
                 ? Visibility.Visible : Visibility.Collapsed;
             SourceRnUnitBox.Visibility = isV
@@ -3250,6 +3250,9 @@ namespace Enf.OcsFFT.App.Views
                 component.SourceTempcoPpm);
             SetParamBox(SourceLeakBox, SourceLeakUnitBox,
                 component.SourceLeakOhm);
+            // Round-15: the generator edge class loads too.
+            SetParamBox(SourceRiseTimeBox, SourceRiseTimeUnitBox,
+                component.SourceRiseTimeS);
 
             // Round-17: the current-limit field loads with the card…
             SourceLimitBox.IsChecked = component.SourceCurrentLimited;
@@ -3313,8 +3316,10 @@ namespace Enf.OcsFFT.App.Views
         /// AC source (round-17: AC gets TWO sliders).</summary>
         private void UpdateVariableRowVisibility(SchematicComponent comp)
         {
-            bool sine = (comp.Value ?? "").Trim().StartsWith("SINE",
-                StringComparison.OrdinalIgnoreCase);
+            // Round-15: the frequency slider applies to any AC
+            // kind (the variable override is generic).
+            bool sine = PowerLabSimulationEngine.ParseSourceInfo(
+                comp.Value ?? "").Wave != 0;
             bool show = comp.SourceVariable && sine;
             SourceVarFreqLabel.Visibility = show
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -3340,29 +3345,91 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture, out num))
                 return;
             double canonical = num * ComboFactor(SourceValueUnitBox);
-            bool sine = SourceWaveBox.SelectedIndex == 1;
-            if (!sine)
+            // Round-15: every kind composes its own group — the
+            // exact grammar ParseWaveValue reads (DC stays the
+            // plain number it always was).
+            int wave = SourceWaveBox.SelectedIndex;
+            if (wave < 0) wave = 0;
+            double off = wave >= 1 && wave <= 6
+                ? BoxNum(SourceOffsetBox, 0.0)
+                    * ComboFactor(SourceValueUnitBox) : 0.0;
+            double freq = wave >= 1 && wave <= 8
+                ? BoxNum(SourceFreqBox, 50.0)
+                    * ComboFactor(SourceFreqUnitBox) : 50.0;
+            if (!(freq > 0.0)) freq = 50.0;
+            double duty = (wave == 2 || wave == 5)
+                ? BoxNum(SourceDutyBox, 50.0) : 50.0;
+            if (duty <= 0.0 || duty > 100.0) duty = 50.0;
+            double count = wave == 5
+                ? BoxNum(SourceCountBox, 4.0) : 4.0;
+            if (count < 1.0) count = 1.0;
+            double gap = wave == 5
+                ? BoxNum(SourceGapBox, 2.0)
+                    * ComboFactor(SourceGapUnitBox) : 0.0;
+            double width = (wave == 6 || wave == 8)
+                ? BoxNum(SourceWidthBox, 0.1)
+                    * ComboFactor(SourceWidthUnitBox) : 0.0;
+            string text;
+            switch (wave)
             {
-                comp.Value = PowerLabGeometry.FormatSpice(canonical);
+                case 1:
+                    text = "SINE(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + ")";
+                    break;
+                case 2:
+                    text = "SQUARE(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + " "
+                        + FSp(duty) + ")";
+                    break;
+                case 3:
+                    text = "TRIANGLE(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + ")";
+                    break;
+                case 4:
+                    text = "SAWTOOTH(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + ")";
+                    break;
+                case 5:
+                    text = "BURST(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + " "
+                        + FSp(duty) + " " + FSp(count) + " "
+                        + FSp(gap) + ")";
+                    break;
+                case 6:
+                    text = "POISSON(" + FSp(off) + " "
+                        + FSp(canonical) + " " + FSp(freq) + " "
+                        + FSp(width) + ")";
+                    break;
+                case 7:
+                    text = "WHITE(" + FSp(canonical) + " "
+                        + FSp(freq) + ")";
+                    break;
+                case 8:
+                    text = "SPIKES(" + FSp(canonical) + " "
+                        + FSp(freq) + " " + FSp(width) + ")";
+                    break;
+                default:
+                    text = PowerLabGeometry.FormatSpice(canonical);
+                    break;
             }
-            else
-            {
-                double off = 0.0;
-                double.TryParse(SourceOffsetBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out off);
-                off *= ComboFactor(SourceValueUnitBox);
-                double freq = 50.0;
-                double.TryParse(SourceFreqBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out freq);
-                freq *= ComboFactor(SourceFreqUnitBox);
-                if (!(freq > 0.0)) freq = 50.0;
-                comp.Value = "SINE("
-                    + PowerLabGeometry.FormatSpice(off) + " "
-                    + PowerLabGeometry.FormatSpice(canonical) + " "
-                    + PowerLabGeometry.FormatSpice(freq) + ")";
-            }
+            comp.Value = text;
             MarkDirty();
             SheetCanvas.Refresh();
+        }
+
+        private static string FSp(double v)
+        {
+            return PowerLabGeometry.FormatSpice(v);
+        }
+
+        private static double BoxNum(TextBox box, double fallback)
+        {
+            double v;
+            if (box == null
+                || !double.TryParse(box.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out v))
+                return fallback;
+            return v;
         }
 
         private void OnSourceValueChanged(object sender,
@@ -3377,25 +3444,92 @@ namespace Enf.OcsFFT.App.Views
             RecomposeSourceValue();
         }
 
+        /// <summary>Show only the rows the selected kind uses
+        /// (round-15) — shared by the panel load and the combo
+        /// change so they can never disagree. Also swaps the
+        /// rate/bandwidth and width/decay labels per kind.</summary>
+        private void ApplyWaveRowVisibility(int wave)
+        {
+            bool offsetRow = wave >= 1 && wave <= 6;
+            bool freqRow = wave >= 1 && wave <= 8;
+            bool dutyRow = wave == 2 || wave == 5;
+            bool countRow = wave == 5;
+            bool gapRow = wave == 5;
+            bool widthRow = wave == 6 || wave == 8;
+            SourceOffsetLabel.Visibility = offsetRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceOffsetRow.Visibility = offsetRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqLabel.Visibility = freqRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceFreqRow.Visibility = freqRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceDutyLabel.Visibility = dutyRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceDutyRow.Visibility = dutyRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceCountLabel.Visibility = countRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceCountRow.Visibility = countRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceGapLabel.Visibility = gapRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceGapRow.Visibility = gapRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceWidthLabel.Visibility = widthRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            SourceWidthRow.Visibility = widthRow
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (wave == 6 || wave == 8)
+                SourceFreqLabel.Text = "Rate";
+            else if (wave == 7)
+                SourceFreqLabel.Text = "Bandwidth";
+            else
+                SourceFreqLabel.Text = "Frequency";
+            if (wave == 8)
+            {
+                SourceWidthLabel.Text = "Decay";
+                SourceWidthHint.Text = "spike tail";
+            }
+            else
+            {
+                SourceWidthLabel.Text = "Width";
+                SourceWidthHint.Text = "pulse width";
+            }
+        }
+
         private void OnSourceWaveChanged(object sender,
             SelectionChangedEventArgs e)
         {
             if (_syncingPanel) return;
-            bool sine = SourceWaveBox.SelectedIndex == 1;
-            SourceOffsetLabel.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceOffsetRow.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceFreqLabel.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourceFreqRow.Visibility = sine
-                ? Visibility.Visible : Visibility.Collapsed;
-            if (sine)
+            int wave = SourceWaveBox.SelectedIndex;
+            if (wave < 0) wave = 0;
+            ApplyWaveRowVisibility(wave);
+            if (wave >= 1)
             {
                 if (string.IsNullOrEmpty(SourceOffsetBox.Text))
                     SourceOffsetBox.Text = "0";
                 if (string.IsNullOrEmpty(SourceFreqBox.Text))
                     SourceFreqBox.Text = "50";
+            }
+            if ((wave == 2 || wave == 5)
+                && string.IsNullOrEmpty(SourceDutyBox.Text))
+                SourceDutyBox.Text = "50";
+            if (wave == 5)
+            {
+                if (string.IsNullOrEmpty(SourceCountBox.Text))
+                    SourceCountBox.Text = "4";
+                if (string.IsNullOrEmpty(SourceGapBox.Text))
+                {
+                    SourceGapBox.Text = "2";
+                    SourceGapUnitBox.SelectedIndex = 1;   // ms
+                }
+            }
+            if ((wave == 6 || wave == 8)
+                && string.IsNullOrEmpty(SourceWidthBox.Text))
+            {
+                SourceWidthBox.Text = "0.1";
+                SourceWidthUnitBox.SelectedIndex = 1;     // ms
             }
             RecomposeSourceValue();
             SchematicComponent wcomp = _selectedComponentId != null
@@ -3414,6 +3548,7 @@ namespace Enf.OcsFFT.App.Views
             if (unit == SourceRippleUnitBox) return SourceRippleBox;
             if (unit == SourceRippleHzUnitBox) return SourceRippleHzBox;
             if (unit == SourceLeakUnitBox) return SourceLeakBox;
+            if (unit == SourceRiseTimeUnitBox) return SourceRiseTimeBox;
             return null;
         }
 
@@ -3426,6 +3561,7 @@ namespace Enf.OcsFFT.App.Views
             if (box == SourceRippleBox) return SourceRippleUnitBox;
             if (box == SourceRippleHzBox) return SourceRippleHzUnitBox;
             if (box == SourceLeakBox) return SourceLeakUnitBox;
+            if (box == SourceRiseTimeBox) return SourceRiseTimeUnitBox;
             return null;
         }
 
@@ -3460,6 +3596,9 @@ namespace Enf.OcsFFT.App.Views
                 case "SourceRippleHzBox": comp.SourceRippleHz = canonical; break;
                 case "SourceLeakBox": comp.SourceLeakOhm = canonical; break;
                 case "SourceTempcoBox": comp.SourceTempcoPpm = num; break;
+                case "SourceRiseTimeBox":
+                    comp.SourceRiseTimeS = canonical;
+                    break;
                 default: return;
             }
             MarkDirty();
@@ -3501,6 +3640,7 @@ namespace Enf.OcsFFT.App.Views
             comp.SourceRipple = 0.0005;
             comp.SourceRippleHz = 100.0;
             comp.SourceLeakOhm = 1e9;
+            comp.SourceRiseTimeS = 30e-9;
             _syncingPanel = true;
             ConfigureSourcePanel(comp);
             _syncingPanel = false;
@@ -5421,7 +5561,10 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _doc.Sheet.Components.Count; i++)
             {
                 SchematicComponent comp = _doc.Sheet.Components[i];
-                if (comp.PartId == "vsource" || comp.PartId == "isource")
+                // Round-15: the noise/pulse generators are sources
+                // for the DC operating point too.
+                if (comp.PartId == "vsource" || comp.PartId == "isource"
+                    || comp.PartId == "noise" || comp.PartId == "pulse")
                     DcSourceBox.Items.Add(comp.Id);
             }
             if (previous != null && DcSourceBox.Items.Contains(previous))

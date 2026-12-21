@@ -1949,6 +1949,83 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // --------------------------------------------------
+            // Round-15 — source-family parts: the noise generator
+            // and the pulse-train generator. Both are ordinary
+            // voltage sources underneath (SpiceTemplate V, the
+            // shared ParseWaveValue/EvalWaveform path); the part
+            // just ships its own default waveform grammar. Kinds
+            // and args in docs/power-lab-sources.md.
+            // --------------------------------------------------
+            parts.Add(new LibraryPart
+            {
+                Id = "noise",
+                Name = "Noise source",
+                Category = "Sources",
+                Designator = "NS",
+                Description = "Band-limited noise generator. "
+                    + "WHITE(rms fc): one-pole band-limited white "
+                    + "— terminal RMS holds at any step size "
+                    + "(σ scaled by the filter's stationary "
+                    + "variance); fc is the corner (small-signal "
+                    + "≈100 Hz–10 kHz, HF ≈ 1 MHz+). "
+                    + "SPIKES(amp rate decay): Poisson arrivals "
+                    + "with exponential tails and slewed onset "
+                    + "(EMI/ESD-class bursts). Value = RMS (V).",
+                DefaultValue = "WHITE(0.01 1k)",
+                SpiceTemplate = "V{ref} {n1} {n2} DC {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("pos", "+", 0, -3, PinElectricalType.Power),
+                    new PartPin("neg", "-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(0, -3, 0, -1.7),
+                    SymbolPrimitive.Line(0, 1.7, 0, 3),
+                    SymbolPrimitive.Line(-0.7, -0.5, -0.35, 0.5),
+                    SymbolPrimitive.Line(-0.35, 0.5, 0, -0.5),
+                    SymbolPrimitive.Line(0, -0.5, 0.35, 0.5),
+                    SymbolPrimitive.Line(0.35, 0.5, 0.7, -0.5)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "pulse",
+                Name = "Pulse-train source",
+                Category = "Sources",
+                Designator = "PG",
+                Description = "Pulse-train generator — the real "
+                    + "world's firing schemes. SQUARE(o a f duty): "
+                    + "periodic train, finite edges from the "
+                    + "generator rise time. BURST(o a f duty n "
+                    + "gap): n pulses then gap seconds of "
+                    + "baseline (ultrasonic/radar-style burst "
+                    + "mode). POISSON(o a rate width): random "
+                    + "firing — exponential inter-arrival at the "
+                    + "rate, rectangular pulses of the width. "
+                    + "Value = amplitude (V).",
+                DefaultValue = "SQUARE(0 5 1k 50)",
+                SpiceTemplate = "V{ref} {n1} {n2} DC {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("pos", "+", 0, -3, PinElectricalType.Power),
+                    new PartPin("neg", "-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Circle(0, 0, 1.7),
+                    SymbolPrimitive.Line(0, -3, 0, -1.7),
+                    SymbolPrimitive.Line(0, 1.7, 0, 3),
+                    SymbolPrimitive.Line(-0.8, -0.5, -0.2, -0.5),
+                    SymbolPrimitive.Line(-0.2, -0.5, -0.2, 0.5),
+                    SymbolPrimitive.Line(-0.2, 0.5, 0.4, 0.5),
+                    SymbolPrimitive.Line(0.4, 0.5, 0.4, -0.5),
+                    SymbolPrimitive.Line(0.4, -0.5, 0.8, -0.5)
+                }
+            });
+
             return parts.ToArray();
         }
     }

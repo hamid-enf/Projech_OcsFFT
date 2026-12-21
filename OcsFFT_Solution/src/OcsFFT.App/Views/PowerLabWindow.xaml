@@ -1292,6 +1292,10 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
 
                                             <TextBlock Grid.Row="0" Grid.Column="0" Text="Value"
@@ -1317,12 +1321,25 @@
                                             <TextBlock Grid.Row="1" Grid.Column="0" Text="Waveform"
                                                        Margin="0,0,10,8" FontSize="11"
                                                        Foreground="{DynamicResource Brush.Text}" />
-                                            <ComboBox x:Name="SourceWaveBox" Width="110"
+                                            <!-- Round-15: the full source family —
+                                                 combo index == engine wave kind
+                                                 (0 DC … 8 spikes), so the panel and
+                                                 ParseWaveValue can never drift. -->
+                                            <ComboBox x:Name="SourceWaveBox"
+                                                      Grid.Row="1" Grid.Column="1"
+                                                      Width="130" HorizontalAlignment="Left"
                                                       Margin="0,0,0,8" FontSize="11"
                                                       SelectionChanged="OnSourceWaveChanged"
-                                                      ToolTip="DC or AC (sine) — AC reveals offset and frequency">
+                                                      ToolTip="The generator's shape — DC, sine, square, triangle, sawtooth, burst, poisson pulse train, band-limited white noise or poisson spikes">
                                                 <ComboBoxItem Content="DC" />
                                                 <ComboBoxItem Content="Sine" />
+                                                <ComboBoxItem Content="Square" />
+                                                <ComboBoxItem Content="Triangle" />
+                                                <ComboBoxItem Content="Sawtooth" />
+                                                <ComboBoxItem Content="Burst" />
+                                                <ComboBoxItem Content="Poisson pulse" />
+                                                <ComboBoxItem Content="White noise" />
+                                                <ComboBoxItem Content="Spikes" />
                                             </ComboBox>
 
                                             <TextBlock Grid.Row="2" Grid.Column="0"
@@ -1357,6 +1374,95 @@
                                                     <ComboBoxItem Tag="1e3" Content="kHz" />
                                                     <ComboBoxItem Tag="1e6" Content="MHz" />
                                                 </ComboBox>
+                                            </StackPanel>
+
+                                            <!-- Round-15: the kind-specific rows —
+                                                 duty (square/burst), count + gap
+                                                 (burst), width/decay (poisson and
+                                                 spikes). OnSourceWaveChanged shows
+                                                 only the rows the kind uses. -->
+                                            <TextBlock x:Name="SourceDutyLabel"
+                                                       Grid.Row="4" Grid.Column="0"
+                                                       Text="Duty"
+                                                       Margin="0,0,10,8" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <StackPanel x:Name="SourceDutyRow"
+                                                        Grid.Row="4" Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        Margin="0,0,0,8">
+                                                <TextBox x:Name="SourceDutyBox" Width="92"
+                                                         Padding="6,4" FontSize="11"
+                                                         TextChanged="OnSourceValueChanged" />
+                                                <TextBlock Text="% high"
+                                                           Margin="8,4,0,0" FontSize="10"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                            </StackPanel>
+
+                                            <TextBlock x:Name="SourceCountLabel"
+                                                       Grid.Row="5" Grid.Column="0"
+                                                       Text="Count"
+                                                       Margin="0,0,10,8" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <StackPanel x:Name="SourceCountRow"
+                                                        Grid.Row="5" Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        Margin="0,0,0,8">
+                                                <TextBox x:Name="SourceCountBox" Width="92"
+                                                         Padding="6,4" FontSize="11"
+                                                         TextChanged="OnSourceValueChanged" />
+                                                <TextBlock Text="pulses per burst"
+                                                           Margin="8,4,0,0" FontSize="10"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                            </StackPanel>
+
+                                            <TextBlock x:Name="SourceGapLabel"
+                                                       Grid.Row="6" Grid.Column="0"
+                                                       Text="Gap"
+                                                       Margin="0,0,10,8" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <StackPanel x:Name="SourceGapRow"
+                                                        Grid.Row="6" Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        Margin="0,0,0,8">
+                                                <TextBox x:Name="SourceGapBox" Width="74"
+                                                         Padding="6,4" FontSize="11"
+                                                         TextChanged="OnSourceValueChanged" />
+                                                <ComboBox x:Name="SourceGapUnitBox" Width="60"
+                                                          Margin="6,0,0,0" FontSize="11"
+                                                          SelectionChanged="OnSourceUnitChanged">
+                                                    <ComboBoxItem Tag="1" Content="s" />
+                                                    <ComboBoxItem Tag="1e-3" Content="ms" />
+                                                    <ComboBoxItem Tag="1e-6" Content="µs" />
+                                                </ComboBox>
+                                                <TextBlock Text="silent between bursts"
+                                                           Margin="8,4,0,0" FontSize="10"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                            </StackPanel>
+
+                                            <TextBlock x:Name="SourceWidthLabel"
+                                                       Grid.Row="7" Grid.Column="0"
+                                                       Text="Width"
+                                                       Margin="0,0,10,8" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <StackPanel x:Name="SourceWidthRow"
+                                                        Grid.Row="7" Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        Margin="0,0,0,8">
+                                                <TextBox x:Name="SourceWidthBox" Width="74"
+                                                         Padding="6,4" FontSize="11"
+                                                         TextChanged="OnSourceValueChanged" />
+                                                <ComboBox x:Name="SourceWidthUnitBox" Width="60"
+                                                          Margin="6,0,0,0" FontSize="11"
+                                                          SelectionChanged="OnSourceUnitChanged">
+                                                    <ComboBoxItem Tag="1" Content="s" />
+                                                    <ComboBoxItem Tag="1e-3" Content="ms" />
+                                                    <ComboBoxItem Tag="1e-6" Content="µs" />
+                                                    <ComboBoxItem Tag="1e-9" Content="ns" />
+                                                </ComboBox>
+                                                <TextBlock x:Name="SourceWidthHint"
+                                                           Text="pulse width"
+                                                           Margin="8,4,0,0" FontSize="10"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
                                             </StackPanel>
                                         </Grid>
 
@@ -1516,6 +1622,7 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
 
                                                 <TextBlock Grid.Row="0" Grid.Column="0"
@@ -1651,7 +1758,34 @@
                                                                Foreground="{DynamicResource Brush.TextDim}" />
                                                 </StackPanel>
 
-                                                <StackPanel Grid.Row="6"
+                                                <!-- Round-15: the generator edge
+                                                     class — square/burst/sawtooth
+                                                     rise time (the one real
+                                                     switching number). -->
+                                                <TextBlock Grid.Row="6" Grid.Column="0"
+                                                           Text="Rise time"
+                                                           Margin="0,0,10,6" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <StackPanel Grid.Row="6" Grid.Column="1"
+                                                            Orientation="Horizontal"
+                                                            Margin="0,0,0,6">
+                                                    <TextBox x:Name="SourceRiseTimeBox"
+                                                             Width="92"
+                                                             Padding="6,3" FontSize="11"
+                                                             TextChanged="OnSourceParamChanged"
+                                                             ToolTip="Edge rise time of the waveform — the finite slew that makes a square a real square (30 ns default, the 74HC-class edge)" />
+                                                    <ComboBox x:Name="SourceRiseTimeUnitBox"
+                                                              Width="66"
+                                                              Margin="6,0,0,0" FontSize="11"
+                                                              SelectionChanged="OnSourceParamUnitChanged">
+                                                        <ComboBoxItem Tag="1e-9" Content="ns" />
+                                                        <ComboBoxItem Tag="1e-6" Content="µs" />
+                                                        <ComboBoxItem Tag="1e-3" Content="ms" />
+                                                        <ComboBoxItem Tag="1" Content="s" />
+                                                    </ComboBox>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Row="7"
                                                             Grid.Column="0"
                                                             Grid.ColumnSpan="2"
                                                             Orientation="Horizontal"
@@ -1678,7 +1812,7 @@
                                                     </ComboBox>
                                                 </StackPanel>
 
-                                                <Button Grid.Row="7" Grid.Column="1"
+                                                <Button Grid.Row="8" Grid.Column="1"
                                                         x:Name="SourceAdvancedResetButton"
                                                         Content="Reset advanced to standard"
                                                         HorizontalAlignment="Left" Margin="0,4,0,4"

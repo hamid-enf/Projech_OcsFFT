@@ -519,11 +519,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
                 line = line.Replace("{value}", value);
-                // A source may carry SPICE's own SINE(...) syntax —
-                // then the template's "DC " marker must not prefix it
-                // ("DC SINE(...)" is not a deck anybody can parse).
-                if (value.StartsWith("SINE", System.StringComparison.OrdinalIgnoreCase))
-                    line = line.Replace("DC SINE", "SINE");
+                // A source may carry a waveform group (SINE, and
+                // round-15's SQUARE/TRIANGLE/SAWTOOTH/BURST/
+                // POISSON/WHITE/SPIKES) — then the template's
+                // "DC " marker must not prefix it ("DC SINE(...)"
+                // is not a deck anybody can parse). Targeted at
+                // THIS value so a net literally named "DC" keeps
+                // its node name.
+                if (value.Length > 0 && char.IsLetter(value[0]))
+                    line = line.Replace("DC " + value, value);
                 result.ElementLines.Add(line);
 
                 // Round-30e: a multi-throw switch's SECOND throw

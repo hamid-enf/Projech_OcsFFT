@@ -76,6 +76,9 @@ namespace Enf.OcsFFT.Core
             MovPartsBehave();
             PtcPartsBehave();
             NtcPartsBehave();
+            SourceWaveformsBehave();
+            NoiseSourceBehave();
+            PulseTrainBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -481,9 +484,10 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(21, PowerLabLibrary.All.Length,
-                "the Power Lab ships twenty-one initial parts"
-                + " (18 stock + CH1-CH3 scope probes)");
+            SelfTestHost.CheckEqual(23, PowerLabLibrary.All.Length,
+                "the Power Lab ships twenty-three parts"
+                + " (20 stock + CH1-CH3 scope probes — round-15"
+                + " added the noise and pulse generators)");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 
@@ -3410,6 +3414,346 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(nB.Burned,
                 "100 V across the bead cooks it — 1 W"
                 + " sustained over the 0.5 W Ptot rating");
+        }
+
+        /// <summary>Round-15: the source family's new waveforms —
+        /// square (duty + finite edges), triangle, sawtooth and
+        /// the current-source parity through the shared parser
+        /// and evaluator. Samples land on the analytic values of
+        /// each shape.</summary>
+        private static void SourceWaveformsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) SQUARE(0 10 100 25): ±10 V, 100 Hz, 25 % duty —
+            // high at t = 1 ms (phase 0.10), low at t = 5 ms.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            vs.Value = "SQUARE(0 10 100 25)";
+            vs.SourceNoise = 0.0;
+            sheet.AddLabel("VA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            e.Step(0.001);
+            double vHi = e.ComponentVoltageV(vs.Id);
+            for (int i = 0; i < 4; i++) e.Step(0.001);
+            double vLo = e.ComponentVoltageV(vs.Id);
+            SelfTestHost.Check(vHi > 9.9 && vHi < 10.1,
+                "SQUARE 25 % duty: +10 V at phase 0.10 (inside"
+                + " the high band)");
+            SelfTestHost.Check(vLo > -10.1 && vLo < -9.9,
+                "…−10 V at phase 0.50 (past the duty edge)");
+            SelfTestHost.Check(
+                Math.Abs(vs.SourceRiseTimeS - 30e-9) < 1e-18,
+                "the generator edge class ships: 30 ns rise");
+
+            // (2) TRIANGLE(0 4 50): ±4 V, 50 Hz — 0 V at phase
+            // 0.25, +4 V at 0.50, 0 V at 0.75, −4 V at the wrap.
+            var sheetT = new SchematicSheet();
+            SchematicComponent vsT =
+                sheetT.AddComponent("vsource", 0, 0);
+            vsT.Value = "TRIANGLE(0 4 50)";
+            vsT.SourceNoise = 0.0;
+            sheetT.AddLabel("VA", 0, -3);
+            sheetT.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eT =
+                PowerLabSimulationEngine.Create(sheetT, amb, null);
+            eT.Reset();
+            eT.Step(0.005);
+            double tA = eT.ComponentVoltageV(vsT.Id);
+            eT.Step(0.005);
+            double tB = eT.ComponentVoltageV(vsT.Id);
+            eT.Step(0.010);
+            double tC = eT.ComponentVoltageV(vsT.Id);
+            SelfTestHost.Check(Math.Abs(tA) < 0.05
+                    && Math.Abs(tB - 4.0) < 0.05
+                    && Math.Abs(tC + 4.0) < 0.05,
+                "TRIANGLE: 0 V @ phase 0.25, +4 V @ 0.50,"
+                + " −4 V @ the wrap — the linear ramps land"
+                + " exactly");
+
+            // (3) SAWTOOTH(0 4 50): linear rise, ~0 V at phase
+            // 0.50, near +4 V just before the flyback.
+            var sheetW = new SchematicSheet();
+            SchematicComponent vsW =
+                sheetW.AddComponent("vsource", 0, 0);
+            vsW.Value = "SAWTOOTH(0 4 50)";
+            vsW.SourceNoise = 0.0;
+            sheetW.AddLabel("VA", 0, -3);
+            sheetW.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eW =
+                PowerLabSimulationEngine.Create(sheetW, amb, null);
+            eW.Reset();
+            eW.Step(0.0099);
+            double wA = eW.ComponentVoltageV(vsW.Id);
+            eW.Step(0.0099);
+            double wB = eW.ComponentVoltageV(vsW.Id);
+            SelfTestHost.Check(Math.Abs(wA) < 0.2,
+                "SAWTOOTH ≈ 0 V at phase 0.495 (mid-ramp)");
+            SelfTestHost.Check(wB > 3.7 && wB < 4.0,
+                "…≈ +3.92 V just before the flyback");
+
+            // (4) Current-source parity: the SAME parser feeds
+            // isource — TRIANGLE(0 1m 50) into 1 kΩ reads 0 A at
+            // phase 0.25 and +1 mA at 0.50.
+            var sheetI = new SchematicSheet();
+            SchematicComponent isrc =
+                sheetI.AddComponent("isource", 0, 0);
+            SchematicComponent rl =
+                sheetI.AddComponent("resistor", 14, 0);
+            isrc.Value = "TRIANGLE(0 1m 50)";
+            isrc.SourceNoise = 0.0;
+            rl.Value = "1k";
+            // A real series loop: source → 1 kΩ → back — both
+            // nets pinned (IA: pos + rl.1, GA: neg + rl.2), no
+            // floating current-source terminal.
+            sheetI.AddLabel("IA", 0, -3);
+            sheetI.AddLabel("GA", 0, 3);
+            sheetI.AddLabel("IA", 11, 0);
+            sheetI.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eI =
+                PowerLabSimulationEngine.Create(sheetI, amb, null);
+            eI.Reset();
+            eI.Step(0.005);
+            double iA = eI.ComponentCurrentA(isrc.Id);
+            eI.Step(0.005);
+            double iB = eI.ComponentCurrentA(isrc.Id);
+            SelfTestHost.Check(Math.Abs(iA) < 1e-6
+                    && iB > 0.999e-3 && iB < 1.001e-3,
+                "isource TRIANGLE through the shared parser:"
+                + " 0 A @ 0.25, 1.000 mA @ 0.50");
+        }
+
+        /// <summary>Round-15: the noise generator — band-limited
+        /// white lands on its RMS at ANY step size (the filter's
+        /// stationary-variance scaling), the corner decides how
+        /// jumpy the trace is, and Poisson spikes arrive, rise
+        /// slewed and decay exponentially, mostly silent.</summary>
+        private static void NoiseSourceBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The defaults: WHITE(rms fc) grammar, NS prefix.
+            var sheetD = new SchematicSheet();
+            SchematicComponent ns =
+                sheetD.AddComponent("noise", 0, 0);
+            SelfTestHost.Check(
+                string.Equals(ns.Value, "WHITE(0.01 1k)",
+                    StringComparison.Ordinal)
+                && string.Equals(ns.Designator, "NS",
+                    StringComparison.Ordinal),
+                "noise part defaults: 10 mV RMS @ 1 kHz"
+                + " small-signal class, NS designator");
+
+            // (2) WHITE(0.02 200): collect 4000 × 0.1 ms samples
+            // — the stationary RMS must sit on 20 mV (the σ
+            // scaling makes it step-size independent; ±20 % is
+            // the sampling window, the mean lands within it).
+            var sheetW = new SchematicSheet();
+            SchematicComponent vsW =
+                sheetW.AddComponent("noise", 0, 0);
+            vsW.Value = "WHITE(0.02 200)";
+            vsW.SourceNoise = 0.0;
+            sheetW.AddLabel("VA", 0, -3);
+            sheetW.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eW =
+                PowerLabSimulationEngine.Create(sheetW, amb, null);
+            eW.Reset();
+            double sum = 0.0, sum2 = 0.0;
+            double prev = 0.0, dSum = 0.0;
+            int n = 4000;
+            for (int i = 0; i < n; i++)
+            {
+                eW.Step(0.0001);
+                double s = eW.ComponentVoltageV(vsW.Id);
+                sum += s;
+                sum2 += s * s;
+                if (i > 0) dSum += Math.Abs(s - prev);
+                prev = s;
+            }
+            double mean = sum / n;
+            double rms = Math.Sqrt(Math.Max(0.0, sum2 / n
+                - mean * mean));
+            SelfTestHost.Check(rms > 0.016 && rms < 0.024,
+                "WHITE(0.02 200): terminal RMS ≈ 20 mV over"
+                + " 0.4 s — the stationary-variance scaling"
+                + " holds (window ±20 %)");
+
+            // (3) The corner decides the texture: the same RMS at
+            // fc = 50 kHz jumps far more sample-to-sample than at
+            // fc = 200 Hz (theory ≈ 2.9×, window 2.0×).
+            var sheetH = new SchematicSheet();
+            SchematicComponent vsH =
+                sheetH.AddComponent("noise", 0, 0);
+            vsH.Value = "WHITE(0.02 50k)";
+            vsH.SourceNoise = 0.0;
+            sheetH.AddLabel("VA", 0, -3);
+            sheetH.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eH =
+                PowerLabSimulationEngine.Create(sheetH, amb, null);
+            eH.Reset();
+            double prevH = 0.0, dSumH = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                eH.Step(0.0001);
+                double s = eH.ComponentVoltageV(vsH.Id);
+                if (i > 0) dSumH += Math.Abs(s - prevH);
+                prevH = s;
+            }
+            double dLf = dSum / (n - 1);
+            double dHf = dSumH / (n - 1);
+            SelfTestHost.Check(dHf > 2.0 * dLf,
+                "fc 50 kHz jumps ≈ 2.9× more than fc 200 Hz at"
+                + " the same RMS — the band-limit is real,"
+                + " not cosmetic");
+
+            // (4) SPIKES(0.5 300 0.2m): Poisson arrivals at
+            // 300/s over 0.1 s (~30 events), exponential 0.2 ms
+            // tails — some spike above 0.25 V, mostly silent.
+            var sheetS = new SchematicSheet();
+            SchematicComponent vsS =
+                sheetS.AddComponent("noise", 0, 0);
+            vsS.Value = "SPIKES(0.5 300 0.0002)";
+            vsS.SourceNoise = 0.0;
+            sheetS.AddLabel("VA", 0, -3);
+            sheetS.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eS =
+                PowerLabSimulationEngine.Create(sheetS, amb, null);
+            eS.Reset();
+            double peak = 0.0, absSum = 0.0;
+            int active = 0;
+            int m = 5000;
+            for (int i = 0; i < m; i++)
+            {
+                eS.Step(0.00002);
+                double s = Math.Abs(
+                    eS.ComponentVoltageV(vsS.Id));
+                if (s > peak) peak = s;
+                absSum += s;
+                if (s > 0.15) active++;
+            }
+            SelfTestHost.Check(peak > 0.25,
+                "SPIKES: a Poisson event above 0.25 V arrived"
+                + " (0.7–1.3 × 0.5 V amplitude class)");
+            SelfTestHost.Check(absSum / m < 0.10,
+                "…the train is mostly silent — mean |V| under"
+                + " 0.10 V (tails, not a hum)");
+            SelfTestHost.Check(active > m / 50
+                    && active < (m * 6) / 10,
+                "…active samples (|V| > 0.15 V) in the 2–60 %"
+                + " band — real discrete events, not continuous"
+                + " oscillation");
+        }
+
+        /// <summary>Round-15: the pulse-train generator's firing
+        /// schemes — periodic (duty), burst (n pulses + gap) and
+        /// poisson (random firing) — each sampled on its own
+        /// analytic timeline.</summary>
+        private static void PulseTrainBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) Defaults: the PG part ships a periodic train.
+            var sheetD = new SchematicSheet();
+            SchematicComponent pg =
+                sheetD.AddComponent("pulse", 0, 0);
+            SelfTestHost.Check(
+                string.Equals(pg.Value, "SQUARE(0 5 1k 50)",
+                    StringComparison.Ordinal)
+                && string.Equals(pg.Designator, "PG",
+                    StringComparison.Ordinal),
+                "pulse part defaults: SQUARE 5 V / 1 kHz / 50 %"
+                + " — the periodic scheme, PG designator");
+
+            // (2) Periodic: SQUARE(0 5 1k 30) — high at phase
+            // 0.10, low at 0.50 (30 % duty).
+            var sheetP = new SchematicSheet();
+            SchematicComponent vp =
+                sheetP.AddComponent("pulse", 0, 0);
+            vp.Value = "SQUARE(0 5 1k 30)";
+            vp.SourceNoise = 0.0;
+            sheetP.AddLabel("VA", 0, -3);
+            sheetP.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eP =
+                PowerLabSimulationEngine.Create(sheetP, amb, null);
+            eP.Reset();
+            eP.Step(0.0001);
+            double pHi = eP.ComponentVoltageV(vp.Id);
+            for (int i = 0; i < 4; i++) eP.Step(0.0001);
+            double pLo = eP.ComponentVoltageV(vp.Id);
+            SelfTestHost.Check(pHi > 4.9 && pHi < 5.1
+                    && pLo > -5.1 && pLo < -4.9,
+                "periodic train: +5 V at phase 0.10, −5 V at"
+                + " 0.50 — the 30 % duty edge sits between");
+
+            // (3) Burst: BURST(0 5 1k 50 4 2m) — four 1 ms
+            // pulses (2 ms of train) then 2 ms silent; cycle
+            // 6 ms. Samples at phase 0.25 of a pulse, in the
+            // gap, and in the NEXT cycle.
+            var sheetB = new SchematicSheet();
+            SchematicComponent vb =
+                sheetB.AddComponent("pulse", 0, 0);
+            vb.Value = "BURST(0 5 1k 50 4 0.002)";
+            vb.SourceNoise = 0.0;
+            sheetB.AddLabel("VA", 0, -3);
+            sheetB.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eB =
+                PowerLabSimulationEngine.Create(sheetB, amb, null);
+            eB.Reset();
+            eB.Step(0.00125);
+            double bA = eB.ComponentVoltageV(vb.Id);
+            for (int i = 0; i < 2; i++) eB.Step(0.00125);
+            double bB = eB.ComponentVoltageV(vb.Id);   // t = 3.75 ms
+            eB.Step(0.00025);
+            double bC = eB.ComponentVoltageV(vb.Id);   // t = 4 ms (gap)
+            eB.Step(0.00325);
+            double bD = eB.ComponentVoltageV(vb.Id);   // t = 7.25 ms
+            SelfTestHost.Check(bA > 4.9 && bB < -4.9,
+                "burst: pulse 1 high at phase 0.25, low at"
+                + " 0.75 (50 % duty inside the burst)");
+            SelfTestHost.Check(Math.Abs(bC) < 0.1,
+                "…silent in the gap (t = 4 ms, baseline)");
+            SelfTestHost.Check(bD > 4.9,
+                "…and the NEXT cycle fires again (t = 7.25 ms"
+                + " of the 6 ms cycle + 1.25 ms)");
+
+            // (4) Poisson: POISSON(0 0.5 200 50µ) — random
+            // firing at 200/s, 50 µs pulses: over 0.05 s expect
+            // ~10 events — some pulse appears, the mean stays
+            // tiny (1 % duty).
+            var sheetR = new SchematicSheet();
+            SchematicComponent vr =
+                sheetR.AddComponent("pulse", 0, 0);
+            vr.Value = "POISSON(0 0.5 200 0.00005)";
+            vr.SourceNoise = 0.0;
+            sheetR.AddLabel("VA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            double rPeak = 0.0, rSum = 0.0;
+            int hits = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                eR.Step(0.00005);
+                double s = Math.Abs(
+                    eR.ComponentVoltageV(vr.Id));
+                if (s > rPeak) rPeak = s;
+                rSum += s;
+                if (s > 0.25) hits++;
+            }
+            SelfTestHost.Check(rPeak > 0.30,
+                "poisson firing: at least one 0.5 V-class pulse"
+                + " arrived in 50 ms (P(no event) ≈ e^-10)");
+            SelfTestHost.Check(rSum / 1000 < 0.15,
+                "…mean |V| under 0.15 V — random pulses, not a"
+                + " waveform");
+            SelfTestHost.Check(hits >= 1,
+                "…and it is a real pulse (samples above 0.25 V"
+                + " exist — discrete firings)");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the
