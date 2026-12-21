@@ -1009,6 +1009,53 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(1.7, -2.1, 1.25, -2.0)
                 }
             });
+            // The LED colour families (round-4): the ChilaBoard
+            // census carries RED 42 / GRN 48 / BLU 25 / WHT 21 /
+            // YEL 7 / AMB 6 rows — one part per colour, Is fitted
+            // so the class Vf lands at 20 mA (red1.95 … blue 3.10).
+            // Same emissive symbol; the canvas halo wears the colour.
+            string[] ledColors = { "red", "yellow", "amber", "blue", "white" };
+            double[] ledVf = { 1.95, 2.05, 2.00, 3.10, 3.10 };
+            for (int li = 0; li < ledColors.Length; li++)
+            {
+                string col = ledColors[li];
+                string pretty = col.Substring(0, 1).ToUpperInvariant()
+                    + col.Substring(1);
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-led-" + col,
+                    Name = pretty + " LED",
+                    Category = "Power",
+                    Designator = "D",
+                    Description = pretty + " emissive junction — ≈"
+                        + ledVf[li].ToString("0.00",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " V at 20 mA, " + col + " emission halo.",
+                    DefaultValue = "led",
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "emissive " + col + " junction (class "
+                        + ledVf[li].ToString("0.00",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " V @ 20 mA) — DiodeLight glows in " + col,
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                        SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0),
+                        SymbolPrimitive.Line(0.0, -1.5, 1.0, -2.5),
+                        SymbolPrimitive.Line(1.0, -2.5, 0.55, -2.4),
+                        SymbolPrimitive.Line(0.7, -1.1, 1.7, -2.1),
+                        SymbolPrimitive.Line(1.7, -2.1, 1.25, -2.0)
+                    }
+                });
+            }
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",

@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.Core
             SwitchFamiliesCarryTheirRatings();
             SwitchPositionsWork();
             DiodeFamiliesBehave();
+            DiodePerformancePhysics();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1288,6 +1289,233 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(tF.DiodeKind == "tvs"
                 && tF.DiodeBreakdownR == 1.0,
                 "the TVS family: stiff ≈1 Ω clamp slope");
+        }
+
+        // ------------------------------------------------------- 8.3
+
+        /// <summary>Round-4 (diode performance physics): the blue
+        /// LED's 3.1 V point is reachable (the is-scaled exponent
+        /// ceiling), Vf falls ≈2 mV/°C emergent from the Is(T) law,
+        /// the zener knee moves with its own temperature coefficient,
+        /// a rectifier's stored charge discharges as reverse-recovery
+        /// current while the schottky (no storage) snaps clean, and
+        /// the colour families carry their fitted Is values.</summary>
+        private static void DiodePerformancePhysics()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) Blue LED: Is 2e-28 needs the is-scaled exponent
+            // ceiling — 10 V / 330 Ω lands ≈3.1 V, ≈21 mA.
+            var sheetB = new SchematicSheet();
+            SchematicComponent vB =
+                sheetB.AddComponent("vsource", 0, 0);
+            SchematicComponent blue =
+                sheetB.AddComponent("d-led-blue", 6, 0);
+            SchematicComponent rB =
+                sheetB.AddComponent("resistor", 14, 0);
+            vB.Value = "10";
+            rB.Value = "330";
+            vB.SourceNoise = 0.0;
+            vB.SourceRipple = 0.0;
+            sheetB.AddLabel("VCC", 0, -3);
+            sheetB.AddLabel("GND", 0, 3);
+            sheetB.AddLabel("VCC", 3, 0);
+            sheetB.AddLabel("MID", 9, 0);
+            sheetB.AddLabel("MID", 11, 0);
+            sheetB.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eB =
+                PowerLabSimulationEngine.Create(sheetB, amb, null);
+            eB.Reset();
+            for (int i = 0; i < 40; i++) eB.Step(0.01);
+            double vb = eB.ComponentVoltageV(blue.Id);
+            double ib = eB.ComponentCurrentA(rB.Id);
+            SelfTestHost.Check(vb > 2.85 && vb < 3.35,
+                "the blue LED reaches its 3.1 V class drop");
+            SelfTestHost.Check(ib > 0.017 && ib < 0.026,
+                "10 V / 330 Ω feeds the blue junction ≈21 mA");
+
+            // (2) Temperature: the SAME silicon junction at 85 °C
+            // drops ≈0.12 V less — emergent from Is(T), no fudge.
+            var sheet25 = new SchematicSheet();
+            SchematicComponent v25 =
+                sheet25.AddComponent("vsource", 0, 0);
+            SchematicComponent d25 =
+                sheet25.AddComponent("diode", 6, 0);
+            SchematicComponent r25 =
+                sheet25.AddComponent("resistor", 14, 0);
+            v25.Value = "10";
+            r25.Value = "1k";
+            v25.SourceNoise = 0.0;
+            v25.SourceRipple = 0.0;
+            sheet25.AddLabel("VCC", 0, -3);
+            sheet25.AddLabel("GND", 0, 3);
+            sheet25.AddLabel("VCC", 3, 0);
+            sheet25.AddLabel("MID", 9, 0);
+            sheet25.AddLabel("MID", 11, 0);
+            sheet25.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine e25 =
+                PowerLabSimulationEngine.Create(sheet25, amb, null);
+            e25.Reset();
+            for (int i = 0; i < 40; i++) e25.Step(0.01);
+            double vf25 = e25.ComponentVoltageV(d25.Id);
+
+            AmbientConditions hot = AmbientConditions.CreateStandard();
+            hot.TemperatureC = 85.0;
+            var sheet85 = new SchematicSheet();
+            SchematicComponent v85 =
+                sheet85.AddComponent("vsource", 0, 0);
+            SchematicComponent d85 =
+                sheet85.AddComponent("diode", 6, 0);
+            SchematicComponent r85 =
+                sheet85.AddComponent("resistor", 14, 0);
+            v85.Value = "10";
+            r85.Value = "1k";
+            v85.SourceNoise = 0.0;
+            v85.SourceRipple = 0.0;
+            sheet85.AddLabel("VCC", 0, -3);
+            sheet85.AddLabel("GND", 0, 3);
+            sheet85.AddLabel("VCC", 3, 0);
+            sheet85.AddLabel("MID", 9, 0);
+            sheet85.AddLabel("MID", 11, 0);
+            sheet85.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine e85 =
+                PowerLabSimulationEngine.Create(sheet85, hot, null);
+            e85.Reset();
+            for (int i = 0; i < 40; i++) e85.Step(0.01);
+            double vf85 = e85.ComponentVoltageV(d85.Id);
+            double dvTemp = vf25 - vf85;
+            SelfTestHost.Check(dvTemp > 0.06 && dvTemp < 0.20,
+                "Vf falls ≈2 mV/°C (25→85 °C ≈ 0.12 V, emergent"
+                + " from Is(T))");
+
+            // (3) Reverse recovery: a forward-biased rectifier that
+            // gets flipped discharges its stored charge as a real
+            // reverse current — then blocks.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent dR =
+                sheetR.AddComponent("diode", 6, 0);
+            SchematicComponent rR =
+                sheetR.AddComponent("resistor", 14, 0);
+            vR.Value = "10";
+            rR.Value = "1k";
+            vR.SourceNoise = 0.0;
+            vR.SourceRipple = 0.0;
+            sheetR.AddLabel("VCC", 0, -3);
+            sheetR.AddLabel("GND", 0, 3);
+            sheetR.AddLabel("VCC", 3, 0);
+            sheetR.AddLabel("MID", 9, 0);
+            sheetR.AddLabel("MID", 11, 0);
+            sheetR.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 40; i++) eR.Step(0.01);
+            vR.Value = "-10";              // flip the source
+            eR.Step(0.01);
+            double iRec = eR.ComponentCurrentA(dR.Id);
+            SelfTestHost.Check(iRec < -0.004,
+                "the flipped rectifier discharges its stored charge"
+                + " as reverse-recovery current ("
+                + iRec.ToString("0.0000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " A)");
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            double iBlocked = eR.ComponentCurrentA(dR.Id);
+            SelfTestHost.Check(Math.Abs(iBlocked) < 1e-6,
+                "after the charge is gone the junction blocks again");
+
+            // (4) The schottky's qualitative signature: NO minority
+            // storage — the same flip shows only leakage.
+            var sheetS = new SchematicSheet();
+            SchematicComponent vS =
+                sheetS.AddComponent("vsource", 0, 0);
+            SchematicComponent sch =
+                sheetS.AddComponent("d-schottky", 6, 0);
+            SchematicComponent rS =
+                sheetS.AddComponent("resistor", 14, 0);
+            vS.Value = "10";
+            rS.Value = "1k";
+            vS.SourceNoise = 0.0;
+            vS.SourceRipple = 0.0;
+            sheetS.AddLabel("VCC", 0, -3);
+            sheetS.AddLabel("GND", 0, 3);
+            sheetS.AddLabel("VCC", 3, 0);
+            sheetS.AddLabel("MID", 9, 0);
+            sheetS.AddLabel("MID", 11, 0);
+            sheetS.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eS =
+                PowerLabSimulationEngine.Create(sheetS, amb, null);
+            eS.Reset();
+            for (int i = 0; i < 40; i++) eS.Step(0.01);
+            vS.Value = "-10";
+            eS.Step(0.01);
+            double iSch = eS.ComponentCurrentA(sch.Id);
+            SelfTestHost.Check(Math.Abs(iSch) < 1e-4,
+                "the schottky snaps clean — no recovery transient"
+                + " (τ = 0, no minority storage)");
+
+            // (5) The zener's NEGATIVE knee tempco: at 85 °C the
+            // clamp sits ≈60 mV lower (field emission vs the TVS's
+            // avalanche, which rises).
+            AmbientConditions hotZ = AmbientConditions.CreateStandard();
+            hotZ.TemperatureC = 85.0;
+            bool burned25, burned85;
+            double vZ25 = SolveZenerClamp(amb, out burned25);
+            double vZ85 = SolveZenerClamp(hotZ, out burned85);
+            double kneeShift = Math.Abs(vZ25) - Math.Abs(vZ85);
+            SelfTestHost.Check(!burned25 && !burned85,
+                "the zener clamps at both temperatures (no burn)");
+            SelfTestHost.Check(kneeShift > 0.03 && kneeShift < 0.10,
+                "the zener knee FALLS with heat (−1 mV/°C class,"
+                + " ≈60 mV over 60 °C)");
+
+            // (6) The colour families carry their fitted Is and hue.
+            var sheetF = new SchematicSheet();
+            SchematicComponent red =
+                sheetF.AddComponent("d-led-red", 0, 0);
+            SchematicComponent blu =
+                sheetF.AddComponent("d-led-blue", 6, 0);
+            SchematicComponent wht =
+                sheetF.AddComponent("d-led-white", 12, 0);
+            SelfTestHost.Check(red.DiodeIs == 9.1e-19
+                && red.DiodeColor == "red",
+                "red family: fitted Is (≈1.95 V @ 20 mA) + hue");
+            SelfTestHost.Check(blu.DiodeIs == 2.0e-28
+                && blu.DiodeColor == "blue",
+                "blue family: fitted Is (≈3.10 V @ 20 mA) + hue");
+            SelfTestHost.Check(wht.DiodeColor == "white"
+                && wht.DiodeEgEv == 2.7,
+                "white family: phosphor-class bandgap + hue");
+        }
+
+        /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the
+        /// zener reversed across the load; returns its terminal
+        /// voltage (negative = reverse clamp).</summary>
+        private static double SolveZenerClamp(
+            AmbientConditions amb, out bool burned)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent z = sheet.AddComponent("d-zener", 6, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 14, 0);
+            v.Value = "12";
+            r.Value = "1k";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            sheet.AddLabel("VCC", 0, -3);
+            sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("VCC", 9, 0);     // z.K (reverse-biased)
+            sheet.AddLabel("MID", 3, 0);     // z.A
+            sheet.AddLabel("MID", 11, 0);
+            sheet.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 20; i++) e.Step(0.01);
+            burned = z.Burned;
+            return e.ComponentVoltageV(z.Id);
         }
 
         // -------------------------------------------------------------- 9

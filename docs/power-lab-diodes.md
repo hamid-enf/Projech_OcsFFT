@@ -81,11 +81,63 @@ zener clamp −5.1 V feeding 6.9 mA without burning · LED lit at
 schottky · the bridge feeds its load through two parallel junctions
 · family parameters land per family.
 
-## Documented-deferred (run-4 / later)
+## Round-4: performance physics + LED optics (landed)
 
-* **LED optics** (spectra, brightness curve, colour families, RGB /
-  bicolor packages) — the emission hook is in place.
-* Diffusion capacitance of a forward-biased junction.
+**Quantitative laws (emergent, no fudge factors):**
+
+* **Is(T)** — the saturation current carries its own temperature
+  law `Is(T) = Is25·(T/298.15)³·exp[−Eg/k·(1/T − 1/298.15)]` with
+  the family's bandgap `DiodeEgEv` (silicon 1.12, schottky barrier
+  0.7, the LED colours ≈ their photon energy: red 1.95 … blue
+  2.65). The Vf coefficient (≈ −2 mV/°C) and the reverse-leakage
+  doubling every ~10 K follow from the junction law itself.
+* **Is-scaled exponent ceiling** — the linearization cap is
+  `ln(1e6/Is)` in exponent units: silicon walks ~nVt per sub-step
+  from its ≈1.1 V ceiling, while a blue LED's 3.1 V point
+  (Is 2e-28) sits under its own ~4 V ceiling. A fixed-voltage cap
+  would strand any drop above it.
+* **Knee tempco** `DiodeBvTempcoVC` (V/°C): **−1 mV/°C zener**
+  (field emission, knee falls with heat) vs **+2 mV/°C TVS**
+  (avalanche, clamp rises) — the qualitative zener/avalanche split.
+
+**Switching behaviour (qualitative):**
+
+* **Reverse recovery** — the diffusion capacitance
+  `Cd = τrev·GLast` (the PREVIOUS stamp's conductance, so the flip
+  that collapses the instant g still finds the stored charge)
+  discharges as a real reverse current, then the junction blocks.
+  `DiodeTauRevS`: std/bridge 20 µs (soft rectifier), signal 4 ns,
+  **schottky/LED/zener/tvs 0 — no minority storage** (the
+  schottky's snap-clean flip is asserted in the test).
+
+**LED optics:**
+
+* Colour families with fitted Is at 25 °C (class Vf at 20 mA):
+
+  | Part | Vf @20 mA | Is | Eg | hue |
+  |---|---|---|---|---|
+  | `d-led` (green) | ≈2.06 V | 1e-19 | 2.4 | green |
+  | `d-led-red` | ≈1.95 V | 9.1e-19 | 1.95 | red |
+  | `d-led-yellow` | ≈2.05 V | 1.2e-19 | 2.17 | yellow |
+  | `d-led-amber` | ≈2.00 V | 3.5e-19 | 2.1 | amber |
+  | `d-led-blue` | ≈3.10 V | 2.0e-28 | 2.65 | blue |
+  | `d-led-white` | ≈3.10 V | 2.0e-28 | 2.7 | white |
+
+* `DiodeLight = clamp(If/IfRating, 0..1)` drives a **coloured halo
+  on the canvas** (hue from `DiodeColor`, alpha from the light)
+  and the panel's dot + live line (`Vd … V · I … mA · light … % ·
+  in breakdown`), refreshed every sim tick.
+* The **DiodeRow** properties panel carries the family name, the
+  colour dot, editable `Vr / If / P` ratings and the live junction
+  line.
+
+## Documented-deferred (later)
+
+* Brightness-vs-current droop curves, wavelength spectra and
+  junction-temperature quenching of the emission (the linear
+  `If/IfRating` normalization stands).
+* RGB / bicolor packages (multi-die: the census's 54 RGB rows —
+  a package of 2–3 junctions, like the bridge's four).
 * Surge-current ratings (Ifsm half-sine) — the power law covers the
   thermal side; the sub-cycle surge envelope is not modelled.
 * Tunnel / varactor / photodiode rows (2 + 1 + 0 rows in the

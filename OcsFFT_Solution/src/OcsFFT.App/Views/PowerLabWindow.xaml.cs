@@ -398,6 +398,124 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // ------------------------------------------------------ diode
+
+        private SchematicComponent DiodeComp()
+        {
+            if (_selectedComponentId == null || _doc == null)
+                return null;
+            SchematicComponent c =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            return c != null && c.IsDiode ? c : null;
+        }
+
+        /// <summary>The LED family's emission hue (round-4) — the
+        /// panel dot wears it; empty reads green.</summary>
+        private static Color LedColorOf(string color)
+        {
+            switch ((color ?? "").ToLowerInvariant())
+            {
+                case "red": return Color.FromRgb(0xE0, 0x30, 0x30);
+                case "yellow": return Color.FromRgb(0xE0, 0xC0, 0x20);
+                case "amber": return Color.FromRgb(0xE0, 0x90, 0x20);
+                case "blue": return Color.FromRgb(0x40, 0x70, 0xE8);
+                case "white": return Color.FromRgb(0xE8, 0xE8, 0xE8);
+                default: return Color.FromRgb(0x30, 0xD0, 0x60);
+            }
+        }
+
+        private void OnDiodeVrChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = DiodeComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(DiodeVrBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.DiodeMaxReverseV) < 1e-12) return;
+            comp.DiodeMaxReverseV = d;
+            MarkDirty();
+            SetStatus("max reverse voltage = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " V — beyond it a non-clamp family punctures.");
+        }
+
+        private void OnDiodeIfChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = DiodeComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(DiodeIfBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.DiodeMaxCurrentA) < 1e-12) return;
+            comp.DiodeMaxCurrentA = d;
+            MarkDirty();
+            SetStatus("forward current rating = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " A — the LED's light normalizes on it.");
+        }
+
+        private void OnDiodePowerChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = DiodeComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(DiodePowerBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.DiodePowerW) < 1e-12) return;
+            comp.DiodePowerW = d;
+            MarkDirty();
+            SetStatus("junction power rating = "
+                + d.ToString("0.##", CultureInfo.InvariantCulture)
+                + " W — the fuse-style burn limit.");
+        }
+
+        /// <summary>The panel's live junction line — the terminal
+        /// voltage, the pin-1 current and the LED emission — read
+        /// from the solve every tick (dark when no engine is run).</summary>
+        private void SyncDiodeStateText(SchematicComponent comp)
+        {
+            if (comp == null || DiodeStateText == null) return;
+            string s;
+            if (comp.Burned)
+            {
+                s = "junction: BURNED — open circuit (Repair fits a"
+                    + " fresh part)";
+            }
+            else if (_simEngine != null)
+            {
+                double vd = _simEngine.ComponentVoltageV(comp.Id);
+                double id = _simEngine.ComponentCurrentA(comp.Id);
+                s = "Vd " + vd.ToString("0.000",
+                        CultureInfo.InvariantCulture) + " V · I "
+                    + (id * 1000.0).ToString("0.0",
+                        CultureInfo.InvariantCulture) + " mA";
+                if (string.Equals(comp.DiodeKind, "led",
+                        StringComparison.Ordinal))
+                    s += " · light "
+                        + ((int)(comp.DiodeLight * 100.0)).ToString(
+                            CultureInfo.InvariantCulture) + "%";
+                if (comp.DiodeBreakdownV > 0.0
+                    && vd < -comp.DiodeBreakdownV)
+                    s += " · in breakdown";
+            }
+            else
+            {
+                s = "junction idle — press ▶ to solve";
+            }
+            if (!string.Equals(DiodeStateText.Text, s,
+                    StringComparison.Ordinal))
+                DiodeStateText.Text = s;
+        }
+
         private void OnCanvasComponentSelected(SchematicComponent component)
         {
             _selectedComponentId = component.Id;
@@ -1270,6 +1388,27 @@ namespace Enf.OcsFFT.App.Views
                     SwitchPosBox.SelectedIndex = pi;
                 }
                 SyncSwitchStateText(component);
+            }
+            bool isDiode = component.IsDiode;
+            DiodeRow.Visibility = isDiode
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isDiode)
+            {
+                // Round-4: family identity + colour dot + the three
+                // editable ratings + the live junction line.
+                DiodeKindText.Text = (part != null
+                    ? part.Name : component.PartId)
+                    + (string.IsNullOrEmpty(component.DiodeColor)
+                        ? "" : " · " + component.DiodeColor);
+                DiodeDot.Fill = new SolidColorBrush(
+                    LedColorOf(component.DiodeColor));
+                DiodeVrBox.Text = component.DiodeMaxReverseV
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                DiodeIfBox.Text = component.DiodeMaxCurrentA
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                DiodePowerBox.Text = component.DiodePowerW
+                    .ToString("0.##", CultureInfo.InvariantCulture);
+                SyncDiodeStateText(component);
             }
             if (isCap)
             {
@@ -5110,6 +5249,10 @@ namespace Enf.OcsFFT.App.Views
                     _selectedComponentId);
                 if (sel != null && sel.IsSwitch)
                     SyncSwitchStateText(sel);
+                // Round-4: the diode's live junction line follows
+                // the solve too (Vd / I / light / breakdown).
+                if (sel != null && sel.IsDiode)
+                    SyncDiodeStateText(sel);
             }
             if (_simEngine.Faulted)
             {

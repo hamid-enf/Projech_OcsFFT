@@ -484,6 +484,130 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.DiodeCj0F = 25e-12;
                     break;
             }
+
+            // ------------------------------------- round-4 signatures
+            // The qualitative switching/temperature character per
+            // family (the I-V numbers live in the cases above), plus
+            // the LED colour families: Is FITTED at 25 °C so the
+            // class Vf lands at 20 mA through Vf = n·Vt·ln(I/Is)
+            // with n = 2 (red 1.95 V … blue 3.10 V — the is-scaled
+            // exponent ceiling exists precisely for the blues).
+            switch (part.Id)
+            {
+                case "diode":
+                    comp.DiodeEgEv = 1.12;      // silicon bandgap
+                    comp.DiodeTauRevS = 20e-6;  // soft rectifier
+                    break;
+                case "d-signal":
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeTauRevS = 4e-9;   // fast switching
+                    break;
+                case "d-schottky":
+                    comp.DiodeEgEv = 0.7;       // barrier, not Eg
+                    comp.DiodeTauRevS = 0.0;    // no minority storage
+                    break;
+                case "d-zener":
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeTauRevS = 0.0;
+                    // The zener signature: the knee FALLS with heat
+                    // (field emission below ~5 V class).
+                    comp.DiodeBvTempcoVC = -0.001;
+                    break;
+                case "d-tvs":
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeTauRevS = 0.0;
+                    // Avalanche signature: the clamp RISES with heat.
+                    comp.DiodeBvTempcoVC = 0.002;
+                    break;
+                case "d-led":
+                    comp.DiodeEgEv = 2.4;       // green photon energy
+                    comp.DiodeColor = "green";
+                    break;
+                case "d-bridge":
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeTauRevS = 20e-6;
+                    break;
+                case "d-led-red":
+                    // ≈1.95 V @ 20 mA (630 nm class)
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 9.1e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 1.95;
+                    comp.DiodeColor = "red";
+                    break;
+                case "d-led-yellow":
+                    // ≈2.05 V @ 20 mA (570 nm class)
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 1.2e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.17;
+                    comp.DiodeColor = "yellow";
+                    break;
+                case "d-led-amber":
+                    // ≈2.00 V @ 20 mA (590 nm class)
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 3.5e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 4.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.1;
+                    comp.DiodeColor = "amber";
+                    break;
+                case "d-led-blue":
+                    // ≈3.10 V @ 20 mA (470 nm class)
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 2.0e-28;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 8.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.65;
+                    comp.DiodeColor = "blue";
+                    break;
+                case "d-led-white":
+                    // ≈3.10 V @ 20 mA (phosphor-white class)
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 2.0e-28;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 8.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 2.7;
+                    comp.DiodeColor = "white";
+                    break;
+            }
         }
 
         /// <summary>Remove a component and every wire attached to it. A

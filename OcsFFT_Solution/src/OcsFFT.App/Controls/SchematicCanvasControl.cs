@@ -1199,6 +1199,30 @@ namespace Enf.OcsFFT.App.Controls
                         DrawPrimitive(dc, comp, part.Symbol[i], pen);
                 }
 
+                // Round-4: the LED's emission halo — the family's
+                // colour breathing with DiodeLight (0 = dark, 1 =
+                // rated current). The qualitative half of the LED
+                // run: you can SEE which junction conducts.
+                if (comp.IsDiode && comp.DiodeLight > 0.01
+                    && string.Equals(comp.DiodeKind, "led",
+                        StringComparison.Ordinal))
+                {
+                    Point gc = CellToScreen(comp.X, comp.Y);
+                    Color lc = LedColorOf(comp.DiodeColor);
+                    double lit = comp.DiodeLight > 1.0
+                        ? 1.0 : comp.DiodeLight;
+                    var halo = new SolidColorBrush(Color.FromArgb(
+                        (byte)((0.14 + 0.44 * lit) * 255.0),
+                        lc.R, lc.G, lc.B));
+                    var core = new SolidColorBrush(Color.FromArgb(
+                        (byte)((0.30 + 0.62 * lit) * 255.0),
+                        lc.R, lc.G, lc.B));
+                    halo.Freeze();
+                    core.Freeze();
+                    dc.DrawEllipse(halo, null, gc, 17.0, 17.0);
+                    dc.DrawEllipse(core, null, gc, 6.5, 6.5);
+                }
+
                 // Pins: filled dots; the names appear once zoomed in or
                 // while the part is selected (wiring needs the names).
                 bool showNames = isSelected || _zoom >= 1.5;
@@ -1437,6 +1461,21 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     break;
                 }
+            }
+        }
+
+        /// <summary>The LED family's emission hue (round-4) — the
+        /// canvas halo and the panel's dot wear it; empty = green.</summary>
+        private static Color LedColorOf(string color)
+        {
+            switch ((color ?? "").ToLowerInvariant())
+            {
+                case "red": return Color.FromRgb(0xE0, 0x30, 0x30);
+                case "yellow": return Color.FromRgb(0xE0, 0xC0, 0x20);
+                case "amber": return Color.FromRgb(0xE0, 0x90, 0x20);
+                case "blue": return Color.FromRgb(0x40, 0x70, 0xE8);
+                case "white": return Color.FromRgb(0xE8, 0xE8, 0xE8);
+                default: return Color.FromRgb(0x30, 0xD0, 0x60);
             }
         }
 

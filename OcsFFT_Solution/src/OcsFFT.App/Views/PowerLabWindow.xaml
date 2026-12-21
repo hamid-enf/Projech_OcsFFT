@@ -1065,6 +1065,56 @@
                                             </StackPanel>
                                         </StackPanel>
 
+                                        <StackPanel x:Name="DiodeRow"
+                                                    Visibility="Collapsed"
+                                                    Margin="0,5,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="DIODE"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <Ellipse x:Name="DiodeDot"
+                                                         Width="9" Height="9"
+                                                         Margin="0,0,8,0"
+                                                         VerticalAlignment="Center"
+                                                         Fill="#30D060" />
+                                                <TextBlock x:Name="DiodeKindText"
+                                                           FontSize="10.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Vr" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="DiodeVrBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnDiodeVrChanged"
+                                                         ToolTip="Maximum reverse working voltage (V) — beyond it a non-clamp family punctures (zener/tvs clamp instead)" />
+                                                <TextBlock Text="If" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="DiodeIfBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnDiodeIfChanged"
+                                                         ToolTip="Continuous forward current rating (A) — also normalizes the LED's light" />
+                                                <TextBlock Text="P" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="DiodePowerBox" Width="52"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnDiodePowerChanged"
+                                                         ToolTip="Junction power rating (W) — the fuse-style burn limit" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="DiodeStateText"
+                                                       FontSize="10.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="junction: idle" />
+                                        </StackPanel>
+
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Position"
                                                    Margin="0,0,10,8" FontSize="11"
                                                    Foreground="{DynamicResource Brush.Text}" />

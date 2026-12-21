@@ -246,6 +246,25 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// forward current over the family's rating — 0 when
         /// reverse-biased or burned. Run-4 goes into optics.</summary>
         public double DiodeLight { get; set; }
+        /// <summary>Emission colour for the LED families (round-4):
+        /// "red" / "green" / "yellow" / "amber" / "blue" / "white" —
+        /// the canvas halo's hue; empty reads green.</summary>
+        public string DiodeColor { get; set; } = "";
+        /// <summary>Bandgap (eV) behind the Is(T) law: silicon1.12,
+        /// the LED colours≈ their photon energy (red 1.95 … blue
+        /// 2.65). Drives the quantitative Vf temperature coefficient
+        /// (≈ −2 mV/°C emergent, not a fudge).</summary>
+        public double DiodeEgEv { get; set; }
+        /// <summary>Knee temperature coefficient (V/°C): NEGATIVE is
+        /// the zener signature (field emission below ~5 V), positive
+        /// the avalanche (TVS, high-voltage classes). 0 = stiff knee.</summary>
+        public double DiodeBvTempcoVC { get; set; }
+        /// <summary>Reverse-recovery (storage) time s — the
+        /// qualitative switching signature: soft rectifier classes
+        /// tens of µs, fast signal ns, schottky/LED zero (no
+        /// minority storage). Feeds the diffusion capacitance
+        /// Cd = τ·g.</summary>
+        public double DiodeTauRevS { get; set; }
 
         // -------------------------------------------------------
         // Inductor reality (round-25): the coil's own datasheet

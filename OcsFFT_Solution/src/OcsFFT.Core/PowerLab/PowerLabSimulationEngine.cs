@@ -303,6 +303,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Vprev;
             public double AvgW;
             public double HoldS;
+            /// <summary>The junction conductance at the previous
+            /// stamp — the stored-charge carrier (round-4): the
+            /// diffusion capacitance Cd = τ·GLast survives the flip
+            /// that collapses the instantaneous g, so the recovery
+            /// current has something to discharge.</summary>
+            public double GLast;
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -1590,6 +1596,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _ds[i].HoldS = 0;
                 _ds[i].IfLast = 0;
                 _ds[i].Vprev = 0;
+                _ds[i].GLast = 0;
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLight = 0;
             }
             // Round-27: burn state restarts clean — a stale average
@@ -2516,11 +2523,33 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vd = Volts(d.A) - Volts(d.K);
             double isat = dc != null && dc.DiodeIs > 0.0
                 ? dc.DiodeIs : 1e-12;
+            double tk = tempC + 273.15;
+            if (dc != null && Math.Abs(tk - 298.15) > 0.5)
+            {
+                // Round-4 (quantitative): the saturation current's
+                // own temperature law — Is(T) = Is25·(T/298.15)³·
+                // exp[−Eg/k·(1/T − 1/298.15)]. The Vf temperature
+                // coefficient then EMERGES from the junction law:
+                // ≈ −2 mV/°C on silicon (and reverse leakage keeps
+                // doubling every ~10 K), no fudge factor anywhere.
+                double eg = dc.DiodeEgEv > 0.1 ? dc.DiodeEgEv : 1.12;
+                isat = isat * Math.Pow(tk / 298.15, 3.0)
+                    * Math.Exp(-eg / 8.617333262e-5
+                        * (1.0 / tk - 1.0 / 298.15));
+            }
             double n = dc != null && dc.DiodeN >= 0.5
                 ? dc.DiodeN : 1.0;
             double nv = n * vt;
             double bv = dc != null && dc.DiodeBreakdownV > 0.0
                 ? dc.DiodeBreakdownV : 0.0;
+            if (bv > 0.0 && dc != null && dc.DiodeBvTempcoVC != 0.0)
+            {
+                // Round-4 (qualitative): the knee moves with heat —
+                // a NEGATIVE coefficient is the zener signature,
+                // positive the avalanche (TVS, HV classes).
+                bv += dc.DiodeBvTempcoVC * (tempC - 25.0);
+                if (bv < 0.0) bv = 0.0;
+            }
             double rdyn = dc != null && dc.DiodeBreakdownR > 1e-6
                 ? dc.DiodeBreakdownR : 5.0;
             double i, g, vlin;
@@ -2528,14 +2557,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 // Normal region: exponential forward + reverse
                 // leakage. Junction limiting caps the EXPONENT at
-                // 45 (e^45 finite, matrix stays well-conditioned);
-                // the cap scales with n·Vt so an LED whose op point
-                // sits at ≈2.1 V is never capped while a silicon
-                // junction's 0.65 V walk converges ~nv per sub-step
-                // (the BJT's clamp works because its op point hugs
-                // the clamp — a fixed-voltage cap would strand any
-                // device whose drop exceeds it).
-                double vcap = 45.0 * nv;
+                // ln(1e6/Is) — the cap keeps the stamped current
+                // ≤ ~1e6 A (any physical fault is far below) while
+                // conditioning the matrix, and it SCALES with the
+                // family: silicon walks ~nv per sub-step from its
+                // ≈1.1 V ceiling, a blue LED's 3.1 V operating point
+                // (Is ~2e-28) sits comfortably under its own ~4 V
+                // ceiling. A fixed-voltage cap would strand any
+                // device whose drop exceeds it.
+                double xcap = Math.Log(1e6 / isat);
+                if (xcap < 40.0) xcap = 40.0;
+                if (xcap > 90.0) xcap = 90.0;
+                double vcap = xcap * nv;
                 vlin = vd > vcap ? vcap : vd;
                 double e = Math.Exp(vlin / nv);
                 i = isat * (e - 1.0);
@@ -2557,9 +2590,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double cj0 = dc != null ? dc.DiodeCj0F : 0.0;
             if (cj0 > 0.0 && h > 0.0)
             {
-                // Depletion capacitance (reverse / low-forward only —
-                // the diffusion capacitance of a strongly conducting
-                // junction is documented-deferred with the LED optics):
+                // Depletion capacitance (reverse / low-forward):
                 // Cj = Cj0 / (1 + |Vd|/Vj)^m, backward-Euler like ElC.
                 double vmag = vd < 0.0 ? -vd : 0.0;
                 double vj = dc != null && dc.DiodeVjV > 1e-6
@@ -2570,6 +2601,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 gj = cj / h;
                 icHist = gj * d.Vprev;
             }
+            // Round-4: the diffusion (storage) capacitance of the
+            // CONDUCTING junction — Cd = τrev·GLast, the previous
+            // stamp's conductance. Using GLast (not g) is what makes
+            // recovery work: the flip that collapses the instant g
+            // still finds the stored charge, discharges it as the
+            // brief reverse-recovery current, and the next stamp
+            // re-arms from the new state. τ = 0 (schottky/LED — no
+            // minority storage) is their qualitative signature.
+            double cd = 0.0;
+            if (dc != null && dc.DiodeTauRevS > 0.0 && h > 0.0
+                && d.GLast > 0.0)
+            {
+                cd = dc.DiodeTauRevS * d.GLast;
+                if (cd > 1e-4) cd = 1e-4;   // sanity clamp
+                gj += cd / h;
+                icHist += (cd / h) * d.Vprev;
+            }
+            d.GLast = g;
             StampG(a, d.A, d.K, g + gj);
             // Norton constant + BE history inject the way ElC does
             // (+ into A, − into K): net A→K current =
