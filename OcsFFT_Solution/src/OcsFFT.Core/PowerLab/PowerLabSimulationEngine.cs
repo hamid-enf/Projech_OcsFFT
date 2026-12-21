@@ -2133,6 +2133,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
                 if (Faulted) break;
+                // Round-31: honest solve residual over the exact
+                // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
+                // voltages ARE that solve's output; large ⇒ the x
+                // pipeline lost sync with the stamp.
+                _lastResid = 0.0;
+                _lastResidRow = -1;
+                for (int r = 0; r < total; r++)
+                {
+                    double acc = 0.0;
+                    for (int c = 0; c < total; c++)
+                        acc += a[r, c] * x[c];
+                    double err = Math.Abs(acc - b[r]);
+                    if (err > _lastResid)
+                    {
+                        _lastResid = err;
+                        _lastResidRow = r;
+                    }
+                }
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 AdvanceComponentThermals(h);
@@ -3297,6 +3315,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         }
 
         private double[] _lastX;
+        /// <summary>Round-31: max |a·x − b| of the last committed
+        /// solve (and its row) — DumpCircuit prints it so a KCL
+        /// paradox is either an unsolved system (residual large)
+        /// or a dump that mis-reconstructs the stamp (residual ~0).</summary>
+        private double _lastResid;
+        private int _lastResidRow = -1;
 
         private void CommitHistory(double[] x, double h)
         {
@@ -3789,6 +3813,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                 sb.Append(" why='").Append(FailureDetail).Append("'");
             sb.Append(" march=").Append(MarchIters)
               .Append("d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
+            sb.Append(" resid=").Append(_lastResid.ToString(
+                "G3", CultureInfo.InvariantCulture))
+              .Append("@r").Append(_lastResidRow);
+            sb.Append(" |W");
+            bool anyWire = false;
+            for (int w = 0; w < _wires.Count; w++)
+            {
+                WireEdge edge = _wires[w];
+                for (int s = 0; s < edge.Subs.Count; s++)
+                {
+                    WireSub sub = edge.Subs[s];
+                    double rw = PowerLabWirePhysics.ResistanceOhm(
+                        sub.LengthMm, edge.DiameterMils,
+                        WireTemperatureC(edge), AmbientHumidityPercent);
+                    if (rw <= 0.0) rw = 1e-12;
+                    anyWire = true;
+                    sb.Append(" ").Append(sub.A).Append("-")
+                      .Append(sub.B)
+                      .Append(" W=").Append(rw.ToString(
+                          "G4", CultureInfo.InvariantCulture))
+                      .Append(" i=").Append(((Volts(sub.A) - Volts(sub.B))
+                          / rw).ToString("G3", CultureInfo.InvariantCulture));
+                }
+            }
+            if (!anyWire) sb.Append(" none");
             sb.Append(" |V");
             for (int v = 0; v < _vertices.Count; v++)
             {
