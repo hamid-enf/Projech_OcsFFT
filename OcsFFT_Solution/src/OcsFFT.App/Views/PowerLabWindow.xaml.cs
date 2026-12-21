@@ -328,7 +328,16 @@ namespace Enf.OcsFFT.App.Views
         private void OnCanvasComponentPressed(SchematicComponent component)
         {
             if (!component.IsSwitch) return;
-            if (component.SwitchMomentary)
+            if (component.SwitchPositions > 1)
+            {
+                // Multi-throw (round-30e): every press advances the
+                // handle — A → OFF → B → A … (2-position: A → B → A).
+                int n = component.SwitchPositions;
+                int cur = component.SwitchPositionDesired;
+                if (cur < 0 || cur >= n) cur = 0;
+                component.SwitchPositionDesired = (cur + 1) % n;
+            }
+            else if (component.SwitchMomentary)
                 component.SwitchDesired = true;
             else
                 component.SwitchDesired = !component.SwitchDesired;
@@ -337,7 +346,7 @@ namespace Enf.OcsFFT.App.Views
             // instantly (bounce/arc/weld belong to a running solve).
             bool simRunning = _simTimer != null && _simTimer.IsEnabled;
             if (!simRunning)
-                component.SwitchClosed = component.SwitchDesired;
+                ApplySwitchInstantly(component);
             SheetCanvas.InvalidateVisual();
         }
 
@@ -345,11 +354,48 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!component.IsSwitch || !component.SwitchMomentary)
                 return;
-            component.SwitchDesired = false;
+            if (component.SwitchPositions > 1)
+            {
+                // Spring-return: release snaps the handle back to
+                // the center position (OFF on a 3-position).
+                component.SwitchPositionDesired =
+                    component.SwitchPositions / 2;
+            }
+            else
+                component.SwitchDesired = false;
             bool simRunning = _simTimer != null && _simTimer.IsEnabled;
             if (!simRunning)
-                component.SwitchClosed = false;
+                ApplySwitchInstantly(component);
             SheetCanvas.InvalidateVisual();
+        }
+
+        /// <summary>Stopped-sim apply: with no engine clock there
+        /// is no chatter — the handle and both contact slots take
+        /// the request immediately (a weld still overrides).</summary>
+        private static void ApplySwitchInstantly(SchematicComponent c)
+        {
+            if (c.SwitchPositions > 1)
+            {
+                int n = c.SwitchPositions;
+                int want = c.SwitchPositionDesired;
+                if (want < 0 || want >= n)
+                    want = c.SwitchPositionDesired = 0;
+                c.SwitchPosition = want;
+                bool s0 = want == 0;
+                bool s1 = n == 2 ? want == 1 : want == n - 1;
+                if (c.SwitchWelded && c.SwitchWeldedSlot == 0) s0 = true;
+                if (c.SwitchWelded && c.SwitchWeldedSlot == 1) s1 = true;
+                c.SwitchClosed = s0;
+                c.SwitchClosedB = s1;
+                c.SwitchBounceEndS = -1.0;
+                c.SwitchNextFlipS = -1.0;
+            }
+            else
+            {
+                c.SwitchClosed = c.SwitchWelded || c.SwitchDesired;
+                c.SwitchBounceEndS = -1.0;
+                c.SwitchNextFlipS = -1.0;
+            }
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)
@@ -1209,6 +1255,20 @@ namespace Enf.OcsFFT.App.Views
                     .ToString("0.####", CultureInfo.InvariantCulture);
                 SwitchBounceBox.Text = component.SwitchBounceMs
                     .ToString("0.#", CultureInfo.InvariantCulture);
+                // Multi-throw: the handle selector (A / OFF / B).
+                int npos = component.SwitchPositions;
+                SwitchPosRow.Visibility = npos > 1
+                    ? Visibility.Visible : Visibility.Collapsed;
+                if (npos > 1)
+                {
+                    SwitchPosBox.Items.Clear();
+                    SwitchPosBox.Items.Add("A");
+                    if (npos > 2) SwitchPosBox.Items.Add("OFF");
+                    SwitchPosBox.Items.Add("B");
+                    int pi = component.SwitchPositionDesired;
+                    if (pi < 0 || pi >= npos) pi = 0;
+                    SwitchPosBox.SelectedIndex = pi;
+                }
                 SyncSwitchStateText(component);
             }
             if (isCap)
@@ -3716,7 +3776,28 @@ namespace Enf.OcsFFT.App.Views
                 + " ms — random chatter inside it after every make/break.");
         }
 
-        /// <summary>The panel's live contact line — closed/open, the
+        private void OnSwitchPosChanged(object sender,
+            SelectionChangedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null || comp.SwitchPositions < 2) return;
+            int idx = SwitchPosBox.SelectedIndex;
+            if (idx < 0 || idx >= comp.SwitchPositions) return;
+            if (comp.SwitchPositionDesired == idx) return;
+            comp.SwitchPositionDesired = idx;
+            bool simRunning = _simTimer != null && _simTimer.IsEnabled;
+            if (!simRunning) ApplySwitchInstantly(comp);
+            MarkDirty();
+            SetStatus("switch handle → "
+                + (idx == 0 ? "throw A"
+                    : idx == comp.SwitchPositions - 1 ? "throw B"
+                        : "OFF")
+                + " — each throw is its own contact in the solve.");
+            if (SheetCanvas != null) SheetCanvas.InvalidateVisual();
+        }
+
+        /// <summary>The panel's live contact line — the handle
+        /// position (multi-throw), closed/open per throw, the
         /// chatter inside a bounce window, the arc residue and the
         /// weld, refreshed from the solve on every sim tick.</summary>
         private void SyncSwitchStateText(SchematicComponent comp)
@@ -3725,7 +3806,29 @@ namespace Enf.OcsFFT.App.Views
             string s;
             if (comp.SwitchWelded)
             {
-                s = "contact: WELDED SHUT — Repair fits fresh contacts";
+                s = "contact: WELDED SHUT";
+                if (comp.SwitchPositions > 1)
+                    s += " on throw "
+                        + (comp.SwitchWeldedSlot == 0 ? "A" : "B");
+                s += " — Repair fits fresh contacts";
+            }
+            else if (comp.SwitchPositions > 1)
+            {
+                s = "pos "
+                    + (comp.SwitchPosition == 0 ? "A"
+                        : comp.SwitchPosition
+                            == comp.SwitchPositions - 1 ? "B" : "OFF")
+                    + " · C–A "
+                    + (comp.SwitchClosed ? "closed" : "open")
+                    + " · C–B "
+                    + (comp.SwitchClosedB ? "closed" : "open");
+                if (comp.SwitchBounceEndS >= 0.0)
+                    s += " · bouncing (chatter "
+                        + comp.SwitchChatterCount.ToString(
+                            CultureInfo.InvariantCulture) + ")";
+                if (comp.SwitchArcFactor > 1.0)
+                    s += " · arc ×" + comp.SwitchArcFactor.ToString(
+                        "0.00", CultureInfo.InvariantCulture);
             }
             else
             {

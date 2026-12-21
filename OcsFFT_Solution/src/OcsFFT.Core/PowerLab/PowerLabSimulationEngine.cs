@@ -129,6 +129,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         private sealed class ElR
         { public int A, B; public double Ohm;
           public SchematicComponent Comp;    // live ref: burn reads it
+          // Round-30e: which throw of a multi-throw switch this
+          // contact element carries (0 = common–A, 1 = common–B);
+          // 0 for every ordinary resistor.
+          public int SwitchSlot;
           // Round-23 parasitics: series lead/body inductance (H) and
           // parallel body capacitance (F) — both model-driven, both
           // stamped every sub-step; IPrev is the L companion history.
@@ -551,6 +555,61 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         C = vqc, B = vqb, E = vqe,
                         Comp = comp, Npn = part.Id != "pnp"
+                    });
+                    continue;
+                }
+                // Round-30e: a multi-throw switch is THREE pins
+                // (common C, throws A/B) and TWO contact elements —
+                // the BJT branch above is the precedent for leaving
+                // the two-pin path.
+                if (comp.IsSwitch && part.Pins != null
+                    && part.Pins.Length == 3)
+                {
+                    double ccx, ccy, aax, aay, bbx, bby;
+                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                            out ccx, out ccy)
+                        || !comp.TryPinWorld(part, part.Pins[1].Id,
+                            out aax, out aay)
+                        || !comp.TryPinWorld(part, part.Pins[2].Id,
+                            out bbx, out bby))
+                        continue;
+                    int vcc = eng.VertexFor(
+                        PowerLabGeometry.Snap(ccx, ccy),
+                        comp.Id + "." + part.Pins[0].Id);
+                    int vaa = eng.VertexFor(
+                        PowerLabGeometry.Snap(aax, aay),
+                        comp.Id + "." + part.Pins[1].Id);
+                    int vbb = eng.VertexFor(
+                        PowerLabGeometry.Snap(bbx, bby),
+                        comp.Id + "." + part.Pins[2].Id);
+                    if (vcc == vaa || vcc == vbb || vaa == vbb)
+                    {
+                        eng.Warnings.Add(comp.Id + ": two pins land on"
+                            + " the same cell — skipped");
+                        continue;
+                    }
+                    eng._vertices[vcc].Used = true;
+                    eng._vertices[vaa].Used = true;
+                    eng._vertices[vbb].Used = true;
+                    string swValue = comp.Value;
+                    if (string.IsNullOrWhiteSpace(swValue))
+                        swValue = part.DefaultValue;
+                    if (string.IsNullOrWhiteSpace(swValue))
+                        swValue = "0.001";
+                    double swOhm = ParseSpiceValue(swValue);
+                    if (double.IsNaN(swOhm) || swOhm <= 0.0)
+                        swOhm = Math.Max(comp.SwitchContactROhm, 1e-6);
+                    // No parasitics/TCR/Johnson on contacts — the
+                    // stamp gate owns the switch physics.
+                    eng._rs.Add(new ElR
+                    {
+                        A = vcc, B = vaa, Ohm = swOhm,
+                        Comp = comp, SwitchSlot = 0
+                    });
+                    eng._rs.Add(new ElR
+                    {
+                        A = vcc, B = vbb, Ohm = swOhm,
+                        Comp = comp, SwitchSlot = 1
                     });
                     continue;
                 }
@@ -1844,7 +1903,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // belong to film resistors, not to contacts.
                 if (rr.Comp != null && rr.Comp.IsSwitch)
                 {
-                    if (rr.Comp.SwitchWelded || rr.Comp.SwitchClosed)
+                    // Which slot is this element? Multi-throw parts
+                    // carry two contacts (0 = common–A, 1 = common–B);
+                    // a welded throw is fused shut whatever the handle
+                    // says, the other follows its own chatter state.
+                    bool swClosed;
+                    if (rr.Comp.SwitchPositions > 1)
+                    {
+                        swClosed = rr.SwitchSlot == 0
+                            ? rr.Comp.SwitchClosed
+                            : rr.Comp.SwitchClosedB;
+                        if (rr.Comp.SwitchWelded
+                            && rr.Comp.SwitchWeldedSlot == rr.SwitchSlot)
+                            swClosed = true;
+                    }
+                    else
+                    {
+                        swClosed = rr.Comp.SwitchWelded
+                            || rr.Comp.SwitchClosed;
+                    }
+                    if (swClosed)
                     {
                         double cr = rr.Comp.SwitchContactROhm;
                         if (cr <= 0.0) cr = 1e-3;
@@ -2361,6 +2439,138 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (sc.SwitchArcFactor > 1.0)
                     sc.SwitchArcFactor = 1.0 + (sc.SwitchArcFactor - 1.0)
                         * Math.Exp(-h / 0.05);
+                // Multi-throw path (round-30e): the HANDLE follows
+                // the request; each throw's CONTACT chatters toward
+                // its slot request with the same random window —
+                // break-before-make emerges because the opening slot
+                // flips open first and both settle independently.
+                if (sc.SwitchPositions > 1)
+                {
+                    int npos = sc.SwitchPositions;
+                    int want = sc.SwitchPositionDesired;
+                    if (want < 0 || want >= npos)
+                        want = sc.SwitchPositionDesired = 0;
+                    // Slot requests: throw A = position 0, throw B =
+                    // the LAST position (1 of 2 for SPDT, 2 of 3 for
+                    // ON-OFF-ON); the middle of a 3-position is OFF.
+                    bool slot0Want = want == 0;
+                    bool slot1Want = npos == 2
+                        ? want == 1 : want == npos - 1;
+                    // A welded throw ignores its request (fused
+                    // shut); the other throw still follows the
+                    // handle — the classic welded contactor.
+                    bool weld0 = sc.SwitchWelded
+                        && sc.SwitchWeldedSlot == 0;
+                    bool weld1 = sc.SwitchWelded
+                        && sc.SwitchWeldedSlot == 1;
+                    if (weld0) { slot0Want = true; sc.SwitchClosed = true; }
+                    if (weld1) { slot1Want = true; sc.SwitchClosedB = true; }
+                    if (sc.SwitchBounceEndS >= 0.0)
+                    {
+                        if (TimeSeconds >= sc.SwitchBounceEndS)
+                        {
+                            if (!weld0) sc.SwitchClosed = slot0Want;
+                            if (!weld1) sc.SwitchClosedB = slot1Want;
+                            sc.SwitchBounceEndS = -1.0;
+                            sc.SwitchNextFlipS = -1.0;
+                        }
+                        else if (TimeSeconds >= sc.SwitchNextFlipS)
+                        {
+                            if (!weld0)
+                                sc.SwitchClosed = !sc.SwitchClosed;
+                            if (!weld1)
+                                sc.SwitchClosedB = !sc.SwitchClosedB;
+                            sc.SwitchChatterCount++;
+                            double hopT = 0.05
+                                + Math.Abs(NextGaussian()) * 0.10;
+                            if (hopT > 0.50) hopT = 0.50;
+                            double winT = sc.SwitchBounceMs > 0.0
+                                ? sc.SwitchBounceMs * 1e-3 : 0.0;
+                            sc.SwitchNextFlipS = TimeSeconds
+                                + hopT * winT;
+                        }
+                        sc.SwitchPosition = want;
+                        continue;
+                    }
+                    bool need0 = !weld0
+                        && sc.SwitchClosed != slot0Want;
+                    bool need1 = !weld1
+                        && sc.SwitchClosedB != slot1Want;
+                    sc.SwitchPosition = want;   // the handle moved
+                    if (!need0 && !need1) continue;
+                    // Each THROWING slot (closing → open) reads its
+                    // own element for the break current: weld on the
+                    // over-rated break, arc on the loaded one.
+                    for (int slot = 0; slot < 2; slot++)
+                    {
+                        bool was = slot == 0
+                            ? sc.SwitchClosed : sc.SwitchClosedB;
+                        bool nowW = slot == 0 ? slot0Want : slot1Want;
+                        bool weld = slot == 0 ? weld0 : weld1;
+                        if (weld || !was || nowW) continue;
+                        ElR contactEl = null;
+                        for (int ri = 0; ri < _rs.Count; ri++)
+                        {
+                            if (_rs[ri].Comp == sc
+                                && _rs[ri].SwitchSlot == slot)
+                            {
+                                contactEl = _rs[ri];
+                                break;
+                            }
+                        }
+                        if (contactEl == null) continue;
+                        double cr2 = Math.Max(
+                            sc.SwitchContactROhm, 1e-6);
+                        double vBrk = Volts(contactEl.A)
+                            - Volts(contactEl.B);
+                        double iBrk = vBrk / cr2;
+                        sc.SwitchInterruptedCurrent = Math.Abs(iBrk);
+                        if (!sc.SwitchWelded
+                            && Math.Abs(iBrk)
+                                > sc.SwitchRatedCurrentA)
+                        {
+                            sc.SwitchWelded = true;
+                            sc.SwitchWeldedSlot = slot;
+                            if (slot == 0) sc.SwitchClosed = true;
+                            else sc.SwitchClosedB = true;
+                            weld0 = sc.SwitchWeldedSlot == 0;
+                            weld1 = sc.SwitchWeldedSlot == 1;
+                        }
+                        else if (Math.Abs(iBrk)
+                                > 0.10 * sc.SwitchRatedCurrentA
+                            || Math.Abs(vBrk)
+                                > sc.SwitchRatedVoltageV)
+                        {
+                            double stress2 = Math.Max(
+                                Math.Abs(iBrk) / Math.Max(
+                                    sc.SwitchRatedCurrentA, 1e-6),
+                                Math.Abs(vBrk) / Math.Max(
+                                    sc.SwitchRatedVoltageV, 1e-6));
+                            sc.SwitchArcFactor = 1.0 + stress2;
+                        }
+                    }
+                    // The transfer window (unless a weld ate it).
+                    need0 = !weld0
+                        && sc.SwitchClosed != slot0Want;
+                    need1 = !weld1
+                        && sc.SwitchClosedB != slot1Want;
+                    if ((need0 || need1) && bounceWindow > 0.0)
+                    {
+                        sc.SwitchBounceEndS = TimeSeconds
+                            + bounceWindow;
+                        double hop0t = 0.05
+                            + Math.Abs(NextGaussian()) * 0.10;
+                        if (hop0t > 0.50) hop0t = 0.50;
+                        sc.SwitchNextFlipS = TimeSeconds
+                            + hop0t * bounceWindow;
+                    }
+                    else if (need0 || need1)
+                    {
+                        if (!weld0) sc.SwitchClosed = slot0Want;
+                        if (!weld1) sc.SwitchClosedB = slot1Want;
+                    }
+                    continue;
+                }
                 if (sc.SwitchWelded)
                 {
                     // Fused shut: no request opens it until Repair
@@ -2644,6 +2854,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                     for (int i = 0; i < _qs.Count; i++)
                         if (_qs[i].Comp == qc) return _qs[i].IcLast;
                     return double.NaN;
+                }
+                // Round-30e: a switch's COMMON lead carries whichever
+                // throw conducts — an open gap reads 0 A whatever its
+                // voltage (the generic pin path would divide the gap
+                // voltage by the mΩ contact and invent kiloamps).
+                if (qc != null && qc.IsSwitch)
+                {
+                    for (int i = 0; i < _rs.Count; i++)
+                    {
+                        ElR er = _rs[i];
+                        if (er.Comp != qc) continue;
+                        bool slotClosed;
+                        if (qc.SwitchPositions > 1)
+                        {
+                            slotClosed = er.SwitchSlot == 0
+                                ? qc.SwitchClosed : qc.SwitchClosedB;
+                            if (qc.SwitchWelded
+                                && qc.SwitchWeldedSlot == er.SwitchSlot)
+                                slotClosed = true;
+                        }
+                        else
+                        {
+                            slotClosed = qc.SwitchWelded
+                                || qc.SwitchClosed;
+                        }
+                        if (!slotClosed) continue;
+                        double cr = Math.Max(
+                            qc.SwitchContactROhm, 1e-6);
+                        return (Volts(er.A) - Volts(er.B)) / cr;
+                    }
+                    return 0.0;
                 }
             }
             double va, vb;

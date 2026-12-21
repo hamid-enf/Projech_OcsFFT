@@ -139,6 +139,28 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Random chatter flips counted in the current
         /// bounce window (live readback for the lab).</summary>
         public int SwitchChatterCount { get; set; }
+        /// <summary>Multi-throw support (round-30e): 0 = the legacy
+        /// two-terminal contact (the bools above are the whole
+        /// truth); 2 = SPDT (throws A/B), 3 = ON-OFF-ON (A/OFF/B).
+        /// The handle moves by SwitchPositionDesired; each throw is
+        /// its own contact slot (0 = common–A, 1 = common–B) with
+        /// its own chatter, weld and arc.</summary>
+        public int SwitchPositions { get; set; }
+        /// <summary>The actual handle position (0..SwitchPositions-1)
+        /// — what the symbol draws; the CONTACTS chatter separately
+        /// during a transfer (break-before-make, randomly).</summary>
+        public int SwitchPosition { get; set; }
+        /// <summary>The user's handle request — the canvas cycles it
+        /// on every press (A → OFF → B → A …).</summary>
+        public int SwitchPositionDesired { get; set; }
+        /// <summary>The second throw's actual contact state (common–B);
+        /// SwitchClosed is the first throw (common–A).</summary>
+        public bool SwitchClosedB { get; set; }
+        /// <summary>Which throw fused shut on an over-rated break
+        /// (0 = common–A, 1 = common–B); -1 = no weld. A welded
+        /// throw stays closed even when the handle moves away — the
+        /// other throw still follows the handle.</summary>
+        public int SwitchWeldedSlot { get; set; } = -1;
         /// <summary>Current interrupted by the last break (A) —
         /// the weld/arc diagnostic.</summary>
         public double SwitchInterruptedCurrent { get; set; }

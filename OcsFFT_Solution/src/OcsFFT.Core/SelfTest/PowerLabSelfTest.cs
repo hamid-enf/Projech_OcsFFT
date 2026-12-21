@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Core
             TemperatureCoefficientsReachTheSolve();
             SwitchContactModelWorks();
             SwitchFamiliesCarryTheirRatings();
+            SwitchPositionsWork();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -961,6 +962,120 @@ namespace Enf.OcsFFT.Core
             double iOpen = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
                 "the family switch isolates when opened");
+        }
+
+        // ------------------------------------------------------- 8.1
+
+        /// <summary>Round-30e (multi-throw): a 3-position switch
+        /// ships OFF with both throws open, the handle transfers
+        /// the common between A and B (each throw carries its own
+        /// contact — weld and arc per slot), and a 2-position part
+        /// starts on throw A.</summary>
+        private static void SwitchPositionsWork()
+        {
+            // 10 V → common; A feeds a 10 Ω load, B a 100 Ω one —
+            // whichever throw conducts decides the current.
+            var sheet = new SchematicSheet();
+            SchematicComponent onoffon =
+                sheet.AddComponent("sw-onoffon", 6, 0);
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rA = sheet.AddComponent("resistor", 3, 4);
+            SchematicComponent rB = sheet.AddComponent("resistor", 9, 8);
+            v.Value = "10";
+            rA.Value = "10";
+            rB.Value = "100";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            sheet.AddLabel("VCC", 0, -3);     // v.pos
+            sheet.AddLabel("GND", 0, 3);      // v.neg
+            sheet.AddLabel("VCC", 6, 2);      // switch common C
+            sheet.AddLabel("TA", 3, 0);       // switch throw A
+            sheet.AddLabel("TB", 9, 0);       // switch throw B
+            sheet.AddLabel("TA", 0, 4);       // rA.1
+            sheet.AddLabel("GND", 6, 4);      // rA.2
+            sheet.AddLabel("TB", 6, 8);       // rB.1
+            sheet.AddLabel("GND", 12, 8);     // rB.2
+
+            // (1) The 3-position part SHIPS OFF: center handle,
+            // both throws open, no current anywhere.
+            SelfTestHost.Check(onoffon.SwitchPositions == 3
+                && onoffon.SwitchPosition == 1
+                && !onoffon.SwitchClosed && !onoffon.SwitchClosedB,
+                "an ON-OFF-ON ships in the center — both throws open");
+            onoffon.SwitchBounceMs = 0.0;    // deterministic hops
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet,
+                    AmbientConditions.CreateStandard(), null);
+            e.Reset();
+            e.Step(0.005);
+            SelfTestHost.Check(
+                Math.Abs(e.ComponentCurrentA(rA.Id)) < 1e-6
+                && Math.Abs(e.ComponentCurrentA(rB.Id)) < 1e-6,
+                "the center position is a real OFF — no path on"
+                + " either throw");
+
+            // (2) Transfer to throw A: the common now feeds the
+            // 10 Ω load (~1 A), throw B stays open.
+            onoffon.SwitchPositionDesired = 0;
+            e.Step(0.005);
+            e.Step(0.005);
+            double iA = e.ComponentCurrentA(rA.Id);
+            SelfTestHost.Check(onoffon.SwitchPosition == 0
+                && onoffon.SwitchClosed && !onoffon.SwitchClosedB,
+                "the handle transfers the common to throw A");
+            SelfTestHost.Check(iA > 0.95 && iA < 1.05,
+                "throw A carries its own load (10 Ω → ~1 A)");
+            SelfTestHost.Check(
+                Math.Abs(e.ComponentCurrentA(rB.Id)) < 1e-6,
+                "throw B stays open during an A transfer");
+
+            // (3) Transfer to throw B: the 100 Ω load sees
+            // 0.1 A, throw A opens — the common reads the SAME
+            // conducting current either way.
+            onoffon.SwitchPositionDesired = 2;
+            e.Step(0.005);
+            e.Step(0.005);
+            double iB = e.ComponentCurrentA(rB.Id);
+            SelfTestHost.Check(onoffon.SwitchPosition == 2
+                && !onoffon.SwitchClosed && onoffon.SwitchClosedB,
+                "the handle transfers the common to throw B");
+            SelfTestHost.Check(iB > 0.09 && iB < 0.11,
+                "throw B carries its own load (100 Ω → 0.1 A)");
+            double iCommon = e.ComponentCurrentA(onoffon.Id);
+            SelfTestHost.Check(Math.Abs(iCommon - iB) < 0.02,
+                "the common lead reads the conducting throw's"
+                + " current");
+
+            // (4) Per-slot weld: breaking throw B's 0.1 A through
+            // a 0.05 A-rated contact welds THAT throw — the
+            // handle still transfers the healthy one, and a
+            // repair frees the fused slot again.
+            onoffon.SwitchRatedCurrentA = 0.05;
+            onoffon.SwitchPositionDesired = 0;
+            e.Step(0.005);
+            SelfTestHost.Check(onoffon.SwitchWelded
+                && onoffon.SwitchWeldedSlot == 1
+                && onoffon.SwitchClosedB,
+                "breaking over rating welds the contacted THROW"
+                + " shut (slot 1)");
+            SelfTestHost.Check(onoffon.SwitchClosed
+                && onoffon.SwitchPosition == 0,
+                "the healthy throw still transfers while the"
+                + " other is welded");
+            onoffon.SwitchWelded = false;          // repair
+            onoffon.SwitchWeldedSlot = -1;
+            e.Step(0.005);
+            SelfTestHost.Check(!onoffon.SwitchClosedB,
+                "after the repair the welded throw opens again");
+
+            // (5) A 2-position part starts on throw A (C–A
+            // conducting, C–B open) — defaults, no solve needed.
+            SchematicComponent spdt =
+                sheet.AddComponent("sw-spdt", 20, 0);
+            SelfTestHost.Check(spdt.SwitchPositions == 2
+                && spdt.SwitchPosition == 0
+                && spdt.SwitchClosed && !spdt.SwitchClosedB,
+                "an SPDT ships on throw A (on-on)");
         }
 
         // -------------------------------------------------------------- 9

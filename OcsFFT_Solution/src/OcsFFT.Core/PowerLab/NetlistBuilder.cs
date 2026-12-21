@@ -503,14 +503,17 @@ namespace Enf.OcsFFT.Core.PowerLab
 
                 string line = part.SpiceTemplate;
                 line = line.Replace("{ref}", InstanceRef(part, comp.Id));
+                string[] pinNodes = null;
                 if (part.Pins != null)
                 {
+                    pinNodes = new string[part.Pins.Length];
                     for (int p = 0; p < part.Pins.Length; p++)
                     {
                         string pinKey = PinKey(comp.Id, part.Pins[p].Id);
                         string root = FindRoot(parent, pinKey);
                         string node = rootName[root];
                         if (node == null) node = "0";
+                        pinNodes[p] = node;
                         line = line.Replace("{n" + (p + 1).ToString(
                             System.Globalization.CultureInfo.InvariantCulture) + "}", node);
                     }
@@ -522,6 +525,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (value.StartsWith("SINE", System.StringComparison.OrdinalIgnoreCase))
                     line = line.Replace("DC SINE", "SINE");
                 result.ElementLines.Add(line);
+
+                // Round-30e: a multi-throw switch's SECOND throw
+                // (common–B) needs its own line — the template can
+                // only carry two nodes. Unique ref: the suffix B
+                // (RS1 → RS1B), so no deck line ever collides.
+                if (comp.IsSwitch && pinNodes != null
+                    && pinNodes.Length == 3)
+                {
+                    result.ElementLines.Add("R"
+                        + InstanceRef(part, comp.Id) + "B "
+                        + pinNodes[0] + " " + pinNodes[2] + " "
+                        + value);
+                }
 
                 if (!string.IsNullOrEmpty(part.ModelNote))
                     result.Warnings.Add(comp.Id + ": " + part.ModelNote);

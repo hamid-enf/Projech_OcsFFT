@@ -125,3 +125,44 @@ and the bin carries 65 models (60 round-23 + 5 switch). The bake
 script stays untracked (`external/bake_switch3d.py`) per the standing
 extraction-script rule; `external/switch_mesh_report.json` holds the
 per-key report.
+
+## Round-30e: multi-throw positions (landed)
+
+A switch is no longer limited to SPST. `SwitchPositions` gives the
+handle `n` positions: pins are ordered **[0] = C (common), [1] = A,
+[2] = B** — position 0 conducts C–A (`SwitchClosed`), the last
+position C–B (`SwitchClosedB`), and a 3-position middle is a real
+OFF (both slots open). `SwitchPosition`/`SwitchPositionDesired`
+carry the handle; every press on the canvas advances it
+(A → OFF → B → A …), a momentary releases back to the center, and
+with the solve stopped the slots apply instantly.
+
+* **Each throw is its own contact.** `Create` stamps one `ElR` per
+  throw (`SwitchSlot` 0/1); the stamp gate, the bounce chatter, the
+  arc residue, the burn check and the weld each read/write their
+  own slot — a welded throw ignores the handle while the healthy
+  one keeps transferring (per-slot `SwitchWeldedSlot`).
+* **Break-before-make.** During a transfer's bounce window both
+  slots flip randomly (never both conduct), then settle on the
+  request — the hop law is unchanged (`0.05 + |N|·window` ms).
+* **The common lead reads the conducting throw's current**
+  (`ComponentCurrentA` returns 0 when open — an open gap carries
+  nothing whatever its voltage), and the netlist emits a second
+  line for the B throw (`R{ref}B C B {value}` → `RS1B`).
+* **Canvas:** three spokes — conducting green (red when that throw
+  is welded), idle faint gray; the panel gets a position selector
+  and the state line shows `pos A · C–A closed · C–B open`.
+
+| Family | Throw model | Character | Ratings |
+|---|---|---|---|
+| `sw-spdt` | 2-position (on-on) | latching, ships on A | 125 V / 3 A (M2012 SPDT) |
+| `sw-onoffon` | 3-position | latching, ships OFF | 125 V / 3 A |
+| `sw-mom3` | 3-position | momentary, springs to center | 125 V / 3 A |
+| `sw-micro` | 2-position SPDT | latching snap-action | 125 V / 3 A, 50 mΩ, 2 ms |
+| `sw-pushlock` | SPST push-push | latching (press twice) | 12 V / 50 mA |
+
+`sw-micro` bakes the `SWITCH_PUSH_MICRO` body (`microswitch.stp`,
+20 × 28 × 7.7 mm) — the bin carries 66 models; the bake script is
+idempotent (existing keys are skipped). `SwitchPositionsWork`
+covers the center-off, both transfers, the per-slot weld and the
+SPDT defaults.

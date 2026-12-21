@@ -299,6 +299,76 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchBounceMs = 5.0;
                     comp.Model3D = "SW-ROCKER";
                     break;
+                case "sw-spdt":
+                    // Two-position (on-on), ships on throw A — the
+                    // NKK M2012 row is literally an SPDT (3 A/125 VAC).
+                    comp.SwitchPositions = 2;
+                    comp.SwitchPosition = 0;
+                    comp.SwitchPositionDesired = 0;
+                    comp.SwitchClosed = true;      // C–A conducting
+                    comp.SwitchClosedB = false;
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 3.0;
+                    comp.SwitchContactROhm = 0.01;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TOGGLE";
+                    break;
+                case "sw-onoffon":
+                    // Three-position with a real center OFF — it
+                    // ships OFF (both throws open).
+                    comp.SwitchPositions = 3;
+                    comp.SwitchPosition = 1;
+                    comp.SwitchPositionDesired = 1;
+                    comp.SwitchClosed = false;
+                    comp.SwitchClosedB = false;
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 3.0;
+                    comp.SwitchContactROhm = 0.01;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TOGGLE";
+                    break;
+                case "sw-mom3":
+                    // Spring-return: momentary on either throw,
+                    // release snaps back to the center (OFF).
+                    comp.SwitchPositions = 3;
+                    comp.SwitchPosition = 1;
+                    comp.SwitchPositionDesired = 1;
+                    comp.SwitchClosed = false;
+                    comp.SwitchClosedB = false;
+                    comp.SwitchMomentary = true;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 3.0;
+                    comp.SwitchContactROhm = 0.01;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TOGGLE";
+                    break;
+                case "sw-micro":
+                    // Snap-action lever switch: fast bounce, the
+                    // SWITCH_PUSH_MICRO PcbLib body (SW_MICROSWITCH).
+                    comp.SwitchPositions = 2;
+                    comp.SwitchPosition = 0;
+                    comp.SwitchPositionDesired = 0;
+                    comp.SwitchClosed = true;
+                    comp.SwitchClosedB = false;
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 3.0;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 2.0;
+                    comp.Model3D = "SW-MICRO";
+                    break;
+                case "sw-pushlock":
+                    // Push-push latch (pen style) — signal class,
+                    // the tact button look (SW-TACT body).
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 12.0;
+                    comp.SwitchRatedCurrentA = 0.05;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TACT";
+                    break;
             }
         }
 

@@ -665,6 +665,169 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // ------------------------------------- multi-throw (round-30e)
+            // Three pins in the order C (common), A, B — position 0
+            // conducts C–A, the last position C–B, and a 3-position
+            // middle is OFF (both throws open). The handle cycles on
+            // every press; each throw chatters, arcs and welds on
+            // its own contact slot.
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-spdt",
+                Name = "SPDT Toggle (2-position)",
+                Category = "Power",
+                Designator = "S",
+                Description = "Two-position toggle (on-on): the common "
+                    + "throw switches between A and B. NKK M2012-class, "
+                    + "3 A / 125 VAC.",
+                DefaultValue = "0.01",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "2-position latching contact (M2012 SPDT row: "
+                    + "3 A, 125 VAC/30 VDC) — press cycles A ↔ B",
+                Pins = new PartPin[]
+                {
+                    new PartPin("C", "C", 0, 2, PinElectricalType.Passive),
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("B", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0),
+                    SymbolPrimitive.Line(0, 2, 0, 1.5),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(0, 1.3, 0.25),
+                    // the lever resting on throw A
+                    SymbolPrimitive.Line(0, 1.3, -1.0, -0.8)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-onoffon",
+                Name = "ON-OFF-ON (3-position)",
+                Category = "Power",
+                Designator = "S",
+                Description = "Three-position toggle: A — OFF — B. The "
+                    + "middle position opens both throws (ships OFF).",
+                DefaultValue = "0.01",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "3-position latching contact — press cycles "
+                    + "A → OFF → B; the center opens both throws",
+                Pins = new PartPin[]
+                {
+                    new PartPin("C", "C", 0, 2, PinElectricalType.Passive),
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("B", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0),
+                    SymbolPrimitive.Line(0, 2, 0, 1.5),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(0, 1.3, 0.25),
+                    // the lever at rest in the middle (OFF) + the
+                    // center notch that marks the detent
+                    SymbolPrimitive.Line(0, 1.3, 0, -0.9),
+                    SymbolPrimitive.Line(-0.5, -1.4, 0.5, -1.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-mom3",
+                Name = "Momentary ON-OFF-ON",
+                Category = "Power",
+                Designator = "S",
+                Description = "Spring-return 3-position toggle: hold a "
+                    + "throw while pressed, release snaps back to OFF.",
+                DefaultValue = "0.01",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "momentary 3-position contact — release "
+                    + "springs the handle back to the center (OFF)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("C", "C", 0, 2, PinElectricalType.Passive),
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("B", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0),
+                    SymbolPrimitive.Line(0, 2, 0, 1.5),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(0, 1.3, 0.25),
+                    SymbolPrimitive.Line(0, 1.3, 0, -0.9),
+                    // the return spring under the common
+                    SymbolPrimitive.Polyline(
+                        -0.7, 2.4, -0.35, 2.8, 0, 2.4,
+                        0.35, 2.8, 0.7, 2.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-micro",
+                Name = "Microswitch (snap-action)",
+                Category = "Power",
+                Designator = "S",
+                Description = "Snap-action microswitch (SPDT, lever "
+                    + "actuated) — fast make/break, 2 ms bounce.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "snap-action SPDT latching contact (lever "
+                    + "class: 125 V/3 A, 50 mΩ, 2 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("C", "C", 0, 2, PinElectricalType.Passive),
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("B", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    // the snap-action body with its lever arm
+                    SymbolPrimitive.Line(-3, 0, -2, 0),
+                    SymbolPrimitive.Line(2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-2, -0.6, 2, 1.0),
+                    SymbolPrimitive.Line(0, 2, 0, 1.0),
+                    SymbolPrimitive.Circle(0, 1.0, 0.22),
+                    SymbolPrimitive.Line(0, 1.0, -1.1, -0.3),
+                    SymbolPrimitive.Line(-2, -0.6, -2.8, -1.5)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-pushlock",
+                Name = "Push-Lock Pushbutton",
+                Category = "Power",
+                Designator = "S",
+                Description = "Push-push latching button (pen style): "
+                    + "press to latch ON, press again to release.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "latching pushbutton — press to latch, press "
+                    + "again to release (signal class: 12 V/50 mA)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0),
+                    // the button stem + TWO bars: press twice
+                    SymbolPrimitive.Line(1.0, -1.5, 1.0, -2.0),
+                    SymbolPrimitive.Line(-0.4, -2.0, 2.4, -2.0),
+                    SymbolPrimitive.Line(-0.4, -2.6, 2.4, -2.6)
+                }
+            });
+
             // ---------------------------------------------------------- meters
             // Round-15: display instruments. Both are IDEAL by
             // contract (the owner's call — they are readouts, not

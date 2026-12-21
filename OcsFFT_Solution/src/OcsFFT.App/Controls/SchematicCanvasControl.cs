@@ -1273,6 +1273,48 @@ namespace Enf.OcsFFT.App.Controls
             LibraryPart part = PowerLabLibrary.Find(comp.PartId);
             if (part == null || part.Pins == null || part.Pins.Length < 2)
                 return;
+            if (part.Pins.Length >= 3)
+            {
+                // Multi-throw (round-30e): the common's spokes to
+                // both throws — the conducting one is green (red
+                // when that throw is welded shut), the idle one is
+                // faint gray; a transfer's chatter flickers live.
+                double cx, cy, aax, aay, bbx, bby;
+                if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                        out cx, out cy)
+                    || !comp.TryPinWorld(part, part.Pins[1].Id,
+                        out aax, out aay)
+                    || !comp.TryPinWorld(part, part.Pins[2].Id,
+                        out bbx, out bby))
+                    return;
+                Point cc = WorldToScreen(cx, cy);
+                Point ta = WorldToScreen(aax, aay);
+                Point tb = WorldToScreen(bbx, bby);
+                var idle = new Pen(FrozenBrush(0x8A, 0x93, 0xA6),
+                    isSelected ? 1.6 : 1.1);
+                var live = new Pen(FrozenBrush(0x5F, 0xD3, 0x8D),
+                    isSelected ? 3.0 : 2.2);
+                var fused = new Pen(FrozenBrush(0xD9, 0x30, 0x25),
+                    isSelected ? 3.0 : 2.2);
+                idle.Freeze();
+                live.Freeze();
+                fused.Freeze();
+                if (!comp.SwitchClosed) dc.DrawLine(idle, cc, ta);
+                if (!comp.SwitchClosedB) dc.DrawLine(idle, cc, tb);
+                if (comp.SwitchClosed)
+                    dc.DrawLine(
+                        comp.SwitchWelded && comp.SwitchWeldedSlot == 0
+                            ? fused : live,
+                        cc, ta);
+                if (comp.SwitchClosedB)
+                    dc.DrawLine(
+                        comp.SwitchWelded && comp.SwitchWeldedSlot == 1
+                            ? fused : live,
+                        cc, tb);
+                dc.DrawEllipse(FrozenBrush(0x5F, 0xD3, 0x8D), null,
+                    cc, 2.6, 2.6);
+                return;
+            }
             double ax, ay, bx, by;
             if (!comp.TryPinWorld(part, part.Pins[0].Id, out ax, out ay))
                 return;

@@ -1013,6 +1013,20 @@
                                                               ToolTip="Pushbutton: closes only while the button is held. Off = latching/maintained — it keeps the toggled state." />
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal"
+                                                            x:Name="SwitchPosRow"
+                                                            Visibility="Collapsed"
+                                                            Margin="0,4,0,0">
+                                                    <TextBlock Text="Position"
+                                                               FontSize="10.5"
+                                                               Margin="0,0,6,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.Text}" />
+                                                    <ComboBox x:Name="SwitchPosBox"
+                                                              Width="96" FontSize="11"
+                                                              SelectionChanged="OnSwitchPosChanged"
+                                                              ToolTip="Multi-throw handle: A / OFF / B — every throw is its own contact slot in the solve" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal"
                                                             Margin="0,4,0,0">
                                                     <TextBlock Text="Rated V" FontSize="10.5"
                                                                Margin="0,0,4,0" VerticalAlignment="Center"
