@@ -2222,7 +2222,7 @@
                                     <ComboBoxItem Content="16" IsSelected="True"/>
                                 </ComboBox>
                                 <ToggleButton x:Name="ScopeSessionToggle" Grid.Row="3" Grid.Column="1"
-                                              Content="Open session" HorizontalAlignment="Left"
+                                              Content="Close session" HorizontalAlignment="Left"
                                               Padding="12,3" IsChecked="True"
                                               Checked="OnScopeSessionToggled"
                                               Unchecked="OnScopeSessionToggled"

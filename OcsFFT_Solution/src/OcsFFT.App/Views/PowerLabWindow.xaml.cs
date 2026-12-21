@@ -5856,6 +5856,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetStatus(string message)
         {
+            // Round-32b: null-guard — a parse-time event (the session
+            // toggle's Checked fires while InitializeComponent is
+            // still reading the XAML, and StatusText lives BELOW the
+            // session panel) used to NRE here: "Object reference not
+            // set to an instance of an object" on window open.
+            if (StatusText == null) return;
             StatusText.Text = message;
         }
     }
