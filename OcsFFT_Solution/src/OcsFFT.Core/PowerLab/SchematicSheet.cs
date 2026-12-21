@@ -246,6 +246,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             switch (part.Id)
             {
+                case "switch":
+                    // The base SPST shares the toggle body in 3D.
+                    comp.Model3D = "SW-TOGGLE";
+                    break;
                 case "sw-tact":
                     // ALPS SKHH-class tact (switch_tact_PUSHB rows):
                     // momentary, 50 mA / 12 VDC, 50 mΩ, 5 ms bounce.
@@ -254,6 +258,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchRatedCurrentA = 0.05;
                     comp.SwitchContactROhm = 0.05;
                     comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TACT";
                     break;
                 case "sw-toggle":
                     // NKK M2012SA2W30 row: "3A, 125VAC/30VDC".
@@ -262,6 +267,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchRatedCurrentA = 3.0;
                     comp.SwitchContactROhm = 0.01;
                     comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TOGGLE";
                     break;
                 case "sw-slide":
                     // Diptronics MSS3 row: "24VDC/25mA" — the
@@ -271,6 +277,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchRatedCurrentA = 0.025;
                     comp.SwitchContactROhm = 0.05;
                     comp.SwitchBounceMs = 2.0;
+                    comp.Model3D = "SW-SLIDE";
                     break;
                 case "sw-dip":
                     // C&K DIPSW-class: 100 mA / 50 VDC typical
@@ -280,6 +287,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchRatedCurrentA = 0.1;
                     comp.SwitchContactROhm = 0.05;
                     comp.SwitchBounceMs = 2.0;
+                    comp.Model3D = "SW-DIP";
                     break;
                 case "sw-rocker":
                     // Panel-rocker class: 6 A / 125 VAC typical
@@ -289,6 +297,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchRatedCurrentA = 6.0;
                     comp.SwitchContactROhm = 0.01;
                     comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-ROCKER";
                     break;
             }
         }

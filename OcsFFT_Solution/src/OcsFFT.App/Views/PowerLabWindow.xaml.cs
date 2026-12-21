@@ -1977,6 +1977,16 @@ namespace Enf.OcsFFT.App.Views
                     ? im
                     : (mount == "SMD" ? "0603" : "L6-8-3");
             }
+            else if (comp.IsSwitch)
+            {
+                // Round-30: ChilaBoard switch bodies — the family's
+                // baked model (Model3D set at placement by
+                // ApplySwitchDefaults); the base SPST shares the
+                // toggle body.
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? "SW-TOGGLE"
+                    : comp.Model3D;
+            }
             PowerLabCubeMeshes.Model step = meshKey != null
                 ? PowerLabCubeMeshes.Find(meshKey) : null;
             if (step != null)

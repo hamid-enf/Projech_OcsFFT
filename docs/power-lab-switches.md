@@ -105,7 +105,23 @@ in Altium convention (button bar, toggle handle, enclosed slide body,
 DIP package, tilted rocker plate) on the same two pins at (±3, 0), so
 wiring fixtures and the `{ref}` netlist rule (S1 → RS1) are unchanged.
 
-**3D (next step):** the family bodies bake from the ChilaBoard PcbLibs
-(`SWITCH_TACT_PUSHB`, `SWITCH_TOGGLE`, `SWITCH_SLIDE`, `SWITCH_DIP`,
-`SWITCH_ROCKER`) through STEP → GLB → the `PLM1` mesh bin, keyed per
-family like the resistor `THT:0207` models.
+## Round-2b: 3D bodies (landed)
+
+The family bodies bake from the ChilaBoard PcbLibs through the
+round-23 pipeline (OLE → zlib → STEP → cascadio glTF → `PLM1` bin),
+one representative model per family — verified against the TOC names:
+
+| Key | PcbLib stream model | Extent (mm) | tris |
+|---|---|---|---|
+| `SW-TACT` | `SKHHBV.STEP` (ALPS SKHH class) | 7.3 × 3.5 × 5.0 | 1780 |
+| `SW-TOGGLE` | `SW3dPS-Switch toggle NKK M2012SA2W30.STEP` | 12.2 × 32.8 × 13.0 | 4280 |
+| `SW-SLIDE` | `User Library-MSS3_slide_switch_v2.step` | 7.7 × 5.0 × 1.9 | 820 |
+| `SW-DIP` | `User Library-DIP_1.step` | 10.0 × 10.5 × 4.0 | 246 |
+| `SW-ROCKER` | `SW3dPS-300-sp1-j1-blk.STEP` (E-Switch 300) | 25.5 × 12.8 × 16.5 | 1276 |
+
+`ApplySwitchDefaults` sets `Model3D` per family (the base SPST shares
+`SW-TOGGLE`), the cube preview resolves `comp.IsSwitch` → `Model3D`,
+and the bin carries 65 models (60 round-23 + 5 switch). The bake
+script stays untracked (`external/bake_switch3d.py`) per the standing
+extraction-script rule; `external/switch_mesh_report.json` holds the
+per-key report.
