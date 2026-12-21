@@ -2214,6 +2214,15 @@ namespace Enf.OcsFFT.App.Views
                     ? "SW-TOGGLE"
                     : comp.Model3D;
             }
+            else if (comp.IsDiode)
+            {
+                // Round-5: the baked diode/LED bodies (Model3D set
+                // at placement by ApplyDiodeDefaults — DO-41 for the
+                // base rectifier, the coloured lens per LED family).
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? "DIODE-DO41"
+                    : comp.Model3D;
+            }
             PowerLabCubeMeshes.Model step = meshKey != null
                 ? PowerLabCubeMeshes.Find(meshKey) : null;
             if (step != null)

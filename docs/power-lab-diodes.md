@@ -131,6 +131,34 @@ schottky · the bridge feeds its load through two parallel junctions
   colour dot, editable `Vr / If / P` ratings and the live junction
   line.
 
+## Round-5: baked STEP bodies (landed)
+
+The families now carry real geometry, baked from the ChilaBoard
+`DIODE.PCBLIB` (49 models) and `LED.PCBLIB` (51) through the
+switches' pipeline (OLE → zlib → STEP → cascadio → `PLM1`). The
+LED library's TOC order does **not** align with its stream order —
+every family pins a content-verified stream index (FILE_NAME, and
+for the colour-less `led_0402` quartet the glTF material colour);
+the bake script is idempotent and stays untracked
+(`external/bake_diode3d.py`, report `external/diode_mesh_report.json`).
+
+| Key | Family | Body (extent mm) |
+|---|---|---|
+| `DIODE-DO41` | `diode` | DO-41 glass axial (11.4 × 5.2 × 2.7) |
+| `DIODE-DO35` | `d-signal` | DO-35 glass axial (3.6 × 6.5 × 1.7) |
+| `DIODE-SCHOTTKY` | `d-schottky` | 1N5822-class rectifier (5.0 × 8.6 × 19.0) |
+| `DIODE-ZENER` | `d-zener` | 1 W zener bead (8.4 × 2.7 × 4.3) |
+| `DIODE-TVS` | `d-tvs` | TO-277A / SMPC (4.8 × 6.7 × 1.2) |
+| `DIODE-BRIDGE` | `d-bridge` | bridge package (8.1 × 8.1 × 7.1) |
+| `LED-D5R/G/Y` | red/green/yellow | 5 mm THT lens (colored material) |
+| `LED-D3Y` | `d-led-amber` | 3 mm THT lens |
+| `LED-0402B` | `d-led-blue` | 0402 chip (blue emissive material) |
+| `LED-1006W` | `d-led-white` | 1006 chip (white material) |
+
+`ApplyDiodeDefaults` sets `Model3D` per family, the meshKey chain
+resolves `comp.IsDiode` → `Model3D`, and the bin carries **78
+models** (60 round-23 + 6 switches + 12 diode/LED).
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

@@ -1488,6 +1488,17 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(wht.DiodeColor == "white"
                 && wht.DiodeEgEv == 2.7,
                 "white family: phosphor-class bandgap + hue");
+            // Round-5: every family carries its baked body (the
+            // meshKey chain reads Model3D).
+            SchematicComponent rect =
+                sheetF.AddComponent("diode", 18, 0);
+            SchematicComponent zen =
+                sheetF.AddComponent("d-zener", 24, 0);
+            SelfTestHost.Check(rect.Model3D == "DIODE-DO41"
+                && zen.Model3D == "DIODE-ZENER"
+                && red.Model3D == "LED-D5R"
+                && blu.Model3D == "LED-0402B",
+                "each family carries its baked STEP body");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

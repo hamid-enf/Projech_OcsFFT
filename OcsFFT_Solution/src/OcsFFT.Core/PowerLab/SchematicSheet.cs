@@ -608,6 +608,49 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.DiodeColor = "white";
                     break;
             }
+
+            // Round-5: the baked bodies — ChilaBoard DIODE/LED
+            // PcbLibs -> PLM1 (content-verified streams; the LED
+            // colour comes from the lens material in the mesh).
+            switch (part.Id)
+            {
+                case "diode":
+                    comp.Model3D = "DIODE-DO41";
+                    break;
+                case "d-signal":
+                    comp.Model3D = "DIODE-DO35";
+                    break;
+                case "d-schottky":
+                    comp.Model3D = "DIODE-SCHOTTKY";
+                    break;
+                case "d-zener":
+                    comp.Model3D = "DIODE-ZENER";
+                    break;
+                case "d-tvs":
+                    comp.Model3D = "DIODE-TVS";
+                    break;
+                case "d-bridge":
+                    comp.Model3D = "DIODE-BRIDGE";
+                    break;
+                case "d-led":
+                    comp.Model3D = "LED-D5G";
+                    break;
+                case "d-led-red":
+                    comp.Model3D = "LED-D5R";
+                    break;
+                case "d-led-yellow":
+                    comp.Model3D = "LED-D5Y";
+                    break;
+                case "d-led-amber":
+                    comp.Model3D = "LED-D3Y";
+                    break;
+                case "d-led-blue":
+                    comp.Model3D = "LED-0402B";
+                    break;
+                case "d-led-white":
+                    comp.Model3D = "LED-1006W";
+                    break;
+            }
         }
 
         /// <summary>Remove a component and every wire attached to it. A
