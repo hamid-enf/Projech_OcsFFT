@@ -498,8 +498,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "Single-pole single-throw switch. Netlisted as a closed contact.",
                 DefaultValue = "0.001",
                 SpiceTemplate = "R{ref} {n1} {n2} {value}",
-                ModelNote = "the switch is netlisted as a closed resistor (Value = contact "
-                    + "resistance) until the contact model lands",
+                ModelNote = "the switch starts closed as a real contact (press it in the "
+                    + "lab — bounce, arc and weld are modeled in the solve)",
                 Pins = new PartPin[]
                 {
                     new PartPin("1", "1", -3, 0, PinElectricalType.Passive),

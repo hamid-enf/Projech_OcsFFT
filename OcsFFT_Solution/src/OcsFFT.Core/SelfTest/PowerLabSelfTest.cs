@@ -58,6 +58,7 @@ namespace Enf.OcsFFT.Core
             SpikesDoNotBurnButSustainedDoes();
             ProbePartsLoadAndTrace();
             TemperatureCoefficientsReachTheSolve();
+            SwitchContactModelWorks();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -746,7 +747,7 @@ namespace Enf.OcsFFT.Core
                 string w = result.Warnings[i];
                 if (w.Contains(t.Id) && w.Contains("transformer")) transformerWarned = true;
                 if (w.Contains(u.Id) && w.Contains("OPAMP_IDEAL")) opampWarned = true;
-                if (w.Contains(s.Id) && w.Contains("closed resistor")) switchWarned = true;
+                if (w.Contains(s.Id) && w.Contains("contact")) switchWarned = true;
             }
             for (int i = 0; i < result.ElementLines.Count; i++)
             {
@@ -778,10 +779,114 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(opampWarned,
                 "the op-amp's placeholder model is called out by name");
             SelfTestHost.Check(switchWarned,
-                "the switch admits it is a closed resistor for now");
+                "the switch's note describes its real contact model");
         }
 
         // -------------------------------------------------------------- 7
+
+        /// <summary>Round-30 (the owner's switch brief): the part
+        /// is a real CONTACT — closed stamps milliohms, an open
+        /// gap isolates the branch, every make/break chatters at
+        /// random inside the bounce window, a loaded break leaves
+        /// a decaying arc, and a break over the rated current
+        /// welds the contacts shut until repair.</summary>
+        private static void SwitchContactModelWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // 10 V → switch → 10 Ω to ground: ~1 A when closed.
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent s = sheet.AddComponent("switch", 6, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 14, 0);
+            SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+            v.Value = "10";
+            r.Value = "10";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            s.SwitchRatedCurrentA = 100.0;   // basics: no weld yet
+            sheet.AddLabel("VCC", 0, -3);    // v.pos
+            sheet.AddLabel("VCC", 3, 0);     // s.1
+            sheet.AddLabel("MID", 9, 0);     // s.2
+            sheet.AddLabel("MID", 11, 0);    // r.1
+            sheet.AddLabel("GND", 17, 0);    // r.2
+            sheet.AddLabel("GND", 0, 3);     // v.neg
+            sheet.AddLabel("GND", 0, 6);     // g
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            e.Step(0.005);
+
+            // (1) Closed by default: the contact stamps its mΩ —
+            // 10 V into 10 Ω + 1 mΩ ≈ 1 A.
+            double iClosed = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
+                "a closed switch passes the current (contact = mΩ)");
+
+            // (2) Open: the gap isolates — no stamp, no path.
+            s.SwitchDesired = false;
+            e.Step(0.005);
+            e.Step(0.005);
+            double iOpen = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
+                "an open switch isolates the branch (current ≈ 0)");
+
+            // (3) Make again with a wide window: the contact must
+            // CHATTER (random flips — the bounce law guarantees a
+            // hop inside the window) and settle on the request.
+            s.SwitchDesired = true;
+            s.SwitchBounceMs = 4.0;
+            int chatterBefore = s.SwitchChatterCount;
+            for (int i = 0; i < 10; i++) e.Step(0.001);  // 10 ms
+            SelfTestHost.Check(s.SwitchChatterCount > chatterBefore,
+                "the make/break chatters — random flips inside the"
+                + " bounce window");
+            SelfTestHost.Check(s.SwitchClosed == s.SwitchDesired,
+                "the contact settles on the request after the window");
+            double iSettled = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(iSettled > 0.95 && iSettled < 1.05,
+                "current flows again after the bounce settles");
+
+            // (4) Weld: breaking 1 A through a 0.1 A-rated contact
+            // fuses it shut — open requests are ignored, and a
+            // repair (new contacts: flag cleared, rating restored)
+            // lets it open again.
+            s.SwitchRatedCurrentA = 0.1;
+            s.SwitchBounceMs = 0.0;
+            s.SwitchDesired = false;
+            e.Step(0.005);
+            SelfTestHost.Check(s.SwitchWelded && s.SwitchClosed,
+                "a break over the rated current welds the contacts"
+                + " shut");
+            s.SwitchDesired = false;
+            e.Step(0.005);
+            SelfTestHost.Check(s.SwitchClosed,
+                "a welded switch ignores further open requests");
+            s.SwitchWelded = false;         // repair: fresh contacts
+            s.SwitchArcFactor = 1.0;
+            s.SwitchRatedCurrentA = 100.0;
+            e.Step(0.005);
+            SelfTestHost.Check(!s.SwitchClosed,
+                "after repair the welded switch opens");
+
+            // (5) Arc: closing again, then breaking a real current
+            // (1 A is over 10 % of the 5 A rating) leaves the open
+            // gap conducting — the residue decays with τ ≈ 50 ms.
+            s.SwitchRatedCurrentA = 5.0;
+            s.SwitchDesired = true;
+            e.Step(0.005);
+            s.SwitchDesired = false;
+            e.Step(0.005);
+            SelfTestHost.Check(s.SwitchArcFactor > 1.0,
+                "a loaded break leaves an arcing residue");
+            SelfTestHost.Check(!s.SwitchClosed,
+                "the contact is open after the loaded break");
+            for (int i = 0; i < 60; i++) e.Step(0.005);  // 0.3 s
+            SelfTestHost.Check(s.SwitchArcFactor < 1.05,
+                "the arc residue decays away (τ ≈ 50 ms)");
+        }
+
+        // -------------------------------------------------------------- 8
 
         private static void DocumentRoundTripsAsJson()
         {

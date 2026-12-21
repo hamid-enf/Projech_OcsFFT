@@ -399,6 +399,12 @@ namespace Enf.OcsFFT.App.Controls
         /// <summary>A component was clicked (selection). Null component =
         /// the click landed on empty sheet (the window deselects).</summary>
         public event Action<SchematicComponent> ComponentSelected;
+        // Round-30: press/release for switch contact feedback —
+        // fired only when the hit part IS a switch, so wiring,
+        // meters, sliders and drag semantics never change.
+        public event Action<SchematicComponent> ComponentPressed;
+        public event Action<SchematicComponent> ComponentReleased;
+        private SchematicComponent _pressedSwitch;
         /// <summary>Raised BEFORE the first actual move of a drag — the
         /// window pushes its undo snapshot here.</summary>
         public event Action<SchematicComponent> ComponentDragStarted;
@@ -1221,6 +1227,14 @@ namespace Enf.OcsFFT.App.Controls
                     || comp.PartId == "ammeter")
                     DrawMeterReadout(dc, comp, isSelected);
 
+                // Round-30: the switch wears its CONTACT on the
+                // sheet — a live blade between the pins (green =
+                // closed, lifted gray = open, red = welded), so
+                // press, chatter and weld are visible right on
+                // the symbol while the solve runs.
+                if (comp.PartId == "switch")
+                    DrawSwitchContact(dc, comp, isSelected);
+
                 // Round-22: a burned part must LOOK burned — a scorch
                 // ring and an X over the body answer «چرا نسوخته» right
                 // on the sheet, next to the LIVE temperature in its
@@ -1247,6 +1261,47 @@ namespace Enf.OcsFFT.App.Controls
             {
                 if (opacity < 1.0) dc.Pop();
             }
+        }
+
+        /// <summary>The switch's live contact: a blade between the
+        /// two pins — straight (closed), lifted off the far pin
+        /// (open), red (welded shut). A bounce therefore reads as
+        /// a flicker right on the symbol.</summary>
+        private void DrawSwitchContact(DrawingContext dc,
+            SchematicComponent comp, bool isSelected)
+        {
+            LibraryPart part = PowerLabLibrary.Find(comp.PartId);
+            if (part == null || part.Pins == null || part.Pins.Length < 2)
+                return;
+            double ax, ay, bx, by;
+            if (!comp.TryPinWorld(part, part.Pins[0].Id, out ax, out ay))
+                return;
+            if (!comp.TryPinWorld(part, part.Pins[1].Id, out bx, out by))
+                return;
+            Point a = WorldToScreen(ax, ay);
+            Point b = WorldToScreen(bx, by);
+            SolidColorBrush state = comp.SwitchWelded
+                ? FrozenBrush(0xD9, 0x30, 0x25)
+                : comp.SwitchClosed
+                    ? FrozenBrush(0x5F, 0xD3, 0x8D)
+                    : FrozenBrush(0x8A, 0x93, 0xA6);
+            var blade = new Pen(state, isSelected ? 3.0 : 2.2);
+            blade.Freeze();
+            if (comp.SwitchClosed)
+            {
+                dc.DrawLine(blade, a, b);
+                return;
+            }
+            // Open: the blade pivots off A and lifts off B — the
+            // classic gap, drawn perpendicular to the pin axis.
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1.0) return;
+            double lift = Math.Min(9.0, len * 0.45);
+            var tip = new Point(b.X - dy / len * lift,
+                b.Y + dx / len * lift);
+            dc.DrawLine(blade, a, tip);
+            dc.DrawEllipse(state, null, a, 2.6, 2.6);
         }
 
         // The instrument palette (round-15): voltage reads green,
@@ -2299,6 +2354,16 @@ namespace Enf.OcsFFT.App.Controls
                 if (!IsSelected(comp.Id)) FreshComponentSelection(comp.Id);
                 BeginGroupDrag();
                 if (ComponentSelected != null) ComponentSelected(comp);
+                // Round-30: a switch press is an EVENT, not a
+                // drag — the window toggles/holds the contact on
+                // down, and the release closes a momentary. The
+                // group drag above is untouched (moving a held
+                // switch still works while the button is down).
+                if (comp.PartId == "switch")
+                {
+                    _pressedSwitch = comp;
+                    if (ComponentPressed != null) ComponentPressed(comp);
+                }
                 Refresh();
                 e.Handled = true;
                 return;
@@ -2887,6 +2952,15 @@ namespace Enf.OcsFFT.App.Controls
             base.OnMouseLeftButtonUp(e);
             Point p = e.GetPosition(this);
             _isLeftDown = false;
+            // Round-30: a momentary switch releases wherever the
+            // button comes up (the press fired ComponentPressed on
+            // the way down; latching switches ignore the release).
+            if (_pressedSwitch != null)
+            {
+                SchematicComponent released = _pressedSwitch;
+                _pressedSwitch = null;
+                if (ComponentReleased != null) ComponentReleased(released);
+            }
             // Was this press a PAN that never moved? Then it was a plain
             // click on empty sheet — the selection clears on release.
             double panDx = p.X - _panAnchorScreen.X;

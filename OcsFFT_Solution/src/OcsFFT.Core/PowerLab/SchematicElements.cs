@@ -82,6 +82,57 @@ namespace Enf.OcsFFT.Core.PowerLab
         public bool FailedShort { get; set; }
 
         // -------------------------------------------------------
+        // Switch contact reality (round-30): the part is a CONTACT,
+        // not a resistor body. The canvas owns the DESIRED state
+        // (press / release / toggle), the engine owns the CLOSED
+        // state (it chatters randomly inside the bounce window),
+        // and they meet when the window settles. A break over the
+        // rated current welds the contacts shut; a loaded break
+        // leaves a decaying arc across the open gap.
+        // -------------------------------------------------------
+
+        /// <summary>The user's request (canvas press/release):
+        /// true = close. Momentary switches follow the button,
+        /// latching switches toggle it on every press.</summary>
+        public bool SwitchDesired { get; set; } = true;
+        /// <summary>The engine's actual contact state — what the
+        /// symbol draws and the solve stamps. It flickers through
+        /// the bounce chatter, then settles on SwitchDesired.</summary>
+        public bool SwitchClosed { get; set; } = true;
+        /// <summary>Momentary (pushbutton): closed only while the
+        /// button is held. False = latching/maintained — it keeps
+        /// the last toggled state.</summary>
+        public bool SwitchMomentary { get; set; }
+        /// <summary>Per-closed-contact resistance stamped by the
+        /// solve (Ω) — the real datasheet contact resistance.</summary>
+        public double SwitchContactROhm { get; set; } = 0.001;
+        /// <summary>Rated switching voltage (V) — breaking across
+        /// more than this arcs even with no current.</summary>
+        public double SwitchRatedVoltageV { get; set; } = 120.0;
+        /// <summary>Rated switching current (A) — breaking more
+        /// than this welds the contacts shut (repairable).</summary>
+        public double SwitchRatedCurrentA { get; set; } = 5.0;
+        /// <summary>Contact-bounce window after every make/break
+        /// (ms) — inside it the contact flips completely at random.</summary>
+        public double SwitchBounceMs { get; set; } = 3.0;
+        /// <summary>Fused shut by an over-rated break — no request
+        /// opens it until Repair clears the flag.</summary>
+        public bool SwitchWelded { get; set; }
+        /// <summary>Random chatter flips counted in the current
+        /// bounce window (live readback for the lab).</summary>
+        public int SwitchChatterCount { get; set; }
+        /// <summary>Current interrupted by the last break (A) —
+        /// the weld/arc diagnostic.</summary>
+        public double SwitchInterruptedCurrent { get; set; }
+        /// <summary>Bounce schedule (engine-internal): next random
+        /// flip and window end on the engine clock; -1 = steady.</summary>
+        public double SwitchNextFlipS { get; set; } = -1.0;
+        public double SwitchBounceEndS { get; set; } = -1.0;
+        /// <summary>Arc residue of a loaded break: 1 = clean, over
+        /// 1 = the open gap still conducts, decaying with τ = 50 ms.</summary>
+        public double SwitchArcFactor { get; set; } = 1.0;
+
+        // -------------------------------------------------------
         // Inductor reality (round-25): the coil's own datasheet
         // numbers, read live by the solver — DCR heats the body,
         // saturation collapses the inductance, over-temperature

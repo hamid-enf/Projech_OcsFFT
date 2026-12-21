@@ -288,6 +288,10 @@ namespace Enf.OcsFFT.App.Views
         private void WireCanvasEvents()
         {
             SheetCanvas.ComponentSelected += OnCanvasComponentSelected;
+            // Round-30: switch contact events — press toggles/holds
+            // the contact, release opens a momentary button.
+            SheetCanvas.ComponentPressed += OnCanvasComponentPressed;
+            SheetCanvas.ComponentReleased += OnCanvasComponentReleased;
             SheetCanvas.EmptyActivated += OnCanvasEmptyActivated;
             SheetCanvas.PinActivated += OnCanvasPinActivated;
             SheetCanvas.WireSelected += OnCanvasWireSelected;
@@ -315,6 +319,37 @@ namespace Enf.OcsFFT.App.Views
             SheetCanvas.LabelDragEnded += OnCanvasLabelDragEnded;
             SheetCanvas.SliderDragStarted += OnCanvasSliderDragStarted;
             SheetCanvas.SliderDragEnded += OnCanvasSliderDragEnded;
+        }
+
+        // Round-30: the switch contact from the canvas side. A
+        // momentary follows the button (down = closed, up = open);
+        // a latching switch toggles on every press and ignores the
+        // release. The engine owns chatter/arc/weld from here on.
+        private void OnCanvasComponentPressed(SchematicComponent component)
+        {
+            if (component.PartId != "switch") return;
+            if (component.SwitchMomentary)
+                component.SwitchDesired = true;
+            else
+                component.SwitchDesired = !component.SwitchDesired;
+            // With the solve stopped there is no engine clock to
+            // run the chatter — the mechanical action applies
+            // instantly (bounce/arc/weld belong to a running solve).
+            bool simRunning = _simTimer != null && _simTimer.IsEnabled;
+            if (!simRunning)
+                component.SwitchClosed = component.SwitchDesired;
+            SheetCanvas.InvalidateVisual();
+        }
+
+        private void OnCanvasComponentReleased(SchematicComponent component)
+        {
+            if (component.PartId != "switch" || !component.SwitchMomentary)
+                return;
+            component.SwitchDesired = false;
+            bool simRunning = _simTimer != null && _simTimer.IsEnabled;
+            if (!simRunning)
+                component.SwitchClosed = false;
+            SheetCanvas.InvalidateVisual();
         }
 
         private void OnCanvasComponentSelected(SchematicComponent component)

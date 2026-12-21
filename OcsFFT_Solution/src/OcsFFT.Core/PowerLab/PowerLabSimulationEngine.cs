@@ -1423,6 +1423,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     SchematicComponent c = _sheet.Components[i];
                     if (c != null) c.ThermalTempC = AmbientTemperatureC;
+                    // Round-30: the bounce/arc schedules live on the
+                    // engine clock — a fresh run restarts it at 0,
+                    // so stale schedules must not freeze a contact
+                    // mid-window. Welded and ChatterCount survive:
+                    // they are component state, like Burned.
+                    if (c != null && c.PartId == "switch")
+                    {
+                        c.SwitchNextFlipS = -1.0;
+                        c.SwitchBounceEndS = -1.0;
+                        c.SwitchArcFactor = 1.0;
+                    }
                 }
             }
             _sampleTime.Clear();
@@ -1825,6 +1836,36 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // stamp; the run keeps going).
                 ElR rr = _rs[i];
                 if (rr.Comp != null && rr.Comp.Burned) continue;
+                // Round-30: the switch is a CONTACT, not a body.
+                // Closed (or welded) stamps the contact resistance
+                // with random chatter jitter; an open gap stamps
+                // nothing — except the decaying arc residue of a
+                // loaded break. Parasitics, TCR and Johnson noise
+                // belong to film resistors, not to contacts.
+                if (rr.Comp != null && rr.Comp.PartId == "switch")
+                {
+                    if (rr.Comp.SwitchWelded || rr.Comp.SwitchClosed)
+                    {
+                        double cr = rr.Comp.SwitchContactROhm;
+                        if (cr <= 0.0) cr = 1e-3;
+                        double cg = 1.0 / cr;
+                        // Bounce: ±10 % gaussian conductance jitter
+                        // per sub-step — the sparking property, live
+                        // in the solve, clamped positive.
+                        if (rr.Comp.SwitchBounceEndS >= 0.0)
+                            cg *= 1.0 + 0.10 * NextGaussian();
+                        if (cg < 1e-9) cg = 1e-9;
+                        StampG(a, rr.A, rr.B, cg);
+                    }
+                    else if (rr.Comp.SwitchArcFactor > 1.0)
+                    {
+                        // The ionized gap of a loaded break still
+                        // conducts while open — 20 Ω at factor 2.
+                        StampG(a, rr.A, rr.B,
+                            (rr.Comp.SwitchArcFactor - 1.0) * 0.05);
+                    }
+                    continue;
+                }
                 // Round-29: the film/wirewound TCR — the matrix sees
                 // the HOT value, via the one helper the state commit
                 // also uses (the duplicated-math law).
@@ -2305,6 +2346,109 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void AdvanceThermal(double h)
         {
             if (_sheet == null) return;
+            // Round-30: the switch contact state machine — the
+            // DESIRED state is the user's (canvas press/release),
+            // the CLOSED state is the engine's (it chatters), and
+            // they meet when the bounce window settles. Every edge
+            // also feeds the weld (over-rated break current) and
+            // the arc (loaded / voltage-heavy break residue).
+            for (int ci = 0; ci < _sheet.Components.Count; ci++)
+            {
+                SchematicComponent sc = _sheet.Components[ci];
+                if (sc.PartId != "switch") continue;
+                // The arc residue decays with τ = 50 ms whether or
+                // not anything else happens this step.
+                if (sc.SwitchArcFactor > 1.0)
+                    sc.SwitchArcFactor = 1.0 + (sc.SwitchArcFactor - 1.0)
+                        * Math.Exp(-h / 0.05);
+                if (sc.SwitchWelded)
+                {
+                    // Fused shut: no request opens it until Repair
+                    // clears the flag — the welded-contactor failure.
+                    sc.SwitchClosed = true;
+                    sc.SwitchBounceEndS = -1.0;
+                    sc.SwitchNextFlipS = -1.0;
+                    continue;
+                }
+                double bounceWindow = sc.SwitchBounceMs > 0.0
+                    ? sc.SwitchBounceMs * 1e-3 : 0.0;
+                if (sc.SwitchBounceEndS >= 0.0)
+                {
+                    if (TimeSeconds >= sc.SwitchBounceEndS)
+                    {
+                        // Window over: the contact settles on the
+                        // request (a press released mid-bounce
+                        // lands open again).
+                        sc.SwitchClosed = sc.SwitchDesired;
+                        sc.SwitchBounceEndS = -1.0;
+                        sc.SwitchNextFlipS = -1.0;
+                    }
+                    else if (TimeSeconds >= sc.SwitchNextFlipS)
+                    {
+                        // A chatter flip — random direction, random
+                        // spacing (5 %..50 % of the window per hop,
+                        // gaussian-scaled): completely at random.
+                        sc.SwitchClosed = !sc.SwitchClosed;
+                        sc.SwitchChatterCount++;
+                        double hop = 0.05
+                            + Math.Abs(NextGaussian()) * 0.10;
+                        if (hop > 0.50) hop = 0.50;
+                        sc.SwitchNextFlipS = TimeSeconds
+                            + hop * bounceWindow;
+                    }
+                    continue;
+                }
+                if (sc.SwitchClosed == sc.SwitchDesired) continue;
+                // The edge: read the contact's own current and the
+                // voltage across the gap from the last solve.
+                ElR contact = null;
+                for (int ri = 0; ri < _rs.Count; ri++)
+                {
+                    if (_rs[ri].Comp == sc) { contact = _rs[ri]; break; }
+                }
+                double iNow = 0.0, vNow = 0.0;
+                if (contact != null)
+                {
+                    double cr = Math.Max(sc.SwitchContactROhm, 1e-6);
+                    iNow = (Volts(contact.A) - Volts(contact.B)) / cr;
+                    vNow = Volts(contact.A) - Volts(contact.B);
+                }
+                if (sc.SwitchClosed && !sc.SwitchDesired)
+                {
+                    // A BREAK: over-rated current welds the contacts
+                    // shut (they fuse at the moment of separation).
+                    sc.SwitchInterruptedCurrent = Math.Abs(iNow);
+                    if (Math.Abs(iNow) > sc.SwitchRatedCurrentA)
+                    {
+                        sc.SwitchWelded = true;
+                        sc.SwitchClosed = true;
+                        continue;
+                    }
+                    // A loaded or voltage-heavy break leaves an
+                    // arcing residue across the opening gap.
+                    if (Math.Abs(iNow) > 0.10 * sc.SwitchRatedCurrentA
+                        || Math.Abs(vNow) > sc.SwitchRatedVoltageV)
+                    {
+                        double stress = Math.Max(
+                            Math.Abs(iNow)
+                                / Math.Max(sc.SwitchRatedCurrentA, 1e-6),
+                            Math.Abs(vNow)
+                                / Math.Max(sc.SwitchRatedVoltageV, 1e-6));
+                        sc.SwitchArcFactor = 1.0 + stress;
+                    }
+                }
+                // The make/break itself, then the chatter window.
+                sc.SwitchClosed = sc.SwitchDesired;
+                if (bounceWindow > 0.0)
+                {
+                    sc.SwitchBounceEndS = TimeSeconds + bounceWindow;
+                    double hop0 = 0.05
+                        + Math.Abs(NextGaussian()) * 0.10;
+                    if (hop0 > 0.50) hop0 = 0.50;
+                    sc.SwitchNextFlipS = TimeSeconds
+                        + hop0 * bounceWindow;
+                }
+            }
             var peaks = new Dictionary<string, double>(StringComparer.Ordinal);
             for (int w = 0; w < _wires.Count; w++)
             {
@@ -2779,8 +2923,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
-                bool burned = pInst > limit * 1000.0;
-                if (r.AvgW > limit)
+                // Round-30: a switch's contact never burns as a
+                // body — its failure law is the weld/arc state
+                // machine above (the contact R is milliohms, so
+                // the resistor law would be meaningless anyway).
+                bool burned = c.PartId != "switch"
+                    && pInst > limit * 1000.0;
+                if (c.PartId != "switch" && r.AvgW > limit)
                 {
                     r.HoldS += h;
                     if (r.HoldS >= 0.010) burned = true;
