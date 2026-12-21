@@ -257,6 +257,25 @@ namespace Enf.OcsFFT.App.Services
         }
 
         /// <summary>The Power Lab window appends one uniform-grid chunk.</summary>
+        // Round-34 (Task-C): the main scope's per-channel coupling.
+        // The Power Lab popup mirrors the main scope SCREEN, so it
+        // inherits _chanCfg[ch].Coupling through this latch — default
+        // AC = the scope's power-on state (XAML SelectedIndex 1).
+        private static readonly ChannelCoupling[] _channelCouplings =
+            { ChannelCoupling.AC, ChannelCoupling.AC, ChannelCoupling.AC };
+
+        public static ChannelCoupling ChannelCouplingOf(int channel)
+        {
+            if (channel < 0 || channel > 2) return ChannelCoupling.AC;
+            return _channelCouplings[channel];
+        }
+
+        public static void SetChannelCoupling(int channel, ChannelCoupling coupling)
+        {
+            if (channel < 0 || channel > 2) return;
+            _channelCouplings[channel] = coupling;
+        }
+
         public static void Write(int channel, double[] chunk)
         {
             if (channel < 0 || channel > 2) return;

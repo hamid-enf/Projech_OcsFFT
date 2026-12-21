@@ -5291,7 +5291,8 @@ namespace Enf.OcsFFT.App.Views
             // nothing (the visibility gate skips the append).
             if (ScopePopupLayer.Visibility == Visibility.Visible)
                 ScopePopupChart.Append(ch, chunk,
-                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz);
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz,
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.ChannelCouplingOf(ch));
         }
 
         // ============ round-29: the floating scope popup ============

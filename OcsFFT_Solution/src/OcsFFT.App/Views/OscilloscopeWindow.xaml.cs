@@ -333,6 +333,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
                     }
+                    // Round-34 (Task-C): startup/session restore publishes
+                    // the same front end the popup inherits.
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.SetChannelCoupling(ch, coupling);
                 }
                 catch { }
             }
@@ -1669,8 +1672,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly object _reusableTrigGate = new object();
         private int _reusableArmRev = -1;
         private double _reusableFs;
-        private ChannelCoupling _reusableCoupling = ChannelCoupling.DC;
-        private ChannelCoupling _reusableDataCoupling = ChannelCoupling.DC;
+        // Round-34 (Task-C): code-side coupling defaults follow the
+        // XAML power-on state — AC. The trigger's own TriggerCoupling
+        // (_trigCoupling) is untouched: the trigger stays DC.
+        private ChannelCoupling _reusableCoupling = ChannelCoupling.AC;
+        private ChannelCoupling _reusableDataCoupling = ChannelCoupling.AC;
         private bool _reusableInvert;
         private int _reusableTrigCh = -1;
         private int _reusableTrigType;
@@ -2576,7 +2582,7 @@ namespace Enf.OcsFFT.App.Views
             // of one alarming word. Neither is an analog-damage claim.
             ScopeChannel fe = (_chanCfg != null && ch >= 0 && ch < _chanCfg.Length) ? _chanCfg[ch] : null;
             Enf.OcsFFT.Core.Signals.ChannelCoupling coupling =
-                fe != null ? fe.Coupling : Enf.OcsFFT.Core.Signals.ChannelCoupling.DC;
+                fe != null ? fe.Coupling : Enf.OcsFFT.Core.Signals.ChannelCoupling.AC;
             bool ac = coupling == Enf.OcsFFT.Core.Signals.ChannelCoupling.AC;
             if (!clipped)
             {
@@ -4157,7 +4163,7 @@ namespace Enf.OcsFFT.App.Views
             CheckBox invertCheck = ch == 0 ? Ch1Invert : ch == 1 ? Ch2Invert : Ch3Invert;
             CheckBox bwCheck = ch == 0 ? Ch1Bw : ch == 1 ? Ch2Bw : Ch3Bw;
             ChannelCoupling prevCoupling = _chanCfg != null && ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null
-                ? _chanCfg[ch].Coupling : ChannelCoupling.DC;
+                ? _chanCfg[ch].Coupling : ChannelCoupling.AC;
             double prevProbe = _chanCfg != null && ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null
                 ? _chanCfg[ch].Probe : 1.0;
             double probe = probeCombo.SelectedIndex == 1 ? 10.0
@@ -4202,10 +4208,14 @@ namespace Enf.OcsFFT.App.Views
                         DisplayHint.Text = "CH" + (ch + 1) + " current scale/offset cannot be represented — keeping the previous front end.";
                     return;
                 }
-                if (!isCurrent) q = ChannelQuantity.Voltage(scale, offset);
-                _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
-            }
-            // FE_REQUEST (WO-D): what the user asked, what the previous value
+                    if (!isCurrent) q = ChannelQuantity.Voltage(scale, offset);
+                    _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
+                }
+                // Round-34 (Task-C): publish the new front end to the
+                // shared latch — the Power Lab popup mirrors THIS
+                // screen and inherits _chanCfg[ch].Coupling from it.
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.SetChannelCoupling(ch, coupling);
+                // FE_REQUEST (WO-D): what the user asked, what the previous value
             // was, and the ONLY stage that exists for it. Coupling/BW/Invert
             // are host-side ScopeChannel conditioning — the device has no
             // hardware AC/DC switch and sends no ACK for this; source stays
@@ -8829,8 +8839,8 @@ namespace Enf.OcsFFT.App.Views
             bool faulted = false;
             int builtArmRev = -1;
             double builtFs = 0.0;
-            ChannelCoupling builtCoupling = ChannelCoupling.DC;
-            ChannelCoupling builtDataCoupling = ChannelCoupling.DC;
+            ChannelCoupling builtCoupling = ChannelCoupling.AC;
+            ChannelCoupling builtDataCoupling = ChannelCoupling.AC;
             bool builtInvert = false;
             int cachedTriggerChannel = -1;
             int cachedTriggerType = 0;
@@ -8875,11 +8885,11 @@ namespace Enf.OcsFFT.App.Views
                     double curFs = (_sources != null && _trigChannel >= 0 && _trigChannel < _sources.Length && _sources[_trigChannel] != null)
                         ? _sources[_trigChannel].SampleRateHz : 0.0;
                     ChannelCoupling curCoupling = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length)
-                        ? _chanCfg[_trigChannel].Coupling : ChannelCoupling.DC;
+                        ? _chanCfg[_trigChannel].Coupling : ChannelCoupling.AC;
                     bool curInvert = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length)
                         && _chanCfg[_trigChannel].Invert;
                     ChannelCoupling curDataCoupling = (cachedPairedChannel >= 0 && _chanCfg != null && cachedPairedChannel < _chanCfg.Length)
-                        ? _chanCfg[cachedPairedChannel].Coupling : ChannelCoupling.DC;
+                        ? _chanCfg[cachedPairedChannel].Coupling : ChannelCoupling.AC;
                     // Reuse the stateful AC-coupled/stream trigger across captures AND across
                     // AUTO-sweep re-arms in the same arm revision so continuous AC DC-tracking
                     // never drops its 10 Hz capacitor charge between sweeps.
@@ -8971,7 +8981,7 @@ namespace Enf.OcsFFT.App.Views
                                 builtCoupling = _chanCfg[triggerChannel].Coupling;
                                 builtInvert = _chanCfg[triggerChannel].Invert;
                                 builtDataCoupling = (pairedChannel >= 0 && pairedChannel < _chanCfg.Length)
-                                    ? _chanCfg[pairedChannel].Coupling : ChannelCoupling.DC;
+                                    ? _chanCfg[pairedChannel].Coupling : ChannelCoupling.AC;
 
                                 _reusableArmRev = builtArmRev;
                                 _reusableFs = builtFs;
