@@ -184,6 +184,34 @@ punctures the 50 V part while the 400/1000 V parts hold, leakage
 ≈ 0.5 µA at 100 V (5 µA × 100/1000), trr flip discharges then
 blocks, and both bodies/ratings land on the defaults.
 
+## Round-7: the bridge family by datasheet (landed)
+
+The GBU8xx 8 A ladder (SMC N1890 — VRRM by part number) + the
+MB10S SMD workhorse (Diodes DS39045); base `d-bridge` untouched.
+Four-pin parts (P N AC1 AC2) stamp the four junctions directly —
+the bridge convention holds Rs = 0 (package lead resistance rides
+in the junction law), so the VF fits are pure-Shockley dual-point
+fits inside the datasheet envelope.
+
+| parameter | GBU801…GBU810 (6 parts) | MB10S | model |
+|---|---|---|---|
+| VRRM | 100/200/400/600/800/1000 V | 1000 V | `DiodeBreakdownV`/`MaxReverseV` = ladder step |
+| IO | 8.0 A @ 40 °C | 0.8 A @ 40 °C (0.5 A small pad) | `DiodeMaxCurrentA` |
+| VF (per element) | ≤ 1.0 V @ 4 A, ≤ 1.1 V @ 8 A → fit 0.981/1.013 V | typ 0.93 V @ 0.8 A (max 1.1) → fit 0.931 V | `Is` 2.8e-9 / 1.649e-9, `N` 1.8, `Rs` 0 |
+| IR @ rating | 5.0 µA @ 25 °C | 5 µA (typ 0.2) | `DiodeLeakA` → gleak companion (run-6 law) |
+| trr | not specified (mains standard recovery) | 1.5 µs typ (Vishay MB2S..MB10S) | `DiodeTauRevS` 20 µs class / 1.5 µs |
+| CJ | 75 pF @ 4 V, 1 MHz per leg (SMC → Cj0 ≈ 140 pF) | 8 pF (→ Cj0 ≈ 15 pF) | `DiodeCj0F`/`VjV`/`CjExp` |
+| PD | 5.95 W per leg ((150−25)/21, RθJA 21 K/W) | 1.67 W ((150−25)/75) | `DiodePowerW` (per-junction fuse, `DetectBurns`) |
+| IFSM | 200 A (8.3 ms), I²t 166 A²s | 30 A, I²t 3.74 A²s | EMA surge law (round-4) |
+| body | GBU inline 4-pin → `DIODE-BRIDGE` | MBS / TO-269AA → `DIODE-MBS` (baked stream 47) | `Model3D` |
+
+`d-gbu801`, `d-gbu802`, `d-gbu804`, `d-gbu806`, `d-gbu808`,
+`d-gbu810`, `d-mb10s` (7 parts, Power); 80 baked bodies.
+Test `BridgePartsBehave`: GBU810 rectifies 10 V → 8.61 mA into
+1 kΩ (two legs, VF fit), 150 V reverse punctures GBU801 while the
+600/1000 V parts hold, MB10S rectifies 83.5 mA into 100 Ω, and
+every rating/body lands on the defaults.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

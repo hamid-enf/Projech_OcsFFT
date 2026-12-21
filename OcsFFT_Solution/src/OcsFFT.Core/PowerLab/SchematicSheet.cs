@@ -711,6 +711,89 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.Model3D = "DIODE-DO201";
                     break;
             }
+
+            // ------------------------ round-7: the bridge family
+            // The GBU8xx8 A ladder (SMC N1890 / Diodes / Taiwan
+            // Semi: VRRM 100…1000 V by part number) + the MB10S
+            // SMD workhorse (Diodes DS39045). Same convention as
+            // the rest: one physics block, the datasheet decides
+            // the ladder step. Four-pin parts stamp the four
+            // junctions directly (bridge convention: Rs = 0, the
+            // package lead resistance rides in the junction law).
+            switch (part.Id)
+            {
+                case "d-gbu801":
+                    ApplyGbuBridge(comp, 100.0);
+                    break;
+                case "d-gbu802":
+                    ApplyGbuBridge(comp, 200.0);
+                    break;
+                case "d-gbu804":
+                    ApplyGbuBridge(comp, 400.0);
+                    break;
+                case "d-gbu806":
+                    ApplyGbuBridge(comp, 600.0);
+                    break;
+                case "d-gbu808":
+                    ApplyGbuBridge(comp, 800.0);
+                    break;
+                case "d-gbu810":
+                    ApplyGbuBridge(comp, 1000.0);
+                    break;
+                case "d-mb10s":
+                    // MB10S (Diodes DS39045, MBS/TO-269AA): 1000 V,
+                    // IO 0.8 A @ 40 °C, VF typ 0.93 V @ 0.8 A
+                    // (Is/N fit), IR max 5 µA, trr 1.5 µs (Vishay
+                    // MB2S..MB10S sheet), CT 8 pF @ 4 V → Cj0 ≈ 15 pF,
+                    // IFSM 30 A, RθJA 75 K/W → PD ≈ (150−25)/75 =
+                    // 1.67 W. SMD body = TO-269AA (baked stream 47).
+                    comp.DiodeKind = "bridge";
+                    comp.DiodeRsOhm = 0.0;
+                    comp.DiodeIs = 1.649e-9;
+                    comp.DiodeN = 1.8;
+                    comp.DiodeEgEv = 1.12;
+                    comp.DiodeBreakdownV = 1000.0;
+                    comp.DiodeBreakdownR = 50.0;
+                    comp.DiodeMaxReverseV = 1000.0;
+                    comp.DiodeMaxCurrentA = 0.8;
+                    comp.DiodePowerW = 1.67;
+                    comp.DiodeLeakA = 5e-6;
+                    comp.DiodeCj0F = 15e-12;
+                    comp.DiodeVjV = 0.7;
+                    comp.DiodeCjExp = 0.333;
+                    comp.DiodeTauRevS = 1.5e-6;
+                    comp.Model3D = "DIODE-MBS";
+                    break;
+            }
+        }
+
+        /// <summary>The GBU8xx bridge ladder's shared numbers — the
+        /// parts differ ONLY in VRRM (100…1000 V, SMC N1890's
+        /// table). Per element: IO 8 A, VF ≤ 1.0 V @ 4 A / ≤ 1.1 V
+        /// @ 8 A (Is/N fit lands 0.98/1.01 V — inside the dual-point
+        /// envelope; Rs = 0 per the bridge convention), IR 5 µA,
+        /// CJ 75 pF @ 4 V (SMC, → Cj0 ≈ 140 pF), IFSM 200 A
+        /// (Taiwan/Diodes), RθJA 21 K/W per leg → 5.95 W, no trr
+        /// (standard mains recovery, 20 µs class), GBU package.</summary>
+        private static void ApplyGbuBridge(
+            SchematicComponent comp, double vrrm)
+        {
+            comp.DiodeKind = "bridge";
+            comp.DiodeRsOhm = 0.0;
+            comp.DiodeIs = 2.8e-9;
+            comp.DiodeN = 1.8;
+            comp.DiodeEgEv = 1.12;
+            comp.DiodeBreakdownV = vrrm;
+            comp.DiodeBreakdownR = 50.0;
+            comp.DiodeMaxReverseV = vrrm;
+            comp.DiodeMaxCurrentA = 8.0;
+            comp.DiodePowerW = 5.95;
+            comp.DiodeLeakA = 5e-6;
+            comp.DiodeCj0F = 140e-12;
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = 20e-6;
+            comp.Model3D = "DIODE-BRIDGE";
         }
 
         /// <summary>The 1N400x ladder's shared numbers — the seven

@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Core
             DiodeFamiliesBehave();
             DiodePerformancePhysics();
             OrdinaryDiodesBehave();
+            BridgePartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1666,6 +1667,147 @@ namespace Enf.OcsFFT.Core
                 && small.Model3D == "DIODE-DO41",
                 "1N4001: VRRM 50 V ladder step, IR 5 µA, trr 2 µs,"
                 + " DO-41 body");
+        }
+
+        // ------------------------------------------------------- 8.5
+
+        /// <summary>Round-7 (the bridge family): the GBU8xx 8 A
+        /// ladder and the MB10S SMD workhorse behave per their
+        /// datasheets — full-wave rectification through the two
+        /// conducting legs, the VRRM ladder decides who punctures
+        /// at 150 V reverse, and every rating lands on the
+        /// defaults (SMC N1890 / Diodes DS39045).</summary>
+        private static void BridgePartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) GBU810 full-wave DC rectification: 10 V into the
+            // AC pins, 1 kΩ load on P/N — two junctions in series,
+            // VF fit 0.98/1.01 V at the datasheet's 4 A/8 A points.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent br =
+                sheet.AddComponent("d-gbu810", 8, 4);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 8);
+            vs.Value = "10";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "1k";
+            sheet.AddLabel("HA", 0, -3);      // v.pos
+            sheet.AddLabel("GA", 0, 3);       // v.neg
+            sheet.AddLabel("HA", 5, 4);       // AC1
+            sheet.AddLabel("GA", 11, 4);      // AC2
+            sheet.AddLabel("PA", 8, 7);       // P
+            sheet.AddLabel("NA", 8, 1);       // N
+            sheet.AddLabel("PA", 11, 8);      // rl.1
+            sheet.AddLabel("NA", 17, 8);      // rl.2
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iRect = e.ComponentCurrentA(rl.Id);
+            SelfTestHost.Check(iRect > 8.4e-3 && iRect < 9.0e-3,
+                "GBU810 rectifies 10 V through two legs —"
+                + " 8.61 mA into 1 kΩ (VF fit 0.98/1.01 V)");
+            SelfTestHost.Check(br.DiodeMaxCurrentA == 8.0
+                && br.DiodePowerW == 5.95
+                && br.DiodeLeakA == 5e-6
+                && Math.Abs(br.DiodeCj0F - 140e-12) < 1e-15
+                && br.Model3D == "DIODE-BRIDGE"
+                && string.Equals(br.DiodeKind, "bridge",
+                    StringComparison.Ordinal)
+                && br.DiodeRsOhm == 0.0,
+                "GBU810 defaults: 8 A / 5.95 W (RθJA 21 K/W per"
+                + " leg) / IR 5 µA / CJ 75 pF @4 V / GBU body");
+
+            // (2) The VRRM ladder at 150 V reverse (P driven, AC
+            // and N grounded): the 100 V GBU801 punctures, the
+            // 600 V and 1000 V parts hold.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vsR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent b801 =
+                sheetR.AddComponent("d-gbu801", 8, 0);
+            SchematicComponent b806 =
+                sheetR.AddComponent("d-gbu806", 8, 8);
+            SchematicComponent b810 =
+                sheetR.AddComponent("d-gbu810", 8, 16);
+            vsR.Value = "150";
+            vsR.SourceNoise = 0.0;
+            vsR.SourceRipple = 0.0;
+            sheetR.AddLabel("PA", 0, -3);     // v.pos
+            sheetR.AddLabel("GA", 0, 3);      // v.neg
+            sheetR.AddLabel("PA", 8, 3);      // 801.P
+            sheetR.AddLabel("GA", 8, -3);     // 801.N
+            sheetR.AddLabel("GA", 5, 0);      // 801.AC1
+            sheetR.AddLabel("GA", 11, 0);     // 801.AC2
+            sheetR.AddLabel("PA", 8, 11);     // 806.P
+            sheetR.AddLabel("GA", 8, 5);      // 806.N
+            sheetR.AddLabel("GA", 5, 8);      // 806.AC1
+            sheetR.AddLabel("GA", 11, 8);     // 806.AC2
+            sheetR.AddLabel("PA", 8, 19);     // 810.P
+            sheetR.AddLabel("GA", 8, 13);     // 810.N
+            sheetR.AddLabel("GA", 5, 16);     // 810.AC1
+            sheetR.AddLabel("GA", 11, 16);    // 810.AC2
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            SelfTestHost.Check(b801.Burned,
+                "150 V reverse punctures the 100 V GBU801 (VRRM"
+                + " ladder)");
+            SelfTestHost.Check(!b806.Burned && !b810.Burned,
+                "the 600 V and 1000 V GBU parts hold 150 V reverse");
+
+            // (3) MB10S: the SMD workhorse rectifies too, with its
+            // own fit (VF typ 0.93 V @ 0.8 A → 83 mA into 100 Ω).
+            var sheetM = new SchematicSheet();
+            SchematicComponent vsM =
+                sheetM.AddComponent("vsource", 0, 0);
+            SchematicComponent mb =
+                sheetM.AddComponent("d-mb10s", 8, 4);
+            SchematicComponent rm =
+                sheetM.AddComponent("resistor", 14, 8);
+            vsM.Value = "10";
+            vsM.SourceNoise = 0.0;
+            vsM.SourceRipple = 0.0;
+            rm.Value = "100";
+            sheetM.AddLabel("HA", 0, -3);
+            sheetM.AddLabel("GA", 0, 3);
+            sheetM.AddLabel("HA", 5, 4);
+            sheetM.AddLabel("GA", 11, 4);
+            sheetM.AddLabel("PA", 8, 7);
+            sheetM.AddLabel("NA", 8, 1);
+            sheetM.AddLabel("PA", 11, 8);
+            sheetM.AddLabel("NA", 17, 8);
+            PowerLabSimulationEngine eM =
+                PowerLabSimulationEngine.Create(sheetM, amb, null);
+            eM.Reset();
+            for (int i = 0; i < 40; i++) eM.Step(0.01);
+            double iMb = eM.ComponentCurrentA(rm.Id);
+            SelfTestHost.Check(iMb > 75e-3 && iMb < 92e-3,
+                "MB10S rectifies 10 V into 100 Ω — 83.5 mA"
+                + " (VF typ 0.93 V @ 0.8 A)");
+            SelfTestHost.Check(mb.DiodeMaxReverseV == 1000.0
+                && mb.DiodeMaxCurrentA == 0.8
+                && mb.DiodePowerW == 1.67
+                && mb.DiodeTauRevS == 1.5e-6
+                && Math.Abs(mb.DiodeCj0F - 15e-12) < 1e-15
+                && mb.Model3D == "DIODE-MBS"
+                && Math.Abs(mb.DiodeIs - 1.649e-9) < 1e-21,
+                "MB10S defaults: 1000 V / 0.8 A / 1.67 W (RθJA 75"
+                + " K/W) / trr 1.5 µs / CT 8 pF / TO-269AA body");
+            var sheetG = new SchematicSheet();
+            SchematicComponent g801 =
+                sheetG.AddComponent("d-gbu801", 0, 0);
+            SelfTestHost.Check(
+                g801.DiodeMaxReverseV == 100.0
+                && g801.DiodeMaxCurrentA == 8.0
+                && g801.Model3D == "DIODE-BRIDGE",
+                "GBU801 ladder step: VRRM 100 V on the shared"
+                + " 8 A block");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

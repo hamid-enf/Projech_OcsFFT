@@ -57,6 +57,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             return list.ToArray();
         }
 
+        /// <summary>The four-junction bridge symbol (P N AC1 AC2,
+        /// the diamond with its four diode arms) — shared by the
+        /// base bridge and every datasheet bridge part number.</summary>
+        private static SymbolPrimitive[] BridgeSymbol()
+        {
+            return new SymbolPrimitive[]
+            {
+                SymbolPrimitive.Line(0, 3, 0, 1.6),
+                SymbolPrimitive.Line(0, -3, 0, -1.6),
+                SymbolPrimitive.Line(-3, 0, -1.6, 0),
+                SymbolPrimitive.Line(3, 0, 1.6, 0),
+                SymbolPrimitive.Polyline(
+                    0, 1.6, 1.6, 0, 0, -1.6, -1.6, 0, 0, 1.6),
+                // the four junctions, drawn in their arms:
+                // AC1/AC2 lifting P (top pair), N lifting AC1/AC2
+                // (bottom pair, mirrored)
+                SymbolPrimitive.Polyline(
+                    -1.1, 0.4, -0.5, 0.4, -0.8, 1.0, -1.1, 0.4),
+                SymbolPrimitive.Line(-1.0, 1.1, -0.6, 1.1),
+                SymbolPrimitive.Polyline(
+                    0.5, 0.4, 1.1, 0.4, 0.8, 1.0, 0.5, 0.4),
+                SymbolPrimitive.Line(0.6, 1.1, 1.0, 1.1),
+                SymbolPrimitive.Polyline(
+                    -1.1, -0.4, -0.5, -0.4, -0.8, -1.0, -1.1, -0.4),
+                SymbolPrimitive.Line(-1.0, -1.1, -0.6, -1.1),
+                SymbolPrimitive.Polyline(
+                    0.5, -0.4, 1.1, -0.4, 0.8, -1.0, 0.5, -0.4),
+                SymbolPrimitive.Line(0.6, -1.1, 1.0, -1.1)
+            };
+        }
+
         private static LibraryPart[] BuildParts()
         {
             var parts = new List<LibraryPart>();
@@ -1129,6 +1160,76 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
                     SymbolPrimitive.Line(1.4, 0, 3, 0)
                 }
+            });
+
+            // Round-7: the bridge family — the GBU8xx 8 A ladder
+            // (SMC N1890: 801=100 V … 810=1000 V) + the MB10S SMD
+            // workhorse (Diodes DS39045). Four pins each (P N AC1
+            // AC2), same bridge symbol as the base part; the
+            // datasheet table decides the ladder step.
+            string[] gbuNames = { "GBU801", "GBU802", "GBU804",
+                "GBU806", "GBU808", "GBU810" };
+            int[] gbuVrrm = { 100, 200, 400, 600, 800, 1000 };
+            for (int gi = 0; gi < gbuNames.Length; gi++)
+            {
+                string gn = gbuNames[gi];
+                int gv = gbuVrrm[gi];
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + gn.ToLowerInvariant(),
+                    Name = gn,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "8.0 A single-phase bridge "
+                        + "(GBU) — VRRM " + gv.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V, VF ≤ 1.0 V at 4 A, IR 5 µA (SMC "
+                        + "N1890 / Diodes GBU810).",
+                    DefaultValue = gn,
+                    SpiceTemplate = "D{ref} {n3} {n1} {value}",
+                    ModelNote = "datasheet " + gn + ": VRRM "
+                        + gv.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V, IO 8 A, VF ≤1.0 V @4 A, IR 5 µA, "
+                        + "CJ 75 pF",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("P", "P", 0, 3,
+                            PinElectricalType.Passive),
+                        new PartPin("N", "N", 0, -3,
+                            PinElectricalType.Passive),
+                        new PartPin("AC1", "AC1", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("AC2", "AC2", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = BridgeSymbol()
+                });
+            }
+            parts.Add(new LibraryPart
+            {
+                Id = "d-mb10s",
+                Name = "MB10S",
+                Category = "Power",
+                Designator = "D",
+                Description = "0.8 A SMD single-phase bridge "
+                    + "(MBS / TO-269AA) — VRRM 1000 V, VF typ "
+                    + "0.93 V at 0.8 A, trr 1.5 µs (Diodes DS39045).",
+                DefaultValue = "MB10S",
+                SpiceTemplate = "D{ref} {n3} {n1} {value}",
+                ModelNote = "datasheet MB10S: VRRM 1000 V, IO 0.8 A, "
+                    + "VF typ 0.93 V @0.8 A, IR 5 µA, trr 1.5 µs",
+                Pins = new PartPin[]
+                {
+                    new PartPin("P", "P", 0, 3, PinElectricalType.Passive),
+                    new PartPin("N", "N", 0, -3, PinElectricalType.Passive),
+                    new PartPin("AC1", "AC1", -3, 0,
+                        PinElectricalType.Passive),
+                    new PartPin("AC2", "AC2", 3, 0,
+                        PinElectricalType.Passive)
+                },
+                Symbol = BridgeSymbol()
             });
 
             parts.Add(new LibraryPart
