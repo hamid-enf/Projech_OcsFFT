@@ -1361,9 +1361,20 @@
                                                        x:Name="SourceFreqLabel" Text="Frequency"
                                                        Margin="0,0,10,0" FontSize="11"
                                                        Foreground="{DynamicResource Brush.Text}" />
-                                            <StackPanel x:Name="SourceFreqRow"
-                                                        Grid.Row="3" Grid.Column="1"
-                                                        Orientation="Wrap" Margin="0,0,0,4">
+                                            <!-- Round-32b: WrapPanel, NOT a
+                                                 StackPanel with Orientation=
+                                                 "Wrap" — that enum has only
+                                                 Horizontal/Vertical and the
+                                                 bad literal compiled but
+                                                 threw in
+                                                 TypeConverterMarkupExtension
+                                                 .ProvideValue at load (the
+                                                 same BAML family as the old
+                                                 Fill="None"). WrapPanel
+                                                 wraps by default. -->
+                                            <WrapPanel x:Name="SourceFreqRow"
+                                                       Grid.Row="3" Grid.Column="1"
+                                                       Margin="0,0,0,4">
                                                 <TextBox x:Name="SourceFreqBox" Width="92"
                                                          Padding="6,4" FontSize="11"
                                                          TextChanged="OnSourceValueChanged" />
@@ -1399,7 +1410,7 @@
                                                          FontSize="10" Text="1"
                                                          TextChanged="OnSourceFreqRangeChanged"
                                                          ToolTip="Frequency slider step (Hz)" />
-                                            </StackPanel>
+                                            </WrapPanel>
 
                                             <!-- Round-15: the kind-specific rows —
                                                  duty (square/burst), count + gap
