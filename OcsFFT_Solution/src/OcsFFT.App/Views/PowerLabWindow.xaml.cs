@@ -1195,6 +1195,22 @@ namespace Enf.OcsFFT.App.Views
                 IndMaxTBox.Text = component.IndMaxTempC.ToString("0.#",
                     CultureInfo.InvariantCulture);
             }
+            bool isSwitch = component.IsSwitch;
+            SwitchRow.Visibility = isSwitch
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isSwitch)
+            {
+                SwitchMomentaryBox.IsChecked = component.SwitchMomentary;
+                SwitchVoltsBox.Text = component.SwitchRatedVoltageV
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                SwitchAmpsBox.Text = component.SwitchRatedCurrentA
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                SwitchOhmBox.Text = component.SwitchContactROhm
+                    .ToString("0.####", CultureInfo.InvariantCulture);
+                SwitchBounceBox.Text = component.SwitchBounceMs
+                    .ToString("0.#", CultureInfo.InvariantCulture);
+                SyncSwitchStateText(component);
+            }
             if (isCap)
             {
                 // Round-25: five families — find the stored type by
@@ -1413,6 +1429,18 @@ namespace Enf.OcsFFT.App.Views
                         comp.IndIsatA, "A") + " · Irated "
                     + PowerLabGeometry.FormatEngineering(
                         comp.IndIratedA, "A")
+                    + (string.IsNullOrEmpty(comp.Model3D)
+                        ? "" : " · " + comp.Model3D);
+            }
+            else if (comp.IsSwitch)
+            {
+                RatingText.Text = PowerLabGeometry.FormatEngineering(
+                        comp.SwitchRatedVoltageV, "V")
+                    + " · " + PowerLabGeometry.FormatEngineering(
+                        comp.SwitchRatedCurrentA, "A")
+                    + " · " + PowerLabGeometry.FormatEngineering(
+                        comp.SwitchContactROhm, "Ω")
+                    + (comp.SwitchMomentary ? " · momentary" : " · latching")
                     + (string.IsNullOrEmpty(comp.Model3D)
                         ? "" : " · " + comp.Model3D);
             }
@@ -2792,9 +2820,20 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _doc.Sheet.Components.Count; i++)
             {
                 SchematicComponent c = _doc.Sheet.Components[i];
-                if (c == null || !c.Burned) continue;
+                if (c == null) continue;
+                bool wasBurned = c.Burned;
+                bool wasWelded = c.IsSwitch && c.SwitchWelded;
+                if (!wasBurned && !wasWelded) continue;
                 c.Burned = false;
                 c.FailedShort = false;   // round-24: Repair reseals
+                if (wasWelded)
+                {
+                    // round-30: fresh contacts — the weld and its
+                    // arc residue clear; the state machine settles
+                    // the contact on the user's request next step.
+                    c.SwitchWelded = false;
+                    c.SwitchArcFactor = 1.0;
+                }
                 burned++;
             }
             bool wasRunning = _simTimer != null && _simTimer.IsEnabled;
@@ -2809,8 +2848,8 @@ namespace Enf.OcsFFT.App.Views
                 : ".";
             SetStatus(burned > 0
                 ? "Repair: " + burned.ToString(CultureInfo.InvariantCulture)
-                    + " burn effect(s) cleared" + tail
-                : "Repair: nothing was burned" + tail);
+                    + " burn/weld effect(s) cleared" + tail
+                : "Repair: nothing was burned or welded" + tail);
         }
 
         // ============================================ sources (round-14)
@@ -3577,6 +3616,135 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------- inductor
         // Round-25: the coil's datasheet fields, live — DCR heats,
         // Isat collapses L, the thermal law burns the winding.
+
+        // ------------------------------------- switch contact (round-30)
+        private SchematicComponent SwitchComp()
+        {
+            if (_syncingPanel || _selectedComponentId == null)
+                return null;
+            if (_doc == null) return null;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null) return null;
+            return comp.IsSwitch ? comp : null;
+        }
+
+        private void OnSwitchMomentaryChanged(object sender,
+            RoutedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null) return;
+            bool on = SwitchMomentaryBox.IsChecked == true;
+            if (comp.SwitchMomentary == on) return;
+            comp.SwitchMomentary = on;
+            MarkDirty();
+            SetStatus(on
+                ? "momentary: the contact follows the button (closed"
+                    + " while held)."
+                : "latching: the contact keeps its toggled state.");
+        }
+
+        private void OnSwitchVoltsChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(SwitchVoltsBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.SwitchRatedVoltageV) < 1e-12) return;
+            comp.SwitchRatedVoltageV = d;
+            MarkDirty();
+            SetStatus("rated switching voltage = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " V — breaking across more than this arcs.");
+        }
+
+        private void OnSwitchAmpsChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(SwitchAmpsBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.SwitchRatedCurrentA) < 1e-12) return;
+            comp.SwitchRatedCurrentA = d;
+            MarkDirty();
+            SetStatus("rated switching current = "
+                + d.ToString("0.###", CultureInfo.InvariantCulture)
+                + " A — breaking more than this welds the contacts shut.");
+        }
+
+        private void OnSwitchOhmChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(SwitchOhmBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.SwitchContactROhm) < 1e-15) return;
+            comp.SwitchContactROhm = d;
+            MarkDirty();
+            SetStatus("contact resistance = "
+                + d.ToString("0.####", CultureInfo.InvariantCulture)
+                + " Ω — stamped by the solve while closed.");
+        }
+
+        private void OnSwitchBounceChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            SchematicComponent comp = SwitchComp();
+            if (comp == null) return;
+            double d;
+            if (!double.TryParse(SwitchBounceBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out d)) return;
+            if (d < 0.0) d = 0.0;
+            if (Math.Abs(d - comp.SwitchBounceMs) < 1e-12) return;
+            comp.SwitchBounceMs = d;
+            MarkDirty();
+            SetStatus("bounce window = "
+                + d.ToString("0.#", CultureInfo.InvariantCulture)
+                + " ms — random chatter inside it after every make/break.");
+        }
+
+        /// <summary>The panel's live contact line — closed/open, the
+        /// chatter inside a bounce window, the arc residue and the
+        /// weld, refreshed from the solve on every sim tick.</summary>
+        private void SyncSwitchStateText(SchematicComponent comp)
+        {
+            if (comp == null || SwitchStateText == null) return;
+            string s;
+            if (comp.SwitchWelded)
+            {
+                s = "contact: WELDED SHUT — Repair fits fresh contacts";
+            }
+            else
+            {
+                s = "contact: "
+                    + (comp.SwitchClosed ? "closed" : "open");
+                if (comp.SwitchBounceEndS >= 0.0)
+                    s += " · bouncing (chatter "
+                        + comp.SwitchChatterCount.ToString(
+                            CultureInfo.InvariantCulture) + ")";
+                if (comp.SwitchArcFactor > 1.0)
+                    s += " · arc ×" + comp.SwitchArcFactor.ToString(
+                        "0.00", CultureInfo.InvariantCulture);
+                s += " · requested "
+                    + (comp.SwitchDesired ? "closed" : "open");
+            }
+            if (!string.Equals(SwitchStateText.Text, s,
+                    StringComparison.Ordinal))
+                SwitchStateText.Text = s;
+        }
 
         private SchematicComponent IndComp()
         {
@@ -4831,6 +4999,15 @@ namespace Enf.OcsFFT.App.Views
             ScopeFeedTick();
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
+            // round-30: the selected switch's contact line follows
+            // the solve — chatter, arc and weld live in the panel.
+            if (_selectedComponentId != null && _doc != null)
+            {
+                SchematicComponent sel = _doc.Sheet.FindComponent(
+                    _selectedComponentId);
+                if (sel != null && sel.IsSwitch)
+                    SyncSwitchStateText(sel);
+            }
             if (_simEngine.Faulted)
             {
                 if (_simTimer != null) _simTimer.Stop();
