@@ -1852,14 +1852,47 @@ namespace Enf.OcsFFT.App.Controls
         // Round-19: the value track grew (the owner: «زیر منبع
         // کوچیک نسبتا») and an AC (SINE) source gets a FREQUENCY
         // track right beside it — same grab, same live command.
+        // Round-32 (the owner): the frequency track spans decades —
+        // 0.1 Hz … 10 MHz on a LOG scale — so a 1592 Hz RC bench
+        // sits INSIDE the range (the old linear 0.1…1000 Hz could
+        // not reach it: the thumb pinned at max and the value
+        // clamped back — "the frequency didn't apply until I
+        // re-selected the option").
         private const double SliderFreqMin = 0.1;
-        private const double SliderFreqMax = 1000.0;
+        private const double SliderFreqMax = 10e6;
+
+        private static double FreqToFrac(double f)
+        {
+            if (!(f > SliderFreqMin)) return 0.0;
+            double frac = Math.Log10(f / SliderFreqMin)
+                / Math.Log10(SliderFreqMax / SliderFreqMin);
+            if (frac < 0.0) return 0.0;
+            if (frac > 1.0) return 1.0;
+            return frac;
+        }
+
+        private static double FracToFreq(double frac)
+        {
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return SliderFreqMin
+                * Math.Pow(SliderFreqMax / SliderFreqMin, frac);
+        }
 
         private static bool SourceSliderHasFreq(SchematicComponent comp)
         {
             if (comp == null || !comp.SourceVariable) return false;
-            return (comp.Value ?? "").Trim().StartsWith("SINE",
-                StringComparison.OrdinalIgnoreCase);
+            // Round-32 (the owner): the frequency track exists for
+            // EVERY waveform — square, triangle, pulse, saw… — not
+            // just SINE ("اگه رو اسکوئر بذارم دیگه اون اسلایدری
+            // که روی صفحه است نمیاد"). A plain DC value is a
+            // number (optionally signed); every wave kind starts
+            // with its name (SINE, SQUARE, TRIANGLE…).
+            string v = (comp.Value ?? "").Trim();
+            if (v.Length == 0) return false;
+            char c = v[0];
+            return !(char.IsDigit(c) || c == '-' || c == '+'
+                || c == '.');
         }
 
         private bool SourceSliderLayout(SchematicComponent comp,
@@ -1886,10 +1919,7 @@ namespace Enf.OcsFFT.App.Controls
                 ? (comp.SourceVarValue - comp.SourceVarMin) / span : 0.0;
             if (frac < 0.0) frac = 0.0;
             if (frac > 1.0) frac = 1.0;
-            freqFrac = (comp.SourceVarFreqHz - SliderFreqMin)
-                / (SliderFreqMax - SliderFreqMin);
-            if (freqFrac < 0.0) freqFrac = 0.0;
-            if (freqFrac > 1.0) freqFrac = 1.0;
+            freqFrac = FreqToFrac(comp.SourceVarFreqHz);
             bool vertical = comp.Rotation == 90 || comp.Rotation == 270;
             double body = vertical ? Math.Abs(b.Y - a.Y) : Math.Abs(b.X - a.X);
             // Bigger grips: horizontal 84–150 px; vertical (beside the
@@ -1983,8 +2013,7 @@ namespace Enf.OcsFFT.App.Controls
             if (frac > 1.0) frac = 1.0;
             if (onFreq && !freqTrack.IsEmpty)
             {
-                comp.SourceVarFreqHz = SliderFreqMin
-                    + frac * (SliderFreqMax - SliderFreqMin);
+                comp.SourceVarFreqHz = FracToFreq(frac);
             }
             else
             {

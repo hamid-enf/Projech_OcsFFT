@@ -192,7 +192,7 @@ namespace Enf.OcsFFT.Core.Signals
         private double _scale = 1.0;                     // R267: the external divider/amplifier recovery (any positive factor)
         private double _offset;                          // R267: the external bias recovery (volts, full precision)
         private ChannelQuantity _quantity = ChannelQuantity.Voltage(); // LX-01: channel unit/quantity
-        private ChannelCoupling _coupling = ChannelCoupling.DC;
+        private ChannelCoupling _coupling = ChannelCoupling.AC;
         private bool _bwLimit;
         private bool _invert;
         private double _fs = 1.0;

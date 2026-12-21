@@ -1363,7 +1363,7 @@
                                                        Foreground="{DynamicResource Brush.Text}" />
                                             <StackPanel x:Name="SourceFreqRow"
                                                         Grid.Row="3" Grid.Column="1"
-                                                        Orientation="Horizontal" Margin="0,0,0,4">
+                                                        Orientation="Wrap" Margin="0,0,0,4">
                                                 <TextBox x:Name="SourceFreqBox" Width="92"
                                                          Padding="6,4" FontSize="11"
                                                          TextChanged="OnSourceValueChanged" />
@@ -1374,6 +1374,31 @@
                                                     <ComboBoxItem Tag="1e3" Content="kHz" />
                                                     <ComboBoxItem Tag="1e6" Content="MHz" />
                                                 </ComboBox>
+                                                <!-- Round-32 (the owner's min/max/step
+                                                     ask): the frequency SLIDER's window.
+                                                     The old hard-coded 0.1…1000 Hz
+                                                     clamped a 1592 Hz RC bench back to
+                                                     1000 ("the frequency didn't apply
+                                                     until I re-selected the option"). -->
+                                                <TextBlock Text="min/max/step"
+                                                           Margin="8,0,0,0" FontSize="10"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                                <TextBox x:Name="SourceFreqMinBox" Width="54"
+                                                         Margin="4,0,0,0" Padding="4,3"
+                                                         FontSize="10" Text="0.1"
+                                                         TextChanged="OnSourceFreqRangeChanged"
+                                                         ToolTip="Frequency slider minimum (Hz)" />
+                                                <TextBox x:Name="SourceFreqMaxBox" Width="66"
+                                                         Margin="4,0,0,0" Padding="4,3"
+                                                         FontSize="10" Text="1e7"
+                                                         TextChanged="OnSourceFreqRangeChanged"
+                                                         ToolTip="Frequency slider maximum (Hz)" />
+                                                <TextBox x:Name="SourceFreqStepBox" Width="54"
+                                                         Margin="4,0,0,0" Padding="4,3"
+                                                         FontSize="10" Text="1"
+                                                         TextChanged="OnSourceFreqRangeChanged"
+                                                         ToolTip="Frequency slider step (Hz)" />
                                             </StackPanel>
 
                                             <!-- Round-15: the kind-specific rows —
@@ -2157,50 +2182,42 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="Data link"
                                            VerticalAlignment="Center"
                                            Margin="0,0,10,8"/>
                                 <TextBox x:Name="ScopeLinkBox" Grid.Column="1"
-                                         Margin="0,0,0,8" Text="bench://powerlab"/>
+                                         Margin="0,0,0,8" Text="bench://powerlab"
+                                         TextChanged="OnScopeSessionSettingChanged"/>
                                 <TextBlock Text="Sample rate" Grid.Row="1"
                                            VerticalAlignment="Center"
                                            Margin="0,0,10,8"/>
                                 <ComboBox x:Name="ScopeRateBox" Grid.Row="1" Grid.Column="1"
-                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
-                                    <ComboBoxItem Content="20 kS/s" IsSelected="True"/>
-                                    <ComboBoxItem Content="50 kS/s"/>
+                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130"
+                                         SelectionChanged="OnScopeSessionSettingChanged"
+                                         ToolTip="The session's honest grid — the engine marches one display sample per sub-step at this rate (1 MS/s = 1 µs), up to 100 MS/s.">
                                     <ComboBoxItem Content="100 kS/s"/>
-                                    <ComboBoxItem Content="250 kS/s"/>
-                                    <ComboBoxItem Content="1 MS/s"/>
+                                    <ComboBoxItem Content="1 MS/s" IsSelected="True"/>
+                                    <ComboBoxItem Content="10 MS/s"/>
+                                    <ComboBoxItem Content="100 MS/s"/>
                                 </ComboBox>
                                 <TextBlock Text="ADC bits" Grid.Row="2"
                                            VerticalAlignment="Center"
                                            Margin="0,0,10,8"/>
                                 <ComboBox x:Name="ScopeBitsBox" Grid.Row="2" Grid.Column="1"
-                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
+                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130"
+                                         SelectionChanged="OnScopeSessionSettingChanged">
                                     <ComboBoxItem Content="8"/>
-                                    <ComboBoxItem Content="10"/>
-                                    <ComboBoxItem Content="12" IsSelected="True"/>
-                                    <ComboBoxItem Content="14"/>
-                                    <ComboBoxItem Content="16"/>
+                                    <ComboBoxItem Content="16" IsSelected="True"/>
                                 </ComboBox>
-                                <TextBlock Text="Data length (s)" Grid.Row="3"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,10,8"/>
-                                <ComboBox x:Name="ScopeLenBox" Grid.Row="3" Grid.Column="1"
-                                         Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130">
-                                    <ComboBoxItem Content="1"/>
-                                    <ComboBoxItem Content="2" IsSelected="True"/>
-                                    <ComboBoxItem Content="5"/>
-                                    <ComboBoxItem Content="10"/>
-                                </ComboBox>
-                                <Button x:Name="ScopeSessionApplyButton" Grid.Row="4" Grid.Column="1"
-                                        Content="Apply session" HorizontalAlignment="Left"
-                                        Padding="12,3" Click="OnScopeSessionApply"/>
+                                <ToggleButton x:Name="ScopeSessionToggle" Grid.Row="3" Grid.Column="1"
+                                              Content="Open session" HorizontalAlignment="Left"
+                                              Padding="12,3" IsChecked="True"
+                                              Checked="OnScopeSessionToggled"
+                                              Unchecked="OnScopeSessionToggled"
+                                              ToolTip="Open = the bench feed drives the main scope. Close = the main scope goes back to the physical board while the simulation keeps running."/>
                             </Grid>
-                            <TextBlock Text="Defaults: bench://powerlab · 20 kS/s · 12-bit · 2 s of scrollback. Triggered mode stays board-only; Rolling latches while the simulation feeds."
+                            <TextBlock Text="Open Session feeds the main scope from the bench; Close Session hands it back to the physical board (the sim keeps running). Rate is the honest grid: 100 kS/s … 100 MS/s, ADC 8/16-bit, default 1 MS/s · 16-bit. Triggered mode stays board-only; Rolling latches while the simulation feeds."
                                        TextWrapping="Wrap" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}"
                                        Margin="0,8,0,0"/>

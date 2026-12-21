@@ -1160,6 +1160,33 @@ namespace Enf.OcsFFT.App.Views
         private void PlacePendingPart(GridPoint cell)
         {
             if (_pendingPartId == null) return;
+            // Round-32 (the owner's probe rule): each scope channel
+            // takes at most ONE probe — a second CH1 would silently
+            // overwrite the first tap (last-wins in the engine) and
+            // the readings stop meaning what they say. Refused by
+            // NAME at placement: "نباید بتونه بی‌خود بی‌جهت پراپ
+            // وارد کنه" (summing same-channel points would also have
+            // been fine — first-wins plus this refusal is simpler).
+            if (_pendingPartId == "ch1" || _pendingPartId == "ch2"
+                || _pendingPartId == "ch3")
+            {
+                if (_doc != null)
+                {
+                    for (int i = 0; i < _doc.Sheet.Components.Count; i++)
+                    {
+                        if (_doc.Sheet.Components[i].PartId
+                            == _pendingPartId)
+                        {
+                            string ch = _pendingPartId.Substring(2);
+                            SetStatus("CH" + ch + " already has its probe"
+                                + " — each channel takes ONE probe."
+                                + " Delete the existing probe first"
+                                + " (or place it on another channel).");
+                            return;
+                        }
+                    }
+                }
+            }
             PushUndo();
             SchematicComponent placed = _doc.Sheet.AddComponent(
                 _pendingPartId, cell.X, cell.Y);
@@ -2523,6 +2550,50 @@ namespace Enf.OcsFFT.App.Views
             MarkDirty();
         }
 
+        /// <summary>The frequency slider's min/max/step (round-32 —
+        /// the owner's "استپا رو نداره که براش تعیین کنم مین مکس
+        /// استپش" ask): typed values land on the component
+        /// immediately and the slider re-ranges around the current
+        /// frequency.</summary>
+        private void OnSourceFreqRangeChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null
+                || _doc == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.SourceVariable) return;
+            double flo, fhi, fstep;
+            if (!double.TryParse(SourceFreqMinBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out flo)) flo = comp.SourceFreqMin;
+            if (!double.TryParse(SourceFreqMaxBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out fhi)) fhi = comp.SourceFreqMax;
+            if (!double.TryParse(SourceFreqStepBox.Text,
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out fstep)) fstep = comp.SourceFreqStep;
+            if (!(flo >= 0.0)) flo = 0.0;
+            if (!(fhi > flo)) fhi = flo + 1.0;
+            if (!(fstep > 0.0)) fstep = 1.0;
+            comp.SourceFreqMin = flo;
+            comp.SourceFreqMax = fhi;
+            comp.SourceFreqStep = fstep;
+            bool prev = _syncingPanel;
+            _syncingPanel = true;
+            SourceFreqSlider.Minimum = flo;
+            SourceFreqSlider.Maximum = fhi;
+            SourceFreqSlider.TickFrequency = fstep;
+            double fv = comp.SourceVarFreqHz;
+            if (fv < flo) fv = flo;
+            if (fv > fhi) fv = fhi;
+            SourceFreqSlider.Value = fv;
+            SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
+                comp.SourceVarFreqHz, "Hz");
+            _syncingPanel = prev;
+            MarkDirty();
+        }
+
         /// <summary>While an auto sweep runs, the selected source's
         /// slider rides along (round-17).</summary>
         private void FollowAutoSweep()
@@ -3306,6 +3377,32 @@ namespace Enf.OcsFFT.App.Views
                 comp.SourceVarValue, SourceFamilyUnit(comp));
             SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
                 comp.SourceVarFreqHz, "Hz");
+            // Round-32: the frequency slider rides the component's
+            // OWN min/max/step window (the old hard-coded 0.1…1000
+            // Hz clamped a 1592 Hz RC bench back to 1000 — "the
+            // frequency didn't apply until I re-selected the
+            // option"). Plain invariant numbers round-trip exactly.
+            double flo = comp.SourceFreqMin;
+            double fhi = comp.SourceFreqMax > flo
+                ? comp.SourceFreqMax : flo + 1.0;
+            double fstep = comp.SourceFreqStep > 0.0
+                ? comp.SourceFreqStep : 1.0;
+            SourceFreqSlider.Minimum = flo;
+            SourceFreqSlider.Maximum = fhi;
+            SourceFreqSlider.TickFrequency = fstep;
+            double fv = comp.SourceVarFreqHz;
+            if (fv < flo) fv = flo;
+            if (fv > fhi) fv = fhi;
+            SourceFreqSlider.Value = fv;
+            if (SourceFreqMinBox != null)
+            {
+                SourceFreqMinBox.Text = flo.ToString(
+                    CultureInfo.InvariantCulture);
+                SourceFreqMaxBox.Text = fhi.ToString(
+                    CultureInfo.InvariantCulture);
+                SourceFreqStepBox.Text = fstep.ToString(
+                    CultureInfo.InvariantCulture);
+            }
             SourceVarPanel.Visibility = comp.SourceVariable
                 ? Visibility.Visible : Visibility.Collapsed;
             UpdateVariableRowVisibility(comp);
@@ -3327,6 +3424,16 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             SourceFreqReadout.Visibility = show
                 ? Visibility.Visible : Visibility.Collapsed;
+            // Round-32: the slider's min/max/step trio rides with
+            // the slider itself.
+            if (SourceFreqMinBox != null)
+            {
+                Visibility vis = show
+                    ? Visibility.Visible : Visibility.Collapsed;
+                SourceFreqMinBox.Visibility = vis;
+                SourceFreqMaxBox.Visibility = vis;
+                SourceFreqStepBox.Visibility = vis;
+            }
         }
 
         /// <summary>Rebuild the component's Value string from the
@@ -5037,7 +5144,18 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(true);
             EnsureScopeHubRun();
             if (_simEngine != null)
+            {
                 _simEngine.ProbeTrace = CollectProbe;
+                // Round-32 (the data-quality fix): the engine's
+                // march is pinned to the SESSION's grid for as long
+                // as the feed runs — one display sample per sub-step
+                // (1 MS/s = 1 µs) — so the trace the resample writes
+                // is true truth at the declared rate: the phase at
+                // fc reads the honest 45° instead of 27°, and the
+                // scope is never "starved" below its own setting.
+                _simEngine.ScopeGridHz =
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+            }
         }
 
         /// <summary>Keep an unguarded hub run alive while the bench
@@ -5250,7 +5368,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void ScopeFeedStop()
         {
-            if (_simEngine != null) _simEngine.ProbeTrace = null;
+            if (_simEngine != null)
+            {
+                _simEngine.ProbeTrace = null;
+                _simEngine.ScopeGridHz = 0.0;   // round-32: unpin
+            }
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(false);
             if (_scopeRunStarted)
             {
@@ -5446,48 +5568,53 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Environment dock — the internal scope session's
-        /// link / sample rate / ADC width / data length (the
-        /// Instrument Studio Open Session pattern for the bench
-        /// feed). Applied immediately to the session settings; the
-        /// next Play/Run picks them up (a live feed keeps its grid
-        /// until it restarts — never a mid-run rate change).</summary>
-        private void OnScopeSessionApply(object sender, RoutedEventArgs e)
+        /// link / sample rate / ADC width (round-32: the "data
+        /// length" row is GONE — seconds meant nothing to the owner
+        /// and the ring keeps its own internal scrollback). Settings
+        /// apply IMMEDIATELY; the next Play/Run picks them up (a
+        /// live feed keeps its grid until it restarts — never a
+        /// mid-run rate change).</summary>
+        private void OnScopeSessionSettingChanged(object sender,
+            RoutedEventArgs e)
         {
+            // Fires during XAML parse (the combos set SelectedIndex
+            // inline) — nothing to apply before the window exists.
+            if (!IsLoaded || ScopeRateBox == null
+                || ScopeBitsBox == null || ScopeLinkBox == null) return;
             double rate;
             switch (ScopeRateBox.SelectedIndex)
             {
-                case 1: rate = 50e3; break;
-                case 2: rate = 100e3; break;
-                case 3: rate = 250e3; break;
-                case 4: rate = 1e6; break;
-                default: rate = 20e3; break;
+                case 0: rate = 100e3; break;
+                case 2: rate = 10e6; break;
+                case 3: rate = 100e6; break;
+                default: rate = 1e6; break;
             }
-            int bits;
-            switch (ScopeBitsBox.SelectedIndex)
-            {
-                case 0: bits = 8; break;
-                case 1: bits = 10; break;
-                case 3: bits = 14; break;
-                case 4: bits = 16; break;
-                default: bits = 12; break;
-            }
-            double length;
-            switch (ScopeLenBox.SelectedIndex)
-            {
-                case 0: length = 1.0; break;
-                case 2: length = 5.0; break;
-                case 3: length = 10.0; break;
-                default: length = 2.0; break;
-            }
+            int bits = ScopeBitsBox.SelectedIndex == 0 ? 8 : 16;
             string link = ScopeLinkBox.Text;
             if (string.IsNullOrWhiteSpace(link)) link = "bench://powerlab";
             Enf.OcsFFT.App.Services.PowerLabScopeSource.ApplySession(
-                rate, bits, link, length);
-            SetStatus("Scope session applied — " + link.Trim()
+                rate, bits, link);
+            SetStatus("Scope session — " + link.Trim()
                 + " @ " + rate.ToString("0", CultureInfo.InvariantCulture)
                 + " S/s · " + bits.ToString(CultureInfo.InvariantCulture)
-                + "-bit · " + length.ToString("0.#", CultureInfo.InvariantCulture)
-                + " s scrollback (from the next Play/Run).");
+                + "-bit (applied from the next Play/Run).");
+        }
+
+        /// <summary>Open/Close SESSION (round-32 — the owner's key
+        /// requirement): Open = the bench feed drives the main
+        /// scope; Close = the main scope falls back to the
+        /// PHYSICAL board while the simulation keeps running.</summary>
+        private void OnScopeSessionToggled(object sender,
+            RoutedEventArgs e)
+        {
+            if (ScopeSessionToggle == null) return;
+            bool open = ScopeSessionToggle.IsChecked == true;
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen = open;
+            ScopeSessionToggle.Content = open
+                ? "Close session" : "Open session";
+            SetStatus(open
+                ? "Scope session OPEN — the bench feed drives the main scope."
+                : "Scope session CLOSED — the main scope reads the physical board (the sim keeps running).");
         }
 
         private void OnAmbientChanged(object sender, TextChangedEventArgs e)

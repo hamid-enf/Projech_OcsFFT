@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / PowerLabScopeSource.cs
 // ---------------------------------------------------------------------------
 // Round-28 (the owner's probe brief): the Power Lab's CH1..CH3 probes
@@ -33,13 +33,26 @@ namespace Enf.OcsFFT.App.Services
         /// the probe trace onto exactly this grid, the hub header
         /// declares it, and the scope's latch adopts it (auto
         /// TIME/DIV re-selects against it, so the window always
-        /// contains real samples).</summary>
-        public static double RateHz = 20000.0;
+        /// contains real samples). Round-32: the default matches the
+        /// session combo's default (1 MS/s) and the window pins the
+        /// engine's march to this grid (ScopeGridHz) — what the
+        /// scope shows IS this number:1 MS/s =1 µs per point, not
+        /// a starved ~10 kS/s shimmer.</summary>
+        public static double RateHz = 1000000.0;
 
         /// <summary>The session's ADC width in bits — the hub
         /// header's ResolutionBits (the analyzers' quantization
-        /// floor / ENOB math reads it; 0 would mean unknown).</summary>
-        public static int SessionBits = 12;
+        /// floor / ENOB math reads it; 0 would mean unknown).
+        /// Round-32: the combo offers8 and16, default16 — the
+        /// honest bench number.</summary>
+        public static int SessionBits = 16;
+
+        /// <summary>The Open/Close SESSION latch (round-32, the
+        /// owner's key requirement): Open = the bench feed drives
+        /// the main scope; Close = the main scope falls back to the
+        /// PHYSICAL board while the sim keeps running — "the
+        /// board's feed is its own thing".</summary>
+        public static volatile bool SessionOpen = true;
 
         /// <summary>The session's link label — shown in the scope's
         /// hint and the run log, the sim:// analogue for the bench
@@ -51,21 +64,24 @@ namespace Enf.OcsFFT.App.Services
         public static double SessionBufferSeconds = 2.0;
 
         /// <summary>Apply new session settings from the Environment
-        /// dock. Rebuilds the rings for the new rate/length — but
-        /// never under a live feed (the running scope keeps its
-        /// sources); the rebuild then happens at the next Play.</summary>
+        /// dock. Rebuilds the rings for the new rate — but never
+        /// under a live feed (the running scope keeps its sources);
+        /// the rebuild then happens at the next Play.</summary>
         public static void ApplySession(double rateHz, int bits,
-            string link, double bufferSeconds)
+            string link)
         {
-            // The sub-step trace carries <= 512 raw points per 33 ms
-            // tick; resampling beyond 1 MS/s would interpolate more
-            // than the engine solved — refused by name, not clamped
-            // silently (the R286t law).
-            if (rateHz >= 1000.0 && rateHz <= 1e6) RateHz = rateHz;
-            if (bits >= 8 && bits <= 16) SessionBits = bits;
+            // Round-25 refused rates beyond1 MS/s because the
+            // sub-step trace carried <=512 raw points per33 ms
+            // tick. Round-32: the engine now marches at the
+            // session's grid (ScopeGridHz) and the trace is a
+            // true-timestamp linear resample, so the honest range
+            // is1 kHz … 100 MS/s — the owner's board does60-70
+            // GS/s in hardware; the software must not pretend1
+            // MS/s is the ceiling. Out-of-range rates are refused
+            // by name (the R286t law), not clamped silently.
+            if (rateHz >= 1000.0 && rateHz <= 100e6) RateHz = rateHz;
+            if (bits == 8 || bits == 16) SessionBits = bits;
             if (!string.IsNullOrWhiteSpace(link)) SessionLink = link.Trim();
-            if (bufferSeconds >= 0.25 && bufferSeconds <= 60.0)
-                SessionBufferSeconds = bufferSeconds;
             if (_simRunning) { _rebuildPending = true; return; }
             RebuildRings();
         }
@@ -100,10 +116,14 @@ namespace Enf.OcsFFT.App.Services
         // standard board path.
         private static volatile bool _simRunning;
 
-        /// <summary>True while the Power Lab simulation owns a feed.</summary>
+        /// <summary>True while the Power Lab simulation owns a feed
+        /// AND the session latch is open. Round-32: a CLOSED
+        /// session hands the main scope back to the physical board
+        /// even while the bench sim still runs — the owner's
+        /// Open/Close Session button.</summary>
         public static bool IsLive()
         {
-            return _simRunning;
+            return _simRunning && SessionOpen;
         }
 
         /// <summary>Play/Stop hook from the Power Lab window.</summary>

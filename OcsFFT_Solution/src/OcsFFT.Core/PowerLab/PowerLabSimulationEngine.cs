@@ -75,6 +75,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// than stalling the UI thread).</summary>
         public const int MaxSubstepsPerStep = 512;
 
+        /// <summary>Round-32 (the owner's RC bench): while an
+        /// internal SCOPE SESSION feeds, the Power Lab window pins
+        /// this to the session's sample rate — ChooseStep then never
+        /// marches finer than one display sample (1 MS/s = 1 µs) and
+        /// Step()'s cap rises to 4096 WITHOUT the legacy h-stretch
+        /// (the tick advances what the grid allows and the clock
+        /// falls behind honestly). The phase at fc then reads the
+        /// honest 45°, not the 27° a display-tick-sized march gave.
+        /// 0 = off: every normal run behaves exactly as before.</summary>
+        public double ScopeGridHz;
+
         /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
         /// — keeps the explicit thermal Euler both stable and accurate
         /// (10 % of the time constant per step).</summary>
@@ -959,7 +970,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // tap the scope feed reads.
                         elr.LsH = 0.0;
                         elr.CpF = 10e-12;
-                        eng._chProbes[probeCh] = elr;
+                        // Round-32 (the owner's probe rule): one
+                        // probe per channel — a duplicate never
+                        // steals the tap (the UI refuses placement;
+                        // this is the belt for old sheets). The
+                        // duplicate still loads the net like any
+                        // probe; only the trace tap stays with the
+                        // FIRST probe.
+                        if (eng._chProbes[probeCh] != null)
+                        {
+                            eng.Warnings.Add(comp.Id + ": CH"
+                                + (probeCh + 1).ToString(
+                                    CultureInfo.InvariantCulture)
+                                + " already has a probe — the duplicate"
+                                + " keeps loading the net but the trace"
+                                + " tap stays with the first probe"
+                                + " (one probe per channel).");
+                        }
+                        else
+                        {
+                            eng._chProbes[probeCh] = elr;
+                        }
                     }
                 }
                 else if (letter == 'C')
@@ -2003,10 +2034,32 @@ namespace Enf.OcsFFT.Core.PowerLab
             double h = ChooseStep(dtSeconds);
             int steps = (int)Math.Ceiling(dtSeconds / h - 1e-9);
             if (steps < 1) steps = 1;
-            if (steps > MaxSubstepsPerStep) steps = MaxSubstepsPerStep;
-            // Uniform sub-steps that land EXACTLY on dtSeconds — the
-            // simulation clock never drifts from the requested time.
-            h = dtSeconds / steps;
+            int cap = ScopeGridHz > 0.0 ? 4096 : MaxSubstepsPerStep;
+            if (steps > cap)
+            {
+                steps = cap;
+                if (ScopeGridHz <= 0.0)
+                {
+                    // Legacy (no session): uniform sub-steps that
+                    // land EXACTLY on dtSeconds — the simulation
+                    // clock never drifts from the requested time.
+                    h = dtSeconds / steps;
+                }
+                // Round-32 session mode: keep ChooseStep's h —
+                // NEVER stretch it past the physics bound. The
+                // legacy dt/512 refit turned a 25 µs RC march into
+                // 64 µs and the owner's phase read 27° instead of
+                // the true 45°; a capped session tick now advances
+                // steps*h and the clock falls behind honestly (the
+                // engine's own law — see the cap's doc).
+            }
+            else
+            {
+                // Uniform sub-steps that land EXACTLY on dtSeconds —
+                // ceil keeps this h <= the physics bound, so the
+                // refit can only ever refine, never stretch.
+                h = dtSeconds / steps;
+            }
 
             var a = new double[total, total];
             var b = new double[total];
@@ -2275,6 +2328,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (f <= 0) continue;
                 double hs = 1.0 / (20.0 * f);
                 if (hs < h) h = hs;
+            }
+            // Round-32: the SCOPE SESSION's grid is a hard bound —
+            // one display sample per sub-step (1 MS/s = 1 µs) — so
+            // the march is as fine as what the scope shows and the
+            // phase at fc reads the honest 45° (the owner's RC
+            // bench: R=1k, C=100nF, fc=1592 Hz).
+            if (ScopeGridHz > 0.0)
+            {
+                double hg = 1.0 / ScopeGridHz;
+                if (hg < h) h = hg;
             }
             if (h < 1e-12) h = 1e-12;
             return h;

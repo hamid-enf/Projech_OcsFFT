@@ -467,6 +467,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Live frequency command for AC sources (Hz).</summary>
         public double SourceVarFreqHz { get; set; } = 50.0;
 
+        /// <summary>The frequency SLIDER's window (round-32 — the
+        /// owner's "min/max/step" ask): the doc-panel slider and the
+        /// on-sheet frequency track both ride this range instead of
+        /// a hard-coded 0.1…1000 Hz that silently clamped a 1592 Hz
+        /// RC bench back to 1000 ("the frequency didn't apply until
+        /// I re-selected the option").</summary>
+        public double SourceFreqMin { get; set; } = 0.1;
+        public double SourceFreqMax { get; set; } = 10e6;
+        public double SourceFreqStep { get; set; } = 1.0;
+
         /// <summary>CC-style current limit (round-17): when on, the
         /// source never pushes more than the setpoint into the
         /// circuit — the voltage falls to whatever keeps it there.</summary>
