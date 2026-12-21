@@ -5146,16 +5146,24 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine != null)
             {
                 _simEngine.ProbeTrace = CollectProbe;
-                // Round-33: ScopeGridHz now means "session accuracy
-                // mode" (tighter τ/f bounds, real-time exact
-                // landing, frame budget) — engaged ONLY while the
-                // session latch is OPEN. A closed session (scope on
-                // the physical board) runs the classic engine.
-                _simEngine.ScopeGridHz =
-                    Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen
-                        ? Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
-                        : 0.0;
             }
+            // Round-34: config line for the bug-hunt log (the
+            // owner's "expand the logging" ask). The engine itself
+            // has NO scope coupling any more — it posts at its own
+            // pace; the feed samples it like a board's ADC.
+            Enf.OcsFFT.Core.Log.Info("SIM start unit="
+                + _simUnitSeconds.ToString(CultureInfo.InvariantCulture)
+                + " s speed="
+                + _simSpeed.ToString(CultureInfo.InvariantCulture)
+                + " rate="
+                + Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
+                    .ToString(CultureInfo.InvariantCulture)
+                + " session="
+                + (Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen
+                    ? "open" : "closed")
+                + " cap="
+                + PowerLabSimulationEngine.MaxSubstepsPerStep
+                    .ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>Keep an unguarded hub run alive while the bench
@@ -5389,7 +5397,6 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine != null)
             {
                 _simEngine.ProbeTrace = null;
-                _simEngine.ScopeGridHz = 0.0;   // round-32: unpin
             }
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(false);
             if (_scopeRunStarted)
@@ -5526,8 +5533,10 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine == null || _simPaused) return;
             if (!(elapsed > 0.0)) return;
             if (elapsed > 2.0) elapsed = 2.0;
+            double simT0 = _simEngine.TimeSeconds;
             _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
             ScopeFeedTick();
+            LogSimTick(elapsed, simT0);
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             // round-30: the selected switch's contact line follows
@@ -5573,6 +5582,36 @@ namespace Enf.OcsFFT.App.Views
             FollowAutoSweep();
             UpdateMeterReadout();
             RefreshSheet();
+        }
+
+        // Round-34: ~1 SIMTICK line per second of wall time while
+        // the sim runs — the owner's "expand the logging" ask, so
+        // the session-pace / FPS / starvation bugs are diagnosable
+        // from an uploaded ocsfft-*.log alone: solver cost, march
+        // grid, how far the tick advanced vs the wall clock, and
+        // what the scope feed received.
+        private long _simTickLogAt;
+
+        private void LogSimTick(double elapsed, double simT0)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_simTickLogAt != 0
+                && now - _simTickLogAt
+                    < System.Diagnostics.Stopwatch.Frequency)
+                return;
+            _simTickLogAt = now;
+            double dt = elapsed * _simUnitSeconds * _simSpeed;
+            double adv = _simEngine.TimeSeconds - simT0;
+            double rate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+            long feedLen = (long)Math.Round(_simEngine.TimeSeconds * rate)
+                - (long)Math.Round(simT0 * rate);
+            Enf.OcsFFT.Core.Log.Info(string.Format(
+                CultureInfo.InvariantCulture,
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9}",
+                _simEngine.LastStepMs, _simEngine.LastStepH,
+                _simEngine.LastStepDone, _simEngine.LastStepSubsteps,
+                dt, adv, dt > 0 ? adv / dt : 0.0,
+                _simEngine.TimeSeconds, feedLen, _probeT.Count));
         }
 
         private void LoadAmbientToUi()
@@ -5630,15 +5669,15 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen = open;
             ScopeSessionToggle.Content = open
                 ? "Close session" : "Open session";
-            // Round-33: the latch follows the toggle LIVE — a
-            // running engine enters or leaves session accuracy
-            // mode without a Stop/Play cycle.
-            if (_simEngine != null)
-            {
-                _simEngine.ScopeGridHz = open
-                    ? Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
-                    : 0.0;
-            }
+            // Round-34: the toggle only latches the SCOPE — who the
+            // main scope reads (bench feed vs the physical board).
+            // The engine never hears about it: timing and phase are
+            // identical whatever the open/close vs run order (his
+            // run→open works, open→run breaks — gone by construction).
+            Enf.OcsFFT.Core.Log.Info("SIM session "
+                + (open ? "OPEN" : "CLOSED") + " rate="
+                + Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz
+                    .ToString(CultureInfo.InvariantCulture));
             SetStatus(open
                 ? "Scope session OPEN — the bench feed drives the main scope."
                 : "Scope session CLOSED — the main scope reads the physical board (the sim keeps running).");

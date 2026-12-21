@@ -73,18 +73,27 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the per-tick work is bounded no matter what dt the speed
         /// button produces (the engine falls behind honestly rather
         /// than stalling the UI thread).</summary>
-        public const int MaxSubstepsPerStep = 512;
+        /// <summary>Per-Step sub-step ceiling (round-34: raised
+        /// 512→16384). The cap does double duty: it bounds the work
+        /// a single Step() may do (deterministic — no wall clock
+        /// anywhere in the engine) and, when a pathological time
+        /// constant (a closed switch's mΩ Thevenin τ) demands more
+        /// sub-steps than the cap, h is stretched to dt/cap — the
+        /// stretch FLOORS the march, so the step always lands
+        /// exactly on dt: real-time clock, working speed knob, and
+        /// identical behaviour every run regardless of session
+        /// order. 16384 ≈ one real-time tick (52 ms) at the
+        /// accuracy grid (h ≈ 3 µs), so the floor never degrades
+        /// the phase for normal benches.</summary>
+        public const int MaxSubstepsPerStep = 16384;
 
-        /// <summary>Round-32 (the owner's RC bench): while an
-        /// internal SCOPE SESSION feeds, the Power Lab window pins
-        /// this to the session's sample rate — ChooseStep then never
-        /// marches finer than one display sample (1 MS/s = 1 µs) and
-        /// Step()'s cap rises to 4096 WITHOUT the legacy h-stretch
-        /// (the tick advances what the grid allows and the clock
-        /// falls behind honestly). The phase at fc then reads the
-        /// honest 45°, not the 27° a display-tick-sized march gave.
-        /// 0 = off: every normal run behaves exactly as before.</summary>
-        public double ScopeGridHz;
+        // Round-34 diagnostics (read by the window's SIMTICK log
+        // line; never used to steer the solver — behaviour stays
+        // deterministic, no wall-clock anywhere in the engine).
+        public double LastStepH { get; private set; }
+        public int LastStepSubsteps { get; private set; }
+        public int LastStepDone { get; private set; }
+        public double LastStepMs { get; private set; }
 
         /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
         /// — keeps the explicit thermal Euler both stable and accurate
@@ -145,6 +154,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             // AdvanceWireThermals is the single thermal authority —
             // the WirePanel reads it, the netlist honours it, and the
             // engine only feeds it the currents it solved for.
+            // Round-34: the LIVE sheet-wire reference, resolved once
+            // when the netlist is built. The stamp path consults it
+            // EVERY sub-step (EdgeBroken / temperature) — a per-sub-
+            // step FindWire(id) was an O(sheet-wires) string scan per
+            // wire sub-segment per sub-step: ~10 µs of pure lookup
+            // per solve on a drawn sheet (measured: sim ran 0.13x
+            // real-time). The live reference reads the same fields
+            // the lookup would return — identical semantics, O(1).
+            public SchematicWire SheetWire;
         }
 
         private sealed class ElR
@@ -645,6 +663,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 var edge = new WireEdge
                 {
                     WireId = wire.Id,
+                    SheetWire = wire,
                     DiameterMils = sheet.WireDiameterMils(wire)
                 };
                 eng.SplitWire(wire.Points, edge);
@@ -2044,32 +2063,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             double h = ChooseStep(dtSeconds);
             int steps = (int)Math.Ceiling(dtSeconds / h - 1e-9);
             if (steps < 1) steps = 1;
-            bool sessionMode = ScopeGridHz > 0.0;
-            // Round-33: a session tick lands EXACTLY on dt again —
-            // real-time clock, working ×10/×100/×1000 speed, and a
-            // feed at the declared rate (the round-32 cap of 4096
-            // sub-steps silently truncated the tick to ~4 ms of
-            // sim time: the clock crawled in milliseconds, the
-            // speed button did nothing, and the scope starved at
-            // ~4096·FPS samples/s no matter what Rate said). The
-            // count cap is now only an absurd-dt backstop; a
-            // wall-time BUDGET inside the loop keeps the frame
-            // alive when the circuit cannot keep up — it falls
-            // behind honestly instead of freezing the UI. Legacy
-            // (no session) keeps the round-32 law byte-identical.
-            int cap = sessionMode ? 200000 : MaxSubstepsPerStep;
-            if (steps > cap)
+            // Round-34 (the owner's architecture mandate): the engine
+            // is an EXTERNAL BOARD — no wall clock, no session, no
+            // scope coupling anywhere in here. One deterministic law:
+            //   * steps = ceil(dt/h), h refit to dt/steps — the tick
+            //     lands EXACTLY on dt: real-time clock, working
+            //     ×10/×100/×1000 speed, identical every run;
+            //   * the count cap bounds the WORK of one tick and, when
+            //     a pathological time constant (a closed switch's mΩ
+            //     Thevenin τ → h ≈ 5 ns) demands more sub-steps than
+            //     the cap, h stretches to dt/cap — the stretch
+            //     FLOORS the march: the ns/µs pace of round-33 is
+            //     unreachable by construction, and nothing depends
+            //     on toggle order or machine load any more.
+            if (steps > MaxSubstepsPerStep)
             {
-                steps = cap;
-                if (!sessionMode)
-                {
-                    // Legacy: uniform sub-steps that land EXACTLY
-                    // on dtSeconds — the simulation clock never
-                    // drifts from the requested time.
-                    h = dtSeconds / steps;
-                }
-                // Session: keep ChooseStep's h (never stretch past
-                // the accuracy bound) and fall behind honestly.
+                steps = MaxSubstepsPerStep;
+                h = dtSeconds / steps;
             }
             else
             {
@@ -2078,17 +2088,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // refit can only ever refine, never stretch.
                 h = dtSeconds / steps;
             }
-            long budgetTicks = long.MaxValue;
-            long budgetStamp = 0;
-            if (sessionMode)
-            {
-                double budgetS = dtSeconds * 0.45;
-                if (budgetS < 0.005) budgetS = 0.005;
-                if (budgetS > 0.030) budgetS = 0.030;
-                budgetTicks = (long)(budgetS
-                    * System.Diagnostics.Stopwatch.Frequency);
-                budgetStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-            }
+            var diagWatch = System.Diagnostics.Stopwatch.StartNew();
+            LastStepH = h;
+            LastStepSubsteps = steps;
+            LastStepDone = 0;
 
             var a = new double[total, total];
             var b = new double[total];
@@ -2101,21 +2104,6 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
-                // Round-33: session frame budget — checked every 64
-                // sub-steps (a timestamp read is ~20 ns; every step
-                // would not be). On expiry the tick stops mid-march:
-                // TimeSeconds has advanced only by what actually
-                // solved (the clock tells the truth) and the next
-                // tick continues from there.
-                if (sessionMode && (step & 63) == 0
-                    && System.Diagnostics.Stopwatch.GetTimestamp()
-                        - budgetStamp >= budgetTicks)
-                {
-                    break;
-                }
-                // Round-17: every sub-step starts from the honest
-                // voltage law; only a proven over-current flips a
-                // source into CC mode for the re-solve.
                 ClearLimitFlags();
                 int limitPass = 0;
                 bool solvedStep = false;
@@ -2257,6 +2245,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 AdvanceComponentThermals(h);
                 DetectBurns(h);
                 TimeSeconds += h;
+                LastStepDone = step + 1;
                 Action<double, double, double, double> trace = ProbeTrace;
                 if (trace != null)
                 {
@@ -2270,6 +2259,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     trace(TimeSeconds, pv1, pv2, pv3);
                 }
             }
+            LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
             RecordSample();
         }
 
@@ -2321,23 +2311,24 @@ namespace Enf.OcsFFT.Core.PowerLab
         }
 
         /// <summary>The sub-step ceiling: the caller's dt, the thermal
-        /// cap, tau/4 of the fastest COMPONENT time constant, and
-        /// 1/(20 f) of the fastest sine — whichever is smallest.</summary>
+        /// cap, tau/20 of the fastest COMPONENT time constant, and
+        /// 1/(200 f) of the fastest sine — whichever is smallest
+        /// (round-34: the accuracy divisors, always — the phase is
+        /// an intrinsic bench property, independent of any scope).</summary>
         private double ChooseStep(double dt)
         {
             double h = Math.Min(dt, MaxThermalStepSeconds);
-            // Round-33: while a scope SESSION runs, the march uses
-            // ACCURACY bounds (τ/20, 1/(200 f)) five-to-twenty
-            // times tighter than the classic display-era bounds —
-            // the phase at fc must read the honest 45° at ANY
-            // session rate. The DISPLAY grid is the resample's
-            // job (it still fills at the declared Rate), not the
-            // solver's: pinning h to 1/Rate cost33000 solves per
-            // tick and starved every frame (the owner's FPS 20
-            // and ~500 kS/s throughput). Legacy runs keep the
-            // classic τ/4 and 1/(20 f) exactly — untouched.
-            double tauDiv = ScopeGridHz > 0.0 ? 20.0 : 4.0;
-            double fDiv = ScopeGridHz > 0.0 ? 200.0 : 20.0;
+            // Round-34: the ACCURACY bounds always — τ/20 and
+            // 1/(200 f), whether or not any scope session exists.
+            // The phase at fc must read the honest ~45° as an
+            // INTRINSIC property of the bench (the owner verified
+            // 45° and demanded no engine↔scope dependency): the
+            // display grid is the resample's job, never the
+            // solver's. (Round-33 gated these on ScopeGridHz —
+            // phase changed with the session; that coupling is
+            // gone with the field itself.)
+            double tauDiv = 20.0;
+            double fDiv = 200.0;
             double minR = double.MaxValue;
             for (int i = 0; i < _rs.Count; i++)
                 if (_rs[i].Ohm > 0 && _rs[i].Ohm < minR) minR = _rs[i].Ohm;
@@ -2387,12 +2378,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double hs = 1.0 / (fDiv * f);
                 if (hs < h) h = hs;
             }
-            // Round-33: the old hard pin h ≤ 1/ScopeGridHz is GONE —
-            // it demanded one solve per display sample (33000 per
-            // 33 ms tick at 1 MS/s), which is exactly the FPS-20 /
-            // 500 kS/s starvation the owner measured. The session
-            // divisors above carry the phase accuracy; the resample
-            // still writes the declared Rate grid on top.
             if (h < 1e-12) h = 1e-12;
             return h;
         }
@@ -3540,7 +3525,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         // through the wire-id overloads below.
         private double WireTemperatureC(WireEdge edge)
         {
-            return AmbientTemperatureC + WireStress(edge.WireId)
+            // Round-34: live sheet-wire ref, O(1) (was a FindWire
+            // string scan per sub-step — see WireEdge.SheetWire).
+            if (edge.SheetWire == null) return double.NaN;
+            return AmbientTemperatureC + edge.SheetWire.ThermalStress
                 * PowerLabWirePhysics.DefaultTemperatureRiseC;
         }
 
@@ -3832,8 +3820,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         private bool EdgeBroken(WireEdge edge)
         {
             if (_sheet == null) return false;
-            SchematicWire w = _sheet.FindWire(edge.WireId);
-            return w == null || w.Broken;
+            // Round-34: the live sheet-wire reference — O(1) per
+            // sub-step (the per-sub-step FindWire(id) string scan
+            // over the whole sheet was the sim's dominant cost:
+            // ~0.13x real-time on the owner's bench). Same field,
+            // same object, same semantics — a mid-run melt flips
+            // SheetWire.Broken exactly as FindWire would see it.
+            return edge.SheetWire == null || edge.SheetWire.Broken;
         }
 
         // ------------------------------------------------------ readouts

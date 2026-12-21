@@ -34,10 +34,10 @@ namespace Enf.OcsFFT.App.Services
         /// declares it, and the scope's latch adopts it (auto
         /// TIME/DIV re-selects against it, so the window always
         /// contains real samples). Round-32: the default matches the
-        /// session combo's default (1 MS/s) and the window pins the
-        /// engine's march to this grid (ScopeGridHz) — what the
-        /// scope shows IS this number:1 MS/s =1 µs per point, not
-        /// a starved ~10 kS/s shimmer.</summary>
+        /// session combo's default (1 MS/s). Round-34: this rate is
+        /// the SCOPE's ADC grid only — the feed resamples the sim's
+        /// true-timestamped trace onto it, the engine never sees
+        /// it (no engine↔scope dependency; his architecture rule).</summary>
         public static double RateHz = 1000000.0;
 
         /// <summary>The session's ADC width in bits — the hub
@@ -72,13 +72,15 @@ namespace Enf.OcsFFT.App.Services
         {
             // Round-25 refused rates beyond1 MS/s because the
             // sub-step trace carried <=512 raw points per33 ms
-            // tick. Round-32: the engine now marches at the
-            // session's grid (ScopeGridHz) and the trace is a
-            // true-timestamp linear resample, so the honest range
-            // is1 kHz … 100 MS/s — the owner's board does60-70
-            // GS/s in hardware; the software must not pretend1
-            // MS/s is the ceiling. Out-of-range rates are refused
-            // by name (the R286t law), not clamped silently.
+            // tick. Round-32/34: the trace is a true-timestamp
+            // linear resample onto THIS rate (the scope's ADC
+            // grid — the engine marches on its own accuracy grid
+            // and never hears about the rate), so the honest
+            // range is1 kHz … 100 MS/s — the owner's board does
+            // 60-70 GS/s in hardware; the software must not
+            // pretend1 MS/s is the ceiling. Out-of-range rates
+            // are refused by name (the R286t law), not clamped
+            // silently.
             if (rateHz >= 1000.0 && rateHz <= 100e6) RateHz = rateHz;
             if (bits == 8 || bits == 16) SessionBits = bits;
             if (!string.IsNullOrWhiteSpace(link)) SessionLink = link.Trim();
