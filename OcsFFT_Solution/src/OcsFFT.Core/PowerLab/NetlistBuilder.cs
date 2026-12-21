@@ -539,6 +539,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                         + value);
                 }
 
+                // Round-30f: a bridge is FOUR junctions — the
+                // template carried the first ({n3} → {n1} = AC1 →
+                // P); the other three get their own lines with
+                // unique ref suffixes. pinNodes: 0 = P, 1 = N,
+                // 2 = AC1, 3 = AC2.
+                if (comp.IsDiode && pinNodes != null
+                    && pinNodes.Length == 4)
+                {
+                    string br = InstanceRef(part, comp.Id);
+                    result.ElementLines.Add("D" + br + "b "
+                        + pinNodes[3] + " " + pinNodes[0] + " "
+                        + value);
+                    result.ElementLines.Add("D" + br + "c "
+                        + pinNodes[1] + " " + pinNodes[2] + " "
+                        + value);
+                    result.ElementLines.Add("D" + br + "d "
+                        + pinNodes[1] + " " + pinNodes[3] + " "
+                        + value);
+                }
+
                 if (!string.IsNullOrEmpty(part.ModelNote))
                     result.Warnings.Add(comp.Id + ": " + part.ModelNote);
             }

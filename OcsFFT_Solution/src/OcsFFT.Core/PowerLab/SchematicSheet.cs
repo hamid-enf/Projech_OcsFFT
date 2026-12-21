@@ -231,6 +231,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     : 0.0
             };
             ApplySwitchDefaults(comp, part);
+            ApplyDiodeDefaults(comp, part);
             Components.Add(comp);
             return comp;
         }
@@ -368,6 +369,119 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchContactROhm = 0.05;
                     comp.SwitchBounceMs = 5.0;
                     comp.Model3D = "SW-TACT";
+                    break;
+            }
+        }
+
+        /// <summary>Diode family defaults (run-3): the Shockley
+        /// parameters, the ratings and the clamp behaviour per
+        /// family — class values from the ChilaBoard census (the
+        /// diode.SchLib rows: schottky 80, zener 35, bridge 19,
+        /// fast 14; led(diode) 78; protect TVS rows) with
+        /// docs/power-lab-diodes.md holding the table. The base
+        /// "diode" pins the generic rectifier numbers.</summary>
+        private static void ApplyDiodeDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsDiode) return;
+            switch (part.Id)
+            {
+                case "diode":
+                    // Base PN rectifier — property defaults carry
+                    // Is 1e-12 / n 1 (≈0.65 V at 10 mA).
+                    comp.DiodeKind = "std";
+                    comp.DiodeRsOhm = 0.01;
+                    comp.DiodeBreakdownV = 600.0;
+                    comp.DiodeBreakdownR = 50.0;
+                    comp.DiodeMaxReverseV = 600.0;
+                    comp.DiodeMaxCurrentA = 1.0;
+                    comp.DiodePowerW = 1.5;
+                    comp.DiodeCj0F = 25e-12;
+                    break;
+                case "d-signal":
+                    // Fast small-signal class (1N4148 numbers as a
+                    // CLASS, not a part number): 0.72 V @ 10 mA,
+                    // 4 pF junction, 100 V / 200 mA.
+                    comp.DiodeKind = "signal";
+                    comp.DiodeIs = 1e-14;
+                    comp.DiodeRsOhm = 0.1;
+                    comp.DiodeBreakdownV = 100.0;
+                    comp.DiodeBreakdownR = 50.0;
+                    comp.DiodeMaxReverseV = 100.0;
+                    comp.DiodeMaxCurrentA = 0.2;
+                    comp.DiodePowerW = 0.5;
+                    comp.DiodeCj0F = 4e-12;
+                    break;
+                case "d-schottky":
+                    // Metal barrier: Is 1e-7 ≈ 0.30 V at 10 mA,
+                    // leaky reverse, 40 V class.
+                    comp.DiodeKind = "schottky";
+                    comp.DiodeIs = 1e-7;
+                    comp.DiodeRsOhm = 0.05;
+                    comp.DiodeBreakdownV = 40.0;
+                    comp.DiodeBreakdownR = 2.0;
+                    comp.DiodeMaxReverseV = 40.0;
+                    comp.DiodeMaxCurrentA = 0.3;
+                    comp.DiodePowerW = 1.0;
+                    comp.DiodeCj0F = 50e-12;
+                    break;
+                case "d-zener":
+                    // The knee IS the rating (5.1 V class): clamp
+                    // kind — no reverse burn, heat decides.
+                    comp.DiodeKind = "zener";
+                    comp.DiodeIs = 1e-12;
+                    comp.DiodeRsOhm = 0.1;
+                    comp.DiodeBreakdownV = 5.1;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.1;
+                    comp.DiodeMaxCurrentA = 0.05;
+                    comp.DiodePowerW = 0.5;
+                    comp.DiodeCj0F = 50e-12;
+                    break;
+                case "d-tvs":
+                    // Working-voltage class 5 V, stiff ≈1 Ω clamp;
+                    // sustained overstress cooks it (5 W), surges
+                    // are what it is for.
+                    comp.DiodeKind = "tvs";
+                    comp.DiodeIs = 1e-12;
+                    comp.DiodeRsOhm = 0.05;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 1.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.1;
+                    comp.DiodePowerW = 5.0;
+                    comp.DiodeCj0F = 100e-12;
+                    break;
+                case "d-led":
+                    // Emissive junction: Is 1e-19 with n = 2 puts
+                    // 2.1 V at 20 mA (the green/red class); reverse
+                    // beyond 5 V punctures; DiodeLight follows the
+                    // forward current (run-4 goes into optics).
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 1e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 5.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    break;
+                case "d-bridge":
+                    // Four rectifier junctions (600 V / 1 A class);
+                    // the bulk R rides inside the junction law here
+                    // (one package, one body) — Rs stays 0 so Create
+                    // stamps the four junctions directly.
+                    comp.DiodeKind = "bridge";
+                    comp.DiodeRsOhm = 0.0;
+                    comp.DiodeBreakdownV = 600.0;
+                    comp.DiodeBreakdownR = 50.0;
+                    comp.DiodeMaxReverseV = 600.0;
+                    comp.DiodeMaxCurrentA = 1.0;
+                    comp.DiodePowerW = 1.5;
+                    comp.DiodeCj0F = 25e-12;
                     break;
             }
         }

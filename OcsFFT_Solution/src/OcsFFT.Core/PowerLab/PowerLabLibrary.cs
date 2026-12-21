@@ -828,6 +828,236 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // ------------------------------------- diode families (run-3)
+            // Pins are [0] = A (anode), [1] = K (cathode); the bridge
+            // carries four: P (+), N (−), AC1, AC2. The physics lives
+            // in the solve (StampDiode: Shockley + breakdown +
+            // depletion C); these entries carry the family symbols and
+            // the class ratings ApplyDiodeDefaults installs.
+            parts.Add(new LibraryPart
+            {
+                Id = "diode",
+                Name = "Diode (standard)",
+                Category = "Power",
+                Designator = "D",
+                Description = "General-purpose PN junction rectifier — "
+                    + "the family's base member.",
+                DefaultValue = "std",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "Shockley junction (Is1e-12, n1) — rectifies; "
+                    + "reverse beyond its Vr rating punctures and burns",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-signal",
+                Name = "Small-Signal Diode",
+                Category = "Power",
+                Designator = "D",
+                Description = "Fast small-signal switching junction "
+                    + "(1N4148 class): low capacitance, 100 V / 200 mA.",
+                DefaultValue = "signal",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "fast signal junction (Cj ≈ 4 pF class) — "
+                    + "100 V / 200 mA switching",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-schottky",
+                Name = "Schottky Diode",
+                Category = "Power",
+                Designator = "D",
+                Description = "Metal–semiconductor (Schottky) barrier — "
+                    + "≈0.3 V drop, no minority storage, low Vr class.",
+                DefaultValue = "schottky",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "Schottky barrier (Is 1e-7 ≈ 0.3 V at 10 mA) "
+                    + "— fast, leaky in reverse, 40 V class",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    // the S-serif cathode (both hooks the same way)
+                    SymbolPrimitive.Line(1.4, -1.4, 1.4, 1.4),
+                    SymbolPrimitive.Line(1.4, -1.4, 2.0, -1.4),
+                    SymbolPrimitive.Line(1.4, 1.4, 2.0, 1.4),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-zener",
+                Name = "Zener Diode",
+                Category = "Power",
+                Designator = "D",
+                Description = "Reverse-breakdown regulator diode — "
+                    + "clamps at its knee (5.1 V class default) with a "
+                    + "stiff dynamic resistance.",
+                DefaultValue = "zener",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "reverse clamp at the knee (5.1 V class, "
+                    + "Rz ≈ 5 Ω) — the FUNCTION is breakdown",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    // the bent zener cathode
+                    SymbolPrimitive.Line(1.4, -1.5, 1.4, 1.5),
+                    SymbolPrimitive.Line(0.8, -1.5, 1.4, -1.5),
+                    SymbolPrimitive.Line(1.4, 1.5, 2.0, 1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-tvs",
+                Name = "TVS Diode",
+                Category = "Power",
+                Designator = "D",
+                Description = "Transient-voltage suppressor — a stiff "
+                    + "clamp for surge/ESD (5 V working class), same "
+                    + "breakdown physics as the zener, lower slope.",
+                DefaultValue = "tvs",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "transient clamp (5 V class, ≈1 Ω slope) — "
+                    + "surges clamp; sustained overstress burns it",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    // double-hooked transient cathode
+                    SymbolPrimitive.Line(1.4, -1.6, 1.4, 1.6),
+                    SymbolPrimitive.Line(0.8, -1.6, 1.4, -1.6),
+                    SymbolPrimitive.Line(1.4, -1.6, 2.0, -1.6),
+                    SymbolPrimitive.Line(0.8, 1.6, 1.4, 1.6),
+                    SymbolPrimitive.Line(1.4, 1.6, 2.0, 1.6),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-led",
+                Name = "LED",
+                Category = "Power",
+                Designator = "D",
+                Description = "Light-emitting diode — injects radiative "
+                    + "recombination current (≈2.1 V at 20 mA green/red "
+                    + "class); emits while forward-biased.",
+                DefaultValue = "led",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                ModelNote = "emissive junction (Is 1e-19, n2 ≈ 2.1 V at "
+                    + "20 mA) — DiodeLight glows with the forward current",
+                Pins = new PartPin[]
+                {
+                    new PartPin("A", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("K", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                    SymbolPrimitive.Line(1.4, -1.2, 1.4, 1.2),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0),
+                    // two emission arrows leaving the body
+                    SymbolPrimitive.Line(0.0, -1.5, 1.0, -2.5),
+                    SymbolPrimitive.Line(1.0, -2.5, 0.55, -2.4),
+                    SymbolPrimitive.Line(0.7, -1.1, 1.7, -2.1),
+                    SymbolPrimitive.Line(1.7, -2.1, 1.25, -2.0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "d-bridge",
+                Name = "Bridge Rectifier",
+                Category = "Power",
+                Designator = "D",
+                Description = "Four junctions in the classic bridge "
+                    + "configuration — full-wave rectification in one "
+                    + "package (600 V / 1 A class).",
+                DefaultValue = "bridge",
+                // The FIRST junction rides the template ({n3} = AC1 →
+                // {n1} = P); NetlistBuilder appends the other three
+                // (round-30f) so the deck carries all four.
+                SpiceTemplate = "D{ref} {n3} {n1} {value}",
+                ModelNote = "four junctions (AC1/AC2 feed +, − lifts "
+                    + "them) — full-wave rectification",
+                Pins = new PartPin[]
+                {
+                    new PartPin("P", "P", 0, 3, PinElectricalType.Passive),
+                    new PartPin("N", "N", 0, -3, PinElectricalType.Passive),
+                    new PartPin("AC1", "AC1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("AC2", "AC2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(0, 3, 0, 1.6),
+                    SymbolPrimitive.Line(0, -3, 0, -1.6),
+                    SymbolPrimitive.Line(-3, 0, -1.6, 0),
+                    SymbolPrimitive.Line(3, 0, 1.6, 0),
+                    SymbolPrimitive.Polyline(
+                        0, 1.6, 1.6, 0, 0, -1.6, -1.6, 0, 0, 1.6),
+                    // the four junctions, drawn in their arms:
+                    // AC1/AC2 lifting P (top pair), N lifting AC1/AC2
+                    // (bottom pair, mirrored)
+                    SymbolPrimitive.Polyline(
+                        -1.1, 0.4, -0.5, 0.4, -0.8, 1.0, -1.1, 0.4),
+                    SymbolPrimitive.Line(-1.0, 1.1, -0.6, 1.1),
+                    SymbolPrimitive.Polyline(
+                        0.5, 0.4, 1.1, 0.4, 0.8, 1.0, 0.5, 0.4),
+                    SymbolPrimitive.Line(0.6, 1.1, 1.0, 1.1),
+                    SymbolPrimitive.Polyline(
+                        -1.1, -0.4, -0.5, -0.4, -0.8, -1.0, -1.1, -0.4),
+                    SymbolPrimitive.Line(-1.0, -1.1, -0.6, -1.1),
+                    SymbolPrimitive.Polyline(
+                        0.5, -0.4, 1.1, -0.4, 0.8, -1.0, 0.5, -0.4),
+                    SymbolPrimitive.Line(0.6, -1.1, 1.0, -1.1)
+                }
+            });
+
             // ---------------------------------------------------------- meters
             // Round-15: display instruments. Both are IDEAL by
             // contract (the owner's call — they are readouts, not

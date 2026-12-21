@@ -286,6 +286,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double IcLast;   // collector current at last stamp (A)
         }
 
+        /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
+        /// cathode K, plus the series-bulk node when DiodeRsOhm
+        /// stamps a real ElR beside it. IfLast is the junction
+        /// current at the last stamp (A, + = forward), Vprev the BE
+        /// history for the depletion capacitance, AvgW/HoldS the
+        /// fuse-style burn state (mirrors ElR's law). Pin0 is
+        /// pins[0]'s vertex — the readback's reference terminal
+        /// (the anode, or the bridge's + pin).</summary>
+        private sealed class ElD
+        {
+            public int A, K;
+            public int Pin0;
+            public SchematicComponent Comp;
+            public double IfLast;
+            public double Vprev;
+            public double AvgW;
+            public double HoldS;
+        }
+
         private readonly List<Vertex> _vertices = new List<Vertex>();
         private readonly Dictionary<string, int> _vertexByKey =
             new Dictionary<string, int>(StringComparer.Ordinal);
@@ -305,6 +324,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public Action<double, double, double, double> ProbeTrace;
         private readonly List<ElC> _cs = new List<ElC>();
         private readonly List<ElQ> _qs = new List<ElQ>();
+        private readonly List<ElD> _ds = new List<ElD>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -508,10 +528,116 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 char letter = part.SpiceTemplate[0];
                 if (letter != 'R' && letter != 'C' && letter != 'L'
-                    && letter != 'V' && letter != 'I' && letter != 'Q')
+                    && letter != 'V' && letter != 'I' && letter != 'Q'
+                    && letter != 'D')
                 {
                     eng.Warnings.Add(comp.Id + ": element type '"
                         + letter + "' is not modelled by the engine yet");
+                    continue;
+                }
+                if (letter == 'D')
+                {
+                    // Round-30f (run-3): the diode junction. Two-pin
+                    // parts stamp ONE ElD (A → K) with the bulk Rs as
+                    // a real series ElR behind an internal node; the
+                    // bridge (d-bridge, pins + − AC AC) stamps FOUR
+                    // junctions sharing the component — the same
+                    // multi-element precedent as the multi-throw
+                    // switch's two contact slots.
+                    if (part.Pins == null
+                        || (part.Pins.Length != 2
+                            && part.Pins.Length != 4))
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs two pins (A K) — or four (P N AC AC)");
+                        continue;
+                    }
+                    int[] pv = new int[part.Pins.Length];
+                    double[] wx = new double[part.Pins.Length];
+                    double[] wy = new double[part.Pins.Length];
+                    bool pinFail = false;
+                    for (int p = 0; p < part.Pins.Length; p++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, part.Pins[p].Id,
+                                out px, out py))
+                        {
+                            pinFail = true;
+                            break;
+                        }
+                        wx[p] = px;
+                        wy[p] = py;
+                        pv[p] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + part.Pins[p].Id);
+                        eng._vertices[pv[p]].Used = true;
+                    }
+                    if (pinFail) continue;
+                    for (int p = 1; p < pv.Length; p++)
+                    {
+                        if (pv[p] == pv[0])
+                        {
+                            eng.Warnings.Add(comp.Id + ": two pins land"
+                                + " on the same cell — skipped");
+                            pinFail = true;
+                        }
+                    }
+                    if (pinFail) continue;
+                    if (pv.Length == 4)
+                    {
+                        // pins: 0 = P (+), 1 = N (−), 2 = AC1, 3 = AC2.
+                        // The classic bridge: AC1/AC2 feed P through two
+                        // junctions, N lifts AC1/AC2 through two more.
+                        int vp = pv[0], vn = pv[1];
+                        int vac1 = pv[2], vac2 = pv[3];
+                        if (vp == vn || vac1 == vac2
+                            || vp == vac1 || vp == vac2
+                            || vn == vac1 || vn == vac2)
+                        {
+                            eng.Warnings.Add(comp.Id + ": two pins land"
+                                + " on the same cell — skipped");
+                            continue;
+                        }
+                        eng._ds.Add(new ElD
+                        { A = vac1, K = vp, Pin0 = vp, Comp = comp });
+                        eng._ds.Add(new ElD
+                        { A = vac2, K = vp, Pin0 = vp, Comp = comp });
+                        eng._ds.Add(new ElD
+                        { A = vn, K = vac1, Pin0 = vp, Comp = comp });
+                        eng._ds.Add(new ElD
+                        { A = vn, K = vac2, Pin0 = vp, Comp = comp });
+                        continue;
+                    }
+                    // Two-pin junction: A (anode) = pins[0],
+                    // K (cathode) = pins[1]; bulk Rs becomes a real
+                    // series resistor behind an internal node so the
+                    // stamp keeps the pure Shockley law.
+                    int vA = pv[0], vK = pv[1];
+                    double rs = comp.DiodeRsOhm;
+                    if (rs > 1e-6)
+                    {
+                        int vj = eng.VertexFor(
+                            PowerLabGeometry.Snap(
+                                (wx[0] + wx[1]) / 2.0,
+                                (wy[0] + wy[1]) / 2.0),
+                            comp.Id + ".d");
+                        if (vj == vA || vj == vK)
+                        {
+                            eng.Warnings.Add(comp.Id + ": bulk-Rs node"
+                                + " lands on a pin — skipped");
+                            continue;
+                        }
+                        eng._vertices[vj].Used = true;
+                        eng._ds.Add(new ElD
+                        { A = vA, K = vj, Pin0 = vA, Comp = comp });
+                        eng._rs.Add(new ElR
+                        { A = vj, B = vK, Ohm = rs, Comp = comp });
+                    }
+                    else
+                    {
+                        eng._ds.Add(new ElD
+                        { A = vA, K = vK, Pin0 = vA, Comp = comp });
+                    }
                     continue;
                 }
                 if (letter == 'Q')
@@ -847,6 +973,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 IslandUnion(islandParent, eng._vs[i].A, eng._vs[i].B);
             for (int i = 0; i < eng._is.Count; i++)
                 IslandUnion(islandParent, eng._is[i].A, eng._is[i].B);
+            // Round-30f: a junction is a DC path (forward) — it
+            // belongs to the island graph like any two-pin element.
+            // (The BJT skips this list because its pins are label-
+            // wired by the pin law; diodes wire with real wires.)
+            for (int i = 0; i < eng._ds.Count; i++)
+                IslandUnion(islandParent, eng._ds[i].A, eng._ds[i].B);
 
             // The datum of each island, among its USED vertices: a
             // Ground symbol wins over the first-seen node.
@@ -1451,6 +1583,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _cs[i].PLast = 0;
             }
             for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
+            // Round-30f: a fresh run starts with dark, cold junctions.
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                _ds[i].AvgW = 0;
+                _ds[i].HoldS = 0;
+                _ds[i].IfLast = 0;
+                _ds[i].Vprev = 0;
+                if (_ds[i].Comp != null) _ds[i].Comp.DiodeLight = 0;
+            }
             // Round-27: burn state restarts clean — a stale average
             // or a stale flip record from the previous run must not
             // misjudge a fresh circuit's first sub-steps.
@@ -1990,6 +2131,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             for (int i = 0; i < _qs.Count; i++)
                 StampBjt(a, b, _qs[i]);
+            for (int i = 0; i < _ds.Count; i++)
+                StampDiode(a, b, _ds[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -2339,6 +2482,114 @@ namespace Enf.OcsFFT.Core.PowerLab
             AddRhs(b, te, ieqB + ieqC);
         }
 
+        /// <summary>Round-30f (run-3): the Shockley diode, stamped
+        /// exactly like StampBjt — linearized from the previous
+        /// solution with junction limiting, as a Norton equivalent.
+        /// Forward: I = Is·(e^(Vd/nVt) − 1) with the exponent capped
+        /// at 45 (finite exp, conditioned matrix; the cap scales
+        /// with n·Vt so every family's op point — 0.3 V schottky to
+        /// 2.1 V LED — is reachable by the sub-step walk). Reverse:
+        /// leakage ≈ −Is; beyond the breakdown
+        /// knee the piecewise clamp region (slope 1/Rdyn) is the
+        /// zener/tvs IV — and the avalanche a standard part only
+        /// reaches on its way to the burn detector. The depletion
+        /// capacitance joins as a backward-Euler companion on the
+        /// terminal-voltage history (Vprev, committed with the L's);
+        /// the LED's emission reads the branch current live.</summary>
+        private void StampDiode(double[,] a, double[] b, ElD d, double h)
+        {
+            SchematicComponent dc = d.Comp;
+            if (dc != null && dc.Burned)
+            {
+                d.IfLast = 0.0;
+                if (string.Equals(dc.DiodeKind, "led",
+                        StringComparison.Ordinal))
+                    dc.DiodeLight = 0.0;
+                return;
+            }
+            double tempC = dc != null
+                ? dc.ThermalTempC : AmbientTemperatureC;
+            if (double.IsNaN(tempC)) tempC = AmbientTemperatureC;
+            double vt = 1.380649e-23 * (tempC + 273.15)
+                / 1.602176634e-19;
+            if (vt < 0.001) vt = 0.001;
+            double vd = Volts(d.A) - Volts(d.K);
+            double isat = dc != null && dc.DiodeIs > 0.0
+                ? dc.DiodeIs : 1e-12;
+            double n = dc != null && dc.DiodeN >= 0.5
+                ? dc.DiodeN : 1.0;
+            double nv = n * vt;
+            double bv = dc != null && dc.DiodeBreakdownV > 0.0
+                ? dc.DiodeBreakdownV : 0.0;
+            double rdyn = dc != null && dc.DiodeBreakdownR > 1e-6
+                ? dc.DiodeBreakdownR : 5.0;
+            double i, g, vlin;
+            if (bv <= 0.0 || vd >= -bv)
+            {
+                // Normal region: exponential forward + reverse
+                // leakage. Junction limiting caps the EXPONENT at
+                // 45 (e^45 finite, matrix stays well-conditioned);
+                // the cap scales with n·Vt so an LED whose op point
+                // sits at ≈2.1 V is never capped while a silicon
+                // junction's 0.65 V walk converges ~nv per sub-step
+                // (the BJT's clamp works because its op point hugs
+                // the clamp — a fixed-voltage cap would strand any
+                // device whose drop exceeds it).
+                double vcap = 45.0 * nv;
+                vlin = vd > vcap ? vcap : vd;
+                double e = Math.Exp(vlin / nv);
+                i = isat * (e - 1.0);
+                g = isat * e / nv;
+            }
+            else
+            {
+                // Breakdown: piecewise-linear clamp past the knee —
+                // the zener/tvs IV (steep slope 1/Rdyn). Anchor the
+                // Norton line at the operating point itself: the
+                // region is linear, so it is exact.
+                vlin = vd;
+                i = -isat + (vd + bv) / rdyn;
+                g = 1.0 / rdyn;
+            }
+            double ieq = i - g * vlin;
+            double gj = 0.0;
+            double icHist = 0.0;
+            double cj0 = dc != null ? dc.DiodeCj0F : 0.0;
+            if (cj0 > 0.0 && h > 0.0)
+            {
+                // Depletion capacitance (reverse / low-forward only —
+                // the diffusion capacitance of a strongly conducting
+                // junction is documented-deferred with the LED optics):
+                // Cj = Cj0 / (1 + |Vd|/Vj)^m, backward-Euler like ElC.
+                double vmag = vd < 0.0 ? -vd : 0.0;
+                double vj = dc != null && dc.DiodeVjV > 1e-6
+                    ? dc.DiodeVjV : 0.75;
+                double mexp = dc != null && dc.DiodeCjExp > 0.0
+                    ? dc.DiodeCjExp : 0.33;
+                double cj = cj0 / Math.Pow(1.0 + vmag / vj, mexp);
+                gj = cj / h;
+                icHist = gj * d.Vprev;
+            }
+            StampG(a, d.A, d.K, g + gj);
+            // Norton constant + BE history inject the way ElC does
+            // (+ into A, − into K): net A→K current =
+            // (g+gj)·Vd − (−ieq + icHist) = i + gj·(Vd − Vprev).
+            AddRhs(b, d.A, -ieq + icHist);
+            AddRhs(b, d.K, ieq - icHist);
+            d.IfLast = i + gj * (vd - d.Vprev);
+            if (dc != null && string.Equals(dc.DiodeKind, "led",
+                    StringComparison.Ordinal))
+            {
+                double ifRat = dc.DiodeMaxCurrentA > 0.0
+                    ? dc.DiodeMaxCurrentA : 0.02;
+                double light = d.IfLast > 0.0
+                    ? d.IfLast / ifRat : 0.0;
+                if (light > 1.0) light = 1.0;
+                if (light < 0.0) light = 0.0;
+                dc.DiodeLight = light;
+            }
+        }
+
         private void StampG(double[,] a, int va, int vb, double g)
         {
             int ra = RowOf(va);
@@ -2401,6 +2652,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 LCompanion(l, h, out g, out k);
                 l.Iprev = g * (Volts(l.A) - Volts(l.B)) + k * l.Iprev;
             }
+            // Round-30f (run-3): the diode's junction voltage history
+            // for the depletion-cap companion — committed with the
+            // L's (the terminal voltage at the end of the step).
+            for (int i = 0; i < _ds.Count; i++)
+                _ds[i].Vprev = Volts(_ds[i].A) - Volts(_ds[i].K);
         }
 
         // ------------------------------------------------------ thermal
@@ -2886,6 +3142,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     return 0.0;
                 }
+                // Round-30f: a diode's pin-1 terminal current — the
+                // junction's own stamped law (a bridge sums its four
+                // at the + pin by KCL; positive = current ENTERING
+                // pin1, the generic path's convention).
+                if (qc != null && qc.IsDiode)
+                {
+                    double sum = 0.0;
+                    for (int i = 0; i < _ds.Count; i++)
+                    {
+                        ElD dd = _ds[i];
+                        if (dd.Comp != qc) continue;
+                        if (dd.A == dd.Pin0) sum += dd.IfLast;
+                        else if (dd.K == dd.Pin0) sum -= dd.IfLast;
+                    }
+                    return sum;
+                }
             }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
@@ -3079,6 +3351,68 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void DetectBurns(double h)
         {
             if (_sheet == null) return;
+            // Round-30f (run-3): the diode's three death modes —
+            // (1) reverse overvoltage on a NON-clamp family (the
+            // zener/tvs live in breakdown by design and die of
+            // HEAT instead), (2) the fuse-style power law on the
+            // junction (instant at 1000×, sustained average with a
+            // 10 ms hold — the R law's semantics on i·v), and
+            // (3) a gross forward overcurrent (50× rating in one
+            // instant = a shorted junction's catastrophe).
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD dd = _ds[i];
+                SchematicComponent dc = dd.Comp;
+                if (dc == null || dc.Burned) continue;
+                double vd = Volts(dd.A) - Volts(dd.K);
+                string kind = dc.DiodeKind ?? "";
+                bool clamp = kind == "zener" || kind == "tvs";
+                if (!clamp && dc.DiodeMaxReverseV > 0.0
+                    && vd < -dc.DiodeMaxReverseV)
+                {
+                    dc.Burned = true;
+                    _pendingBurned.Add(dc.Id);
+                    continue;
+                }
+                double pInst = Math.Abs(dd.IfLast * vd);
+                double limit = dc.DiodePowerW;
+                if (limit > 0.0)
+                {
+                    // 20 ms EMA (an AC waveform's body-feel average)
+                    // + a 10 ms hold: spikes never cook a healthy
+                    // junction; a genuine continuous excess does.
+                    double tau = 0.020;
+                    double alpha = h > 0.0 && h < tau ? h / tau : 1.0;
+                    dd.AvgW += (pInst - dd.AvgW) * alpha;
+                    if (dd.AvgW > limit)
+                    {
+                        dd.HoldS += h;
+                        if (dd.HoldS >= 0.010)
+                        {
+                            dc.Burned = true;
+                            _pendingBurned.Add(dc.Id);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        dd.HoldS = 0.0;
+                    }
+                    if (pInst > limit * 1000.0)
+                    {
+                        dc.Burned = true;
+                        _pendingBurned.Add(dc.Id);
+                        continue;
+                    }
+                }
+                if (dc.DiodeMaxCurrentA > 0.0
+                    && Math.Abs(dd.IfLast)
+                        > dc.DiodeMaxCurrentA * 50.0)
+                {
+                    dc.Burned = true;
+                    _pendingBurned.Add(dc.Id);
+                }
+            }
             // Round-24 capacitors: over the rated DC voltage (either
             // polarity — reverse counts) the dielectric PUNCTURES and
             // the part becomes a short; over its maximum body

@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core
             SwitchContactModelWorks();
             SwitchFamiliesCarryTheirRatings();
             SwitchPositionsWork();
+            DiodeFamiliesBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1076,6 +1077,217 @@ namespace Enf.OcsFFT.Core
                 && spdt.SwitchPosition == 0
                 && spdt.SwitchClosed && !spdt.SwitchClosedB,
                 "an SPDT ships on throw A (on-on)");
+        }
+
+        // ------------------------------------------------------- 8.2
+
+        /// <summary>Run-3 (diode infrastructure): the Shockley
+        /// junction rectifies and blocks, the zener clamps at its
+        /// knee, the LED emits with its forward current, reverse
+        /// overvoltage punctures a non-clamp family, the bridge
+        /// stamps four junctions — and every family carries its
+        /// class parameters from ApplyDiodeDefaults.</summary>
+        private static void DiodeFamiliesBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) Forward rectifier: 10 V → diode → 1 kΩ. The
+            // junction drops ≈0.65 V, so the load sees ≈9.3 mA.
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent d = sheet.AddComponent("diode", 6, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 14, 0);
+            v.Value = "10";
+            r.Value = "1k";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            sheet.AddLabel("VCC", 0, -3);     // v.pos
+            sheet.AddLabel("GND", 0, 3);      // v.neg
+            sheet.AddLabel("VCC", 3, 0);      // d.A
+            sheet.AddLabel("MID", 9, 0);      // d.K
+            sheet.AddLabel("MID", 11, 0);     // r.1
+            sheet.AddLabel("GND", 17, 0);     // r.2
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double iFwd = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(iFwd > 0.0088 && iFwd < 0.0098,
+                "a forward diode drops ≈0.65 V (load ≈9.3 mA)");
+            double vDiode = e.ComponentVoltageV(d.Id);
+            SelfTestHost.Check(vDiode > 0.5 && vDiode < 0.8,
+                "the junction's forward drop reads 0.5–0.8 V");
+
+            // (2) Reverse: the same junction blocks — only the
+            // Is-level leakage crosses (≪ 1 µA).
+            var sheetR = new SchematicSheet();
+            SchematicComponent vR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent dR =
+                sheetR.AddComponent("diode", 6, 0);
+            SchematicComponent rR =
+                sheetR.AddComponent("resistor", 14, 0);
+            vR.Value = "10";
+            rR.Value = "1k";
+            vR.SourceNoise = 0.0;
+            vR.SourceRipple = 0.0;
+            sheetR.AddLabel("VCC", 0, -3);
+            sheetR.AddLabel("GND", 0, 3);
+            sheetR.AddLabel("VCC", 9, 0);     // d.K (reversed)
+            sheetR.AddLabel("MID", 3, 0);     // d.A
+            sheetR.AddLabel("MID", 11, 0);
+            sheetR.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 10; i++) eR.Step(0.01);
+            double iRev = eR.ComponentCurrentA(rR.Id);
+            SelfTestHost.Check(Math.Abs(iRev) < 1e-6,
+                "a reverse diode isolates (leakage ≪ 1 µA)");
+
+            // (3) Zener clamp: 12 V → 1 kΩ with the zener REVERSED
+            // across the load — it holds ≈5.1 V and the loop feeds
+            // (12 − 5.1)/1k ≈ 6.9 mA.
+            var sheetZ = new SchematicSheet();
+            SchematicComponent vZ =
+                sheetZ.AddComponent("vsource", 0, 0);
+            SchematicComponent z =
+                sheetZ.AddComponent("d-zener", 6, 0);
+            SchematicComponent rZ =
+                sheetZ.AddComponent("resistor", 14, 0);
+            vZ.Value = "12";
+            rZ.Value = "1k";
+            vZ.SourceNoise = 0.0;
+            vZ.SourceRipple = 0.0;
+            sheetZ.AddLabel("VCC", 0, -3);
+            sheetZ.AddLabel("GND", 0, 3);
+            sheetZ.AddLabel("VCC", 9, 0);     // z.K (reverse-biased)
+            sheetZ.AddLabel("MID", 3, 0);     // z.A
+            sheetZ.AddLabel("MID", 11, 0);
+            sheetZ.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eZ =
+                PowerLabSimulationEngine.Create(sheetZ, amb, null);
+            eZ.Reset();
+            for (int i = 0; i < 20; i++) eZ.Step(0.01);
+            double vZ2 = eZ.ComponentVoltageV(z.Id);
+            SelfTestHost.Check(vZ2 < -4.5 && vZ2 > -5.8,
+                "the zener clamps at its knee (≈ −5.1 V)");
+            double iZ = eZ.ComponentCurrentA(rZ.Id);
+            SelfTestHost.Check(iZ > 0.006 && iZ < 0.0078,
+                "the clamp loop feeds (12 − 5.1)/1k ≈ 6.9 mA");
+            SelfTestHost.Check(!z.Burned,
+                "clamping is the zener's FUNCTION — no burn");
+
+            // (4) LED emission: forward current lights it (DiodeLight
+            // follows the current over the 20 mA rating); reversed
+            // it goes dark.
+            var sheetL = new SchematicSheet();
+            SchematicComponent vL =
+                sheetL.AddComponent("vsource", 0, 0);
+            SchematicComponent led =
+                sheetL.AddComponent("d-led", 6, 0);
+            SchematicComponent rL =
+                sheetL.AddComponent("resistor", 14, 0);
+            vL.Value = "10";
+            rL.Value = "330";
+            vL.SourceNoise = 0.0;
+            vL.SourceRipple = 0.0;
+            sheetL.AddLabel("VCC", 0, -3);
+            sheetL.AddLabel("GND", 0, 3);
+            sheetL.AddLabel("VCC", 3, 0);     // led.A
+            sheetL.AddLabel("MID", 9, 0);     // led.K
+            sheetL.AddLabel("MID", 11, 0);
+            sheetL.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eL =
+                PowerLabSimulationEngine.Create(sheetL, amb, null);
+            eL.Reset();
+            for (int i = 0; i < 40; i++) eL.Step(0.01);
+            double iLed = eL.ComponentCurrentA(rL.Id);
+            SelfTestHost.Check(iLed > 0.018 && iLed < 0.030,
+                "the LED drops ≈2.1 V (10 V / 330 Ω ≈ 24 mA)");
+            SelfTestHost.Check(led.DiodeLight > 0.5,
+                "forward current lights the LED (DiodeLight > 0.5)");
+            SelfTestHost.Check(!led.Burned,
+                "24 mA through a 20 mA-class LED does not burn it");
+
+            // (5) Reverse overvoltage on a NON-clamp family: the
+            // 40 V schottky punctures at 60 V reverse.
+            var sheetS = new SchematicSheet();
+            SchematicComponent vS =
+                sheetS.AddComponent("vsource", 0, 0);
+            SchematicComponent sch =
+                sheetS.AddComponent("d-schottky", 6, 0);
+            SchematicComponent rS =
+                sheetS.AddComponent("resistor", 14, 0);
+            vS.Value = "60";
+            rS.Value = "10k";
+            vS.SourceNoise = 0.0;
+            vS.SourceRipple = 0.0;
+            sheetS.AddLabel("VCC", 0, -3);
+            sheetS.AddLabel("GND", 0, 3);
+            sheetS.AddLabel("VCC", 9, 0);     // sch.K (60 V reverse)
+            sheetS.AddLabel("MID", 3, 0);
+            sheetS.AddLabel("MID", 11, 0);
+            sheetS.AddLabel("GND", 17, 0);
+            PowerLabSimulationEngine eS =
+                PowerLabSimulationEngine.Create(sheetS, amb, null);
+            eS.Reset();
+            eS.Step(0.01);
+            SelfTestHost.Check(sch.Burned,
+                "60 V reverse on a 40 V schottky punctures it");
+
+            // (6) The bridge stamps FOUR junctions: both AC pins on
+            // 10 V, + feeds a 1 kΩ load to ground (the − pin rides
+            // ground, its junctions reverse-biased).
+            var sheetB = new SchematicSheet();
+            SchematicComponent vB =
+                sheetB.AddComponent("vsource", 0, 0);
+            SchematicComponent br =
+                sheetB.AddComponent("d-bridge", 8, 4);
+            SchematicComponent rB =
+                sheetB.AddComponent("resistor", 14, 8);
+            vB.Value = "10";
+            rB.Value = "1k";
+            vB.SourceNoise = 0.0;
+            vB.SourceRipple = 0.0;
+            sheetB.AddLabel("VCC", 0, -3);
+            sheetB.AddLabel("GND", 0, 3);
+            sheetB.AddLabel("VCC", 5, 4);     // bridge.AC1
+            sheetB.AddLabel("VCC", 11, 4);    // bridge.AC2
+            sheetB.AddLabel("OUT", 8, 7);     // bridge.P
+            sheetB.AddLabel("GND", 8, 1);     // bridge.N
+            sheetB.AddLabel("OUT", 11, 8);    // rB.1
+            sheetB.AddLabel("GND", 17, 8);    // rB.2
+            PowerLabSimulationEngine eB =
+                PowerLabSimulationEngine.Create(sheetB, amb, null);
+            eB.Reset();
+            for (int i = 0; i < 40; i++) eB.Step(0.01);
+            double iBridge = eB.ComponentCurrentA(rB.Id);
+            SelfTestHost.Check(iBridge > 0.0086 && iBridge < 0.0098,
+                "the bridge's two parallel junctions feed the load"
+                + " (≈9.3 mA)");
+
+            // (7) Family parameters land per family (class values —
+            // no specific part numbers, per the run-3 brief).
+            var sheetF = new SchematicSheet();
+            SchematicComponent zF = sheetF.AddComponent("d-zener", 0, 0);
+            SchematicComponent sF =
+                sheetF.AddComponent("d-schottky", 6, 0);
+            SchematicComponent lF = sheetF.AddComponent("d-led", 12, 0);
+            SchematicComponent tF = sheetF.AddComponent("d-tvs", 18, 0);
+            SelfTestHost.Check(zF.DiodeKind == "zener"
+                && zF.DiodeBreakdownV == 5.1
+                && zF.DiodeMaxReverseV == 5.1,
+                "the zener family: clamp kind, 5.1 V knee");
+            SelfTestHost.Check(sF.DiodeKind == "schottky"
+                && sF.DiodeIs == 1e-7 && sF.DiodeMaxReverseV == 40.0,
+                "the schottky family: Is 1e-7 (≈0.3 V), 40 V class");
+            SelfTestHost.Check(lF.DiodeKind == "led"
+                && lF.DiodeN == 2.0 && lF.DiodeMaxCurrentA == 0.02,
+                "the LED family: n2 emissive, 20 mA class");
+            SelfTestHost.Check(tF.DiodeKind == "tvs"
+                && tF.DiodeBreakdownR == 1.0,
+                "the TVS family: stiff ≈1 Ω clamp slope");
         }
 
         // -------------------------------------------------------------- 9

@@ -51,6 +51,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsSwitchPartId(PartId); }
         }
 
+        /// <summary>The ONE gate the diode physics trusts (round-30f,
+        /// run-3): the base PN part and every family id (d-zener,
+        /// d-schottky, d-led …). Stamp, burn, readbacks, netlist and
+        /// the properties panel all ask this, never a raw id.</summary>
+        public static bool IsDiodePartId(string partId)
+        {
+            return partId == "diode"
+                || (partId != null
+                    && partId.StartsWith("d-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsDiode
+        {
+            get { return IsDiodePartId(PartId); }
+        }
+
         /// <summary>Show this instance's designator text (R1/C1) on
         /// the sheet. Per-part, persisted with the document — the
         /// Properties checkbox toggles it (round-13).</summary>
@@ -171,6 +188,64 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Arc residue of a loaded break: 1 = clean, over
         /// 1 = the open gap still conducts, decaying with τ = 50 ms.</summary>
         public double SwitchArcFactor { get; set; } = 1.0;
+
+        // -------------------------------------------------------
+        // Diode family physics (run-3, round-30f): the Shockley
+        // junction with family parameters — every value below is
+        // read LIVE by the solve (like the BJT's BetaHfe), so a
+        // Properties edit reaches a running simulation. Defaults
+        // land in SchematicSheet.ApplyDiodeDefaults per family;
+        // docs/power-lab-diodes.md holds the family table and the
+        // laws. Old documents keep the base-diode numbers.
+        // -------------------------------------------------------
+
+        /// <summary>Family tag: "std" (base rectifier), "signal",
+        /// "schottky", "zener", "tvs", "led", "bridge" — decides
+        /// clamp-vs-burn in reverse breakdown and LED emission.</summary>
+        public string DiodeKind { get; set; } = "std";
+        /// <summary>Shockley saturation current Is (A). The one
+        /// number that sets the forward drop: std1e-12 ≈ 0.65 V at
+        /// 10 mA, schottky 1e-7 ≈ 0.30 V, LED 1e-19 with n = 2
+        /// ≈ 2.1 V at 20 mA.</summary>
+        public double DiodeIs { get; set; } = 1e-12;
+        /// <summary>Emission coefficient n (ideality). 1 = silicon
+        /// junction, 2 = the LED's recombination-dominated slope.</summary>
+        public double DiodeN { get; set; } = 1.0;
+        /// <summary>Series (bulk) resistance Ω — stamped as a real
+        /// series element, the high-current droop of every family.</summary>
+        public double DiodeRsOhm { get; set; }
+        /// <summary>Reverse breakdown knee V (magnitude). 0 = no
+        /// breakdown modelled; zener/tvs = the clamp voltage itself
+        /// (their rating IS the knee).</summary>
+        public double DiodeBreakdownV { get; set; }
+        /// <summary>Dynamic resistance Ω inside breakdown — the
+        /// zener/tvs clamp slope (a stiff knee, not an ideal V).</summary>
+        public double DiodeBreakdownR { get; set; } = 5.0;
+        /// <summary>Maximum reverse working voltage V. Beyond it a
+        /// NON-clamp family (std/signal/schottky/led) punctures and
+        /// burns; zener/tvs live in breakdown by design and burn on
+        /// HEAT instead (their clamp power).</summary>
+        public double DiodeMaxReverseV { get; set; }
+        /// <summary>Continuous forward current rating A — the LED
+        /// light normalization and the gross-overcurrent burn.</summary>
+        public double DiodeMaxCurrentA { get; set; } = 1.0;
+        /// <summary>Power rating W for the fuse-style burn law
+        /// (0 = not chosen = never burns, like RatedPowerW).</summary>
+        public double DiodePowerW { get; set; }
+        /// <summary>Zero-bias junction capacitance F — depletion
+        /// capacitance (reverse-bias varactor-style C(V)); 0 = no
+        /// junction C (the ideal-diode shortcut).</summary>
+        public double DiodeCj0F { get; set; }
+        /// <summary>Junction potential V for the depletion law
+        /// Cj = Cj0 / (1 + |Vd|/Vj)^m.</summary>
+        public double DiodeVjV { get; set; } = 0.75;
+        /// <summary>Grading coefficient m (0.33 abrupt-ish … 0.5
+        /// graded); with Vj it shapes C(V).</summary>
+        public double DiodeCjExp { get; set; } = 0.33;
+        /// <summary>LED emission state, 0..1 (engine-written): the
+        /// forward current over the family's rating — 0 when
+        /// reverse-biased or burned. Run-4 goes into optics.</summary>
+        public double DiodeLight { get; set; }
 
         // -------------------------------------------------------
         // Inductor reality (round-25): the coil's own datasheet
