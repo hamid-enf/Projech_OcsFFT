@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core
             DiodePerformancePhysics();
             OrdinaryDiodesBehave();
             BridgePartsBehave();
+            ZenerPartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -1808,6 +1809,134 @@ namespace Enf.OcsFFT.Core
                 && g801.Model3D == "DIODE-BRIDGE",
                 "GBU801 ladder step: VRRM 100 V on the shared"
                 + " 8 A block");
+        }
+
+        // ------------------------------------------------------- 8.6
+
+        /// <summary>Round-8 (the zener family): the 1N47xxA 1 W
+        /// ladder behaves per its datasheet row — Vz lands EXACTLY
+        /// at the table's test current through Zzt, the knee moves
+        /// with heat by the table's own %/°C (sign flips: the
+        /// zener effect below ~5 V, avalanche above), and IR@VR
+        /// rides the gleak companion.</summary>
+        private static void ZenerPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent z42 =
+                sheetD.AddComponent("d-1n4742", 0, 0);
+            SchematicComponent z28 =
+                sheetD.AddComponent("d-1n4728", 8, 0);
+            SelfTestHost.Check(
+                Math.Abs(z42.DiodeBreakdownV - 11.811) < 1e-9
+                && z42.DiodeBreakdownR == 9.0
+                && z42.DiodeMaxReverseV == 9.1
+                && z42.DiodeLeakA == 5e-6
+                && Math.Abs(z42.DiodePowerW - 1.0) < 1e-12
+                && Math.Abs(z42.DiodeMaxCurrentA - 1.0 / 12.0) < 1e-12
+                && Math.Abs(z42.DiodeBvTempcoVC - 0.0078) < 1e-12
+                && z42.Model3D == "DIODE-ZENER"
+                && string.Equals(z42.DiodeKind, "zener",
+                    StringComparison.Ordinal),
+                "1N4742 defaults: bv 11.811 V (Vz 12 V lands at"
+                + " Izt 21 mA through Zzt 9 Ω), VR 9.1 / IR 5 µA,"
+                + " 1 W, TC +0.065 %/°C, zener body");
+            SelfTestHost.Check(
+                Math.Abs(z28.DiodeBreakdownV - 2.54) < 1e-9
+                && z28.DiodeBreakdownR == 10.0
+                && z28.DiodeMaxReverseV == 1.0
+                && z28.DiodeLeakA == 100e-6
+                && Math.Abs(z28.DiodeBvTempcoVC - (-0.002145)) < 1e-12,
+                "1N4728 defaults: bv 2.54 V (Vz 3.3 V at Izt"
+                + " 76 mA), VR 1 V / IR 100 µA, negative TC");
+
+            // (2) Vz at the datasheet test current: 20 V → 390 Ω
+            // into the 1N4742 clamp ≈ 20.5 mA ≈ Izt → 12.0 V.
+            double[] f42 = SolveZenerPart(
+                "d-1n4742", 20.0, 390.0, 25.0);
+            SelfTestHost.Check(f42[0] < -11.85 && f42[0] > -12.15,
+                "1N4742 clamps at 12.0 V at its test current"
+                + " (inside the 11.40…12.60 V datasheet window)");
+            SelfTestHost.Check(f42[1] > 0.019 && f42[1] < 0.022,
+                "…at ≈ 20.5 mA ≈ Izt 21 mA");
+            SelfTestHost.Check(f42[2] == 0.0,
+                "clamp kind — breakdown operation never burns");
+
+            // (3) The temperature coefficient: the table's
+            // +0.045…+0.085 %/°C at 12 V ≈ +7.8 mV/K → the knee
+            // rises ≈ 0.47 V from 25 → 85 °C.
+            double[] h42 = SolveZenerPart(
+                "d-1n4742", 20.0, 390.0, 85.0);
+            double dz42 = Math.Abs(h42[0]) - Math.Abs(f42[0]);
+            SelfTestHost.Check(dz42 > 0.35 && dz42 < 0.60,
+                "1N4742 Vz rises with heat (+0.47 V / 60 K —"
+                + " avalanche positive TC)");
+
+            // (4) …and the 3.3 V part falls (zener effect,
+            // −0.08…−0.05 %/°C ≈ −2.1 mV/K → ≈ −0.13 V).
+            double[] f28 = SolveZenerPart(
+                "d-1n4728", 10.0, 91.0, 25.0);
+            double[] h28 = SolveZenerPart(
+                "d-1n4728", 10.0, 91.0, 85.0);
+            SelfTestHost.Check(f28[0] < -3.15 && f28[0] > -3.50,
+                "1N4728 clamps at ≈ 3.29 V at ≈ 74 mA ≈ Izt 76 mA");
+            double dz28 = Math.Abs(h28[0]) - Math.Abs(f28[0]);
+            SelfTestHost.Check(dz28 < -0.09 && dz28 > -0.18,
+                "1N4728 Vz FALLS with heat (−0.13 V / 60 K —"
+                + " zener-effect negative TC)");
+
+            // (5) The gleak companion carries the datasheet
+            // IR: 9.1 V reverse (below the knee) → 5 µA.
+            double[] ir = SolveZenerPart(
+                "d-1n4742", 9.1, 10000.0, 25.0);
+            SelfTestHost.Check(ir[1] > 4.0e-6 && ir[1] < 6.0e-6,
+                "1N4742 reverse leakage ≈ 5 µA at VR (datasheet"
+                + " IR @ VR through the gleak companion)");
+            SelfTestHost.Check(Math.Abs(ir[0]) > 8.9
+                && Math.Abs(ir[0]) < 9.1 && ir[2] == 0.0,
+                "…at the standoff voltage, no burn (clamp kind)");
+        }
+
+        /// <summary>Zener fixture: source → R → zener K, A →
+        /// return (reverse clamp). Returns { Vd (negative),
+        /// R current (A), burned (1/0) }.</summary>
+        private static double[] SolveZenerPart(
+            string partId, double vsVolts, double rOhms,
+            double tempC)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rr =
+                sheet.AddComponent("resistor", 6, 0);
+            SchematicComponent z =
+                sheet.AddComponent(partId, 15, 0);
+            v.Value = vsVolts.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            rr.Value = rOhms.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            sheet.AddLabel("HA", 0, -3);     // v.pos
+            sheet.AddLabel("HA", 3, 0);      // rr.1
+            sheet.AddLabel("MA", 9, 0);      // rr.2
+            sheet.AddLabel("MA", 18, 0);     // z.K
+            sheet.AddLabel("GA", 0, 3);      // v.neg
+            sheet.AddLabel("GA", 12, 0);     // z.A
+            var a = AmbientConditions.CreateStandard();
+            a.TemperatureC = tempC;
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, a, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            return new double[]
+            {
+                e.ComponentVoltageV(z.Id),
+                e.ComponentCurrentA(rr.Id),
+                z.Burned ? 1.0 : 0.0
+            };
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

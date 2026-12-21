@@ -765,6 +765,80 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.Model3D = "DIODE-MBS";
                     break;
             }
+
+            // ------------------------ round-8: the zener family
+            // The 1N47xxA 1 W ladder (Central R2 / onsemi /
+            // Fairchild / Diodes: 3.3…100 V, 5 %) as datasheet
+            // part numbers. Each part carries its OWN table row:
+            // Vz@Izt, Izt, Zzt, IR@VR, the temperature-coefficient
+            // range (sign flips across the series — the zener
+            // effect below ~5 V, avalanche above) and PD = 1 W.
+            switch (part.Id)
+            {
+                case "d-1n4728":
+                    ApplyZener1N(comp, 3.3, 76.0, 10.0, 1.0,
+                        100e-6, -0.002145);
+                    break;
+                case "d-1n4733":
+                    ApplyZener1N(comp, 5.1, 49.0, 7.0, 1.0,
+                        10e-6, 0.000765);
+                    break;
+                case "d-1n4735":
+                    ApplyZener1N(comp, 6.2, 41.0, 2.0, 3.0,
+                        10e-6, 0.002015);
+                    break;
+                case "d-1n4739":
+                    ApplyZener1N(comp, 9.1, 28.0, 5.0, 7.0,
+                        10e-6, 0.005005);
+                    break;
+                case "d-1n4742":
+                    ApplyZener1N(comp, 12.0, 21.0, 9.0, 9.1,
+                        5e-6, 0.0078);
+                    break;
+                case "d-1n4749":
+                    ApplyZener1N(comp, 24.0, 10.5, 25.0, 18.2,
+                        5e-6, 0.0186);
+                    break;
+                case "d-1n4764":
+                    ApplyZener1N(comp, 100.0, 2.5, 350.0, 76.0,
+                        5e-6, 0.0775);
+                    break;
+            }
+        }
+
+        /// <summary>One 1N47xxA datasheet row (Central R2 table).
+        /// The clamp law reads Vd = bv + i·(Zzt + Rs), so the knee
+        /// anchor is bv = Vz@Izt − Izt·Zzt — the model then hits
+        /// the datasheet's Vz EXACTLY at its test current, with
+        /// Zzt as the dynamic impedance. IR@VR rides the run-6
+        /// gleak companion (MaxReverseV = VR, LeakA = IR), PD = 1 W
+        /// feeds the fuse, MaxCurrentA = PD/Vz (the continuous DC
+        /// limit), and the temperature coefficient is the table's
+        /// %/°C range converted to V/°C (mid-point). Forward:
+        /// VF ≤ 1.2 V @ 200 mA (fit ≈ 0.96 V). No reverse burn —
+        /// kind "zener" is a clamp; heat decides, as ever.</summary>
+        private static void ApplyZener1N(
+            SchematicComponent comp, double vz, double iztMa,
+            double zzOhm, double vrV, double irA, double tempcoVC)
+        {
+            comp.DiodeKind = "zener";
+            comp.DiodeIs = 3.1e-17;      // VF(0.2 A) ≈ 0.96 V
+            comp.DiodeN = 1.0;
+            comp.DiodeRsOhm = 0.1;       // family bulk lead R
+            comp.DiodeEgEv = 1.12;
+            comp.DiodeBreakdownV =
+                vz - iztMa * 1e-3 * zzOhm;   // bv at Izt = Vz
+            comp.DiodeBreakdownR = zzOhm;    // Zzt
+            comp.DiodeMaxReverseV = vrV;     // gleak anchor (VR)
+            comp.DiodeMaxCurrentA = 1.0 / vz;    // PD 1 W / Vz
+            comp.DiodePowerW = 1.0;
+            comp.DiodeLeakA = irA;
+            comp.DiodeCj0F = 50e-12;     // family class (no table)
+            comp.DiodeVjV = 0.7;
+            comp.DiodeCjExp = 0.333;
+            comp.DiodeTauRevS = 0.0;     // breakdown device
+            comp.DiodeBvTempcoVC = tempcoVC;
+            comp.Model3D = "DIODE-ZENER";
         }
 
         /// <summary>The GBU8xx bridge ladder's shared numbers — the

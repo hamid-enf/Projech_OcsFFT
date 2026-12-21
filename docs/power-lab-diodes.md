@@ -212,6 +212,45 @@ Test `BridgePartsBehave`: GBU810 rectifies 10 V → 8.61 mA into
 600/1000 V parts hold, MB10S rectifies 83.5 mA into 100 Ω, and
 every rating/body lands on the defaults.
 
+## Round-8: the zener family by datasheet (landed)
+
+The `1N47xxA` 1 W ladder (Central R2 / onsemi / Fairchild /
+Diodes — Vz 3.3…100 V ±5 %, DO-41), popular values only; base
+`d-zener` untouched. Every part number carries its own table row
+through `ApplyZener1N(vz, Izt, Zzt, VR, IR, TC)`:
+
+| part | Vz @ Izt | Izt | Zzt | bv (model) | VR / IR | TC mid | MaxA = 1 W/Vz |
+|---|---|---|---|---|---|---|---|
+| 1N4728A | 3.3 V | 76 mA | 10 Ω | 2.540 V | 1 V / 100 µA | −0.065 %/°C → −2.15 mV/K | 303 mA |
+| 1N4733A | 5.1 V | 49 mA | 7 Ω | 4.757 V | 1 V / 10 µA | +0.015 %/°C | 196 mA |
+| 1N4735A | 6.2 V | 41 mA | 2 Ω | 6.118 V | 3 V / 10 µA | +0.0325 %/°C | 161 mA |
+| 1N4739A | 9.1 V | 28 mA | 5 Ω | 8.960 V | 7 V / 10 µA | +0.055 %/°C | 110 mA |
+| 1N4742A | 12 V | 21 mA | 9 Ω | 11.811 V | 9.1 V / 5 µA | +0.065 %/°C | 83 mA |
+| 1N4749A | 24 V | 10.5 mA | 25 Ω | 23.738 V | 18.2 V / 5 µA | +0.0775 %/°C | 42 mA |
+| 1N4764A | 100 V | 2.5 mA | 350 Ω | 99.125 V | 76 V / 5 µA | +0.0775 %/°C | 10 mA |
+
+* **Knee anchor:** the clamp law reads `Vd = bv + i·(Zzt + Rs)`,
+  so `bv = Vz@Izt − Izt·Zzt` puts the datasheet Vz EXACTLY at its
+  test current (the base `d-zener`'s class value keeps the old
+  zero-current anchor — class value, not a part number).
+* **Temperature coefficient:** the table's %/°C range (mid-point)
+  converted to V/°C — the SIGN flips across the series (zener
+  effect below ~4.7 V, avalanche above), fed to the existing
+  `DiodeBvTempcoVC` law; no new physics.
+* **IR @ VR:** the run-6 gleak companion with `MaxReverseV = VR`
+  and `LeakA = IR` — the datasheet point is the anchor.
+* **PD = 1 W** → the fuse; `MaxCurrentA = PD/Vz` (continuous DC
+  limit); VF ≤ 1.2 V @ 200 mA → Is 3.1e-17 fit (≈ 0.96 V);
+  Cj kept at the family 50 pF (no per-part capacitance table in
+  the captured datasheets — documented, not invented).
+* Body: `DIODE-ZENER` (stream 26 = `Zener 1W.STEP`); 80 baked
+  bodies unchanged.
+
+Test `ZenerPartsBehave`: both rows land on the defaults, 1N4742
+clamps at 12.0 V ≈ 20.5 mA ≈ Izt (inside the 11.40…12.60 V
+window), +0.47 V/60 K vs −0.13 V/60 K temperature drift (the sign
+flip), and 9.1 V reverse leaks ≈ 5 µA at VR.
+
 ## Documented-deferred (later)
 
 * Brightness-vs-current droop curves, wavelength spectra and

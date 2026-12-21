@@ -1232,6 +1232,58 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Symbol = BridgeSymbol()
             });
 
+            // Round-8: the zener family — the 1N47xxA 1 W ladder
+            // (Central R2 / onsemi: Vz 3.3…100 V, 5 %), popular
+            // values only. Each part number carries its own
+            // datasheet row through ApplyZener1N; the bent-cathode
+            // zener symbol is shared with the base part.
+            string[] zenNames = { "1N4728", "1N4733", "1N4735",
+                "1N4739", "1N4742", "1N4749", "1N4764" };
+            double[] zenVz = { 3.3, 5.1, 6.2, 9.1, 12.0, 24.0,
+                100.0 };
+            for (int zi = 0; zi < zenNames.Length; zi++)
+            {
+                string zn = zenNames[zi];
+                double zv = zenVz[zi];
+                parts.Add(new LibraryPart
+                {
+                    Id = "d-" + zn.ToLowerInvariant(),
+                    Name = zn,
+                    Category = "Power",
+                    Designator = "D",
+                    Description = "1.0 W silicon zener (DO-41) — "
+                        + "Vz " + zv.ToString(
+                            System.Globalization.CultureInfo
+                                .InvariantCulture)
+                        + " V ±5 % @ Izt, Zzt per the datasheet"
+                        + " row (Central 1N47xxA).",
+                    DefaultValue = zn,
+                    SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                    ModelNote = "datasheet " + zn + ": Vz "
+                        + zv.ToString(System.Globalization.CultureInfo
+                            .InvariantCulture)
+                        + " V @ Izt, PD 1 W, IR @ VR, TC %/°C",
+                    Pins = new PartPin[]
+                    {
+                        new PartPin("A", "A", -3, 0,
+                            PinElectricalType.Passive),
+                        new PartPin("K", "K", 3, 0,
+                            PinElectricalType.Passive)
+                    },
+                    Symbol = new SymbolPrimitive[]
+                    {
+                        SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                        SymbolPrimitive.Polyline(
+                            -1.2, -1.2, -1.2, 1.2, 1.2, 0, -1.2, -1.2),
+                        // the bent zener cathode
+                        SymbolPrimitive.Line(1.4, -1.5, 1.4, 1.5),
+                        SymbolPrimitive.Line(0.8, -1.5, 1.4, -1.5),
+                        SymbolPrimitive.Line(1.4, 1.5, 2.0, 1.5),
+                        SymbolPrimitive.Line(1.4, 0, 3, 0)
+                    }
+                });
+            }
+
             parts.Add(new LibraryPart
             {
                 Id = "d-bridge",
