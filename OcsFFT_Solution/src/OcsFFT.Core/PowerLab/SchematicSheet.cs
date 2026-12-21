@@ -232,6 +232,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             };
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
+            ApplyProtectionDefaults(comp, part);
             Components.Add(comp);
             return comp;
         }
@@ -369,6 +370,92 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.SwitchContactROhm = 0.05;
                     comp.SwitchBounceMs = 5.0;
                     comp.Model3D = "SW-TACT";
+                    break;
+            }
+        }
+
+        /// <summary>Run-14 protection-family defaults: the MOV/PTC/
+        /// NTC datasheet numbers the physics reads, set per part id
+        /// (called unconditionally like ApplyDiodeDefaults; only
+        /// the five run-14 ids match). MOV bodies: no disc-varistor
+        /// mesh exists in the census — Model3D stays null and the
+        /// renderer falls back (documented in
+        /// docs/power-lab-protection.md); PTC/NTC reuse the baked
+        /// DO-201 / DO-35 envelopes with a note.</summary>
+        private static void ApplyProtectionDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null) return;
+            switch (part.Id)
+            {
+                case "mov-14d471k":
+                    // Bourns MOV-14D471K: 14 mm disc, 300 VAC /
+                    // 385 VDC continuous, 470 V @ 1 mA (423–517),
+                    // 775 V clamp @ 50 A (8/20 µs), 4500 A surge,
+                    // 125 J, Pw 0.6 W, 430 pF, IR ≤ 50 µA @ 83 %.
+                    // α = ln(50/0.001)/ln(775/470) — two-point fit
+                    // through the datasheet's V1mA and clamp rows.
+                    comp.VaristorVRef = 470.0;
+                    comp.VaristorIRef = 1e-3;
+                    comp.VaristorAlpha = 21.633917270782096;
+                    comp.VaristorLeakA = 50e-6;
+                    comp.VaristorCjF = 430e-12;
+                    comp.RatedPowerW = 0.6;
+                    break;
+                case "mov-07d201k":
+                    // Bourns MOV-07D201K: 7 mm disc, 130 VAC /
+                    // 170 VDC, 200 V @ 1 mA (185–225), 340 V clamp
+                    // @ 10 A, 1200 A surge, 13 J, Pw 0.25 W,
+                    // 300 pF. α = ln(10/0.001)/ln(340/200).
+                    comp.VaristorVRef = 200.0;
+                    comp.VaristorIRef = 1e-3;
+                    comp.VaristorAlpha = 17.357425567786187;
+                    comp.VaristorLeakA = 50e-6;
+                    comp.VaristorCjF = 300e-12;
+                    comp.RatedPowerW = 0.25;
+                    break;
+                case "ptc-mf-r050":
+                    // Bourns MF-R050: Ihold 0.50 A / Itrip 1.00 A,
+                    // R25 0.41–1.17 Ω (mid 0.79), Vmax 60 V, Imax
+                    // 40 A. Knee calibrated against the engine's
+                    // 60 °C/W self-heat: Ihold settles ≈36 °C
+                    // (below Ts, holds), the 1 V trip fixture
+                    // settles ≈64 °C (above Ts, limited to ~0.64 A
+                    // — the PTC's current-limiting equilibrium).
+                    // k ≈ 0.184/°C ≈ one decade per 12.5 °C above
+                    // Ts (polymer curve shape; the datasheet graph
+                    // is not tabulated). RatedPowerW 0: the thermal
+                    // trip IS the protection — a PTC never burns,
+                    // it opens.
+                    comp.ResThermMode = 2;
+                    comp.ResPtcTsC = 60.0;
+                    comp.ResPtcK = 0.184;
+                    comp.RatedPowerW = 0.0;
+                    comp.Model3D = "DIODE-DO201";
+                    break;
+                case "ptc-mf-r110":
+                    // Bourns MF-R110: Ihold 1.10 A / Itrip 2.20 A,
+                    // R25 0.10–0.27 Ω (mid 0.185), Vmax 30 V,
+                    // Imax 40 A — same polymer law, same knee.
+                    comp.ResThermMode = 2;
+                    comp.ResPtcTsC = 60.0;
+                    comp.ResPtcK = 0.184;
+                    comp.RatedPowerW = 0.0;
+                    comp.Model3D = "DIODE-DO201";
+                    break;
+                case "ntc-ntcle100e3103":
+                    // Vishay NTCLE100E3103: R25 = 10 kΩ ±5 %,
+                    // B25/85 = 3977 K ±0.75 % — the published R/T
+                    // table (32.55 k @ 0 °C, 3.605 k @ 50 °C,
+                    // 1070 Ω @ 85 °C) is the beta model's anchor
+                    // (it reproduces 85 °C exactly, −1.2 % at
+                    // 50 °C — the documented beta-vs-table gap).
+                    // Ptot 0.5 W, −40…+125 °C, radial bead on the
+                    // DO-35 envelope.
+                    comp.ResThermMode = 1;
+                    comp.ResThermB = 3977.0;
+                    comp.RatedPowerW = 0.5;
+                    comp.Model3D = "DIODE-DO35";
                     break;
             }
         }

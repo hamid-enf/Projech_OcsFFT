@@ -73,6 +73,9 @@ namespace Enf.OcsFFT.Core
             SsSchottkyBehave();
             SaTvsBehave();
             SmdLedBehave();
+            MovPartsBehave();
+            PtcPartsBehave();
+            NtcPartsBehave();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -2997,6 +3000,416 @@ namespace Enf.OcsFFT.Core
                 "LTST-C190KGKT defaults: bin-midpoint Is fit,"
                 + " IF 30 mA, PD 75 mW, IR 10 µA, λd 571 nm →"
                 + " Eg 2.17 eV, green halo, the exact C190 body");
+        }
+
+        /// <summary>Run-14: the MOV family behaves like a real ZnO
+        /// disc — the two datasheet anchors (V1mA and leakage),
+        /// the clamp curve under a short surge, and the
+        /// sustained-overvoltage burn the continuous rating
+        /// promises.</summary>
+        private static void MovPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent m14 =
+                sheetD.AddComponent("mov-14d471k", 0, 0);
+            SchematicComponent m07 =
+                sheetD.AddComponent("mov-07d201k", 6, 0);
+            SelfTestHost.Check(
+                m14.IsVaristor && !m14.IsDiode
+                && Math.Abs(m14.VaristorVRef - 470.0) < 1e-9
+                && m14.VaristorIRef == 1e-3
+                && Math.Abs(m14.VaristorAlpha
+                    - 21.633917270782096) < 1e-12
+                && Math.Abs(m14.VaristorLeakA - 50e-6) < 1e-15
+                && Math.Abs(m14.VaristorCjF - 430e-12) < 1e-21
+                && Math.Abs(m14.RatedPowerW - 0.6) < 1e-12
+                && m14.Model3D == null
+                && Math.Abs(m07.VaristorVRef - 200.0) < 1e-9
+                && Math.Abs(m07.VaristorAlpha
+                    - 17.357425567786187) < 1e-12
+                && Math.Abs(m07.RatedPowerW - 0.25) < 1e-12,
+                "MOV defaults: 14D471K 470 V / α 21.634 / 0.6 W"
+                + " and 07D201K 200 V / α 17.357 / 0.25 W from"
+                + " the two-point clamp fit; no disc body exists"
+                + " in the census (documented gap)");
+
+            // (2) The V1mA anchor: 471 V behind 1 kΩ parks the
+            // disc right on its 470 V @ 1 mA test point (the
+            // leakage companion carries the rest of the 50 µA
+            // budget — total ≈ 1.04 mA), P = 0.49 W < Pw.
+            var sheet = new SchematicSheet();
+            SchematicComponent vs =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent mv =
+                sheet.AddComponent("mov-14d471k", 6, 0);
+            SchematicComponent rl =
+                sheet.AddComponent("resistor", 14, 0);
+            vs.Value = "471";
+            vs.SourceNoise = 0.0;
+            vs.SourceRipple = 0.0;
+            rl.Value = "1k";
+            sheet.AddLabel("VA", 0, -3);
+            sheet.AddLabel("GA", 0, 3);
+            sheet.AddLabel("VA", 3, 0);
+            sheet.AddLabel("MA", 9, 0);
+            sheet.AddLabel("MA", 11, 0);
+            sheet.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            e.Reset();
+            for (int i = 0; i < 40; i++) e.Step(0.01);
+            double vAnchor = e.ComponentVoltageV(mv.Id);
+            double iAnchor = e.ComponentCurrentA(mv.Id);
+            SelfTestHost.Check(vAnchor > 469.0 && vAnchor < 471.0,
+                "14D471K parks at ≈ 470 V — the datasheet's"
+                + " V1mA test point (423–517 V window)");
+            SelfTestHost.Check(iAnchor > 0.99e-3
+                    && iAnchor < 1.08e-3,
+                "…and passes ≈ 1.04 mA there (1 mA power law +"
+                + " the 50 µA leakage budget) — P < 0.6 W, alive");
+            SelfTestHost.Check(!mv.Burned,
+                "…still standing after 0.4 s of the anchor"
+                + " (sustained power under the 0.6 W rating)");
+
+            // (3) The clamp curve: 600 V behind 1 kΩ, five 1 ms
+            // surge steps — the disc clamps at ≈ 558 V / 41.6 mA
+            // (between V1mA and the 775 V @ 50 A class point)
+            // and the short pulse passes the EMA burn window.
+            var sheetC = new SchematicSheet();
+            SchematicComponent vsC =
+                sheetC.AddComponent("vsource", 0, 0);
+            SchematicComponent mvC =
+                sheetC.AddComponent("mov-14d471k", 6, 0);
+            SchematicComponent rC =
+                sheetC.AddComponent("resistor", 14, 0);
+            vsC.Value = "600";
+            vsC.SourceNoise = 0.0;
+            vsC.SourceRipple = 0.0;
+            rC.Value = "1k";
+            sheetC.AddLabel("VA", 0, -3);
+            sheetC.AddLabel("GA", 0, 3);
+            sheetC.AddLabel("VA", 3, 0);
+            sheetC.AddLabel("MA", 9, 0);
+            sheetC.AddLabel("MA", 11, 0);
+            sheetC.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine eC =
+                PowerLabSimulationEngine.Create(sheetC, amb, null);
+            eC.Reset();
+            for (int i = 0; i < 5; i++) eC.Step(0.001);
+            double vClamp = eC.ComponentVoltageV(mvC.Id);
+            double iClamp = eC.ComponentCurrentA(mvC.Id);
+            SelfTestHost.Check(vClamp > 550.0 && vClamp < 565.0,
+                "600 V surge clamps at ≈ 558 V — inside the"
+                + " (470 V, 775 V) ZnO curve, monotone as the"
+                + " datasheet's clamp rows");
+            SelfTestHost.Check(iClamp > 38e-3 && iClamp < 46e-3,
+                "…passing ≈ 41.6 mA (the power law + companion"
+                + " at the operating point)");
+            SelfTestHost.Check(!mvC.Burned,
+                "a 5 ms surge passes — the EMA/hold law never"
+                + " cooks a healthy disc on a spike");
+
+            // (4) The leakage anchor: 390 V = 83 %·V1mA, the
+            // datasheet's IR test condition → exactly 50 µA.
+            var sheetL = new SchematicSheet();
+            SchematicComponent vsL =
+                sheetL.AddComponent("vsource", 0, 0);
+            SchematicComponent mvL =
+                sheetL.AddComponent("mov-14d471k", 6, 0);
+            vsL.Value = "390";
+            vsL.SourceNoise = 0.0;
+            vsL.SourceRipple = 0.0;
+            sheetL.AddLabel("VA", 0, -3);
+            sheetL.AddLabel("GA", 0, 3);
+            sheetL.AddLabel("VA", 3, 0);
+            sheetL.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eL =
+                PowerLabSimulationEngine.Create(sheetL, amb, null);
+            eL.Reset();
+            for (int i = 0; i < 10; i++) eL.Step(0.01);
+            double iLeak = eL.ComponentCurrentA(mvL.Id);
+            SelfTestHost.Check(iLeak > 47e-6 && iLeak < 53e-6,
+                "IR at 83 %·V1mA (390 V) = 50 µA — the"
+                + " datasheet leakage row, budgeted exactly");
+
+            // (5) Sustained overvoltage: 600 V straight onto the
+            // disc → ≈ 110 W, way past the 0.6 W continuous
+            // rating — the EMA + hold law burns it (protection
+            // parts die of sustained abuse, not of the surge they
+            // are built for).
+            var sheetB = new SchematicSheet();
+            SchematicComponent vsB =
+                sheetB.AddComponent("vsource", 0, 0);
+            SchematicComponent mvB =
+                sheetB.AddComponent("mov-14d471k", 6, 0);
+            vsB.Value = "600";
+            vsB.SourceNoise = 0.0;
+            vsB.SourceRipple = 0.0;
+            sheetB.AddLabel("VA", 0, -3);
+            sheetB.AddLabel("GA", 0, 3);
+            sheetB.AddLabel("VA", 3, 0);
+            sheetB.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eB =
+                PowerLabSimulationEngine.Create(sheetB, amb, null);
+            eB.Reset();
+            for (int i = 0; i < 3; i++) eB.Step(0.01);
+            SelfTestHost.Check(mvB.Burned,
+                "600 V held across the disc cooks it — the"
+                + " continuous-rating burn fires inside 30 ms");
+
+            // (6) The 7 mm sibling on its own anchor.
+            var sheet7 = new SchematicSheet();
+            SchematicComponent vs7 =
+                sheet7.AddComponent("vsource", 0, 0);
+            SchematicComponent mv7 =
+                sheet7.AddComponent("mov-07d201k", 6, 0);
+            SchematicComponent r7 =
+                sheet7.AddComponent("resistor", 14, 0);
+            vs7.Value = "201";
+            vs7.SourceNoise = 0.0;
+            vs7.SourceRipple = 0.0;
+            r7.Value = "1k";
+            sheet7.AddLabel("VA", 0, -3);
+            sheet7.AddLabel("GA", 0, 3);
+            sheet7.AddLabel("VA", 3, 0);
+            sheet7.AddLabel("MA", 9, 0);
+            sheet7.AddLabel("MA", 11, 0);
+            sheet7.AddLabel("GA", 17, 0);
+            PowerLabSimulationEngine e7 =
+                PowerLabSimulationEngine.Create(sheet7, amb, null);
+            e7.Reset();
+            for (int i = 0; i < 20; i++) e7.Step(0.01);
+            double v7 = e7.ComponentVoltageV(mv7.Id);
+            double i7 = e7.ComponentCurrentA(mv7.Id);
+            SelfTestHost.Check(v7 > 199.0 && v7 < 201.0
+                    && i7 > 0.98e-3 && i7 < 1.06e-3,
+                "07D201K parks at ≈ 200 V @ 1 mA — its own"
+                + " datasheet row (185–225 V window)");
+        }
+
+        /// <summary>Run-14: the PTC family behaves like a real
+        /// polymer resettable fuse — Ihold stays cold, the trip
+        /// fixture heats past the switch temperature and settles
+        /// into the current-limiting equilibrium, and neither
+        /// ever "burns": the thermal trip IS the protection.</summary>
+        private static void PtcPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent p50 =
+                sheetD.AddComponent("ptc-mf-r050", 0, 0);
+            SchematicComponent p110 =
+                sheetD.AddComponent("ptc-mf-r110", 6, 0);
+            SelfTestHost.Check(
+                p50.ResThermMode == 2
+                && Math.Abs(p50.ResPtcTsC - 60.0) < 1e-9
+                && Math.Abs(p50.ResPtcK - 0.184) < 1e-12
+                && p50.RatedPowerW == 0.0
+                && p50.Model3D == "DIODE-DO201"
+                && string.Equals(p50.Value, "0.79",
+                    StringComparison.Ordinal)
+                && p110.ResThermMode == 2
+                && string.Equals(p110.Value, "0.185",
+                    StringComparison.Ordinal)
+                && !p50.IsDiode && !p50.IsVaristor,
+                "PTC defaults: polymer knee (Ts 60 °C, k 0.184),"
+                + " R25 mid-values 0.79 / 0.185 Ω, no power"
+                + " burn (the trip is the protection), DO-201"
+                + " nearest-body envelope");
+
+            // (2) Ihold: 0.395 V straight onto the R050 → exactly
+            // 0.50 A; self-heat settles ≈ 36 °C, under the 60 °C
+            // switch — the device HOLDS.
+            var sheetH = new SchematicSheet();
+            SchematicComponent vsH =
+                sheetH.AddComponent("vsource", 0, 0);
+            SchematicComponent pH =
+                sheetH.AddComponent("ptc-mf-r050", 6, 0);
+            vsH.Value = "0.395";
+            vsH.SourceNoise = 0.0;
+            vsH.SourceRipple = 0.0;
+            sheetH.AddLabel("VA", 0, -3);
+            sheetH.AddLabel("GA", 0, 3);
+            sheetH.AddLabel("VA", 3, 0);
+            sheetH.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eH =
+                PowerLabSimulationEngine.Create(sheetH, amb, null);
+            eH.Reset();
+            for (int i = 0; i < 2000; i++) eH.Step(0.01);
+            double iHold = eH.ComponentCurrentA(pH.Id);
+            SelfTestHost.Check(iHold > 0.48 && iHold < 0.52,
+                "MF-R050 at Ihold: 0.50 A passes and keeps"
+                + " passing (0.4 s… 20 s of it — no trip)");
+            SelfTestHost.Check(pH.ThermalTempC > 30.0
+                    && pH.ThermalTempC < 42.0,
+                "…the body settles ≈ 36 °C — under the 60 °C"
+                + " switch temperature, exactly where Ihold"
+                + " should sit in still air");
+            SelfTestHost.Check(!pH.Burned,
+                "…and never burns: RatedPowerW 0 — a PTC's"
+                + " failure mode is the trip, not a burn");
+
+            // (3) Trip + current limit: 1 V straight onto the
+            // R050 starts at 1.27 A (> Itrip 1.0 A), the body
+            // heats past 60 °C and settles into the limiting
+            // equilibrium ≈ 0.64 A @ ≈ 64 °C — the classic PPTC
+            // behavior, still alive.
+            var sheetT = new SchematicSheet();
+            SchematicComponent vsT =
+                sheetT.AddComponent("vsource", 0, 0);
+            SchematicComponent pT =
+                sheetT.AddComponent("ptc-mf-r050", 6, 0);
+            vsT.Value = "1";
+            vsT.SourceNoise = 0.0;
+            vsT.SourceRipple = 0.0;
+            sheetT.AddLabel("VA", 0, -3);
+            sheetT.AddLabel("GA", 0, 3);
+            sheetT.AddLabel("VA", 3, 0);
+            sheetT.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eT =
+                PowerLabSimulationEngine.Create(sheetT, amb, null);
+            eT.Reset();
+            for (int i = 0; i < 3000; i++) eT.Step(0.01);
+            double iTrip = eT.ComponentCurrentA(pT.Id);
+            SelfTestHost.Check(pT.ThermalTempC > 58.0
+                    && pT.ThermalTempC < 70.0,
+                "the trip fixture heated past the 60 °C switch"
+                + " and sits ≈ 64 °C — tripped state");
+            SelfTestHost.Check(iTrip > 0.60 && iTrip < 0.70,
+                "…limiting the current to ≈ 0.64 A — the"
+                + " polymer's self-regulating equilibrium, well"
+                + " under Itrip 1.0 A from here on");
+            SelfTestHost.Check(!pT.Burned,
+                "…after a full trip cycle without burning —"
+                + " open-by-heat, not destruction");
+
+            // (4) The R110 sibling holds at ITS Ihold.
+            var sheetR = new SchematicSheet();
+            SchematicComponent vsR =
+                sheetR.AddComponent("vsource", 0, 0);
+            SchematicComponent pR =
+                sheetR.AddComponent("ptc-mf-r110", 6, 0);
+            vsR.Value = "0.2035";
+            vsR.SourceNoise = 0.0;
+            vsR.SourceRipple = 0.0;
+            sheetR.AddLabel("VA", 0, -3);
+            sheetR.AddLabel("GA", 0, 3);
+            sheetR.AddLabel("VA", 3, 0);
+            sheetR.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eR =
+                PowerLabSimulationEngine.Create(sheetR, amb, null);
+            eR.Reset();
+            for (int i = 0; i < 2000; i++) eR.Step(0.01);
+            double iHoldR = eR.ComponentCurrentA(pR.Id);
+            SelfTestHost.Check(iHoldR > 1.05 && iHoldR < 1.15,
+                "MF-R110 at Ihold: 1.10 A holds (its own"
+                + " datasheet row, own R25 0.185 Ω)");
+            SelfTestHost.Check(pR.ThermalTempC > 30.0
+                    && pR.ThermalTempC < 45.0 && !pR.Burned,
+                "…settled under the switch temperature,"
+                + " alive — hold means hold");
+        }
+
+        /// <summary>Run-14: the NTC family obeys the datasheet
+        /// beta law — three points of the published R/T table at
+        /// three ambients — and dies on sustained over-rating like
+        /// any other resistor.</summary>
+        private static void NtcPartsBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // (1) The datasheet rows land on the defaults.
+            var sheetD = new SchematicSheet();
+            SchematicComponent ntc =
+                sheetD.AddComponent("ntc-ntcle100e3103", 0, 0);
+            SelfTestHost.Check(
+                ntc.ResThermMode == 1
+                && Math.Abs(ntc.ResThermB - 3977.0) < 1e-9
+                && Math.Abs(ntc.RatedPowerW - 0.5) < 1e-12
+                && ntc.Model3D == "DIODE-DO35"
+                && string.Equals(ntc.Value, "10k",
+                    StringComparison.Ordinal)
+                && !ntc.IsDiode && !ntc.IsVaristor,
+                "NTCLE100E3103 defaults: R25 10 k, B25/85"
+                + " 3977 K, Ptot 0.5 W, DO-35 bead envelope");
+
+            // (2) Three points of the published R/T table:
+            // 25 °C → 10 k, 50 °C → 3.56 k (beta model; the
+            // table says 3.605 k — the documented −1.2 % beta
+            // gap), 85 °C → 1070 Ω (exact). 1 V drive, currents
+            // read back through the LIVE law.
+            var sheetC = new SchematicSheet();
+            SchematicComponent vsC =
+                sheetC.AddComponent("vsource", 0, 0);
+            SchematicComponent nC =
+                sheetC.AddComponent("ntc-ntcle100e3103", 6, 0);
+            vsC.Value = "1";
+            vsC.SourceNoise = 0.0;
+            vsC.SourceRipple = 0.0;
+            sheetC.AddLabel("VA", 0, -3);
+            sheetC.AddLabel("GA", 0, 3);
+            sheetC.AddLabel("VA", 3, 0);
+            sheetC.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine e25 =
+                PowerLabSimulationEngine.Create(sheetC, amb, null);
+            e25.Reset();
+            for (int i = 0; i < 10; i++) e25.Step(0.01);
+            double i25 = e25.ComponentCurrentA(nC.Id);
+            SelfTestHost.Check(i25 > 0.099e-3 && i25 < 0.101e-3,
+                "NTC @ 25 °C: 1 V / 10 k → 100 µA — the R25"
+                + " anchor of the table");
+
+            AmbientConditions warm =
+                AmbientConditions.CreateStandard();
+            warm.TemperatureC = 50.0;
+            PowerLabSimulationEngine e50 =
+                PowerLabSimulationEngine.Create(sheetC, warm, null);
+            e50.Reset();
+            for (int i = 0; i < 10; i++) e50.Step(0.01);
+            double i50 = e50.ComponentCurrentA(nC.Id);
+            SelfTestHost.Check(i50 > 0.274e-3 && i50 < 0.288e-3,
+                "NTC @ 50 °C: ≈ 281 µA — the beta law through"
+                + " the table's 3.605 k point (−1.2 % model"
+                + " gap, inside the window)");
+
+            AmbientConditions hot =
+                AmbientConditions.CreateStandard();
+            hot.TemperatureC = 85.0;
+            PowerLabSimulationEngine e85 =
+                PowerLabSimulationEngine.Create(sheetC, hot, null);
+            e85.Reset();
+            for (int i = 0; i < 10; i++) e85.Step(0.01);
+            double i85 = e85.ComponentCurrentA(nC.Id);
+            SelfTestHost.Check(i85 > 0.92e-3 && i85 < 0.95e-3,
+                "NTC @ 85 °C: ≈ 934 µA — the B25/85 anchor"
+                + " (1070 Ω, reproduced exactly)");
+
+            // (3) Sustained over-rating: 100 V straight across
+            // the 10 k bead → 1 W > Ptot 0.5 W — burns.
+            var sheetB = new SchematicSheet();
+            SchematicComponent vsB =
+                sheetB.AddComponent("vsource", 0, 0);
+            SchematicComponent nB =
+                sheetB.AddComponent("ntc-ntcle100e3103", 6, 0);
+            vsB.Value = "100";
+            vsB.SourceNoise = 0.0;
+            vsB.SourceRipple = 0.0;
+            sheetB.AddLabel("VA", 0, -3);
+            sheetB.AddLabel("GA", 0, 3);
+            sheetB.AddLabel("VA", 3, 0);
+            sheetB.AddLabel("GA", 9, 0);
+            PowerLabSimulationEngine eB =
+                PowerLabSimulationEngine.Create(sheetB, amb, null);
+            eB.Reset();
+            for (int i = 0; i < 3; i++) eB.Step(0.01);
+            SelfTestHost.Check(nB.Burned,
+                "100 V across the bead cooks it — 1 W"
+                + " sustained over the 0.5 W Ptot rating");
         }
 
         /// <summary>The zener clamp fixture: 12 V → 1 kΩ with the

@@ -187,13 +187,75 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double r = er.Ohm;
             SchematicComponent c = er.Comp;
-            if (c != null && c.ResTcrPpm != 0.0)
+            // Run-14: the two thermistor laws share this helper with
+            // the stamp, the state commit and the readbacks — one
+            // function, every path sees the same resistance.
+            if (c != null && c.ResThermMode == 1)
+            {
+                // NTC: R = R25 · exp(B·(1/T − 1/298.15)), T in K —
+                // the datasheet beta model (NTCLE100E3103:
+                // B25/85 = 3977 K reproduces 10 k @ 25 °C and
+                // 1070 Ω @ 85 °C exactly, the published table).
+                double tK = c.ThermalTempC + 273.15;
+                if (tK < 1.0) tK = 1.0;
+                r = er.Ohm * Math.Exp(
+                    c.ResThermB * (1.0 / tK - 1.0 / 298.15));
+            }
+            else if (c != null && c.ResThermMode == 2)
+            {
+                // PTC polymer: flat R25 below the switch
+                // temperature, exponential knee above it — the
+                // shape of a real PPTC R/T curve (the datasheet
+                // graph is not tabulated; the knee is calibrated
+                // so Ihold sits below Ts and Itrip above it).
+                if (c.ThermalTempC > c.ResPtcTsC)
+                {
+                    r = er.Ohm * Math.Exp(c.ResPtcK
+                        * (c.ThermalTempC - c.ResPtcTsC));
+                }
+            }
+            else if (c != null && c.ResTcrPpm != 0.0)
             {
                 r *= 1.0 + c.ResTcrPpm
                     * (c.ThermalTempC - 25.0) * 1e-6;
-                if (r < 1e-12) r = 1e-12;
             }
+            if (r < 1e-12) r = 1e-12;
             return r;
+        }
+
+        /// <summary>Run-14: the ZnO varistor law and its small-signal
+        /// conductance at one operating point — i = sign(V)·(IRef·
+        /// (|V|/VRef)^α + gleak·|V|), g = di/dV. The ohmic gleak is
+        /// budgeted so the TOTAL leakage equals the datasheet
+        /// IR ≤ 50 µA at 83 % of VRef (the published test
+        /// condition) and keeps g &gt; 0 at every voltage so the
+        /// matrix never sees a zero pivot. One helper serves the
+        /// stamp, the state commit, DetectBurns and the readback —
+        /// the same one-math contract ResEffectiveOhm carries.</summary>
+        private static void MovCurrentG(SchematicComponent c,
+            double vd, out double i, out double g)
+        {
+            double vr = c.VaristorVRef;
+            double ir = c.VaristorIRef;
+            double al = c.VaristorAlpha;
+            if (vr <= 0.0 || ir <= 0.0 || al <= 0.0)
+            {
+                i = vd * 1e-9; g = 1e-9;
+                return;
+            }
+            double a = Math.Abs(vd);
+            double s = vd < 0.0 ? -1.0 : 1.0;
+            double iMov = a > 0.0 ? ir * Math.Pow(a / vr, al) : 0.0;
+            double gMov = a > 0.0 ? al * iMov / a : 0.0;
+            // Leakage budget: at 83 %·VRef the power law already
+            // carries i_mov; the companion carries the REST of the
+            // 50 µA spec so the sum lands on it exactly.
+            double refV = 0.83 * vr;
+            double iAtRef = ir * Math.Pow(0.83, al);
+            double gleak = (c.VaristorLeakA - iAtRef) / refV;
+            if (gleak < 1e-12) gleak = 1e-12;
+            i = s * (iMov + gleak * a);
+            g = gMov + gleak;
         }
 
         private static void LCompanion(ElL l, double h,
@@ -811,6 +873,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                             elr.CpF = 0.7e-12;
                         }
                     }
+                    // Run-14: the MOV's real junction capacitance
+                    // (300–430 pF disc) overrides the package
+                    // default — the disc's C sits right across the
+                    // clamp path.
+                    if (comp.VaristorCjF > 0.0)
+                        elr.CpF = comp.VaristorCjF;
                     eng._rs.Add(elr);
                     int probeCh = ProbeChannelIndex(comp.PartId);
                     if (probeCh >= 0)
@@ -2092,6 +2160,34 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     continue;
                 }
+                // Run-14: a MOV is not ohmic — stamp the ZnO law as
+                // a one-shot companion linearized at the last
+                // operating point (the explicit style StampDiode
+                // uses): i = g·v + ieq with ieq = i(v₀) − g·v₀.
+                // The parallel junction C still stamps (the disc's
+                // 300–430 pF); the lead-L companion and the Johnson
+                // hiss are linear luxuries a clamping disc doesn't
+                // need — documented in docs/power-lab-protection.md.
+                if (rr.Comp != null && rr.Comp.IsVaristor)
+                {
+                    double vd0 = Volts(rr.A) - Volts(rr.B);
+                    double iMov, gMov;
+                    MovCurrentG(rr.Comp, vd0, out iMov, out gMov);
+                    StampG(a, rr.A, rr.B, gMov);
+                    double ieqMov = iMov - gMov * vd0;
+                    AddRhs(b, rr.A, -ieqMov);
+                    AddRhs(b, rr.B, ieqMov);
+                    if (rr.CpF > 0.0)
+                    {
+                        double gc = rr.CpF / h;
+                        StampG(a, rr.A, rr.B, gc);
+                        double dPrevC = Volts(rr.A) - Volts(rr.B);
+                        double injectC = gc * dPrevC;
+                        AddRhs(b, rr.A, injectC);
+                        AddRhs(b, rr.B, -injectC);
+                    }
+                    continue;
+                }
                 // Round-29: the film/wirewound TCR — the matrix sees
                 // the HOT value, via the one helper the state commit
                 // also uses (the duplicated-math law).
@@ -3218,6 +3314,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     return sum;
                 }
+                // Run-14: a MOV's terminal current is its own
+                // stamped law — the generic V/R path would divide
+                // by the nominal pre-clamp resistance and read
+                // nanoamps while the disc clamps amps.
+                if (qc != null && qc.IsVaristor)
+                {
+                    for (int i = 0; i < _rs.Count; i++)
+                    {
+                        ElR er2 = _rs[i];
+                        if (er2.Comp != qc) continue;
+                        double vdMov = Volts(er2.A) - Volts(er2.B);
+                        double iMov, gMov;
+                        MovCurrentG(qc, vdMov, out iMov, out gMov);
+                        return iMov;
+                    }
+                    return double.NaN;
+                }
+                // Run-14: a thermistor reads its LIVE resistance —
+                // the shared law at the body's temperature — not
+                // the cold Value string.
+                if (qc != null && qc.ResThermMode != 0)
+                {
+                    for (int i = 0; i < _rs.Count; i++)
+                    {
+                        ElR er2 = _rs[i];
+                        if (er2.Comp != qc) continue;
+                        double rT = ResEffectiveOhm(er2);
+                        return (Volts(er2.A) - Volts(er2.B)) / rT;
+                    }
+                    return double.NaN;
+                }
             }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
@@ -3520,7 +3647,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // burns inside the self-test's Step(0.01)x2 and
                 // Step(0.5) windows and makes AC honest: burn only
                 // when the WAVEFORM's average exceeds the rating.
-                double pInst = dv * dv / r.Ohm;
+                double pInst;
+                if (c.IsVaristor)
+                {
+                    // Run-14: the disc's real dissipation is V·i of
+                    // the clamp curve, not V²/R of the nominal
+                    // pre-clamp ohm — sustained overvoltage past the
+                    // continuous rating cooks it (the EMA/hold law
+                    // below decides, spikes pass, as ever).
+                    double iMov, gMov;
+                    MovCurrentG(c, dv, out iMov, out gMov);
+                    pInst = Math.Abs(dv * iMov);
+                }
+                else
+                {
+                    pInst = dv * dv / r.Ohm;
+                }
                 // Round-28 spike/sustained law (the owner's brief):
                 // every part has an INSTANTANEOUS catastrophic
                 // threshold, but the RATING burns only on SUSTAINED
@@ -3725,8 +3867,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // Round-23: branch history for the series-L companion
                 // (updated with the fresh solve every sub-step).
                 double lh = er.LsH > 0.0 ? er.LsH / h : 0.0;
-                er.IPrev = dv / (rEff + lh);
-                double p = c.Burned ? 0.0 : dv * dv / rEff;
+                double p;
+                if (c.IsVaristor)
+                {
+                    // Run-14: the MOV carries the SAME nonlinear law
+                    // the stamp used — branch current and heat are
+                    // V·i of the ZnO curve, not V²/R of the nominal
+                    // pre-clamp resistance (470 kΩ would report
+                    // microwatts while the disc clamps amps).
+                    double iMov, gMov;
+                    MovCurrentG(c, dv, out iMov, out gMov);
+                    er.IPrev = iMov;
+                    p = c.Burned ? 0.0 : Math.Abs(dv * iMov);
+                }
+                else
+                {
+                    er.IPrev = dv / (rEff + lh);
+                    p = c.Burned ? 0.0 : dv * dv / rEff;
+                }
                 double target = AmbientTemperatureC + p * rth;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
             }

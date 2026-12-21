@@ -1803,6 +1803,152 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // --------------------------------------------------
+            // Run-14 — protection & thermistor resistor families
+            // (varistor / PTC / NTC). Every part ships its
+            // datasheet numbers; the laws live in the engine
+            // (MovCurrentG, ResEffectiveOhm) and the defaults in
+            // SchematicSheet.ApplyProtectionDefaults. THT body
+            // note: no disc-varistor mesh exists in the census —
+            // MOVs render on the procedural fallback; PTC/NTC
+            // reuse the baked DO-201/DO-35 envelopes.
+            // --------------------------------------------------
+            parts.Add(new LibraryPart
+            {
+                Id = "mov-14d471k",
+                Name = "MOV 14D471K",
+                Category = "Passives",
+                Designator = "RV",
+                Description = "Bourns MOV-14D471K 14 mm disc "
+                    + "varistor. 300 VAC / 385 VDC continuous; "
+                    + "470 V @ 1 mA DC (423–517); 775 V clamp @ "
+                    + "50 A (8/20 µs); 4500 A peak; 125 J "
+                    + "(10/1000 µs); Pw 0.6 W; C 430 pF @ 1 kHz; "
+                    + "IR ≤ 50 µA @ 83 % V1mA; VTC +0.05 %/°C; "
+                    + "Tr 10–25 ns; −40…+85 °C. ZnO power law "
+                    + "from the two datasheet anchors.",
+                DefaultValue = "470k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "mov-07d201k",
+                Name = "MOV 07D201K",
+                Category = "Passives",
+                Designator = "RV",
+                Description = "Bourns MOV-07D201K 7 mm disc "
+                    + "varistor. 130 VAC / 170 VDC continuous; "
+                    + "200 V @ 1 mA DC (185–225); 340 V clamp @ "
+                    + "10 A (8/20 µs); 1200 A peak; 13 J; Pw "
+                    + "0.25 W; C 300 pF @ 1 kHz; IR ≤ 50 µA @ "
+                    + "83 % V1mA; −40…+105 °C.",
+                DefaultValue = "200k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "ptc-mf-r050",
+                Name = "PTC MF-R050",
+                Category = "Passives",
+                Designator = "RP",
+                Description = "Bourns MF-R050 polymer resettable "
+                    + "fuse (radial). Ihold 0.50 A / Itrip 1.00 A "
+                    + "@ 23 °C still air; R25 0.41 / 0.77 / 1.17 Ω "
+                    + "(min/nom/max); post-trip R1 2.5 Ω max; "
+                    + "time-to-trip 2.5 s @ 4.0 A typ; Vmax 60 V; "
+                    + "Imax 40 A; tripped power 0.75 W typ; "
+                    + "−40…+85 °C. Trip temperature 60 °C, knee "
+                    + "0.184/°C calibrated to Ihold/Itrip.",
+                DefaultValue = "0.79",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "ptc-mf-r110",
+                Name = "PTC MF-R110",
+                Category = "Passives",
+                Designator = "RP",
+                Description = "Bourns MF-R110 polymer resettable "
+                    + "fuse (radial). Ihold 1.10 A / Itrip 2.20 A "
+                    + "@ 23 °C; R25 0.10 / 0.18 / 0.27 Ω; time-to-"
+                    + "trip 5.5 s @ 6.6 A typ; Vmax 30 V; Imax "
+                    + "40 A; tripped power 0.70 W typ; −40…+85 °C. "
+                    + "Same polymer knee as the MF-R050.",
+                DefaultValue = "0.185",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "ntc-ntcle100e3103",
+                Name = "NTC NTCLE100E3103",
+                Category = "Passives",
+                Designator = "RT",
+                Description = "Vishay NTCLE100E3103 NTC "
+                    + "thermistor (radial bead). R25 10 kΩ ±5 %; "
+                    + "B25/85 3977 K ±0.75 % (R/T table: 32.554 k "
+                    + "@ 0 °C, 10 k @ 25 °C, 3.605 k @ 50 °C, "
+                    + "1070 Ω @ 85 °C, 677 Ω @ 100 °C); Ptot "
+                    + "0.5 W; α −4.38 %/K @ 25 °C; −40…+125 °C. "
+                    + "Beta law R = R25·exp(B·(1/T − 1/298.15)).",
+                DefaultValue = "10k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                }
+            });
+
             return parts.ToArray();
         }
     }

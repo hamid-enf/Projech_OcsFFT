@@ -68,6 +68,24 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsDiodePartId(PartId); }
         }
 
+        /// <summary>The ONE gate run-14's varistor physics trusts:
+        /// the base "varistor" class id and every MOV family id
+        /// (mov-14d471k, mov-07d201k …). Stamp, burn, the state
+        /// commit and the readbacks all ask this, never a raw id —
+        /// the same contract the diode gate carries.</summary>
+        public static bool IsVaristorPartId(string partId)
+        {
+            return partId == "varistor"
+                || (partId != null
+                    && partId.StartsWith("mov-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsVaristor
+        {
+            get { return IsVaristorPartId(PartId); }
+        }
+
         /// <summary>Show this instance's designator text (R1/C1) on
         /// the sheet. Per-part, persisted with the document — the
         /// Properties checkbox toggles it (round-13).</summary>
@@ -272,6 +290,54 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// G = IR/VRRM across the junction (continuous at 0 V);
         /// 0 = ideal-Is leakage only.</summary>
         public double DiodeLeakA { get; set; }
+
+        // -------------------------------------------------------
+        // Run-14 protection physics: the three resistor families
+        // that are NOT ohmic. MOV (varistor) stamps a ZnO power
+        // law; PTC/NTC swap the linear body for a temperature law
+        // the shared ResEffectiveOhm helper applies. All values
+        // are datasheet numbers, set per part by
+        // ApplyProtectionDefaults in SchematicSheet.
+        // -------------------------------------------------------
+
+        /// <summary>Varistor reference: voltage at IRef (the
+        /// datasheet V1mA point, e.g. 470 V for a 14D471K).</summary>
+        public double VaristorVRef { get; set; }
+        /// <summary>Varistor reference current at VRef (1 mA DC
+        /// class — the standard varistor-voltage test point).</summary>
+        public double VaristorIRef { get; set; }
+        /// <summary>Varistor clamping exponent α — two-point fit of
+        /// i = IRef·(|V|/VRef)^α through (V1mA, 1 mA) and the
+        /// datasheet's clamping point (VC @ IPP). ~17–22 for a
+        /// real ZnO disc.</summary>
+        public double VaristorAlpha { get; set; }
+        /// <summary>Varistor leakage budget (A) at 83 % of VRef —
+        /// the datasheet IR ≤ 50 µA test condition. Split between
+        /// the power law and a smooth ohmic companion so the TOTAL
+        /// equals the spec at the test voltage.</summary>
+        public double VaristorLeakA { get; set; }
+        /// <summary>Varistor junction capacitance (F) — the disc's
+        /// typical 300–430 pF, stamped as ElR's parallel Cp.</summary>
+        public double VaristorCjF { get; set; }
+
+        /// <summary>Thermistor law selector for resistor-family
+        /// parts: 0 = linear (ResTcrPpm ppm/°C, the round-29 film
+        /// law), 1 = NTC (exp of B·(1/T − 1/298.15) in kelvin),
+        /// 2 = PTC polymer (flat R25 up to the switch
+        /// temperature, exp(k·(T−Ts)) above it).</summary>
+        public int ResThermMode { get; set; }
+        /// <summary>NTC beta value (K), e.g. 3977 for
+        /// NTCLE100E3103 (B25/85).</summary>
+        public double ResThermB { get; set; }
+        /// <summary>PTC polymer switch temperature (°C) — below it
+        /// the body sits at R25, above it resistance climbs the
+        /// exponential knee.</summary>
+        public double ResPtcTsC { get; set; }
+        /// <summary>PTC knee slope (1/°C) — ~0.184 ≈ one decade of
+        /// resistance per 12.5 °C above the switch temperature
+        /// (the polymer curve shape; the datasheet curve is not
+        /// tabulated, so the knee is calibrated to Ihold/Itrip).</summary>
+        public double ResPtcK { get; set; }
 
         // -------------------------------------------------------
         // Inductor reality (round-25): the coil's own datasheet
