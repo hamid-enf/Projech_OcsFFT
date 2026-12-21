@@ -1428,7 +1428,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // so stale schedules must not freeze a contact
                     // mid-window. Welded and ChatterCount survive:
                     // they are component state, like Burned.
-                    if (c != null && c.PartId == "switch")
+                    if (c != null && c.IsSwitch)
                     {
                         c.SwitchNextFlipS = -1.0;
                         c.SwitchBounceEndS = -1.0;
@@ -1842,7 +1842,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // nothing — except the decaying arc residue of a
                 // loaded break. Parasitics, TCR and Johnson noise
                 // belong to film resistors, not to contacts.
-                if (rr.Comp != null && rr.Comp.PartId == "switch")
+                if (rr.Comp != null && rr.Comp.IsSwitch)
                 {
                     if (rr.Comp.SwitchWelded || rr.Comp.SwitchClosed)
                     {
@@ -2355,7 +2355,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int ci = 0; ci < _sheet.Components.Count; ci++)
             {
                 SchematicComponent sc = _sheet.Components[ci];
-                if (sc.PartId != "switch") continue;
+                if (!sc.IsSwitch) continue;
                 // The arc residue decays with τ = 50 ms whether or
                 // not anything else happens this step.
                 if (sc.SwitchArcFactor > 1.0)
@@ -2927,9 +2927,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // body — its failure law is the weld/arc state
                 // machine above (the contact R is milliohms, so
                 // the resistor law would be meaningless anyway).
-                bool burned = c.PartId != "switch"
+                bool burned = !c.IsSwitch
                     && pInst > limit * 1000.0;
-                if (c.PartId != "switch" && r.AvgW > limit)
+                if (!c.IsSwitch && r.AvgW > limit)
                 {
                     r.HoldS += h;
                     if (r.HoldS >= 0.010) burned = true;

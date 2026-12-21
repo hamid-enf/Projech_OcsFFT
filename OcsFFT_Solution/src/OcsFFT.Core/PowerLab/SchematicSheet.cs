@@ -230,8 +230,67 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? 0.025
                     : 0.0
             };
+            ApplySwitchDefaults(comp, part);
             Components.Add(comp);
             return comp;
+        }
+
+        /// <summary>Switch family defaults (round-30): momentary vs
+        /// latching, the datasheet ratings, contact resistance and
+        /// bounce window — ChilaBoard CSV rows cited per family
+        /// (external/chila_db.csv); typical class values where the
+        /// row only says PARAM/-. The base "switch" keeps the
+        /// property defaults (120 V / 5 A / 1 mΩ / 3 ms).</summary>
+        private static void ApplySwitchDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            switch (part.Id)
+            {
+                case "sw-tact":
+                    // ALPS SKHH-class tact (switch_tact_PUSHB rows):
+                    // momentary, 50 mA / 12 VDC, 50 mΩ, 5 ms bounce.
+                    comp.SwitchMomentary = true;
+                    comp.SwitchRatedVoltageV = 12.0;
+                    comp.SwitchRatedCurrentA = 0.05;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 5.0;
+                    break;
+                case "sw-toggle":
+                    // NKK M2012SA2W30 row: "3A, 125VAC/30VDC".
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 3.0;
+                    comp.SwitchContactROhm = 0.01;
+                    comp.SwitchBounceMs = 5.0;
+                    break;
+                case "sw-slide":
+                    // Diptronics MSS3 row: "24VDC/25mA" — the
+                    // signal-level family next to the power ones.
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 24.0;
+                    comp.SwitchRatedCurrentA = 0.025;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 2.0;
+                    break;
+                case "sw-dip":
+                    // C&K DIPSW-class: 100 mA / 50 VDC typical
+                    // (the CSV rows carry MANF_P# placeholders).
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 50.0;
+                    comp.SwitchRatedCurrentA = 0.1;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 2.0;
+                    break;
+                case "sw-rocker":
+                    // Panel-rocker class: 6 A / 125 VAC typical
+                    // (the CSV rows carry "-" ratings).
+                    comp.SwitchMomentary = false;
+                    comp.SwitchRatedVoltageV = 125.0;
+                    comp.SwitchRatedCurrentA = 6.0;
+                    comp.SwitchContactROhm = 0.01;
+                    comp.SwitchBounceMs = 5.0;
+                    break;
+            }
         }
 
         /// <summary>Remove a component and every wire attached to it. A

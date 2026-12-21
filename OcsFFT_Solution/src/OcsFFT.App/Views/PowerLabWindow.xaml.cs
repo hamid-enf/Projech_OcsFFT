@@ -327,7 +327,7 @@ namespace Enf.OcsFFT.App.Views
         // release. The engine owns chatter/arc/weld from here on.
         private void OnCanvasComponentPressed(SchematicComponent component)
         {
-            if (component.PartId != "switch") return;
+            if (!component.IsSwitch) return;
             if (component.SwitchMomentary)
                 component.SwitchDesired = true;
             else
@@ -343,7 +343,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCanvasComponentReleased(SchematicComponent component)
         {
-            if (component.PartId != "switch" || !component.SwitchMomentary)
+            if (!component.IsSwitch || !component.SwitchMomentary)
                 return;
             component.SwitchDesired = false;
             bool simRunning = _simTimer != null && _simTimer.IsEnabled;

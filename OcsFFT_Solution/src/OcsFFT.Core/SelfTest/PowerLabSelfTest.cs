@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Core
             ProbePartsLoadAndTrace();
             TemperatureCoefficientsReachTheSolve();
             SwitchContactModelWorks();
+            SwitchFamiliesCarryTheirRatings();
         }
 
         /// <summary>Round-27: the built-in example circuits (the
@@ -887,6 +888,82 @@ namespace Enf.OcsFFT.Core
         }
 
         // -------------------------------------------------------------- 8
+
+        /// <summary>Round-30 (ChilaBoard families): every switch
+        /// family carries its momentary/latching character and its
+        /// datasheet ratings from the CSV, and the CONTACT MODEL
+        /// recognizes a family id in the solve — a family switch
+        /// stamps, chatters and isolates exactly like the base one.</summary>
+        private static void SwitchFamiliesCarryTheirRatings()
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent tact = sheet.AddComponent("sw-tact", 0, 0);
+            SchematicComponent tog = sheet.AddComponent("sw-toggle", 6, 0);
+            SchematicComponent slide = sheet.AddComponent("sw-slide", 12, 0);
+            SchematicComponent dip = sheet.AddComponent("sw-dip", 18, 0);
+            SchematicComponent rock = sheet.AddComponent("sw-rocker", 24, 0);
+
+            SelfTestHost.Check(tact != null && tog != null && slide != null
+                && dip != null && rock != null,
+                "all five ChilaBoard families are in the catalog");
+            SelfTestHost.Check(tact.SwitchMomentary
+                && !tog.SwitchMomentary && !slide.SwitchMomentary
+                && !dip.SwitchMomentary && !rock.SwitchMomentary,
+                "only the tact pushbutton is momentary; the rest latch");
+            SelfTestHost.Check(tact.SwitchRatedVoltageV == 12.0
+                && tact.SwitchRatedCurrentA == 0.05,
+                "tact ratings: ALPS-class 12 V / 50 mA");
+            SelfTestHost.Check(tog.SwitchRatedVoltageV == 125.0
+                && tog.SwitchRatedCurrentA == 3.0,
+                "toggle ratings: the NKK M2012 row (3 A, 125 VAC)");
+            SelfTestHost.Check(slide.SwitchRatedVoltageV == 24.0
+                && slide.SwitchRatedCurrentA == 0.025,
+                "slide ratings: the MSS3 row — 24 V / 25 mA signal level");
+            SelfTestHost.Check(dip.SwitchRatedVoltageV == 50.0
+                && dip.SwitchRatedCurrentA == 0.1,
+                "dip ratings: DIPSW class 50 V / 100 mA");
+            SelfTestHost.Check(rock.SwitchRatedVoltageV == 125.0
+                && rock.SwitchRatedCurrentA == 6.0,
+                "rocker ratings: panel class 125 V / 6 A");
+
+            // The solve recognizes a FAMILY id through the same
+            // IsSwitch gate: a toggle in a live loop opens and
+            // isolates like the base switch does.
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var loop = new SchematicSheet();
+            SchematicComponent v = loop.AddComponent("vsource", 0, 0);
+            SchematicComponent s = loop.AddComponent("sw-toggle", 6, 0);
+            SchematicComponent r = loop.AddComponent("resistor", 14, 0);
+            SchematicComponent g = loop.AddComponent("gnd", 0, 6);
+            v.Value = "10";
+            r.Value = "10";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            s.SwitchRatedCurrentA = 100.0;   // basics: no weld here
+            s.SwitchBounceMs = 0.0;
+            loop.AddLabel("VCC", 0, -3);    // v.pos
+            loop.AddLabel("VCC", 3, 0);     // s.1
+            loop.AddLabel("MID", 9, 0);     // s.2
+            loop.AddLabel("MID", 11, 0);    // r.1
+            loop.AddLabel("GND", 17, 0);    // r.2
+            loop.AddLabel("GND", 0, 3);     // v.neg
+            loop.AddLabel("GND", 0, 6);     // g
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(loop, amb, null);
+            e.Reset();
+            e.Step(0.005);
+            double iClosed = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
+                "a family switch (toggle) stamps its contact in the solve");
+            s.SwitchDesired = false;
+            e.Step(0.005);
+            e.Step(0.005);
+            double iOpen = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
+                "the family switch isolates when opened");
+        }
+
+        // -------------------------------------------------------------- 9
 
         private static void DocumentRoundTripsAsJson()
         {

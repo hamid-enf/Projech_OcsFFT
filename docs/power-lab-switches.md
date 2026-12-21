@@ -80,15 +80,32 @@ engine is the authority for state. The library `ModelNote` now says the
 switch starts closed as a real contact (the old "closed resistor until
 the contact model lands" note is gone).
 
-## Round-2b (next): ChilaBoard families & ratings
+## Round-2b: ChilaBoard families & ratings (landed)
 
 The ChilaBoard library (`chilaboard/Altium-Library`, cached at
-`external/chila_db.csv`) supplies the families and their datasheet
-ratings: tactile pushbuttons, toggles (`SWTOG_SPDT_S_7101SY` 20 VAC/5 A,
-`SWTOG_SPDT_R_M2012` 3 A 125 VAC), slides (`SWSLIDT_SPDT_MSS3`
-24 VDC/25 mA), DIP, rocker, microswitches (`SW_MICROSWITCH` SPDT) —
-each family gets its `SwitchRatedVoltageV` / `SwitchRatedCurrentA` /
-`SwitchContactROhm` / `SwitchBounceMs` defaults, its 2D symbol from the
-SchLib, and its 3D body baked from the PcbLib (STEP → `PLM1` bin).
-Signal-level (25 mA) and power (5 A) switches both work off the same
-model — only the ratings differ.
+`external/chila_db.csv`) supplies the families — same contact model,
+family-shaped. All gates go through `SchematicComponent.IsSwitch`
+(`PartId == "switch"` or `sw-*`), and `SchematicSheet.ApplySwitchDefaults`
+applies the ratings at placement:
+
+| Part id | Family | Momentary | Rated V / I | Contact R | Bounce | Source row |
+|---|---|---|---|---|---|---|
+| `switch` | SPST (base) | no | 120 V / 5 A | 1 mΩ | 3 ms | — (property defaults) |
+| `sw-tact` | Tact pushbutton (ALPS SKHH-class) | **yes** | 12 V / 50 mA | 50 mΩ | 5 ms | `switch_tact_PUSHB` rows (PARAM → class typical) |
+| `sw-toggle` | Toggle (NKK M2012) | no | 125 V / 3 A | 10 mΩ | 5 ms | `SWTOG_SPDT_R_M2012`: "3A, 125VAC/30VDC" |
+| `sw-slide` | Slide (Diptronics MSS3) — **signal level** | no | 24 V / 25 mA | 50 mΩ | 2 ms | `SWSLIDT_SPDT_MSS3`: "24VDC/25mA" |
+| `sw-dip` | DIP (C&K DIPSW-class) | no | 50 V / 100 mA | 50 mΩ | 2 ms | `switch_dip` rows (MANF_P# → class typical) |
+| `sw-rocker` | Rocker (panel class) | no | 125 V / 6 A | 10 mΩ | 5 ms | `switch_rocker` rows ("-") → class typical |
+
+The families prove the two electrical extremes the owner asked for:
+the slide is a 25 mA signal-level contact, the rocker/toggle carry
+panel power — one model, only the ratings differ. Momentary (`sw-tact`)
+follows the button; everything else latches. The 2D symbols are drawn
+in Altium convention (button bar, toggle handle, enclosed slide body,
+DIP package, tilted rocker plate) on the same two pins at (±3, 0), so
+wiring fixtures and the `{ref}` netlist rule (S1 → RS1) are unchanged.
+
+**3D (next step):** the family bodies bake from the ChilaBoard PcbLibs
+(`SWITCH_TACT_PUSHB`, `SWITCH_TOGGLE`, `SWITCH_SLIDE`, `SWITCH_DIP`,
+`SWITCH_ROCKER`) through STEP → GLB → the `PLM1` mesh bin, keyed per
+family like the resistor `THT:0207` models.

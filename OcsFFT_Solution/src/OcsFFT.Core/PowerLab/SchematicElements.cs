@@ -33,6 +33,24 @@ namespace Enf.OcsFFT.Core.PowerLab
         public int Rotation { get; set; }
         public bool Mirrored { get; set; }
 
+        /// <summary>Every switch family — the base SPST plus the
+        /// ChilaBoard types (sw-tact, sw-toggle, sw-slide, sw-dip,
+        /// sw-rocker). The ONE gate the contact model trusts: stamp
+        /// state machine, burn bypass, canvas events and the live
+        /// symbol all ask this, never a raw id comparison.</summary>
+        public static bool IsSwitchPartId(string partId)
+        {
+            return partId == "switch"
+                || (partId != null
+                    && partId.StartsWith("sw-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsSwitch
+        {
+            get { return IsSwitchPartId(PartId); }
+        }
+
         /// <summary>Show this instance's designator text (R1/C1) on
         /// the sheet. Per-part, persisted with the document — the
         /// Properties checkbox toggles it (round-13).</summary>

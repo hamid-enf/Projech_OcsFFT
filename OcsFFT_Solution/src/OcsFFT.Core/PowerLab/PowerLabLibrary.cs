@@ -515,6 +515,156 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // ------------------------------------------------- ChilaBoard
+            // switch families (round-30, from chilaboard/Altium-Library,
+            // cached in external/chila_db.csv): the same real contact
+            // model, family-shaped — momentary vs latching, datasheet
+            // ratings, contact R and bounce window applied by
+            // SchematicSheet.ApplySwitchDefaults at placement.
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-tact",
+                Name = "Tact Pushbutton",
+                Category = "Power",
+                Designator = "S",
+                Description = "Momentary tactile pushbutton (ALPS SKHH-class, "
+                    + "6x6 THD). Closes while held — press and release in the lab.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "momentary contact: closed only while pressed (50 mA / "
+                    + "12 VDC class, 50 mΩ, 5 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0),
+                    // the button: stem + bar above the blade
+                    SymbolPrimitive.Line(1.0, -1.5, 1.0, -2.2),
+                    SymbolPrimitive.Line(-0.4, -2.2, 2.4, -2.2)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-toggle",
+                Name = "Toggle Switch",
+                Category = "Power",
+                Designator = "S",
+                Description = "Latching toggle switch (NKK M2012-class SPDT, "
+                    + "3 A / 125 VAC). Stays flipped — press to toggle.",
+                DefaultValue = "0.01",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "latching contact (NKK M2012 row: 3 A, 125 VAC/30 VDC, "
+                    + "10 mΩ, 5 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0),
+                    // the toggle handle off the blade tip
+                    SymbolPrimitive.Line(1.0, -1.5, 1.9, -2.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-slide",
+                Name = "Slide Switch",
+                Category = "Power",
+                Designator = "S",
+                Description = "Latching slide switch (Diptronics MSS3-class SPDT, "
+                    + "signal level: 24 VDC / 25 mA). Stays slid.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "signal-level latching contact (MSS3 row: 24 VDC/25 mA, "
+                    + "50 mΩ, 2 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    // enclosed body: the slide actuator lives in a box
+                    SymbolPrimitive.Line(-3, 0, -2.2, 0),
+                    SymbolPrimitive.Line(2.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-2.2, -1.3, 2.2, 1.3),
+                    SymbolPrimitive.Circle(-1.0, 0, 0.25),
+                    SymbolPrimitive.Circle(1.0, 0, 0.25),
+                    SymbolPrimitive.Line(-1.0, 0, 0.8, -0.9),
+                    SymbolPrimitive.Rectangle(0.2, -1.7, 1.4, -1.3)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-dip",
+                Name = "DIP Switch",
+                Category = "Power",
+                Designator = "S",
+                Description = "Latching DIP switch (C&K DIPSW-class, 100 mA / "
+                    + "50 VDC). One pole of the bank, stays flipped.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "latching contact (DIPSW class: 100 mA / 50 VDC, "
+                    + "50 mΩ, 2 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    // the tall DIP package around the pole
+                    SymbolPrimitive.Line(-3, 0, -1.6, 0),
+                    SymbolPrimitive.Line(1.6, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.6, -2.0, 1.6, 2.0),
+                    SymbolPrimitive.Circle(-0.7, 0, 0.2),
+                    SymbolPrimitive.Circle(0.7, 0, 0.2),
+                    SymbolPrimitive.Line(-0.7, 0, 0.5, -1.3)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-rocker",
+                Name = "Rocker Switch",
+                Category = "Power",
+                Designator = "S",
+                Description = "Latching panel rocker switch (6 A / 125 VAC class). "
+                    + "Rocks on — press to flip.",
+                DefaultValue = "0.01",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "latching power contact (panel-rocker class: 6 A / "
+                    + "125 VAC, 10 mΩ, 5 ms bounce)",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Circle(-1.2, 0, 0.25),
+                    SymbolPrimitive.Circle(1.2, 0, 0.25),
+                    SymbolPrimitive.Line(-1.2, 0, 1.0, -1.5),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0),
+                    // the tilted rocker plate over the pivot
+                    SymbolPrimitive.Line(-1.8, -2.1, 1.8, -1.3),
+                    SymbolPrimitive.Line(1.0, -1.5, 1.3, -1.55)
+                }
+            });
+
             // ---------------------------------------------------------- meters
             // Round-15: display instruments. Both are IDEAL by
             // contract (the owner's call — they are readouts, not

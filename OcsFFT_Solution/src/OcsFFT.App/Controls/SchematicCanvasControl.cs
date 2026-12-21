@@ -1232,7 +1232,7 @@ namespace Enf.OcsFFT.App.Controls
                 // closed, lifted gray = open, red = welded), so
                 // press, chatter and weld are visible right on
                 // the symbol while the solve runs.
-                if (comp.PartId == "switch")
+                if (comp.IsSwitch)
                     DrawSwitchContact(dc, comp, isSelected);
 
                 // Round-22: a burned part must LOOK burned — a scorch
@@ -2359,7 +2359,7 @@ namespace Enf.OcsFFT.App.Controls
                 // down, and the release closes a momentary. The
                 // group drag above is untouched (moving a held
                 // switch still works while the button is down).
-                if (comp.PartId == "switch")
+                if (comp.IsSwitch)
                 {
                     _pressedSwitch = comp;
                     if (ComponentPressed != null) ComponentPressed(comp);
