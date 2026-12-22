@@ -3413,6 +3413,15 @@ namespace Enf.OcsFFT.App.Views
             double freq = wave == 0 ? 50.0 : info.FreqHz;
             if (double.IsNaN(amp)) amp = 0.0;
             if (double.IsNaN(offset)) offset = 0.0;
+            // Round-42: WHITE's corner and SPIKES' arrival rate
+            // live in their OWN fields (ParseWaveValue hard-codes
+            // FreqHz = 50 for both) — reading FreqHz here snapped
+            // the box back to 50 on every reconfigure, and the
+            // next compose rewrote the Value with 50 too (the
+            // owner's «فرکانسش روی 50 وای میسه»).
+            if (wave == 7 && info.FcHz > 0.0) freq = info.FcHz;
+            if (wave == 8 && info.SpikeRateHz > 0.0)
+                freq = info.SpikeRateHz;
             if (double.IsNaN(freq) || freq <= 0) freq = 50.0;
 
             SourceWaveBox.SelectedIndex = wave;
@@ -6366,31 +6375,36 @@ namespace Enf.OcsFFT.App.Views
             if (key == Key.None) return;
             // Alt arrives as Key.System (SystemKey = the real key).
             if (key == Key.System) key = ke.SystemKey;
-            // Round-41: Alt alone = start/stop toggle, Space =
-            // pause toggle (both ways) — handled HERE, before any
-            // shortcut or canvas gesture sees the key.
+            // Round-42: Space stays the canvas ROTATE gesture; the
+            // keys move to Ctrl combinations — Ctrl+Space = pause
+            // toggle (both ways), Ctrl+Alt = start/stop toggle.
+            // Plain Alt is NO shortcut anywhere (the owner uses it
+            // elsewhere); hold Ctrl first, then tap Alt.
             if (ke.RoutedEvent == Keyboard.KeyDownEvent)
             {
+                if (key == Key.Space)
+                {
+                    if (Keyboard.Modifiers == ModifierKeys.Control)
+                    {
+                        OnSimPause(this, ke);
+                        ke.Handled = true;
+                        return;
+                    }
+                    return;   // plain Space falls through to the canvas
+                }
                 if (key == Key.LeftAlt || key == Key.RightAlt)
                 {
-                    if ((Keyboard.Modifiers & ~ModifierKeys.Alt) == 0)
+                    if (Keyboard.Modifiers == (ModifierKeys.Control
+                        | ModifierKeys.Alt))
                     {
                         OnSimPlayStop(this, ke);
                         ke.Handled = true;
                     }
-                    return;   // Alt+letter combos never fall through
-                }
-                if (key == Key.Space
-                    && Keyboard.Modifiers == ModifierKeys.None)
-                {
-                    OnSimPause(this, ke);
-                    ke.Handled = true;
-                    return;
+                    return;   // Alt combos never fall through
                 }
             }
-            // Ctrl now means "inverse" for the slider shortcuts
-            // (Ctrl+key = one step DOWN — the owner's rule for
-            // every slider); Alt combos still never fall through.
+            // Ctrl means "inverse" for the slider shortcuts
+            // (Ctrl+key = one step DOWN); other Alt combos skip.
             if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;
             if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
                 return;

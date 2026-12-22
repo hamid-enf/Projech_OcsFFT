@@ -75,6 +75,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "d-tvs") return "TVS / protection";
             if (id == "d-signal" || id == "d-schottky")
                 return "Standard diodes";
+            // Every remaining part-number series (1N5408, MB10S
+            // bridges, 1N4148 variants, the colour LEDs…) lands in
+            // a branch of its own instead of a bogus "Semiconductors"
+            // family inside the Semiconductors category.
+            if (id.StartsWith("d-1n47")) return "Zener diodes";
+            if (id.StartsWith("d-")) return "Standard diodes";
             if (id == "diode") return "Standard diodes";
             if (id == "led") return "LEDs";
             if (id == "npn" || id == "pnp") return "BJT transistors";
@@ -995,7 +1001,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-signal",
                 Name = "Small-Signal Diode",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Fast small-signal switching junction "
                     + "(1N4148 class): low capacitance, 100 V / 200 mA.",
@@ -1021,7 +1027,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-schottky",
                 Name = "Schottky Diode",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Metal–semiconductor (Schottky) barrier — "
                     + "≈0.3 V drop, no minority storage, low Vr class.",
@@ -1050,7 +1056,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-zener",
                 Name = "Zener Diode",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Reverse-breakdown regulator diode — "
                     + "clamps at its knee (5.1 V class default) with a "
@@ -1080,7 +1086,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-tvs",
                 Name = "TVS Diode",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Transient-voltage suppressor — a stiff "
                     + "clamp for surge/ESD (5 V working class), same "
@@ -1112,7 +1118,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-led",
                 Name = "LED",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Light-emitting diode — injects radiative "
                     + "recombination current (≈2.1 V at 20 mA green/red "
@@ -1156,7 +1162,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-led-" + col,
                     Name = pretty + " LED",
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = pretty + " emissive junction — ≈"
                         + ledVf[li].ToString("0.00",
@@ -1202,7 +1208,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + pn.ToLowerInvariant(),
                     Name = pn,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "1.0 A standard-recovery rectifier"
                         + " (DO-41) — VRRM " + vr.ToString(
@@ -1238,7 +1244,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-1n5408",
                 Name = "1N5408",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "3.0 A standard-recovery rectifier "
                     + "(DO-201AD) — VRRM 1000 V, VF ≤ 1.2 V at 3 A, "
@@ -1278,7 +1284,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + gn.ToLowerInvariant(),
                     Name = gn,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "8.0 A single-phase bridge "
                         + "(GBU) — VRRM " + gv.ToString(
@@ -1311,7 +1317,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-mb10s",
                 Name = "MB10S",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "0.8 A SMD single-phase bridge "
                     + "(MBS / TO-269AA) — VRRM 1000 V, VF typ "
@@ -1349,7 +1355,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + zn.ToLowerInvariant(),
                     Name = zn,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "1.0 W silicon zener (DO-41) — "
                         + "Vz " + zv.ToString(
@@ -1393,7 +1399,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-1n4148",
                 Name = "1N4148",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "75 V / 300 mA fast signal switch "
                     + "(DO-35) — trr 4 ns, CT 4 pF, VF ≤ 1.0 V at "
@@ -1430,7 +1436,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + un.ToLowerInvariant(),
                     Name = un,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "1.0 A ultrafast rectifier "
                         + "(DO-41) — VRRM " + uv.ToString(
@@ -1478,7 +1484,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + sn.ToLowerInvariant(),
                     Name = sn,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "1.0 A Schottky barrier "
                         + "rectifier (DO-41) — VRRM " + sv.ToString(
@@ -1524,7 +1530,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = "d-" + sn2.ToLowerInvariant(),
                     Name = sn2,
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "3.0 A Schottky barrier "
                         + "rectifier (DO-201AD) — VRRM " + sv2.ToString(
@@ -1581,7 +1587,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = tvsIds[ti],
                     Name = tvsNames[ti],
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "Transient voltage suppressor "
                         + "(TVS) — " + tvsNotes[ti] + " "
@@ -1634,7 +1640,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = wpIds[wi],
                     Name = wpNames[wi],
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = "5 mm (T-1 3/4) indicator LED "
                         + "— " + wpDesc[wi] + " (Kingbright "
@@ -1699,7 +1705,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     Id = smdIds[mi],
                     Name = smdNames[mi],
-                    Category = "Power",
+                    Category = "Semiconductors",
                     Designator = "D",
                     Description = smdNotes[mi] + ".",
                     DefaultValue = smdNames[mi],
@@ -1749,7 +1755,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 Id = "d-bridge",
                 Name = "Bridge Rectifier",
-                Category = "Power",
+                Category = "Semiconductors",
                 Designator = "D",
                 Description = "Four junctions in the classic bridge "
                     + "configuration — full-wave rectification in one "

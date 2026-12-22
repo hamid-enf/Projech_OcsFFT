@@ -1519,31 +1519,6 @@
                                                     <ComboBoxItem Tag="1e3" Content="kHz" />
                                                     <ComboBoxItem Tag="1e6" Content="MHz" />
                                                 </ComboBox>
-                                                <!-- Round-32 (the owner's min/max/step
-                                                     ask): the frequency SLIDER's window.
-                                                     The old hard-coded 0.1…1000 Hz
-                                                     clamped a 1592 Hz RC bench back to
-                                                     1000 ("the frequency didn't apply
-                                                     until I re-selected the option"). -->
-                                                <TextBlock Text="min/max/step"
-                                                           Margin="8,0,0,0" FontSize="10"
-                                                           VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                                <TextBox x:Name="SourceFreqMinBox" Width="54"
-                                                         Margin="4,0,0,0" Padding="4,3"
-                                                         FontSize="10" Text="0.1"
-                                                         TextChanged="OnSourceFreqRangeChanged"
-                                                         ToolTip="Frequency slider minimum (Hz)" />
-                                                <TextBox x:Name="SourceFreqMaxBox" Width="66"
-                                                         Margin="4,0,0,0" Padding="4,3"
-                                                         FontSize="10" Text="1e7"
-                                                         TextChanged="OnSourceFreqRangeChanged"
-                                                         ToolTip="Frequency slider maximum (Hz)" />
-                                                <TextBox x:Name="SourceFreqStepBox" Width="54"
-                                                         Margin="4,0,0,0" Padding="4,3"
-                                                         FontSize="10" Text="1"
-                                                         TextChanged="OnSourceFreqRangeChanged"
-                                                         ToolTip="Frequency slider step (Hz)" />
                                             </WrapPanel>
 
                                             <!-- Round-15: the kind-specific rows —
@@ -1797,6 +1772,33 @@
                                                            Visibility="Collapsed"
                                                            Foreground="{DynamicResource Brush.Accent}"
                                                            Text="50 Hz" />
+                                                <!-- Round-42 (the owner): the slider's
+                                                     min/max/step boxes live NEXT TO the
+                                                     slider itself, not up in the text
+                                                     row. -->
+                                                <WrapPanel Grid.Row="5" Grid.Column="1"
+                                                           Margin="0,2,0,4"
+                                                           VerticalAlignment="Center">
+                                                    <TextBlock Text="min/max/step"
+                                                               Margin="0,0,6,0" FontSize="10"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                                    <TextBox x:Name="SourceFreqMinBox" Width="54"
+                                                             Margin="0,0,4,0" Padding="4,3"
+                                                             FontSize="10" Text="0.1"
+                                                             TextChanged="OnSourceFreqRangeChanged"
+                                                             ToolTip="Frequency slider minimum (Hz)" />
+                                                    <TextBox x:Name="SourceFreqMaxBox" Width="66"
+                                                             Margin="0,0,4,0" Padding="4,3"
+                                                             FontSize="10" Text="1e7"
+                                                             TextChanged="OnSourceFreqRangeChanged"
+                                                             ToolTip="Frequency slider maximum (Hz)" />
+                                                    <TextBox x:Name="SourceFreqStepBox" Width="54"
+                                                             Margin="0,0,4,0" Padding="4,3"
+                                                             FontSize="10" Text="1"
+                                                             TextChanged="OnSourceFreqRangeChanged"
+                                                             ToolTip="Frequency slider step (Hz)" />
+                                                </WrapPanel>
                                             </Grid>
                                         </StackPanel>
 
