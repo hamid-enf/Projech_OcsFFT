@@ -507,7 +507,7 @@ namespace Enf.OcsFFT.App.Views
                 if (string.Equals(comp.DiodeKind, "led",
                         StringComparison.Ordinal))
                     s += " · light "
-                        + ((int)(comp.DiodeLight * 100.0)).ToString(
+                        + ((int)(comp.DiodeLightSmooth * 100.0)).ToString(
                             CultureInfo.InvariantCulture) + "%";
                 if (comp.DiodeBreakdownV > 0.0
                     && vd < -comp.DiodeBreakdownV)

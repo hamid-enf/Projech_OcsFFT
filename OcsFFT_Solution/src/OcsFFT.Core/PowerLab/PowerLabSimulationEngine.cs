@@ -1990,6 +1990,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _ds[i].Vprev = 0;
                 _ds[i].GLast = 0;
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLight = 0;
+                if (_ds[i].Comp != null) _ds[i].Comp.DiodeLightSmooth = 0;
             }
             // Round-27: burn state restarts clean — a stale average
             // or a stale flip record from the previous run must not
@@ -3308,6 +3309,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (string.Equals(dc.DiodeKind, "led",
                         StringComparison.Ordinal))
                     dc.DiodeLight = 0.0;
+                    dc.DiodeLightSmooth = 0.0;
                 return;
             }
             double tempC = dc != null

@@ -1203,14 +1203,31 @@ namespace Enf.OcsFFT.App.Controls
                 // colour breathing with DiodeLight (0 = dark, 1 =
                 // rated current). The qualitative half of the LED
                 // run: you can SEE which junction conducts.
-                if (comp.IsDiode && comp.DiodeLight > 0.01
+                // Round-39F: enter while EITHER the live value or
+                // the smoothed display value still glows, so the
+                // halo decays to dark after the current stops.
+                if (comp.IsDiode
+                    && (comp.DiodeLight > 0.01
+                        || comp.DiodeLightSmooth > 0.01)
                     && string.Equals(comp.DiodeKind, "led",
                         StringComparison.Ordinal))
                 {
                     Point gc = CellToScreen(comp.X, comp.Y);
                     Color lc = LedColorOf(comp.DiodeColor);
-                    double lit = comp.DiodeLight > 1.0
+                    // Round-39F: one EMA step per repaint toward the
+                    // live value (α = 0.15 → τ ≈ 6 frames ≈ 93 ms at
+                    // 60 fps). A ≥10 Hz blink settles to its duty
+                    // average — a steady, correctly glowing LED
+                    // instead of an aliased random flicker — while
+                    // slower blinks keep nearly full depth (edges
+                    // rounded by ~τ, the way the eye integrates).
+                    // Reset/burn snap this to 0 with DiodeLight.
+                    double instant = comp.DiodeLight > 1.0
                         ? 1.0 : comp.DiodeLight;
+                    double lit = comp.DiodeLightSmooth
+                        + (instant - comp.DiodeLightSmooth) * 0.15;
+                    if (lit < 0.0) lit = 0.0;
+                    comp.DiodeLightSmooth = lit;
                     var halo = new SolidColorBrush(Color.FromArgb(
                         (byte)((0.14 + 0.44 * lit) * 255.0),
                         lc.R, lc.G, lc.B));

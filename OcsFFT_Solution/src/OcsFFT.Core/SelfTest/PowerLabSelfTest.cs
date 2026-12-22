@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.Core
             SwitchFamiliesCarryTheirRatings();
             SwitchPositionsWork();
             VariablePartsAndShortcutsWork();
+            HighFrequencyLedBlinkIsVisible();
             DiodeFamiliesBehave();
             DiodePerformancePhysics();
             OrdinaryDiodesBehave();
@@ -1201,6 +1202,59 @@ namespace Enf.OcsFFT.Core
                 "the engine mirrors the live ohms channel at the"
                 + " next Step (10 mA -> 5 mA)",
                 detail: () => $"{SelfTestHost.V(() => i1)}");
+        }
+
+        // ------------------------------------------------------- 8.1c
+
+        /// <summary>Round-39F (the owner's "LED ≥10 Hz must be
+        /// visible-correct" ask): a 10 Hz square drive must
+        /// alternate the LED's DiodeLight — the exact value the
+        /// canvas draws — every half period, with full depth
+        /// (dark between pulses). The solve side must not miss
+        /// transitions; the display side then eases this data into
+        /// a steady duty-average glow (no aliased random flicker).</summary>
+        private static void HighFrequencyLedBlinkIsVisible()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var sheet = new SchematicSheet();
+            SchematicComponent vs = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent led = sheet.AddComponent("led", 6, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 12, 0);
+            vs.Value = "SQUARE(0 5 10 50)";   // ±5 V, 10 Hz, 50 %
+            vs.SourceNoise = 0.0;
+            r.Value = "470";
+            sheet.AddLabel("VA", 0, -3);      // vs.pos
+            sheet.AddLabel("GA", 0, 3);       // vs.neg
+            sheet.AddLabel("VA", 3, 0);       // led.A
+            sheet.AddLabel("MID", 9, 0);      // led.K / r.1
+            sheet.AddLabel("GA", 15, 0);      // r.2
+            PowerLabSimulationEngine e =
+                TestCreate(sheet, amb, null);
+            e.Reset();
+            int crossings = 0;
+            bool wasLit = false;
+            double maxLight = 0.0;
+            // 0.5 s at 0.5 ms = 1000 steps → five full 10 Hz
+            // periods: ten light transitions if nothing misses.
+            for (int i = 0; i < 1000; i++)
+            {
+                e.Step(0.0005);
+                double li = led.DiodeLight;
+                if (li > maxLight) maxLight = li;
+                bool isLit = li > 0.1;
+                if (isLit != wasLit)
+                {
+                    crossings++;
+                    wasLit = isLit;
+                }
+            }
+            SelfTestHost.Check(crossings >= 8,
+                "a 10 Hz square alternates the LED's draw data"
+                + " every half period (≥8 transitions in 0.5 s)",
+                detail: () => $"{SelfTestHost.V(() => crossings)}");
+            SelfTestHost.Check(maxLight > 0.2,
+                "the lit phases reach a clearly visible glow",
+                detail: () => $"{SelfTestHost.V(() => maxLight)}");
         }
 
         // ------------------------------------------------------- 8.2

@@ -267,6 +267,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// forward current over the family's rating — 0 when
         /// reverse-biased or burned. Run-4 goes into optics.</summary>
         public double DiodeLight { get; set; }
+        /// <summary>Round-39F: display-side temporal smoothing of
+        /// DiodeLight. The canvas repaints ~60 times per second —
+        /// sampling a ≥10 Hz blink at that rate with a drifting
+        /// frame phase aliases into a wandering, random-looking
+        /// flicker. The canvas eases this toward the live value
+        /// one step per repaint (τ ≈ 6 frames), so fast blinks
+        /// settle to their duty average — a steady, correctly
+        /// glowing LED like the eye sees — while slow blinks keep
+        /// nearly full depth. Reset/burn snap it to 0 together
+        /// with DiodeLight.</summary>
+        public double DiodeLightSmooth { get; set; }
         /// <summary>Emission colour for the LED families (round-4):
         /// "red" / "green" / "yellow" / "amber" / "blue" / "white" —
         /// the canvas halo's hue; empty reads green.</summary>
