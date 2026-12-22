@@ -1214,18 +1214,16 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     Point gc = CellToScreen(comp.X, comp.Y);
                     Color lc = LedColorOf(comp.DiodeColor);
-                    // Round-39F: one EMA step per repaint toward the
-                    // live value (α = 0.15 → τ ≈ 6 frames ≈ 93 ms at
-                    // 60 fps). A ≥10 Hz blink settles to its duty
-                    // average — a steady, correctly glowing LED
-                    // instead of an aliased random flicker — while
-                    // slower blinks keep nearly full depth (edges
-                    // rounded by ~τ, the way the eye integrates).
-                    // Reset/burn snap this to 0 with DiodeLight.
-                    double instant = comp.DiodeLight > 1.0
-                        ? 1.0 : comp.DiodeLight;
-                    double lit = comp.DiodeLightSmooth
-                        + (instant - comp.DiodeLightSmooth) * 0.15;
+                    // Round-40: the smoothing happens ONCE per UI
+                    // tick in SimTickUi (τ = 30 ms, wall-honest) —
+                    // the canvas only DRAWS the smoothed value, so
+                    // the glow no longer depends on how often this
+                    // control happens to repaint (mouse activity
+                    // used to speed the EMA up — «کلیک که میکنم
+                    // اوکیه»). Blink reads true to ~30 Hz; above
+                    // that the duty average is a steady glow.
+                    double lit = comp.DiodeLightSmooth;
+                    if (lit > 1.0) lit = 1.0;
                     if (lit < 0.0) lit = 0.0;
                     comp.DiodeLightSmooth = lit;
                     var halo = new SolidColorBrush(Color.FromArgb(

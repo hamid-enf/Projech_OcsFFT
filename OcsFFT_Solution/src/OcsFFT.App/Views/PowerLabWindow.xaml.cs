@@ -1565,7 +1565,8 @@ namespace Enf.OcsFFT.App.Views
         {
             bool isResistor = comp != null && comp.PartId == "resistor";
             bool isCap = comp != null
-                && (comp.PartId == "cap" || comp.PartId == "cap-pol");
+                && (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                    || comp.PartId == "cap-var");
             bool isInd = comp != null && comp.PartId == "ind";
             Visibility rv = isResistor
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -1709,7 +1710,8 @@ namespace Enf.OcsFFT.App.Views
             // A family pick lands on its STANDARD default model, and
             // the model sets the standard capacity (round-21).
             bool capPart = comp.PartId == "cap"
-                || comp.PartId == "cap-pol";
+                || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var";
             bool indPart = comp.PartId == "ind";
             string defModel = capPart
                 ? (mount == "SMD" ? "0603"
@@ -1758,7 +1760,8 @@ namespace Enf.OcsFFT.App.Views
             SchematicComponent comp = PhysicalComp();
             if (comp == null) return;
             bool capPart = comp.PartId == "cap"
-                || comp.PartId == "cap-pol";
+                || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var";
             bool indPart = comp.PartId == "ind";
             if (!capPart && !indPart
                 && comp.PartId != "resistor") return;
@@ -2210,7 +2213,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 meshKey = "TO92";
             }
-            else if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                    || comp.PartId == "cap-var")
             {
                 // Round-24/25: ChilaBoard capacitor STEP (THT disc/
                 // can); SMD chips share the chip bodies with
@@ -5137,6 +5141,12 @@ namespace Enf.OcsFFT.App.Views
         // UI ticks skip while the previous solve is still running —
         // the elapsed time accrues into the next tick (wall-honest).
         private int _simWorkerBusy;
+        // Round-40: wall-time bookkeeping owned by the WINDOW (the
+        // engine stays clock-free): EMA of one substep's wall cost,
+        // used to size the next Step's substep cap; and the LED
+        // smoothing clock (τ = 30 ms per UI tick, wall-honest).
+        private double _substepCostS;
+        private long _ledStampTicks;
         // Popup visibility as a plain bool: the feed runs off the UI
         // thread now and WPF DependencyObjects must not be touched
         // from there (the toggle sets this on the UI thread).
@@ -5719,7 +5729,31 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     double simT0 = eng.TimeSeconds;
-                    eng.Step(elapsed * unit * speed);
+                    // Round-40: wall-honest substep budget — if the
+                    // last Step cost more than this tick's wall
+                    // slot, shrink the substep cap so stiff
+                    // circuits keep real-time (the owner's SPARK
+                    // report: «1 ثانیه هر 2 ثانیه»). The engine
+                    // itself stays deterministic: cap is an input.
+                    int subCap = PowerLabSimulationEngine
+                        .MaxSubstepsPerStep;
+                    if (_substepCostS > 0.0)
+                    {
+                        int fit = (int)(elapsed * 0.5 / _substepCostS);
+                        if (fit < 256) fit = 256;
+                        if (fit < subCap) subCap = fit;
+                    }
+                    var stepWatch = System.Diagnostics.Stopwatch
+                        .StartNew();
+                    eng.Step(elapsed * unit * speed, subCap);
+                    stepWatch.Stop();
+                    if (eng.LastStepDone > 0)
+                    {
+                        double cost = stepWatch.Elapsed.TotalSeconds
+                            / eng.LastStepDone;
+                        _substepCostS = _substepCostS <= 0.0 ? cost
+                            : _substepCostS * 0.75 + cost * 0.25;
+                    }
                     if (ReferenceEquals(_simEngine, eng))
                     {
                         ScopeFeedTick();
@@ -5770,6 +5804,39 @@ namespace Enf.OcsFFT.App.Views
             // Stale-queue guard: Stop/Play may have swapped the
             // engine between this update being queued and running.
             if (!ReferenceEquals(_simEngine, eng)) return;
+            // Round-40: the LED's display smoothing runs HERE —
+            // once per UI tick with REAL elapsed time (τ = 30 ms) —
+            // not per repaint. The old per-repaint EMA made the glow
+            // depend on how often the canvas happened to redraw
+            // (mouse activity sped it up — the owner's «کلیک که
+            // میکنم اوکیه» report). Blink stays visible to ~30 Hz
+            // (the eye's limit); above that the duty average reads
+            // as a steady glow.
+            long ledNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            double ledDt = _ledStampTicks == 0L ? 0.0
+                : (ledNow - _ledStampTicks)
+                    / (double)System.Diagnostics.Stopwatch.Frequency;
+            _ledStampTicks = ledNow;
+            if (ledDt > 0.5) ledDt = 0.5;
+            double ledA = ledDt <= 0.0 ? 1.0
+                : 1.0 - Math.Exp(-ledDt / 0.030);
+            if (_doc != null && _doc.Sheet != null)
+            {
+                List<SchematicComponent> lcomps = _doc.Sheet.Components;
+                for (int ci = 0; ci < lcomps.Count; ci++)
+                {
+                    SchematicComponent lcomp = lcomps[ci];
+                    if (!lcomp.IsDiode || !string.Equals(
+                        lcomp.DiodeKind, "led",
+                        StringComparison.Ordinal)) continue;
+                    double lin = lcomp.DiodeLight > 1.0
+                        ? 1.0 : lcomp.DiodeLight;
+                    double lsm = lcomp.DiodeLightSmooth
+                        + (lin - lcomp.DiodeLightSmooth) * ledA;
+                    if (lsm < 0.0) lsm = 0.0;
+                    lcomp.DiodeLightSmooth = lsm;
+                }
+            }
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 eng.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             // round-30: the selected switch's contact line follows

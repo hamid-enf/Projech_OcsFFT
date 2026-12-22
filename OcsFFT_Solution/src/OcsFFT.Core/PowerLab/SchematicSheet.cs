@@ -219,6 +219,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // model; null = "no chosen model" (the renderer picks
                 // the family default).
                 Model3D = part.Id == "cap" || part.Id == "cap-pol"
+                    || part.Id == "cap-var"
                     ? "D5"
                     : part.Id == "resistor"
                         ? "0207"
@@ -226,7 +227,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // New capacitors start on the ceramic family's real
                 // dielectric loss (round-25) — 0 would silently skip
                 // the heat physics the owner watches live.
+                // Round-40: the variable cap joins the ceramic
+                // family's dielectric loss — without tanδ its heat
+                // physics stayed silent (the owner's «دما ثابته»).
                 CapTanDelta = part.Id == "cap" || part.Id == "cap-pol"
+                    || part.Id == "cap-var"
                     ? 0.025
                     : 0.0
             };

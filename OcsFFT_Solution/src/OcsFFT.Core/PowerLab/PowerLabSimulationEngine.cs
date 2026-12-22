@@ -2054,7 +2054,24 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// Bounded work: at most MaxSubstepsPerStep LU solves.</summary>
         public void Step(double dtSeconds)
         {
+            Step(dtSeconds, MaxSubstepsPerStep);
+        }
+
+        /// <summary>Round-40: substep CAP chosen by the CALLER —
+        /// the window derives it from its own wall-time budget, so
+        /// the engine stays clock-free and deterministic (same dt +
+        /// same cap = same march, every machine). The cap only ever
+        /// shrinks work below MaxSubstepsPerStep: stiff circuits
+        /// (tiny L/C, spike decays) trade march detail for
+        /// real-time instead of drowning in 16384 LU solves per
+        /// tick — the owner's SPARK report («1 ثانیه هر 2 ثانیه»).
+        /// </summary>
+        public void Step(double dtSeconds, int substepCap)
+        {
             if (Faulted) return;
+            if (substepCap < 256) substepCap = 256;
+            if (substepCap > MaxSubstepsPerStep)
+                substepCap = MaxSubstepsPerStep;
             if (double.IsNaN(dtSeconds) || dtSeconds <= 0.0) return;
             int total = _rows + _branches;
             if (total == 0)
@@ -2080,9 +2097,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             //     FLOORS the march: the ns/µs pace of round-33 is
             //     unreachable by construction, and nothing depends
             //     on toggle order or machine load any more.
-            if (steps > MaxSubstepsPerStep)
+            if (steps > substepCap)
             {
-                steps = MaxSubstepsPerStep;
+                steps = substepCap;
                 h = dtSeconds / steps;
             }
             else
@@ -4434,7 +4451,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             // conductance (round-25: at DC steady the series term is
             // 0 while the leak carries the real current — reading the
             // history alone showed 0 µA on the live panel).
-            if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            // Round-40: the VARIABLE cap reports like the others
+            // (its ElC companion carries the honest current; the
+            // owner's «مقدارش هم باید روی صفحه» covers current and
+            // power too).
+            if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var")
             {
                 for (int i = 0; i < _cs.Count; i++)
                 {
@@ -4487,7 +4509,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (_sheet == null) return double.NaN;
             SchematicComponent comp = _sheet.FindComponent(componentId);
             if (comp == null) return double.NaN;
-            if (comp.PartId == "cap" || comp.PartId == "cap-pol")
+            // Round-40: the VARIABLE cap reports like the others
+            // (its ElC companion carries the honest current; the
+            // owner's «مقدارش هم باید روی صفحه» covers current and
+            // power too).
+            if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var")
             {
                 for (int i = 0; i < _cs.Count; i++)
                 {
