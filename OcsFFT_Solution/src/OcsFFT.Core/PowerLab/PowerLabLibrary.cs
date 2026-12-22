@@ -115,6 +115,63 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             });
 
+            // Round-39 (the owner's variable-parts ask): a
+            // potentiometer — the traditional 2-terminal rheostat
+            // view of a pot (wiper shorted to one end): netlists as
+            // R, rides the resistor solve, ResVariable gives the
+            // shortcut/slider a live ohms channel.
+            parts.Add(new LibraryPart
+            {
+                Id = "potentiometer",
+                Name = "Potentiometer",
+                Category = "Passives",
+                Designator = "R",
+                Description = "Variable resistor (rheostat view). Value in ohms — Variable mode + shortcuts drive it live.",
+                DefaultValue = "10k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0),
+                    SymbolPrimitive.Line(0, -1.7, 0, -1),
+                    SymbolPrimitive.Line(-0.6, -1.7, 0.6, -1.7)
+                }
+            });
+
+            // Round-39: the variable capacitor — same plates as the
+            // cap, CapVariable ships ON so shortcuts/slider own the
+            // live farads channel from placement.
+            parts.Add(new LibraryPart
+            {
+                Id = "cap-var",
+                Name = "Variable Capacitor",
+                Category = "Passives",
+                Designator = "C",
+                Description = "Variable capacitor. Value in farads — Variable mode + shortcuts drive it live.",
+                DefaultValue = "100n",
+                SpiceTemplate = "C{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(-1.5, -1, -1.5, 1),
+                    SymbolPrimitive.Line(1.5, -1, 1.5, 1),
+                    SymbolPrimitive.Line(1.5, 0, 3, 0),
+                    SymbolPrimitive.Line(-2.2, -1.6, 2.2, -1.6),
+                    SymbolPrimitive.Line(0, -1.6, 0, -1)
+                }
+            });
+
             parts.Add(new LibraryPart
             {
                 Id = "cap",

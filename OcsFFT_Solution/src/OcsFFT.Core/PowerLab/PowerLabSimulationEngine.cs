@@ -2097,6 +2097,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepDone = 0;
             LastStepFactorSkips = 0;
 
+            // Round-39: live variable channels (the shortcut/slider
+            // driven passives) mirror into the elements once per
+            // Step — stamps then see one stable value per step.
+            // Sources already read their SourceVar channel per stamp.
+            for (int vi = 0; vi < _cs.Count; vi++)
+            {
+                ElC vc = _cs[vi];
+                if (vc.Comp != null && vc.Comp.CapVariable
+                    && vc.Comp.CapVarValue > 0.0)
+                    vc.Farad = vc.Comp.CapVarValue;
+            }
+            for (int vi = 0; vi < _rs.Count; vi++)
+            {
+                ElR vr = _rs[vi];
+                if (vr.Comp != null && vr.Comp.ResVariable
+                    && !vr.Comp.IsSwitch && vr.Comp.ResVarValue > 0.0)
+                    vr.Ohm = vr.Comp.ResVarValue;
+            }
+
             // Round-36: pooled per-Step buffers (grow-only, recreated
             // only when the system size changes) — a fresh dense system
             // every tick was thousands of gen0 arrays per second. Safe:

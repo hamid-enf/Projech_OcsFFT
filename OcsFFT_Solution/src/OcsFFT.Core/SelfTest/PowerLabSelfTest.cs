@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core
             SwitchContactModelWorks();
             SwitchFamiliesCarryTheirRatings();
             SwitchPositionsWork();
+            VariablePartsAndShortcutsWork();
             DiodeFamiliesBehave();
             DiodePerformancePhysics();
             OrdinaryDiodesBehave();
@@ -989,6 +990,14 @@ namespace Enf.OcsFFT.Core
                 TestCreate(loop, amb, null);
             e.Reset();
             e.Step(0.005);
+            // Round-38 law: switches ship OPEN — the family toggle
+            // follows the same placement default as the base switch.
+            double iFresh = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(Math.Abs(iFresh) < 1e-6,
+                "a family switch (toggle) ships open", detail: () => $"{SelfTestHost.V(() => iFresh)}");
+            s.SwitchDesired = true;
+            e.Step(0.005);
+            e.Step(0.005);
             double iClosed = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
                 "a family switch (toggle) stamps its contact in the solve", detail: () => $"{SelfTestHost.V(() => iClosed)}");
@@ -1120,6 +1129,78 @@ namespace Enf.OcsFFT.Core
                 && spdt.SwitchPosition == 0
                 && spdt.SwitchClosed && !spdt.SwitchClosedB,
                 "an SPDT ships on throw A (on-on)", detail: () => $"{SelfTestHost.V(() => spdt.SwitchPositions)} | {SelfTestHost.V(() => spdt.SwitchPosition)} | {SelfTestHost.V(() => spdt.SwitchClosed)}");
+        }
+
+        // ------------------------------------------------------- 8.1b
+
+        /// <summary>Round-39 (the owner's variable-parts ask): the
+        /// potentiometer and variable capacitor place with their
+        /// live channels ON, netlist as R/C, and the engine mirrors
+        /// a changed ohms channel into the solve at the next Step
+        /// (the keyboard-shortcut runtime drives exactly these
+        /// channels from the UI side).</summary>
+        private static void VariablePartsAndShortcutsWork()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent pot =
+                sheet.AddComponent("potentiometer", 8, 0);
+            SchematicComponent cv = sheet.AddComponent("cap-var", 8, 6);
+            v.Value = "10";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            pot.Value = "1k";
+            cv.Value = "1u";
+            sheet.AddLabel("VCC", 0, -3);   // v.pos
+            sheet.AddLabel("GND", 0, 3);    // v.neg
+            sheet.AddLabel("VCC", 5, 0);    // pot.1
+            sheet.AddLabel("GND", 11, 0);   // pot.2
+            sheet.AddLabel("VCC", 5, 6);    // cv.1
+            sheet.AddLabel("GND", 11, 6);   // cv.2
+
+            // (1) Placement seeds the live channels from the value.
+            SelfTestHost.Check(pot.ResVariable
+                && pot.ResVarValue > 900.0 && pot.ResVarValue < 1100.0,
+                "a potentiometer places with its live ohms channel on",
+                detail: () => $"{SelfTestHost.V(() => pot.ResVariable)} | {SelfTestHost.V(() => pot.ResVarValue)}");
+            SelfTestHost.Check(cv.CapVariable
+                && cv.CapVarValue > 9e-7 && cv.CapVarValue < 1.1e-6,
+                "a variable capacitor places with its live farads channel on",
+                detail: () => $"{SelfTestHost.V(() => cv.CapVariable)} | {SelfTestHost.V(() => cv.CapVarValue)}");
+
+            // (2) Both parts netlist through their R / C templates.
+            NetlistResult result =
+                NetlistBuilder.Build(sheet, null, "variable parts");
+            string rLine = FindLine(result.ElementLines, "R1 ");
+            string cLine = FindLine(result.ElementLines, "C1 ");
+            SelfTestHost.Check(rLine != null
+                && rLine.EndsWith(" 1k", StringComparison.Ordinal),
+                "the potentiometer netlists as R1 with its 1k value",
+                detail: () => $"{SelfTestHost.V(() => rLine)}");
+            SelfTestHost.Check(cLine != null
+                && cLine.EndsWith(" 1u", StringComparison.Ordinal),
+                "the variable capacitor netlists as C1 with its 1u value",
+                detail: () => $"{SelfTestHost.V(() => cLine)}");
+
+            // (3) The per-Step mirror: 10 V across 1 k = 10 mA;
+            // double the live channel -> the NEXT step solves 5 mA.
+            PowerLabSimulationEngine e =
+                TestCreate(sheet, amb, null);
+            e.Reset();
+            e.Step(0.005);
+            double i0 = e.ComponentCurrentA(pot.Id);
+            SelfTestHost.Check(i0 > 0.009 && i0 < 0.011,
+                "the pot starts at its placement value (10 mA)",
+                detail: () => $"{SelfTestHost.V(() => i0)}");
+            pot.ResVarValue = 2000.0;
+            e.Step(0.005);
+            e.Step(0.005);
+            double i1 = e.ComponentCurrentA(pot.Id);
+            SelfTestHost.Check(i1 > 0.0045 && i1 < 0.0055,
+                "the engine mirrors the live ohms channel at the"
+                + " next Step (10 mA -> 5 mA)",
+                detail: () => $"{SelfTestHost.V(() => i1)}");
         }
 
         // ------------------------------------------------------- 8.2

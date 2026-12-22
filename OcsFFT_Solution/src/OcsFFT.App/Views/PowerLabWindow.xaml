@@ -56,7 +56,8 @@
                             VerticalContentAlignment="Center"
                             Margin="3,0,0,0" Content="×1"
                             Click="OnSimSpeed"
-                            ToolTip="Simulation speed — ×1, ×10, ×100, ×1000 of the time-unit field" />
+                            MouseRightButtonUp="OnSimSpeedDown"
+                            ToolTip="Simulation speed — left click: ×1 → ×10 → ×100 → ×1000, right click: back down" />
                     <ComboBox x:Name="SimUnitBox" Width="42"
                               Height="24" Margin="3,0,0,0"
                               FontSize="10" Padding="1,0"
@@ -894,6 +895,15 @@
                                                      Visibility="Collapsed"
                                                      TextChanged="OnBetaChanged"
                                                      ToolTip="BJT current gain — applied live while the simulation runs" />
+                                            <!-- Round-39: value shortcut
+                                                 (caps / resistors / pots) -
+                                                 click, press a key. -->
+                                            <TextBox x:Name="ValueShortcutBox"
+                                                     Width="48" Padding="6,4"
+                                                     FontSize="11" Margin="8,0,0,0"
+                                                     Visibility="Collapsed"
+                                                     PreviewKeyDown="OnValueKeyCapture"
+                                                     ToolTip="Click, then press a key (A-Z, 0-9): that key steps this part's value live - hold to ramp, Shift = down, Del clears." />
                                             </StackPanel>
 
                                             <!-- Round-24: capacitor reality —
@@ -1530,7 +1540,8 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
+                                                                                                <RowDefinition Height="Auto" />
+</Grid.RowDefinitions>
 
                                                 <TextBlock Grid.Row="0" Grid.Column="0"
                                                            Text="Value"
@@ -1613,6 +1624,30 @@
                                                                FontSize="10"
                                                                Foreground="{DynamicResource Brush.TextDim}" />
                                                 </StackPanel>
+
+                                                    <!-- Round-39: keyboard
+                                                         shortcut capture -
+                                                         click a box, press
+                                                         the key. Tap = one
+                                                         step, hold = ramp. -->
+                                                    <TextBlock Grid.Row="5" Grid.Column="0"
+                                                               Text="Shortcut (V / F)"
+                                                               FontWeight="Bold" Margin="0,6,10,0"
+                                                               VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Row="5" Grid.Column="1"
+                                                                Orientation="Horizontal"
+                                                                Margin="0,6,0,0">
+                                                        <TextBox x:Name="SourceVarKeyBox"
+                                                                 Width="48" Padding="6,4"
+                                                                 FontSize="13" HorizontalAlignment="Left"
+                                                                 PreviewKeyDown="OnVarKeyCaptureV"
+                                                                 ToolTip="Click, then press a key (A-Z, 0-9): that key taps the VALUE up / holds to ramp. Shift = down. Del clears." />
+                                                        <TextBox x:Name="SourceVarFreqKeyBox"
+                                                                 Width="48" Padding="6,4" Margin="8,0,0,0"
+                                                                 FontSize="13" HorizontalAlignment="Left"
+                                                                 PreviewKeyDown="OnVarKeyCaptureF"
+                                                                 ToolTip="Click, then press a key (A-Z, 0-9): that key taps the FREQUENCY up / holds to ramp. Shift = down. Del clears." />
+                                                    </StackPanel>
 
                                                 <TextBlock x:Name="SourceVarFreqLabel"
                                                            Grid.Row="4" Grid.Column="0"
@@ -2222,8 +2257,8 @@
                                     <ComboBoxItem Content="16" IsSelected="True"/>
                                 </ComboBox>
                                 <ToggleButton x:Name="ScopeSessionToggle" Grid.Row="3" Grid.Column="1"
-                                              Content="Close session" HorizontalAlignment="Left"
-                                              Padding="12,3" IsChecked="True"
+                                              Content="Open session" HorizontalAlignment="Left"
+                                              Padding="12,3" IsChecked="False"
                                               Checked="OnScopeSessionToggled"
                                               Unchecked="OnScopeSessionToggled"
                                               ToolTip="Open = the bench feed drives the main scope. Close = the main scope goes back to the physical board while the simulation keeps running."/>

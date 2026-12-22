@@ -233,8 +233,30 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
+            ApplyVariableDefaults(comp, part);
             Components.Add(comp);
             return comp;
+        }
+
+        /// <summary>Variable-part defaults (round-39): cap-var
+        /// ships CapVariable ON and potentiometer ships ResVariable
+        /// ON — both seeded from the placement value so the first
+        /// shortcut step starts from the real number.</summary>
+        private static void ApplyVariableDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (part.Id == "cap-var")
+            {
+                comp.CapVariable = true;
+                double f = PowerLabSimulationEngine.ParseSpiceValue(comp.Value);
+                comp.CapVarValue = double.IsNaN(f) || f <= 0.0 ? 1e-7 : f;
+            }
+            else if (part.Id == "potentiometer")
+            {
+                comp.ResVariable = true;
+                double o = PowerLabSimulationEngine.ParseSpiceValue(comp.Value);
+                comp.ResVarValue = double.IsNaN(o) || o <= 0.0 ? 10000.0 : o;
+            }
         }
 
         /// <summary>Switch family defaults (round-30): momentary vs

@@ -93,6 +93,12 @@ namespace Enf.OcsFFT.App.Views
             BuildLibraryPanel();
             BuildAnalysisKindBox();
             WireCanvasEvents();
+            // Round-39: app-wide shortcut hook (tap = one step, hold
+            // = smooth ramp). PreProcessInput fires before ANY window
+            // handles the key - so parts stay controllable while the
+            // SCOPE window has focus (the owner's ask). It steps
+            // back when a TextBox/ComboBox owns the keystroke.
+            InputManager.Current.PreProcessInput += OnAppPreProcessInput;
 
             SheetCanvas.Sheet = _doc.Sheet;
             SheetCanvas.Tool = SchematicTool.Select;
@@ -1362,11 +1368,24 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             BetaBox.Visibility = isBjt
                 ? Visibility.Visible : Visibility.Collapsed;
+            // Round-39: the generic "value shortcut" capture box -
+            // sources bind value/frequency in the variable panel;
+            // caps/resistors/pots bind right here.
+            bool isShortcutPart = IsSourcePart(component)
+                || isCap || component.PartId == "resistor"
+                || component.PartId == "potentiometer";
+            ValueShortcutBox.Visibility = isShortcutPart
+                ? Visibility.Visible : Visibility.Collapsed;
+            ValueShortcutBox.Text = IsSourcePart(component)
+                ? (component.SourceShortcutValue ?? "")
+                : (isCap ? (component.CapShortcutValue ?? "")
+                         : (component.ResShortcutValue ?? ""));
             if (isBjt)
                 BetaBox.Text = component.BetaHfe.ToString("0.#",
                     CultureInfo.InvariantCulture);
             bool isCap = component.PartId == "cap"
-                || component.PartId == "cap-pol";
+                || component.PartId == "cap-pol"
+                || component.PartId == "cap-var";
             CapRow.Visibility = isCap
                 ? Visibility.Visible : Visibility.Collapsed;
             bool isIndW = component.PartId == "ind";
@@ -3377,6 +3396,8 @@ namespace Enf.OcsFFT.App.Views
                 comp.SourceVarValue, SourceFamilyUnit(comp));
             SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
                 comp.SourceVarFreqHz, "Hz");
+            SourceVarKeyBox.Text = comp.SourceShortcutValue ?? "";
+            SourceVarFreqKeyBox.Text = comp.SourceShortcutFreq ?? "";
             // Round-32: the frequency slider rides the component's
             // OWN min/max/step window (the old hard-coded 0.1…1000
             // Hz clamped a 1592 Hz RC bench back to 1000 — "the
@@ -5160,6 +5181,11 @@ namespace Enf.OcsFFT.App.Views
             _simLastTickTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             _simWrHasPrev = false;   // wr= restarts with each run
             ScopeFeedStart();
+            // Round-39: in an OPEN session the main scope follows the
+            // bench Run/Stop (pause stays independent on each side;
+            // a closed session never touches the scope — the board
+            // path is untouchable by default now).
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.RequestRunSync(true);
             SetStatus("Simulation running \u2014 Play stops it, Pause "
                 + "freezes the clock, Speed multiplies the unit field "
                 + "into each real second.");
@@ -5497,6 +5523,11 @@ namespace Enf.OcsFFT.App.Views
             // on the UI, so this loop always finishes).
             WaitForSimWorker();
             ScopeFeedStop();
+            // Round-39: stop the scope too — but only when the session
+            // is open AND that run belongs to the bench (the scope
+            // side checks its session latch; a board run is never
+            // stopped from here).
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.RequestRunSync(false);
             _simEngine = null;
             _simPaused = false;
             SimPlayButton.Content = "\u25b6";
@@ -5539,6 +5570,28 @@ namespace Enf.OcsFFT.App.Views
                 + " \u2014 simulated time advances "
                 + _simSpeed.ToString(CultureInfo.InvariantCulture)
                 + " \u00d7 the time-unit field per real second.");
+        }
+
+        // Round-39 (the owner's control law): left click steps the
+        // speed UP the ladder, right click steps it BACK DOWN.
+        private void OnSimSpeedDown(object sender,
+            MouseButtonEventArgs e)
+        {
+            int index = 0;
+            for (int i = 0; i < SimSpeeds.Length; i++)
+            {
+                if (SimSpeeds[i] == _simSpeed) { index = i; break; }
+            }
+            index = (index - 1 + SimSpeeds.Length) % SimSpeeds.Length;
+            _simSpeed = SimSpeeds[index];
+            SimSpeedButton.Content = "×" + _simSpeed.ToString(
+                CultureInfo.InvariantCulture);
+            SetStatus("Simulation speed ×" + _simSpeed.ToString(
+                CultureInfo.InvariantCulture)
+                + " — simulated time advances "
+                + _simSpeed.ToString(CultureInfo.InvariantCulture)
+                + " × the time-unit field per real second.");
+            e.Handled = true;
         }
 
         private void OnSimUnitChanged(object sender,
@@ -5798,6 +5851,292 @@ namespace Enf.OcsFFT.App.Views
                 elapsed * 1000.0, gc0Delta,
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
                 wr, eng.LastStepFactorSkips));
+        }
+
+        // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
+        private DispatcherTimer _scDelay;
+        private DispatcherTimer _scRamp;
+        private SchematicComponent _scComp;
+        private int _scKind;              // 0=V 1=Freq 2=Cap 3=Res
+        private int _scRampDir = 1;
+        private Key _scKey = Key.None;
+
+        /// <summary>One key name per binding: A-Z and 0-9 (numpad
+        /// digits map to the same names). Null = not a bindable key.</summary>
+        private static string ShortcutKeyName(Key key)
+        {
+            if (key >= Key.A && key <= Key.Z)
+                return ((char)('A' + (key - Key.A))).ToString();
+            if (key >= Key.D0 && key <= Key.D9)
+                return ((char)('0' + (key - Key.D0))).ToString();
+            if (key >= Key.NumPad0 && key <= Key.NumPad9)
+                return ((char)('0' + (key - Key.NumPad0))).ToString();
+            return null;
+        }
+
+        private void EnsureShortcutTimers()
+        {
+            if (_scDelay != null) return;
+            _scDelay = new DispatcherTimer();
+            _scDelay.Interval = TimeSpan.FromMilliseconds(350);
+            _scDelay.Tick += (s, e) =>
+            {
+                _scDelay.Stop();
+                if (_scComp == null) return;
+                _scRamp.Start();       // held long enough -> ramp
+            };
+            _scRamp = new DispatcherTimer();
+            _scRamp.Interval = TimeSpan.FromMilliseconds(45);
+            _scRamp.Tick += (s, e) =>
+            {
+                if (_scComp == null) { _scRamp.Stop(); return; }
+                ShortcutApply(_scComp, _scKind, _scRampDir);
+            };
+        }
+
+        private SchematicComponent ShortcutFind(string name, out int kind)
+        {
+            kind = -1;
+            if (_doc == null || _doc.Sheet == null
+                || string.IsNullOrEmpty(name)) return null;
+            List<SchematicComponent> list = _doc.Sheet.Components;
+            for (int i = 0; i < list.Count; i++)
+            {
+                SchematicComponent c = list[i];
+                if (IsSourcePart(c))
+                {
+                    if (string.Equals(c.SourceShortcutValue, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 0; return c; }
+                    if (string.Equals(c.SourceShortcutFreq, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 1; return c; }
+                }
+                else if (c.PartId == "cap" || c.PartId == "cap-pol"
+                    || c.PartId == "cap-var")
+                {
+                    if (string.Equals(c.CapShortcutValue, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 2; return c; }
+                }
+                else if (c.PartId == "resistor"
+                    || c.PartId == "potentiometer")
+                {
+                    if (string.Equals(c.ResShortcutValue, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 3; return c; }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Variable-mode seed for sources - mirrors what the
+        /// variable checkbox does, callable from the shortcut path.</summary>
+        private void EnsureSourceVariable(SchematicComponent comp)
+        {
+            if (comp.SourceVariable) return;
+            comp.SourceVariable = true;
+            double cv = PowerLabSimulationEngine.ParseSpiceValue(comp.Value);
+            if (double.IsNaN(cv)) cv = 0.0;
+            comp.SourceVarValue = cv;
+            comp.SourceVarMin = 0.0;
+            comp.SourceVarMax = cv > 0.0 ? cv
+                : (comp.PartId == "isource" ? 0.1 : 12.0);
+            comp.SourceVarStep = comp.SourceVarMax / 24.0;
+            if (comp.SourceVarStep <= 0.0) comp.SourceVarStep = 0.5;
+            if (comp.SourceVarIntervalS <= 0.0) comp.SourceVarIntervalS = 0.5;
+            comp.SourceVarAuto = false;
+            if (comp.SourceVarFreqHz <= 0.0) comp.SourceVarFreqHz = 50.0;
+        }
+
+        private void ShortcutStatus(SchematicComponent c, string live)
+        {
+            SetStatus(c.Id + " live " + live
+                + "  (tap = step, hold = ramp, Shift+tap = down)");
+        }
+
+        private void ShortcutApply(SchematicComponent c, int kind, int dir)
+        {
+            if (c == null) return;
+            bool selected = _selectedComponentId == c.Id;
+            if (kind == 0)
+            {
+                EnsureSourceVariable(c);
+                double step = c.SourceVarStep > 0.0 ? c.SourceVarStep : 0.5;
+                double v = c.SourceVarValue + dir * step;
+                if (v < c.SourceVarMin) v = c.SourceVarMin;
+                if (v > c.SourceVarMax) v = c.SourceVarMax;
+                c.SourceVarValue = v;
+                if (selected)
+                {
+                    _syncingPanel = true;
+                    SourceVarSlider.Value = v;
+                    SourceVarReadout.Text = PowerLabGeometry.FormatEngineering(
+                        v, SourceFamilyUnit(c));
+                    _syncingPanel = false;
+                }
+                ShortcutStatus(c, PowerLabGeometry.FormatEngineering(
+                    v, SourceFamilyUnit(c)));
+            }
+            else if (kind == 1)
+            {
+                EnsureSourceVariable(c);
+                double step = c.SourceFreqStep > 0.0 ? c.SourceFreqStep
+                    : Math.Max(0.1, c.SourceVarFreqHz * 0.02);
+                double f = c.SourceVarFreqHz + dir * step;
+                if (f < 0.1) f = 0.1;
+                if (f > 10e6) f = 10e6;
+                c.SourceVarFreqHz = f;
+                if (selected)
+                {
+                    _syncingPanel = true;
+                    SourceFreqSlider.Value = f;
+                    SourceFreqReadout.Text = PowerLabGeometry.FormatEngineering(
+                        f, "Hz");
+                    _syncingPanel = false;
+                }
+                ShortcutStatus(c, PowerLabGeometry.FormatEngineering(f, "Hz"));
+            }
+            else if (kind == 2)
+            {
+                if (!c.CapVariable)
+                {
+                    c.CapVariable = true;
+                    double seed = PowerLabSimulationEngine.ParseSpiceValue(c.Value);
+                    c.CapVarValue = double.IsNaN(seed) || seed <= 0.0
+                        ? 1e-7 : seed;
+                }
+                double step = Math.Abs(c.CapVarValue) * 0.02;
+                if (step <= 0.0) step = 1e-12;
+                double nv = c.CapVarValue + dir * step;
+                if (nv < 1e-15) nv = 1e-15;
+                if (nv > 10.0) nv = 10.0;
+                c.CapVarValue = nv;
+                ShortcutStatus(c, PowerLabGeometry.FormatEngineering(nv, "F"));
+            }
+            else if (kind == 3)
+            {
+                if (!c.ResVariable)
+                {
+                    c.ResVariable = true;
+                    double seed = PowerLabSimulationEngine.ParseSpiceValue(c.Value);
+                    c.ResVarValue = double.IsNaN(seed) || seed <= 0.0
+                        ? 10000.0 : seed;
+                }
+                double step = Math.Abs(c.ResVarValue) * 0.02;
+                if (step <= 0.0) step = 0.001;
+                double nv = c.ResVarValue + dir * step;
+                if (nv < 0.001) nv = 0.001;
+                if (nv > 1e9) nv = 1e9;
+                c.ResVarValue = nv;
+                ShortcutStatus(c, PowerLabGeometry.FormatEngineering(nv, "\u03a9"));
+            }
+            MarkDirty();
+            SheetCanvas.InvalidateVisual();
+        }
+
+        /// <summary>The app-wide hook: fires BEFORE either window
+        /// sees the key - so it works while the scope has focus.
+        /// Skips editable focus (capture boxes/fields) - those keep
+        /// their keystrokes.</summary>
+        private void OnAppPreProcessInput(object sender,
+            PreProcessInputEventArgs e)
+        {
+            KeyEventArgs ke = e.StagingItem != null
+                ? e.StagingItem.RoutedEventArgs as KeyEventArgs
+                : null;
+            if (ke == null) return;
+            if (ke.RoutedEvent != Keyboard.KeyDownEvent
+                && ke.RoutedEvent != Keyboard.KeyUpEvent) return;
+            Key key = ke.Key;
+            if (key == Key.None) return;
+            if ((Keyboard.Modifiers & (ModifierKeys.Control
+                | ModifierKeys.Alt)) != 0) return;
+            if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
+                return;
+            if (Keyboard.FocusedElement is System.Windows.Controls.ComboBox)
+                return;
+            string name = ShortcutKeyName(key);
+            if (name == null) return;
+            if (ke.RoutedEvent == Keyboard.KeyUpEvent)
+            {
+                if (key != _scKey) return;
+                _scKey = Key.None;
+                if (_scDelay != null) _scDelay.Stop();
+                if (_scRamp != null) _scRamp.Stop();
+                _scComp = null;
+                ke.Handled = true;
+                return;
+            }
+            if (key == _scKey) return;   // repeat - the ramp owns it
+            int kind;
+            SchematicComponent comp = ShortcutFind(name, out kind);
+            if (comp == null) return;
+            EnsureShortcutTimers();
+            _scDelay.Stop();
+            _scRamp.Stop();
+            _scComp = comp;
+            _scKind = kind;
+            _scKey = key;
+            _scRampDir = (Keyboard.Modifiers & ModifierKeys.Shift) != 0
+                ? -1 : 1;
+            ShortcutApply(comp, kind, _scRampDir);   // the tap step
+            _scDelay.Start();                       // hold -> ramp
+            ke.Handled = true;
+        }
+
+        // ---- shortcut capture boxes (PreviewKeyDown) ----
+        private void OnVarKeyCaptureV(object sender, KeyEventArgs e)
+        {
+            CaptureShortcutKey(e, 0);
+        }
+
+        private void OnVarKeyCaptureF(object sender, KeyEventArgs e)
+        {
+            CaptureShortcutKey(e, 1);
+        }
+
+        private void OnValueKeyCapture(object sender, KeyEventArgs e)
+        {
+            CaptureShortcutKey(e, 2);
+        }
+
+        private void CaptureShortcutKey(KeyEventArgs e, int which)
+        {
+            e.Handled = true;
+            System.Windows.Controls.TextBox tb =
+                sender as System.Windows.Controls.TextBox;
+            SchematicComponent comp = _selectedComponentId == null
+                || _doc == null ? null
+                : _doc.Sheet.FindComponent(_selectedComponentId);
+            if (tb == null || comp == null) return;
+            Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape || key == Key.Delete
+                || key == Key.Back)
+            {
+                if (which == 0) comp.SourceShortcutValue = "";
+                else if (which == 1) comp.SourceShortcutFreq = "";
+                else if (IsSourcePart(comp)) comp.SourceShortcutValue = "";
+                else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                    || comp.PartId == "cap-var") comp.CapShortcutValue = "";
+                else comp.ResShortcutValue = "";
+                tb.Text = "";
+                SetStatus("Shortcut cleared on " + comp.Id);
+                MarkDirty();
+                return;
+            }
+            string name = ShortcutKeyName(key);
+            if (name == null) return;   // modifiers etc - ignore
+            if (which == 0) comp.SourceShortcutValue = name;
+            else if (which == 1) comp.SourceShortcutFreq = name;
+            else if (IsSourcePart(comp)) comp.SourceShortcutValue = name;
+            else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var") comp.CapShortcutValue = name;
+            else comp.ResShortcutValue = name;
+            tb.Text = name;
+            SetStatus("Shortcut " + name + " bound on " + comp.Id
+                + "  (tap = step, hold = ramp, Shift+tap = down)");
+            MarkDirty();
         }
 
         private void LoadAmbientToUi()

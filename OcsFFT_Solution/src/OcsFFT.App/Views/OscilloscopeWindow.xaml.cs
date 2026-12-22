@@ -2078,6 +2078,12 @@ namespace Enf.OcsFFT.App.Views
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            // Round-39: with the session OPEN, PowerLab Run/Stop
+            // drives this window's Run button (bench runs only —
+            // the handler never stops a board run). Session
+            // CLOSED (the default) = this subscription is inert.
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.RunSyncRequested
+                += OnBenchRunSync;
             // R181: build the waveform FIRST (before any wiring below
             // touches it), then hand it to the detachable host.
             ScopeChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
@@ -6615,6 +6621,27 @@ namespace Enf.OcsFFT.App.Views
             if (!_running) return false;
             Stop("Stopped to halt UI fault storm.");
             return true;
+        }
+
+        /// <summary>Round-39: the bench asks the scope to follow its
+        /// Run/Stop (session open only). Start when idle; stop ONLY a
+        /// bench-owned run — _latchedSessionHint is set solely by the
+        /// Power Lab feed run-start, so a physical-board run is never
+        /// touched from here. Pause is deliberately not synced.</summary>
+        private void OnBenchRunSync(bool run)
+        {
+            if (!IsLoaded) return;
+            if (!Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen)
+                return;
+            if (run)
+            {
+                if (!_running)
+                    OnRunStop(this, new RoutedEventArgs());
+            }
+            else if (_running && _latchedSessionHint.Length > 0)
+            {
+                OnRunStop(this, new RoutedEventArgs());
+            }
         }
 
         private void OnRunStop(object sender, RoutedEventArgs e)
@@ -32510,6 +32537,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.RunSyncRequested
+                -= OnBenchRunSync;
             DisposeScopeLiveFft();
             Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested -= OnAssistantActionRequested;
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;

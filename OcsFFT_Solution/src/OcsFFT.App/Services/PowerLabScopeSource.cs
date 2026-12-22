@@ -52,7 +52,23 @@ namespace Enf.OcsFFT.App.Services
         /// the main scope; Close = the main scope falls back to the
         /// PHYSICAL board while the sim keeps running — "the
         /// board's feed is its own thing".</summary>
-        public static volatile bool SessionOpen = true;
+        // Round-39 (the owner's default): the session ships CLOSED —
+        // the main scope reads the PHYSICAL board until he presses
+        // "Open session"; only then does the bench feed own it.
+        public static volatile bool SessionOpen = false;
+
+        /// <summary>Round-39: PowerLab Run/Stop asks the main scope
+        /// to follow (session-open only — raised on the UI thread,
+        /// the scope window subscribes). Pause is deliberately NOT
+        /// synced: each side keeps its own pause semantics.</summary>
+        public static event Action<bool> RunSyncRequested;
+
+        public static void RequestRunSync(bool run)
+        {
+            if (!SessionOpen) return;
+            var handler = RunSyncRequested;
+            if (handler != null) handler(run);
+        }
 
         /// <summary>The session's link label — shown in the scope's
         /// hint and the run log, the sim:// analogue for the bench

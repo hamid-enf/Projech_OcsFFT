@@ -480,6 +480,25 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double SourceFreqMax { get; set; } = 10e6;
         public double SourceFreqStep { get; set; } = 1.0;
 
+        // ==== round-39: keyboard shortcuts + variable passives ====
+        // A shortcut is ONE key (A–Z / 0–9): tap = one step, hold =
+        // smooth linear ramp (PowerLabWindow's app-wide input hook —
+        // it fires even while the scope window has focus). Shift+key
+        // steps DOWN. Empty = unbound. Set in the properties panel.
+        public string SourceShortcutValue { get; set; } = "";
+        public string SourceShortcutFreq { get; set; } = "";
+        /// <summary>Variable capacitor: live farads channel (the
+        /// engine mirrors it into the element at every Step start —
+        /// same law as SourceVarValue for sources).</summary>
+        public bool CapVariable { get; set; }
+        public double CapVarValue { get; set; }
+        public string CapShortcutValue { get; set; } = "";
+        /// <summary>Variable resistor / potentiometer (rheostat
+        /// view): live ohms channel, same per-Step mirror.</summary>
+        public bool ResVariable { get; set; }
+        public double ResVarValue { get; set; }
+        public string ResShortcutValue { get; set; } = "";
+
         /// <summary>CC-style current limit (round-17): when on, the
         /// source never pushes more than the setpoint into the
         /// circuit — the voltage falls to whatever keeps it there.</summary>
