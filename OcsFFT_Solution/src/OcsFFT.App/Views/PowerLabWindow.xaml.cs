@@ -5078,16 +5078,33 @@ namespace Enf.OcsFFT.App.Views
             = new System.Collections.Generic.List<double>();
         private readonly System.Collections.Generic.List<double> _probeV3
             = new System.Collections.Generic.List<double>();
-        // Round-36: pooled feed-chunk buffer (grow-only) — three
-        // fresh 52k-double chunks per tick at a 1 MS/s bench were
-        // ~1.25 MB of gen0 garbage per tick. Every reader (hub ring,
-        // bench ring, popup append) copies before FeedProbeChannel
-        // returns, so the next channel/chunk may reuse the buffer.
-        private double[] _feedChunkBuf;
+        // Round-36/37: pooled feed-chunk buffers — three fresh
+        // 52k-double chunks per tick at a 1 MS/s bench were ~1.25 MB
+        // of gen0 garbage per tick. Every reader (hub ring, bench
+        // ring, popup append) copies before FeedProbeChannel returns,
+        // so the next channel/chunk may reuse the buffers. The arrays
+        // are passed Length-exact (65536 full / exact remainder):
+        // consumers count on chunk.Length, so a padded buffer would
+        // feed stale tail samples (round-36's first cut got this
+        // wrong — the log's phantom drop deltas).
+        private double[] _feedChunkBuf;    // exact-65536 fast path
+        private double[] _feedChunkTail;   // exact remainder (realloc on change)
         // One shared front-end snapshot source for FeedChunk — it
         // only reads the default configuration (never processed).
         private static readonly Enf.OcsFFT.Core.Signals.ScopeChannel _feedFrontEnd
             = new Enf.OcsFFT.Core.Signals.ScopeChannel();
+        // Round-37: the solve+feed worker's single-flight flag (0/1).
+        // UI ticks skip while the previous solve is still running —
+        // the elapsed time accrues into the next tick (wall-honest).
+        private int _simWorkerBusy;
+        // Popup visibility as a plain bool: the feed runs off the UI
+        // thread now and WPF DependencyObjects must not be touched
+        // from there (the toggle sets this on the UI thread).
+        private volatile bool _popupVisible;
+        // Probe samples this tick's feed saw (the lists are cleared
+        // before LogSimTick runs — this carries the count to the log).
+        private int _lastFeedProbeN;
+
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
         {
@@ -5101,6 +5118,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSimulation()
         {
+            // Round-37: never swap the engine under a running worker.
+            WaitForSimWorker();
             try
             {
                 NetlistResult deck = NetlistBuilder.Build(_doc.Sheet,
@@ -5222,6 +5241,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int n = _probeT.Count;
+            _lastFeedProbeN = n;   // the log reads THIS (lists clear below)
             // ONE sample per tick is the NORMAL case, not a degenerate
             // one: a sheet with no discrete C/L takes h = dt (the
             // probe's 10 pF rides its ElR, outside ChooseStep's
@@ -5247,6 +5267,21 @@ namespace Enf.OcsFFT.App.Views
             int len = (int)Math.Round((t1 - t0) * sessionRate) + 1;
             if (len < 2) len = 2;
             double step = (t1 - t0) / (len - 1);
+            // Round-37: produce at most one ring-capacity of samples
+            // per tick, keeping the TAIL — the ring holds only its
+            // newest capacity anyway, so the head would be dropped on
+            // arrival (same final ring content, no wasted work). At
+            // 100 MS/s this turns a 200 M-sample tick (the 17 s UI
+            // freeze in the log) into ≤ 1 M per channel.
+            int maxFeed = Enf.OcsFFT.App.Services.PowerLabScopeSource
+                .RingCapacity;
+            if (len > maxFeed)
+            {
+                t0 = t1 - (maxFeed - 1) / sessionRate;
+                len = maxFeed;
+                if (len < 2) len = 2;
+                step = (t1 - t0) / (len - 1);
+            }
             EnsureScopeHubRun();
             // Round-33: feed the WHOLE span in ≤65536-sample
             // pieces — the old single-call cap silently dropped
@@ -5274,9 +5309,23 @@ namespace Enf.OcsFFT.App.Views
             System.Collections.Generic.List<double> vals,
             double t0, double step, int len)
         {
-            if (_feedChunkBuf == null || _feedChunkBuf.Length < len)
-                _feedChunkBuf = new double[System.Math.Max(len, 65536)];
-            double[] chunk = _feedChunkBuf;
+            // Length-exact pooling (round-37): every consumer counts
+            // on chunk.Length — a padded buffer would feed stale tail
+            // samples. The 65536 fast path is pooled; the remainder
+            // reallocates only when its length changes.
+            double[] chunk;
+            if (len == 65536)
+            {
+                if (_feedChunkBuf == null)
+                    _feedChunkBuf = new double[65536];
+                chunk = _feedChunkBuf;
+            }
+            else
+            {
+                if (_feedChunkTail == null || _feedChunkTail.Length != len)
+                    _feedChunkTail = new double[len];
+                chunk = _feedChunkTail;
+            }
             int j = 0;
             for (int i = 0; i < len; i++)
             {
@@ -5298,12 +5347,23 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
             // Round-29: the floating scope popup mirrors the SAME
             // chunk the ring just took — one writer, two readers, no
-            // coupling to the scope window. A closed popup costs
-            // nothing (the visibility gate skips the append).
-            if (ScopePopupLayer.Visibility == Visibility.Visible)
-                ScopePopupChart.Append(ch, chunk,
-                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz,
-                    Enf.OcsFFT.App.Services.PowerLabScopeSource.ChannelCouplingOf(ch));
+            // coupling to the scope window. Round-37: the feed runs
+            // on the worker now — the visibility bool and a CLONE of
+            // the chunk cross the dispatcher (the pooled buffer is
+            // reused by the next channel; WPF is never touched off
+            // the UI thread).
+            if (_popupVisible)
+            {
+                double[] popupChunk = (double[])chunk.Clone();
+                int popupCh = ch;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ScopePopupLayer.Visibility == Visibility.Visible)
+                        ScopePopupChart.Append(popupCh, popupChunk,
+                            Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz,
+                            Enf.OcsFFT.App.Services.PowerLabScopeSource.ChannelCouplingOf(popupCh));
+                }));
+            }
         }
 
         // ============ round-29: the floating scope popup ============
@@ -5321,6 +5381,7 @@ namespace Enf.OcsFFT.App.Views
         {
             ScopePopupLayer.Visibility = open
                 ? Visibility.Visible : Visibility.Collapsed;
+            _popupVisible = open;   // the feed worker reads THIS, never the layer
         }
 
         private void OnScopePopupToggle(object sender, RoutedEventArgs e)
@@ -5424,6 +5485,10 @@ namespace Enf.OcsFFT.App.Views
         private void StopSimulation()
         {
             if (_simTimer != null) _simTimer.Stop();
+            // Round-37: the solve runs on a worker now — drain it
+            // before tearing the engine down (the worker never waits
+            // on the UI, so this loop always finishes).
+            WaitForSimWorker();
             ScopeFeedStop();
             _simEngine = null;
             _simPaused = false;
@@ -5545,12 +5610,78 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine == null || _simPaused) return;
             if (!(elapsed > 0.0)) return;
             if (elapsed > 2.0) elapsed = 2.0;
-            double simT0 = _simEngine.TimeSeconds;
-            _simEngine.Step(elapsed * _simUnitSeconds * _simSpeed);
-            ScopeFeedTick();
-            LogSimTick(elapsed, simT0);
+            // Round-37 (the architecture split he asked for): the
+            // solve + feed run on a WORKER; this UI tick only measures
+            // time and enqueues. The log proved the old shape wrong —
+            // stepMs ~130 ms inside frameMs ~190 ms meant the render
+            // thread WAS the solver (FPS < 20, the step-by-step clock,
+            // the 17 s freeze at 100 MS/s). Single-flight: while a
+            // solve is running the tick skips and its elapsed accrues
+            // into the next one (wall-honest, no queue build-up).
+            if (System.Threading.Interlocked.CompareExchange(
+                ref _simWorkerBusy, 1, 0) != 0)
+                return;
+            PowerLabSimulationEngine eng = _simEngine;
+            double unit = _simUnitSeconds;
+            double speed = _simSpeed;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    double simT0 = eng.TimeSeconds;
+                    eng.Step(elapsed * unit * speed);
+                    if (ReferenceEquals(_simEngine, eng))
+                    {
+                        ScopeFeedTick();
+                        LogSimTick(elapsed, simT0, eng);
+                    }
+                    // Queues are worker-owned during the run (the UI
+                    // never pops them): drain here, apply side effects
+                    // on the dispatcher below.
+                    bool faulted = eng.Faulted;
+                    string faultDetail = eng.FailureDetail;
+                    List<string> melted = eng.TakeBrokenWires();
+                    List<string> burnt = eng.TakeBurnedParts();
+                    Dispatcher.BeginInvoke(new Action(() =>
+                        SimTickUi(eng, faulted, faultDetail, melted, burnt)));
+                }
+                catch (Exception ex)
+                {
+                    Enf.OcsFFT.Core.Log.Info(
+                        "SIM worker error: " + ex.Message);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                        SimTickUi(eng, false, null, null, null)));
+                }
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(
+                        ref _simWorkerBusy, 0);
+                }
+            });
+        }
+
+        /// <summary>Round-37: drain the solve worker (Stop/Play wait
+        /// here). The worker never blocks on the UI — it only queues
+        /// the post-solve update — so this loop always terminates.</summary>
+        private void WaitForSimWorker()
+        {
+            int guard = 0;
+            while (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0
+                && guard++ < 1000)
+                System.Threading.Thread.Sleep(1);
+        }
+
+        /// <summary>Round-37: the UI half of a tick — runs on the
+        /// dispatcher after the worker solved (or on worker error).</summary>
+        private void SimTickUi(PowerLabSimulationEngine eng,
+            bool faulted, string faultDetail,
+            List<string> melted, List<string> burnt)
+        {
+            // Stale-queue guard: Stop/Play may have swapped the
+            // engine between this update being queued and running.
+            if (!ReferenceEquals(_simEngine, eng)) return;
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
-                _simEngine.TimeSeconds, _simUnitSeconds, _simUnitLabel);
+                eng.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             // round-30: the selected switch's contact line follows
             // the solve — chatter, arc and weld live in the panel.
             if (_selectedComponentId != null && _doc != null)
@@ -5564,26 +5695,24 @@ namespace Enf.OcsFFT.App.Views
                 if (sel != null && sel.IsDiode)
                     SyncDiodeStateText(sel);
             }
-            if (_simEngine.Faulted)
+            if (faulted)
             {
                 if (_simTimer != null) _simTimer.Stop();
                 SimPlayButton.Content = "\u25b6";
-                SetStatus("Simulation faulted \u2014 " + _simEngine.FailureDetail);
+                SetStatus("Simulation faulted \u2014 " + faultDetail);
                 return;
             }
             // A melted wire is a physical open: the sheet's thermal
             // authority already set Broken, the canvas draws the cut,
             // and the run KEEPS GOING (the owner's melt rule).
-            List<string> melted = _simEngine.TakeBrokenWires();
-            if (melted.Count > 0)
+            if (melted != null && melted.Count > 0)
             {
                 MarkDirty();
                 UpdateCounts();
                 SetStatus("Wire " + melted[0] + " melted and opened "
                     + "\u2014 the simulation keeps running.");
             }
-            List<string> burnt = _simEngine.TakeBurnedParts();
-            if (burnt.Count > 0)
+            if (burnt != null && burnt.Count > 0)
             {
                 MarkDirty();
                 UpdateCounts();
@@ -5605,7 +5734,8 @@ namespace Enf.OcsFFT.App.Views
         private long _simTickLogAt;
         private int _simTickGc0;
 
-        private void LogSimTick(double elapsed, double simT0)
+        private void LogSimTick(double elapsed, double simT0,
+            PowerLabSimulationEngine eng)
         {
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_simTickLogAt != 0
@@ -5614,9 +5744,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             _simTickLogAt = now;
             double dt = elapsed * _simUnitSeconds * _simSpeed;
-            double adv = _simEngine.TimeSeconds - simT0;
+            double adv = eng.TimeSeconds - simT0;
             double rate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
-            long feedLen = (long)Math.Round(_simEngine.TimeSeconds * rate)
+            long feedLen = (long)Math.Round(eng.TimeSeconds * rate)
                 - (long)Math.Round(simT0 * rate);
             // Round-36: frameMs = the real tick interval (his FPS
             // question), gc0 = gen-0 collections since the last log
@@ -5629,10 +5759,10 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
                 "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12}",
-                _simEngine.LastStepMs, _simEngine.LastStepH,
-                _simEngine.LastStepDone, _simEngine.LastStepSubsteps,
+                eng.LastStepMs, eng.LastStepH,
+                eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
-                _simEngine.TimeSeconds, feedLen, _probeT.Count,
+                eng.TimeSeconds, feedLen, _lastFeedProbeN,
                 elapsed * 1000.0, gc0Delta,
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped()));
         }

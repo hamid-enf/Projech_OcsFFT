@@ -109,6 +109,14 @@ namespace Enf.OcsFFT.App.Services
             if (want > 1 << 20) want = 1 << 20;
             return (int)want;
         }
+
+        /// <summary>Round-37: the current ring capacity — the feed
+        /// produces at most this many samples per tick (the tail),
+        /// since anything past it would be dropped on arrival.</summary>
+        public static int RingCapacity
+        {
+            get { return RingCapacityFor(); }
+        }
         private static readonly Ring[] Channels = new Ring[3];
 
         // The Power Lab window sets this while its simulation feeds

@@ -2127,19 +2127,33 @@ namespace Enf.OcsFFT.Core.PowerLab
                     Array.Clear(a, 0, a.Length);
                     Array.Clear(b, 0, b.Length);
                     Stamp(a, b, h);
-                    lu.SetMatrix(a);
-                    try
+                    // Round-37: reuse the factorization while the
+                    // stamped matrix is bit-identical to the one already
+                    // factored. Within one Step h is fixed, so linear,
+                    // BE-companion and source stamps repeat every
+                    // sub-step — the log's 16384-sub-step ticks skip
+                    // SetMatrix+Factor on all but the first pass.
+                    // Limits, diode conductance changes and topology
+                    // edits fail the compare and refactor exactly as
+                    // before; the RHS (b) still varies per sub-step and
+                    // is solved fresh every time. Identical math.
+                    if (!MatrixMatchesFactored(a, total))
                     {
-                        lu.Factor();
-                    }
-                    catch (SingularMatrixException ex)
-                    {
-                        // Topology the gmin cannot rescue (a genuinely
-                        // unsolvable system): FAULT with the honest
-                        // message instead of throwing into the UI thread.
-                        Faulted = true;
-                        FailureDetail = ex.Message;
-                        break;
+                        lu.SetMatrix(a);
+                        try
+                        {
+                            lu.Factor();
+                        }
+                        catch (SingularMatrixException ex)
+                        {
+                            // Topology the gmin cannot rescue (a genuinely
+                            // unsolvable system): FAULT with the honest
+                            // message instead of throwing into the UI thread.
+                            Faulted = true;
+                            FailureDetail = ex.Message;
+                            break;
+                        }
+                        SaveFactoredMatrix(a, total);
                     }
                     SolveCount++;
                     if (!lu.IsFactored || lu.Failure != SolveFailure.None)
@@ -2194,16 +2208,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                         Array.Clear(b, 0, b.Length);
                         _lastX = x;   // StampBjt linearizes from the fresh solve
                         Stamp(a, b, h);
-                        lu.SetMatrix(a);
-                        try
+                        // Round-37: same reuse as the main pass — a
+                        // converged linearization repeats its matrix.
+                        if (!MatrixMatchesFactored(a, total))
                         {
-                            lu.Factor();
-                        }
-                        catch (SingularMatrixException ex)
-                        {
-                            Faulted = true;
-                            FailureDetail = ex.Message;
-                            break;
+                            lu.SetMatrix(a);
+                            try
+                            {
+                                lu.Factor();
+                            }
+                            catch (SingularMatrixException ex)
+                            {
+                                Faulted = true;
+                                FailureDetail = ex.Message;
+                                break;
+                            }
+                            SaveFactoredMatrix(a, total);
                         }
                         SolveCount++;
                         if (!lu.IsFactored || lu.Failure != SolveFailure.None)
@@ -3494,6 +3514,36 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] _stepX;
         private double[] _stepAgain;
         private DenseLu _stepLu;
+        // Round-37: flat copy of the matrix the solver last factored —
+        // the per-sub-step "may I skip Factor?" compare (round-37's
+        // real-time cut: the factorization is the dominant sub-step
+        // cost and repeats every sub-step inside one Step).
+        private double[] _matPrev;
+
+        private bool MatrixMatchesFactored(double[,] a, int total)
+        {
+            if (_matPrev == null || _matPrev.Length != total * total)
+                return false;
+            for (int r = 0; r < total; r++)
+            {
+                int rb = r * total;
+                for (int c = 0; c < total; c++)
+                    if (a[r, c] != _matPrev[rb + c]) return false;
+            }
+            return true;
+        }
+
+        private void SaveFactoredMatrix(double[,] a, int total)
+        {
+            if (_matPrev == null || _matPrev.Length != total * total)
+                _matPrev = new double[total * total];
+            for (int r = 0; r < total; r++)
+            {
+                int rb = r * total;
+                for (int c = 0; c < total; c++)
+                    _matPrev[rb + c] = a[r, c];
+            }
+        }
 
         private void CommitHistory(double[] x, double h)
         {
