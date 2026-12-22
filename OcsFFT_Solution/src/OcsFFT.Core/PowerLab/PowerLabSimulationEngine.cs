@@ -328,7 +328,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (leff <= 0.0) { g = 0.0; k = 1.0; return; }
             if (dcr > 0.0)
             {
-                g = 1.0 / (dcr + h / leff);
+                // Round-41: the series branch is DCR plus the BE
+                // inductor's equivalent resistance leff/h — BOTH in
+                // ohms. The old `h / leff` added siemens to ohms
+                // and collapsed every modelled coil (the family
+                // default applies DCR — PowerLabInductorModels)
+                // into ~1/dcr ohms: a plain wire. That is the
+                // owner's «سلف‌ها هیچ عملکردی ندارن» — m/µ looked
+                // dead, nano only differed because h/L then
+                // dominated the bogus sum.
+                g = 1.0 / (dcr + leff / h);
                 k = 1.0 - g * dcr;
             }
             else

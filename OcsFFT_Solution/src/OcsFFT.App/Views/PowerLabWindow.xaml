@@ -903,7 +903,7 @@
                                                      FontSize="11" Margin="8,0,0,0"
                                                      Visibility="Collapsed"
                                                      PreviewKeyDown="OnValueKeyCapture"
-                                                     ToolTip="Click, then press a key (A-Z, 0-9): that key steps this part's value live - hold to ramp, Shift = down, Del clears." />
+                                                     ToolTip="Click, then press a key (A-Z, 0-9): that key steps this part's value UP - hold to ramp, Ctrl+key = one step DOWN, Del clears." />
                                             <TextBox x:Name="ValueShortcutBBox"
                                                      Width="48" Padding="6,4"
                                                      FontSize="11" Margin="6,0,0,0"
@@ -1182,14 +1182,14 @@
                                                              Width="48" Padding="6,4"
                                                              FontSize="11" Margin="6,0,0,0"
                                                              PreviewKeyDown="OnSwitchKeyCaptureB"
-                                                             ToolTip="Second key — bind the SAME key to another switch for a pair. Del clears." />
+                                                             ToolTip="Inherit key: this switch follows the one that OWNS this key (Not = inverted). Del clears." />
                                                     <CheckBox x:Name="ShortcutNotCheck"
                                                               Content="Not (invert)"
                                                               Margin="10,0,0,0"
                                                               VerticalAlignment="Center"
                                                               Checked="OnSwitchShortcutNotChanged"
                                                               Unchecked="OnSwitchShortcutNotChanged"
-                                                              ToolTip="Press = OPEN, release restores - one key, two switches, opposite behaviour." />
+                                                              ToolTip="Inherit INVERTED: mirror the owner of the inherit key, opposite. Del clears." />
                                                 </StackPanel>
                                                 <TextBlock x:Name="SwitchStateText"
                                                            FontSize="10.5" Margin="0,4,0,0"

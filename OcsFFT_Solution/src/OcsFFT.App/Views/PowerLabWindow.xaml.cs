@@ -6208,7 +6208,7 @@ namespace Enf.OcsFFT.App.Views
         private void ShortcutStatus(SchematicComponent c, string live)
         {
             SetStatus(c.Id + " live " + live
-                + "  (tap = step, hold = ramp, Shift+tap = down)");
+                + "  (tap = up-step, Ctrl+tap = down, hold = ramp)");
         }
 
         private void ShortcutApply(SchematicComponent c, int kind, int dir)
@@ -6218,23 +6218,13 @@ namespace Enf.OcsFFT.App.Views
             if (kind == 13) { ShortcutApply(c, 3, -1); return; }
             if (kind == 4 || kind == 5)
             {
-                // Round-40: the key drives the contact exactly like
-                // the canvas press/release — chatter/arc/weld and
-                // the stopped-sim instant apply all unchanged. Not
-                // = press opens, release restores the saved state
-                // (one key, two switches, opposite behaviour).
-                if (c.SwitchShortcutNot)
-                {
-                    if (dir > 0)
-                    {
-                        c.SwitchShortcutSaved = c.SwitchDesired;
-                        c.SwitchDesired = false;
-                    }
-                    else c.SwitchDesired = c.SwitchShortcutSaved;
-                    bool runS = _simTimer != null && _simTimer.IsEnabled;
-                    if (!runS) ApplySwitchInstantly(c);
-                }
-                else if (dir > 0) OnCanvasComponentPressed(c);
+                // Round-41: the OWN key only drives the contact —
+                // press/release exactly like the canvas (chatter/
+                // arc/weld unchanged). Not lives in the INHERIT
+                // path (PropagateSwitchState): a switch whose
+                // second key matches the pressed key mirrors the
+                // owner's state, inverted when Not is checked.
+                if (dir > 0) OnCanvasComponentPressed(c);
                 else OnCanvasComponentReleased(c);
                 ShortcutStatus(c, c.SwitchDesired ? "closed" : "open");
                 MarkDirty();
@@ -6267,8 +6257,14 @@ namespace Enf.OcsFFT.App.Views
                 double step = c.SourceFreqStep > 0.0 ? c.SourceFreqStep
                     : Math.Max(0.1, c.SourceVarFreqHz * 0.02);
                 double f = c.SourceVarFreqHz + dir * step;
-                if (f < 0.1) f = 0.1;
-                if (f > 10e6) f = 10e6;
+                // Round-41: the shortcut honors the panel's
+                // min/max like the slider does.
+                double flo = c.SourceFreqMin > 0.0
+                    ? c.SourceFreqMin : 0.1;
+                double fhi = c.SourceFreqMax > flo
+                    ? c.SourceFreqMax : 10e6;
+                if (f < flo) f = flo;
+                if (f > fhi) f = fhi;
                 c.SourceVarFreqHz = f;
                 if (selected)
                 {
@@ -6324,6 +6320,39 @@ namespace Enf.OcsFFT.App.Views
         /// sees the key - so it works while the scope has focus.
         /// Skips editable focus (capture boxes/fields) - those keep
         /// their keystrokes.</summary>
+        /// <summary>Round-41: the INHERIT path — a switch whose
+        /// second (inherit) key equals the pressed key mirrors the
+        /// OWNER's state, inverted when its Not flag is set (the
+        /// owner's «نگاه میکنه وضعیت اون سوییچی که با همون حرف
+        /// تعریف شده، معکوسش اعمال میکنه»).</summary>
+        private void PropagateSwitchState(SchematicComponent owner,
+            string key)
+        {
+            if (owner == null || _doc == null || _doc.Sheet == null
+                || string.IsNullOrEmpty(key)) return;
+            List<SchematicComponent> list = _doc.Sheet.Components;
+            bool any = false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                SchematicComponent f = list[i];
+                if (f == null || !f.IsSwitch
+                    || ReferenceEquals(f, owner)) continue;
+                if (f.SwitchPositions > 1) continue;  // handles don't inherit
+                if (!string.Equals(f.SwitchShortcutBValue, key,
+                    StringComparison.OrdinalIgnoreCase)) continue;
+                bool want = f.SwitchShortcutNot
+                    ? !owner.SwitchDesired : owner.SwitchDesired;
+                if (f.SwitchDesired == want) continue;
+                f.SwitchDesired = want;
+                any = true;
+                bool runS = _simTimer != null && _simTimer.IsEnabled;
+                if (!runS) ApplySwitchInstantly(f);
+            }
+            if (!any) return;
+            MarkDirty();
+            SheetCanvas.InvalidateVisual();
+        }
+
         private void OnAppPreProcessInput(object sender,
             PreProcessInputEventArgs e)
         {
@@ -6335,8 +6364,34 @@ namespace Enf.OcsFFT.App.Views
                 && ke.RoutedEvent != Keyboard.KeyUpEvent) return;
             Key key = ke.Key;
             if (key == Key.None) return;
-            if ((Keyboard.Modifiers & (ModifierKeys.Control
-                | ModifierKeys.Alt)) != 0) return;
+            // Alt arrives as Key.System (SystemKey = the real key).
+            if (key == Key.System) key = ke.SystemKey;
+            // Round-41: Alt alone = start/stop toggle, Space =
+            // pause toggle (both ways) — handled HERE, before any
+            // shortcut or canvas gesture sees the key.
+            if (ke.RoutedEvent == Keyboard.KeyDownEvent)
+            {
+                if (key == Key.LeftAlt || key == Key.RightAlt)
+                {
+                    if ((Keyboard.Modifiers & ~ModifierKeys.Alt) == 0)
+                    {
+                        OnSimPlayStop(this, ke);
+                        ke.Handled = true;
+                    }
+                    return;   // Alt+letter combos never fall through
+                }
+                if (key == Key.Space
+                    && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    OnSimPause(this, ke);
+                    ke.Handled = true;
+                    return;
+                }
+            }
+            // Ctrl now means "inverse" for the slider shortcuts
+            // (Ctrl+key = one step DOWN — the owner's rule for
+            // every slider); Alt combos still never fall through.
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;
             if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
                 return;
             if (Keyboard.FocusedElement is System.Windows.Controls.ComboBox)
@@ -6347,7 +6402,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (key != _scKey) return;
                 if (_scComp != null && (_scKind == 4 || _scKind == 5))
+                {
                     ShortcutApply(_scComp, _scKind, -1);   // release
+                    PropagateSwitchState(_scComp, name);
+                }
                 _scKey = Key.None;
                 if (_scDelay != null) _scDelay.Stop();
                 if (_scRamp != null) _scRamp.Stop();
@@ -6365,13 +6423,17 @@ namespace Enf.OcsFFT.App.Views
             _scComp = comp;
             _scKind = kind;
             _scKey = key;
-            _scRampDir = (Keyboard.Modifiers & ModifierKeys.Shift) != 0
-                ? -1 : 1;
+            // Round-41: Ctrl (or Shift) with the key = the DOWN
+            // step — «کنترل به علاوه هر کلیدی معکوس اون حالت».
+            _scRampDir = (Keyboard.Modifiers & (ModifierKeys.Shift
+                | ModifierKeys.Control)) != 0 ? -1 : 1;
             if (kind == 4 || kind == 5)
             {
                 // Round-40: a switch drives on press/release only —
-                // the contact IS the state, no hold-ramp.
+                // the contact IS the state, no hold-ramp. Round-41:
+                // after the owner moves, its inheritors follow.
                 ShortcutApply(comp, kind, 1);
+                PropagateSwitchState(comp, name);
                 ke.Handled = true;
                 return;
             }
@@ -6447,7 +6509,7 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Shortcut " + name + " bound on " + comp.Id
                 + (which == 3
                     ? "  (DOWN key: tap = one step lower, hold = ramp)"
-                    : "  (tap = step, hold = ramp, Shift+tap = down)"));
+                    : "  (tap = up-step, Ctrl+tap = down, hold = ramp)"));
             MarkDirty();
         }
 

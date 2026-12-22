@@ -57,6 +57,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static string FamilyOf(string id, string category)
         {
             id = id ?? "";
+            // Round-41: the owner's tree trim — Passives, Sources
+            // and Meters stay FLAT (no sub-tree); families remain
+            // only where a category really groups several kinds
+            // (Semiconductors, Power).
+            if (id == "resistor" || id == "potentiometer"
+                || id == "cap" || id == "cap-pol" || id == "cap-var"
+                || id == "ind") return "";
+            if (id == "vsource" || id == "isource" || id == "gnd")
+                return "";
             // Switches first (sw-* + plain "switch").
             if (id == "switch" || id.StartsWith("sw-"))
                 return "Switches";
@@ -82,9 +91,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Fallbacks keep every future part inside a branch.
             switch (category)
             {
-                case "Meters": return "Meters & probes";
-                case "Sources": return "Sources";
-                case "Passives": return "Passives";
+                case "Meters":
+                case "Sources":
+                case "Passives":
+                    return "";   // round-41: flat, no sub-tree
                 case "Semiconductors": return "Semiconductors";
                 case "Amplifiers": return "Amplifiers";
                 default: return "Power";
