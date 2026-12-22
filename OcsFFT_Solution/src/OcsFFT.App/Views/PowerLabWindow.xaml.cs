@@ -1368,6 +1368,14 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             BetaBox.Visibility = isBjt
                 ? Visibility.Visible : Visibility.Collapsed;
+            if (isBjt)
+                BetaBox.Text = component.BetaHfe.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+            bool isCap = component.PartId == "cap"
+                || component.PartId == "cap-pol"
+                || component.PartId == "cap-var";
+            CapRow.Visibility = isCap
+                ? Visibility.Visible : Visibility.Collapsed;
             // Round-39: the generic "value shortcut" capture box -
             // sources bind value/frequency in the variable panel;
             // caps/resistors/pots bind right here.
@@ -1380,14 +1388,6 @@ namespace Enf.OcsFFT.App.Views
                 ? (component.SourceShortcutValue ?? "")
                 : (isCap ? (component.CapShortcutValue ?? "")
                          : (component.ResShortcutValue ?? ""));
-            if (isBjt)
-                BetaBox.Text = component.BetaHfe.ToString("0.#",
-                    CultureInfo.InvariantCulture);
-            bool isCap = component.PartId == "cap"
-                || component.PartId == "cap-pol"
-                || component.PartId == "cap-var";
-            CapRow.Visibility = isCap
-                ? Visibility.Visible : Visibility.Collapsed;
             bool isIndW = component.PartId == "ind";
             IndRow.Visibility = isIndW
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -6043,7 +6043,7 @@ namespace Enf.OcsFFT.App.Views
             PreProcessInputEventArgs e)
         {
             KeyEventArgs ke = e.StagingItem != null
-                ? e.StagingItem.RoutedEventArgs as KeyEventArgs
+                ? e.StagingItem.InputEventArgs as KeyEventArgs
                 : null;
             if (ke == null) return;
             if (ke.RoutedEvent != Keyboard.KeyDownEvent
@@ -6088,20 +6088,21 @@ namespace Enf.OcsFFT.App.Views
         // ---- shortcut capture boxes (PreviewKeyDown) ----
         private void OnVarKeyCaptureV(object sender, KeyEventArgs e)
         {
-            CaptureShortcutKey(e, 0);
+            CaptureShortcutKey(sender, e, 0);
         }
 
         private void OnVarKeyCaptureF(object sender, KeyEventArgs e)
         {
-            CaptureShortcutKey(e, 1);
+            CaptureShortcutKey(sender, e, 1);
         }
 
         private void OnValueKeyCapture(object sender, KeyEventArgs e)
         {
-            CaptureShortcutKey(e, 2);
+            CaptureShortcutKey(sender, e, 2);
         }
 
-        private void CaptureShortcutKey(KeyEventArgs e, int which)
+        private void CaptureShortcutKey(object sender,
+            KeyEventArgs e, int which)
         {
             e.Handled = true;
             System.Windows.Controls.TextBox tb =
