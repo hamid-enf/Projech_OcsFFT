@@ -83,19 +83,22 @@ namespace Enf.OcsFFT.Core
             PulseTrainBehave();
         }
 
-        /// <summary>Round-27: the built-in example circuits (the
+        /// <summary>Round-39: the built-in example circuits (the
         /// owner's RC / RL / RCL benches) are well-formed sheets —
         /// documented part counts, a sine source, the right number of
-        /// voltmeters, and every net label sitting on a real pin cell
-        /// with the two same-text labels the engine needs to bridge
-        /// the net.</summary>
+        /// SCOPE PROBES and NO meters (his «آمپرمترها و ولتمترها رو
+        /// بردار» brief), and every net label sitting on a real pin
+        /// cell with the two same-text labels the engine needs to
+        /// bridge the net.</summary>
         private static void ExamplesAreWellFormed()
         {
             string[] ids = { "RC", "RL", "RCL" };
-            // RCL = source + ammeter + R + C + L + gnd + TWO voltmeters
-            // (one across the capacitor, one across the inductor).
+            // Round-39: probes replaced the meters — RCL = source +
+            // R + C + L + gnd + THREE probes (CH1 across the cap,
+            // CH2 across the inductor, CH3 across the resistor —
+            // V_R / R is the branch current, the ammeter's job).
             int[] partCounts = { 6, 6, 8 };
-            int[] meterCounts = { 1, 1, 2 };
+            int[] channelCounts = { 2, 2, 3 };
             for (int k = 0; k < ids.Length; k++)
             {
                 var sheet = new SchematicSheet();
@@ -106,23 +109,30 @@ namespace Enf.OcsFFT.Core
                         System.Globalization.CultureInfo.InvariantCulture)
                     + ")", detail: () => $"{SelfTestHost.V(() => sheet.Components.Count)}");
 
+                int channels = 0;
                 int meters = 0;
                 bool sine = false;
                 for (int i = 0; i < sheet.Components.Count; i++)
                 {
                     SchematicComponent comp = sheet.Components[i];
-                    if (comp.PartId == "voltmeter") meters++;
+                    if (comp.PartId == "ch1" || comp.PartId == "ch2"
+                        || comp.PartId == "ch3") channels++;
+                    if (comp.PartId == "voltmeter"
+                        || comp.PartId == "ammeter") meters++;
                     if (comp.PartId == "vsource" && comp.Value != null
                         && comp.Value.StartsWith("SINE"))
                         sine = true;
                 }
                 SelfTestHost.Check(sine,
                     ids[k] + " example drives a SINE source", detail: () => $"{SelfTestHost.V(() => sine)}");
-                SelfTestHost.Check(meters == meterCounts[k],
-                    ids[k] + " example reads its reactive part ("
-                    + meters.ToString(
+                SelfTestHost.Check(channels == channelCounts[k],
+                    ids[k] + " example feeds the scope ("
+                    + channels.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " voltmeters)", detail: () => $"{SelfTestHost.V(() => meters)}");
+                    + " probes)", detail: () => $"{SelfTestHost.V(() => channels)}");
+                SelfTestHost.Check(meters == 0,
+                    ids[k] + " example carries no meters — probes only",
+                    detail: () => $"{SelfTestHost.V(() => meters)}");
 
                 // Every label must sit on a real pin cell (the engine
                 // only forms a net from labels it finds at vertices),
