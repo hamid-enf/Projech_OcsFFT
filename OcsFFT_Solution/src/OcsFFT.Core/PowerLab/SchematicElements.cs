@@ -147,11 +147,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>The user's request (canvas press/release):
         /// true = close. Momentary switches follow the button,
         /// latching switches toggle it on every press.</summary>
-        public bool SwitchDesired { get; set; } = true;
+        public bool SwitchDesired { get; set; }
         /// <summary>The engine's actual contact state — what the
         /// symbol draws and the solve stamps. It flickers through
-        /// the bounce chatter, then settles on SwitchDesired.</summary>
-        public bool SwitchClosed { get; set; } = true;
+        /// the bounce chatter, then settles on SwitchDesired.
+        /// Round-38 (the owner's placement law): both flags default
+        /// OPEN — a freshly placed switch ships isolating; the first
+        /// press closes it (momentary switches follow the button).</summary>
+        public bool SwitchClosed { get; set; }
         /// <summary>Momentary (pushbutton): closed only while the
         /// button is held. False = latching/maintained — it keeps
         /// the last toggled state.</summary>

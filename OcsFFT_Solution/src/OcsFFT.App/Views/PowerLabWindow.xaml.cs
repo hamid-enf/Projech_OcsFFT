@@ -5104,6 +5104,12 @@ namespace Enf.OcsFFT.App.Views
         // Probe samples this tick's feed saw (the lists are cleared
         // before LogSimTick runs — this carries the count to the log).
         private int _lastFeedProbeN;
+        // Round-38: wall-vs-sim rate since the previous SIMTICK line —
+        // wr=1.000 is true real-time; his 2.7 s-per-8.8 s measured
+        // ≈0.30 directly as wr=0.300.
+        private bool _simWrHasPrev;
+        private double _simWrPrevWall;
+        private double _simWrPrevSimT;
 
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
@@ -5152,6 +5158,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _simTimer.Start();
             _simLastTickTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            _simWrHasPrev = false;   // wr= restarts with each run
             ScopeFeedStart();
             SetStatus("Simulation running \u2014 Play stops it, Pause "
                 + "freezes the clock, Speed multiplies the unit field "
@@ -5606,21 +5613,32 @@ namespace Enf.OcsFFT.App.Views
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             double elapsed = (now - _simLastTickTimestamp)
                 / (double)System.Diagnostics.Stopwatch.Frequency;
-            _simLastTickTimestamp = now;
-            if (_simEngine == null || _simPaused) return;
-            if (!(elapsed > 0.0)) return;
+            if (_simEngine == null || _simPaused)
+            {
+                _simLastTickTimestamp = now;
+                return;
+            }
+            if (!(elapsed > 0.0))
+            {
+                _simLastTickTimestamp = now;
+                return;
+            }
             if (elapsed > 2.0) elapsed = 2.0;
             // Round-37 (the architecture split he asked for): the
             // solve + feed run on a WORKER; this UI tick only measures
-            // time and enqueues. The log proved the old shape wrong —
-            // stepMs ~130 ms inside frameMs ~190 ms meant the render
-            // thread WAS the solver (FPS < 20, the step-by-step clock,
-            // the 17 s freeze at 100 MS/s). Single-flight: while a
-            // solve is running the tick skips and its elapsed accrues
-            // into the next one (wall-honest, no queue build-up).
+            // time and enqueues. Single-flight: while a solve is
+            // running the tick skips.
+            // Round-38 (the 1/3-speed bug): the timestamp must NOT
+            // advance on a skipped tick — it did, so every skip threw
+            // that interval away and the winner only carried one tick
+            // cadence: the log showed simT 0.485 s per 1.209 s of
+            // wall (his 2.7 s vs 8.8 s ≈ 1/3). Only an ENQUEUED tick
+            // consumes time, so skipped intervals accrue into the
+            // next enqueue (wall-honest, no queue build-up).
             if (System.Threading.Interlocked.CompareExchange(
                 ref _simWorkerBusy, 1, 0) != 0)
                 return;
+            _simLastTickTimestamp = now;
             PowerLabSimulationEngine eng = _simEngine;
             double unit = _simUnitSeconds;
             double speed = _simSpeed;
@@ -5756,15 +5774,30 @@ namespace Enf.OcsFFT.App.Views
             int gc0 = System.GC.CollectionCount(0);
             int gc0Delta = gc0 - _simTickGc0;
             _simTickGc0 = gc0;
+            // Round-38: wr = sim-seconds per wall-second since the
+            // previous line (1.000 = real-time); skip = sub-step
+            // factorizations the round-37 reuse skipped this step.
+            double wallNow = now / (double)System.Diagnostics.Stopwatch.Frequency;
+            double wr = 0.0;
+            if (_simWrHasPrev)
+            {
+                double dWall = wallNow - _simWrPrevWall;
+                double dSim = eng.TimeSeconds - _simWrPrevSimT;
+                wr = dWall > 0 ? dSim / dWall : 0.0;
+            }
+            _simWrHasPrev = true;
+            _simWrPrevWall = wallNow;
+            _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
                 eng.TimeSeconds, feedLen, _lastFeedProbeN,
                 elapsed * 1000.0, gc0Delta,
-                Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped()));
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
+                wr, eng.LastStepFactorSkips));
         }
 
         private void LoadAmbientToUi()

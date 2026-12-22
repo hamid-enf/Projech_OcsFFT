@@ -844,13 +844,24 @@ namespace Enf.OcsFFT.Core
             e.Reset();
             e.Step(0.005);
 
-            // (1) Closed by default: the contact stamps its mΩ —
-            // 10 V into 10 Ω + 1 mΩ ≈ 1 A.
+            // (1) Open by DEFAULT (round-38, the owner's placement
+            // law): a freshly placed switch ships isolating — no
+            // stamp, no path — until the first press.
+            double iFresh = e.ComponentCurrentA(r.Id);
+            SelfTestHost.Check(Math.Abs(iFresh) < 1e-6,
+                "a new switch ships open (the branch isolates)", detail: () => $"{SelfTestHost.V(() => iFresh)}");
+
+            // (2) Make: the contact stamps its mΩ —
+            // 10 V into 10 Ω + 1 mΩ ≈ 1 A (10 ms > the 3 ms
+            // default bounce window, so the chatter has settled).
+            s.SwitchDesired = true;
+            e.Step(0.005);
+            e.Step(0.005);
             double iClosed = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
                 "a closed switch passes the current (contact = mΩ)", detail: () => $"{SelfTestHost.V(() => iClosed)}");
 
-            // (2) Open: the gap isolates — no stamp, no path.
+            // (3) Break again: the gap isolates — no stamp, no path.
             s.SwitchDesired = false;
             e.Step(0.005);
             e.Step(0.005);
@@ -858,7 +869,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(iOpen) < 1e-6,
                 "an open switch isolates the branch (current ≈ 0)", detail: () => $"{SelfTestHost.V(() => iOpen)}");
 
-            // (3) Make again with a wide window: the contact must
+            // (4) Make again with a wide window: the contact must
             // CHATTER (random flips — the bounce law guarantees a
             // hop inside the window) and settle on the request.
             s.SwitchDesired = true;
@@ -874,7 +885,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iSettled > 0.95 && iSettled < 1.05,
                 "current flows again after the bounce settles", detail: () => $"{SelfTestHost.V(() => iSettled)}");
 
-            // (4) Weld: breaking 1 A through a 0.1 A-rated contact
+            // (5) Weld: breaking 1 A through a 0.1 A-rated contact
             // fuses it shut — open requests are ignored, and a
             // repair (new contacts: flag cleared, rating restored)
             // lets it open again.

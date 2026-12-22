@@ -94,6 +94,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         public int LastStepSubsteps { get; private set; }
         public int LastStepDone { get; private set; }
         public double LastStepMs { get; private set; }
+        /// <summary>Round-38: sub-step factorizations the matrix-reuse
+        /// compare skipped this Step (SIMTICK's skip= field).</summary>
+        public int LastStepFactorSkips { get; private set; }
 
         /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
         /// — keeps the explicit thermal Euler both stable and accurate
@@ -2092,6 +2095,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepH = h;
             LastStepSubsteps = steps;
             LastStepDone = 0;
+            LastStepFactorSkips = 0;
 
             // Round-36: pooled per-Step buffers (grow-only, recreated
             // only when the system size changes) — a fresh dense system
@@ -2155,6 +2159,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                         SaveFactoredMatrix(a, total);
                     }
+                    else LastStepFactorSkips++;
                     SolveCount++;
                     if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                     {
@@ -2225,6 +2230,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             }
                             SaveFactoredMatrix(a, total);
                         }
+                        else LastStepFactorSkips++;
                         SolveCount++;
                         if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                         {
@@ -3524,11 +3530,28 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (_matPrev == null || _matPrev.Length != total * total)
                 return false;
+            // Round-38: compared with a 1e-9 relative tolerance, not
+            // bit-equality — the default part tempcos (Cap 150 ppm,
+            // Ind 3900 ppm, Source 50 ppm) scale every stamp by the
+            // per-sub-step temperature, so bit-equality never held
+            // and the round-37 reuse never fired. The tolerance
+            // bounds the staleness of a reused factorization to 1e-9
+            // relative (far below the solver's own gmin and any
+            // measurement); cumulative thermal drift exceeds it and
+            // forces a refactor on its own.
+            const double eps = 1e-9;
             for (int r = 0; r < total; r++)
             {
                 int rb = r * total;
                 for (int c = 0; c < total; c++)
-                    if (a[r, c] != _matPrev[rb + c]) return false;
+                {
+                    double cur = a[r, c];
+                    double prev = _matPrev[rb + c];
+                    double mag = Math.Abs(cur) > Math.Abs(prev)
+                        ? Math.Abs(cur) : Math.Abs(prev);
+                    double tol = mag > 1.0 ? mag * eps : eps;
+                    if (Math.Abs(cur - prev) > tol) return false;
+                }
             }
             return true;
         }
