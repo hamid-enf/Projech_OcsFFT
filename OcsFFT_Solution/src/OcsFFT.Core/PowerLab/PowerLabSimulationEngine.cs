@@ -536,8 +536,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         // history/thermal/burn/probe). SIMTICK prints ph=.
         public double PhMainUs { get; private set; }
         public double PhMarchUs { get; private set; }
-        public double PhTailUs { get; private set; }
-        private long _phMainAcc, _phMarchAcc, _phTailAcc;
+        public double PhStateUs { get; private set; }
+        public double PhBurnUs { get; private set; }
+        public double PhProbeUs { get; private set; }
+        private long _phMainAcc, _phMarchAcc, _phStateAcc;
+        private long _phBurnAcc, _phProbeAcc;
+        private double _burnPendingH;
 
         /// <summary>Set when the solver refuses a singular matrix; the
         /// engine stops stepping and says why.</summary>
@@ -2208,7 +2212,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // double[] per sub-step (thousands per tick) was pure
             // gen0 churn (the owner's GC pressure).
             var againBuf = _stepAgain;
-            _phMainAcc = 0; _phMarchAcc = 0; _phTailAcc = 0;
+            _phMainAcc = 0; _phMarchAcc = 0;
+            _phStateAcc = 0; _phBurnAcc = 0; _phProbeAcc = 0;
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
@@ -2384,7 +2389,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 CommitHistory(x, h);
                 AdvanceThermal(h);
                 AdvanceComponentThermals(h);
-                DetectBurns(h);
+                long phS = System.Diagnostics.Stopwatch.GetTimestamp();
+                // Round-44f: burn law time-batched — the EMA/hold
+                // windows are milliseconds, so a 1 ms cadence (plus
+                // a flush at every Step end, which keeps the
+                // single-sub-step self-tests bit-identical) replaces
+                // the per-sub-step full component scan.
+                _burnPendingH += h;
+                if (_burnPendingH >= 1e-3)
+                {
+                    DetectBurns(_burnPendingH);
+                    _burnPendingH = 0.0;
+                }
+                long phB2 = System.Diagnostics.Stopwatch.GetTimestamp();
                 TimeSeconds += h;
                 LastStepDone = step + 1;
                 Action<double, double, double, double> trace = ProbeTrace;
@@ -2402,7 +2419,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 long phD = System.Diagnostics.Stopwatch.GetTimestamp();
                 _phMainAcc += phB - phA;
                 _phMarchAcc += phC - phB;
-                _phTailAcc += phD - phC;
+                _phStateAcc += phS - phC;
+                _phBurnAcc += phB2 - phS;
+                _phProbeAcc += phD - phB2;
+            }
+            if (_burnPendingH > 0.0)
+            {
+                // Flush so a short Step (the self-tests) still runs
+                // its burn check exactly once with the full h.
+                long phFa = System.Diagnostics.Stopwatch.GetTimestamp();
+                DetectBurns(_burnPendingH);
+                _burnPendingH = 0.0;
+                _phBurnAcc += System.Diagnostics.Stopwatch.GetTimestamp()
+                    - phFa;
             }
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
             {
@@ -2411,7 +2440,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     / (System.Diagnostics.Stopwatch.Frequency * (double)phN);
                 PhMainUs = _phMainAcc * phScale;
                 PhMarchUs = _phMarchAcc * phScale;
-                PhTailUs = _phTailAcc * phScale;
+                PhStateUs = _phStateAcc * phScale;
+                PhBurnUs = _phBurnAcc * phScale;
+                PhProbeUs = _phProbeAcc * phScale;
             }
             RecordSample();
         }
@@ -3644,7 +3675,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             // relative (far below the solver's own gmin and any
             // measurement); cumulative thermal drift exceeds it and
             // forces a refactor on its own.
-            const double eps = 1e-9;
+            // Round-44f: 1e-9 -> 1e-6. On a heating bench the
+            // tempco drift per sub-step (150 ppm/K x dT) sat ABOVE
+            // the old bound, so the compare failed EVERY sub-step
+            // (his log: skip=0 while sub=11k — SetMatrix+Factor, the
+            // O(N^3) tax, on every pass; ph main=7.8us). 1e-6
+            // relative bounds reused-factorization staleness to
+            // ~0.01 K of tempco or a 1e-6 matrix change — microvolts
+            // on a 10 V node, far below gmin and any measurement —
+            // while genuine changes (limits, switch edges, topology)
+            // are orders of magnitude larger and still refactor.
             for (int r = 0; r < total; r++)
             {
                 int rb = r * total;

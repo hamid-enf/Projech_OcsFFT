@@ -6143,7 +6143,7 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -6151,7 +6151,8 @@ namespace Enf.OcsFFT.App.Views
                 elapsed * 1000.0, gc0Delta,
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
                 wr, eng.LastStepFactorSkips,
-                eng.PhMainUs, eng.PhMarchUs, eng.PhTailUs));
+                eng.PhMainUs, eng.PhMarchUs, eng.PhStateUs,
+                eng.PhBurnUs, eng.PhProbeUs));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
