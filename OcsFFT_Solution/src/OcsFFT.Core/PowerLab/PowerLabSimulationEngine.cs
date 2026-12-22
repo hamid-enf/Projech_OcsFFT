@@ -529,6 +529,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>LU factorizations performed — the honest work
         /// counter for the efficiency claim.</summary>
         public long SolveCount { get; private set; }
+        // Round-44e: where a sub-step's microseconds GO (his
+        // quality round: effective sample rate ~= budget/cost, so
+        // the cost split names the hog — main = stamp/factor/solve,
+        // march = the diode/transistor linearization loop, tail =
+        // history/thermal/burn/probe). SIMTICK prints ph=.
+        public double PhMainUs { get; private set; }
+        public double PhMarchUs { get; private set; }
+        public double PhTailUs { get; private set; }
+        private long _phMainAcc, _phMarchAcc, _phTailAcc;
 
         /// <summary>Set when the solver refuses a singular matrix; the
         /// engine stops stepping and says why.</summary>
@@ -2199,9 +2208,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             // double[] per sub-step (thousands per tick) was pure
             // gen0 churn (the owner's GC pressure).
             var againBuf = _stepAgain;
+            _phMainAcc = 0; _phMarchAcc = 0; _phTailAcc = 0;
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
+                long phA = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClearLimitFlags();
                 int limitPass = 0;
                 bool solvedStep = false;
@@ -2268,6 +2279,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     solvedStep = true;
                 }
+                long phB = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Faulted) break;
                 // Round-26: a transistor sub-step iterates its own
                 // linearization to convergence BEFORE DetectBurns can
@@ -2339,6 +2351,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         if (delta < 1e-7) break;
                     }
                 }
+                long phC = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Faulted) break;
                 // Round-31: honest solve residual over the exact
                 // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
@@ -2386,8 +2399,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                         pv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
                     trace(TimeSeconds, pv1, pv2, pv3);
                 }
+                long phD = System.Diagnostics.Stopwatch.GetTimestamp();
+                _phMainAcc += phB - phA;
+                _phMarchAcc += phC - phB;
+                _phTailAcc += phD - phC;
             }
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
+            {
+                long phN = LastStepDone > 0 ? LastStepDone : 1;
+                double phScale = 1e6
+                    / (System.Diagnostics.Stopwatch.Frequency * (double)phN);
+                PhMainUs = _phMainAcc * phScale;
+                PhMarchUs = _phMarchAcc * phScale;
+                PhTailUs = _phTailAcc * phScale;
+            }
             RecordSample();
         }
 

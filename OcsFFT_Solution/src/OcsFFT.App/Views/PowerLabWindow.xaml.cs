@@ -5918,7 +5918,13 @@ namespace Enf.OcsFFT.App.Views
                         .MaxSubstepsPerStep;
                     if (_substepCostS > 0.0)
                     {
-                        int fit = (int)(elapsed * 0.5 / _substepCostS);
+                        // Round-44e: 0.5 -> 0.75 — the effective
+                        // sample rate IS budget/cost (his log: 0.5 /
+                        // 11.9us ~= 42 kS/s, observed 37k), so the
+                        // budget dial raises data quality directly;
+                        // wall stays <= 0.75 of the tick, FPS
+                        // impact bounded by construction.
+                        int fit = (int)(elapsed * 0.75 / _substepCostS);
                         if (fit < 256) fit = 256;
                         if (fit < subCap) subCap = fit;
                     }
@@ -6137,14 +6143,15 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
                 eng.TimeSeconds, feedLen, _lastFeedProbeN,
                 elapsed * 1000.0, gc0Delta,
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
-                wr, eng.LastStepFactorSkips));
+                wr, eng.LastStepFactorSkips,
+                eng.PhMainUs, eng.PhMarchUs, eng.PhTailUs));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
