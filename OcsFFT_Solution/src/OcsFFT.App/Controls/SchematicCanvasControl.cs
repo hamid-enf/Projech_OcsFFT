@@ -1250,8 +1250,11 @@ namespace Enf.OcsFFT.App.Controls
                             comp.CapVarValue, "F")
                         : PowerLabGeometry.FormatEngineering(
                             comp.ResVarValue, "\u03a9");
+                    // MakeText wants a Brush (CS1503: LedColorOf
+                    // hands back a Color) — use the canvas's own
+                    // text brushes, accent while selected.
                     FormattedText vft = MakeText(liveVal, 11.0,
-                        LedColorOf(comp.DiodeColor));
+                        isSelected ? AccentBrush() : TextBrush());
                     Point vgc = CellToScreen(comp.X, comp.Y);
                     Point vat = new Point(
                         vgc.X - vft.Width * 0.5, vgc.Y + 17.0);
