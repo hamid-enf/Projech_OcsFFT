@@ -5924,10 +5924,18 @@ namespace Enf.OcsFFT.App.Views
                     }
                     var stepWatch = System.Diagnostics.Stopwatch
                         .StartNew();
-                    // allowPartialAdvance: the live sim keeps the
-                    // physics h under overload (round-43 quality) —
-                    // Step(dt) callers keep the full-dt contract.
-                    eng.Step(elapsed * unit * speed, subCap, true);
+                    // Round-44d: the LIVE sim keeps the round-34
+                    // law — the tick lands the FULL dt (h refits to
+                    // dt/cap). The round-43 partial-advance path
+                    // starved the clock on a stiff bench (SIMTICK:
+                    // h=5 ps from a closed-switch mΩ·µs cap tau →
+                    // 12 ns advanced per tick, simT stuck at 0,
+                    // feed=0): with a ps physics bound no budget can
+                    // buy dt/h_p sub-steps, so the clock must fill
+                    // by refit — exactly the contract Step(dt)
+                    // restored for the self-tests in 44c. Sampling
+                    // shape lives in the chart envelopes (43).
+                    eng.Step(elapsed * unit * speed, subCap);
                     stepWatch.Stop();
                     if (eng.LastStepDone > 0)
                     {
