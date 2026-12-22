@@ -1224,9 +1224,17 @@ namespace Enf.OcsFFT.Core
             SchematicComponent vs = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent led = sheet.AddComponent("led", 6, 0);
             SchematicComponent r = sheet.AddComponent("resistor", 12, 0);
-            vs.Value = "SQUARE(0 5 10 50)";   // ±5 V, 10 Hz, 50 %
+            // Round-39F margin: the emissive class punctures at
+            // vd < -5 V (MaxReverseV) — driving exactly -5 V sat
+            // ON the law, so the first reverse half-cycle burned
+            // the LED dark for the rest of the run (the failure
+            // showed 2 transitions: on, then permanently off).
+            // ±4 V keeps a full 1 V under the rating; 330 ohm puts
+            // the forward phase at ~6 mA (light ~0.3, clear of the
+            // 0.1 gate and the 0.2 glow gate).
+            vs.Value = "SQUARE(0 4 10 50)";   // ±4 V, 10 Hz, 50 %
             vs.SourceNoise = 0.0;
-            r.Value = "470";
+            r.Value = "330";
             sheet.AddLabel("VA", 0, -3);      // vs.pos
             sheet.AddLabel("GA", 0, 3);       // vs.neg
             sheet.AddLabel("VA", 3, 0);       // led.A
