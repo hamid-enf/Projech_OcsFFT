@@ -2093,14 +2093,29 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepSubsteps = steps;
             LastStepDone = 0;
 
-            var a = new double[total, total];
-            var b = new double[total];
-            var lu = new DenseLu(total);
-            var x = new double[total];
+            // Round-36: pooled per-Step buffers (grow-only, recreated
+            // only when the system size changes) — a fresh dense system
+            // every tick was thousands of gen0 arrays per second. Safe:
+            // every assembly pass Array.Clear(a/b) before Stamp, every
+            // solve fully overwrites x/againBuf, and the tick reads
+            // state BEFORE it runs Step again (so the CommitHistory
+            // _lastX alias over a pooled x stays valid).
+            if (_stepA == null || _stepA.GetLength(0) != total)
+            {
+                _stepA = new double[total, total];
+                _stepB = new double[total];
+                _stepX = new double[total];
+                _stepAgain = new double[total];
+                _stepLu = new DenseLu(total);
+            }
+            var a = _stepA;
+            var b = _stepB;
+            var lu = _stepLu;
+            var x = _stepX;
             // Round-33: solve INTO caller-owned buffers — one
             // double[] per sub-step (thousands per tick) was pure
             // gen0 churn (the owner's GC pressure).
-            var againBuf = new double[total];
+            var againBuf = _stepAgain;
 
             for (int step = 0; step < steps && !Faulted; step++)
             {
@@ -2224,18 +2239,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
                 // voltages ARE that solve's output; large ⇒ the x
                 // pipeline lost sync with the stamp.
-                _lastResid = 0.0;
-                _lastResidRow = -1;
-                for (int r = 0; r < total; r++)
+                // Round-36: computed on the FINAL sub-step only — the
+                // dump reads _lastResid after Step() returns, so the
+                // post-Step value is identical while ~15k sub-step
+                // n² passes/tick disappear (a 1 MS/s bench). _lastA/
+                // _lastB still refresh every sub-step (references).
+                if (step == steps - 1)
                 {
-                    double acc = 0.0;
-                    for (int c = 0; c < total; c++)
-                        acc += a[r, c] * x[c];
-                    double err = Math.Abs(acc - b[r]);
-                    if (err > _lastResid)
+                    _lastResid = 0.0;
+                    _lastResidRow = -1;
+                    for (int r = 0; r < total; r++)
                     {
-                        _lastResid = err;
-                        _lastResidRow = r;
+                        double acc = 0.0;
+                        for (int c = 0; c < total; c++)
+                            acc += a[r, c] * x[c];
+                        double err = Math.Abs(acc - b[r]);
+                        if (err > _lastResid)
+                        {
+                            _lastResid = err;
+                            _lastResidRow = r;
+                        }
                     }
                 }
                 _lastA = a;
@@ -3464,6 +3487,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// a KCL paradox stops needing reconstruction.</summary>
         private double[,] _lastA;
         private double[] _lastB;
+        // Round-36: the per-Step assembly/solve buffers (pooled where
+        // Step creates them — grow-only, size-checked against total).
+        private double[,] _stepA;
+        private double[] _stepB;
+        private double[] _stepX;
+        private double[] _stepAgain;
+        private DenseLu _stepLu;
 
         private void CommitHistory(double[] x, double h)
         {

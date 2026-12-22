@@ -5078,6 +5078,16 @@ namespace Enf.OcsFFT.App.Views
             = new System.Collections.Generic.List<double>();
         private readonly System.Collections.Generic.List<double> _probeV3
             = new System.Collections.Generic.List<double>();
+        // Round-36: pooled feed-chunk buffer (grow-only) — three
+        // fresh 52k-double chunks per tick at a 1 MS/s bench were
+        // ~1.25 MB of gen0 garbage per tick. Every reader (hub ring,
+        // bench ring, popup append) copies before FeedProbeChannel
+        // returns, so the next channel/chunk may reuse the buffer.
+        private double[] _feedChunkBuf;
+        // One shared front-end snapshot source for FeedChunk — it
+        // only reads the default configuration (never processed).
+        private static readonly Enf.OcsFFT.Core.Signals.ScopeChannel _feedFrontEnd
+            = new Enf.OcsFFT.Core.Signals.ScopeChannel();
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
         {
@@ -5264,7 +5274,9 @@ namespace Enf.OcsFFT.App.Views
             System.Collections.Generic.List<double> vals,
             double t0, double step, int len)
         {
-            double[] chunk = new double[len];
+            if (_feedChunkBuf == null || _feedChunkBuf.Length < len)
+                _feedChunkBuf = new double[System.Math.Max(len, 65536)];
+            double[] chunk = _feedChunkBuf;
             int j = 0;
             for (int i = 0; i < len; i++)
             {
@@ -5282,8 +5294,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 chunk[i] = v;
             }
-            Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk,
-                new Enf.OcsFFT.Core.Signals.ScopeChannel());
+            Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk, _feedFrontEnd);
             Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
             // Round-29: the floating scope popup mirrors the SAME
             // chunk the ring just took — one writer, two readers, no
@@ -5592,6 +5603,7 @@ namespace Enf.OcsFFT.App.Views
         // grid, how far the tick advanced vs the wall clock, and
         // what the scope feed received.
         private long _simTickLogAt;
+        private int _simTickGc0;
 
         private void LogSimTick(double elapsed, double simT0)
         {
@@ -5606,13 +5618,23 @@ namespace Enf.OcsFFT.App.Views
             double rate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
             long feedLen = (long)Math.Round(_simEngine.TimeSeconds * rate)
                 - (long)Math.Round(simT0 * rate);
+            // Round-36: frameMs = the real tick interval (his FPS
+            // question), gc0 = gen-0 collections since the last log
+            // (the GC-pressure signal), drop = ring samples the
+            // reader never saw (the dropout signal). One line per
+            // second answers stepMs vs frameMs vs GC directly.
+            int gc0 = System.GC.CollectionCount(0);
+            int gc0Delta = gc0 - _simTickGc0;
+            _simTickGc0 = gc0;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12}",
                 _simEngine.LastStepMs, _simEngine.LastStepH,
                 _simEngine.LastStepDone, _simEngine.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
-                _simEngine.TimeSeconds, feedLen, _probeT.Count));
+                _simEngine.TimeSeconds, feedLen, _probeT.Count,
+                elapsed * 1000.0, gc0Delta,
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped()));
         }
 
         private void LoadAmbientToUi()

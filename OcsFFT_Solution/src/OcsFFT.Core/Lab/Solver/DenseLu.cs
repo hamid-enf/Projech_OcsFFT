@@ -112,6 +112,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _lu = new double[n * n];
             _matrix = new double[n * n];
             _pivot = new int[n];
+            _scale = new double[n];
             for (int i = 0; i < n; i++) _pivot[i] = i;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been assembled yet";
@@ -133,6 +134,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// node voltage and another a branch current, so the label lets an
         /// error say "row 7 (n_mid)" instead of "row 7".</summary>
         public string[] RowLabels;
+
+        // Row scales for the scaled-pivot test — owned and REUSED by
+        // Factor. Factor runs once per simulation substep (round-36
+        // hot path): allocating a fresh scale[] here was a gen-0 hit
+        // per substep (~15.7k arrays/tick at a 1 MS/s bench). Zeroed
+        // at the top of Factor, so every entry is written before read.
+        private readonly double[] _scale;
 
         // =================================================================
         // Assembly
@@ -266,8 +274,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int i = 0; i < _n; i++) _pivot[i] = i;
 
             // scale[i] = max |A[i,j]| over the original row i. Used to decide
-            // whether a pivot is small IN ITS OWN UNITS.
-            var scale = new double[_n];
+            // whether a pivot is small IN ITS OWN UNITS. Owned (_scale,
+            // zeroed above) — Factor runs per substep, so a fresh array
+            // here was a per-substep gen-0 hit (round-36).
+            Array.Clear(_scale, 0, _n);
+            var scale = _scale;
             for (int r = 0; r < _n; r++)
             {
                 double m = 0.0;

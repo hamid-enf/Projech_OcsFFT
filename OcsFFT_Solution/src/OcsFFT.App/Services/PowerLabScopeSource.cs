@@ -143,6 +143,11 @@ namespace Enf.OcsFFT.App.Services
             private int _write;
             private int _count;
             private long _emitted;
+            // Round-36: samples the reader never saw (consumer behind
+            // production for longer than the ring). SIMTICK prints the
+            // running total — a dropout shows up here as a number
+            // instead of a mystery gap on the chart.
+            private long _dropped;
 
             public Ring() { _buf = new double[RingCapacityFor()]; }
 
@@ -150,6 +155,11 @@ namespace Enf.OcsFFT.App.Services
             public long SamplesEmitted
             {
                 get { lock (_gate) { return _emitted; } }
+            }
+
+            public long SamplesDropped
+            {
+                get { lock (_gate) { return _dropped; } }
             }
 
             public void Write(double[] chunk)
@@ -163,7 +173,11 @@ namespace Enf.OcsFFT.App.Services
                         _buf[_write] = chunk[i];
                         _write = (_write + 1) % cap;
                         if (_count < cap) _count++;
-                        else _read = (_read + 1) % cap;  // drop oldest
+                        else
+                        {
+                            _read = (_read + 1) % cap;  // drop oldest
+                            _dropped++;
+                        }
                     }
                 }
             }
@@ -281,6 +295,22 @@ namespace Enf.OcsFFT.App.Services
             if (channel < 0 || channel > 2) return;
             TryGet(channel);
             Channels[channel].Write(chunk);
+        }
+
+        /// <summary>Round-36: samples dropped by the rings so far
+        /// (reader behind production past the ring depth). SIMTICK
+        /// prints this — a chart dropout with drop&gt;0 means the
+        /// stream was consumed too slowly, not that the engine
+        /// produced a hole.</summary>
+        public static long TotalDropped()
+        {
+            long total = 0;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                Ring ring = Channels[ch];
+                if (ring != null) total += ring.SamplesDropped;
+            }
+            return total;
         }
     }
 }
