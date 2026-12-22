@@ -1238,6 +1238,26 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawEllipse(core, null, gc, 6.5, 6.5);
                 }
 
+                // Round-40: the variable part's LIVE value on the
+                // sheet — it changes instantly while the slider or
+                // a shortcut key moves it (the owner's «مقدارش هم
+                // باید روی صفحه … لحظه تغییر بکنه»).
+                if (isSelected && (comp.PartId == "potentiometer"
+                    || comp.PartId == "cap-var"))
+                {
+                    string liveVal = comp.PartId == "cap-var"
+                        ? PowerLabGeometry.FormatEngineering(
+                            comp.CapVarValue, "F")
+                        : PowerLabGeometry.FormatEngineering(
+                            comp.ResVarValue, "\u03a9");
+                    FormattedText vft = MakeText(liveVal, 11.0,
+                        LedColorOf(comp.DiodeColor));
+                    Point vgc = CellToScreen(comp.X, comp.Y);
+                    Point vat = new Point(
+                        vgc.X - vft.Width * 0.5, vgc.Y + 17.0);
+                    dc.DrawText(vft, vat);
+                }
+
                 // Pins: filled dots; the names appear once zoomed in or
                 // while the part is selected (wiring needs the names).
                 bool showNames = isSelected || _zoom >= 1.5;

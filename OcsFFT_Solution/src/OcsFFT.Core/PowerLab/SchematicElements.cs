@@ -510,6 +510,27 @@ namespace Enf.OcsFFT.Core.PowerLab
         public bool ResVariable { get; set; }
         public double ResVarValue { get; set; }
         public string ResShortcutValue { get; set; } = "";
+        /// <summary>Round-40: the DOWN key of the two-key pair (tap
+        /// = one step lower, hold = ramp down) — the owner's «دو
+        /// تا کلید» for pots and variable caps.</summary>
+        public string ResShortcutDown { get; set; } = "";
+        public string CapShortcutDown { get; set; } = "";
+        /// <summary>Round-40: switch shortcut keys drive the
+        /// contact exactly like the canvas press/release; Not
+        /// inverts the drive (press = OPEN, release restores) so
+        /// ONE key can run two switches opposite each other.</summary>
+        public string SwitchShortcutValue { get; set; } = "";
+        public string SwitchShortcutBValue { get; set; } = "";
+        public bool SwitchShortcutNot { get; set; }
+        public bool SwitchShortcutSaved { get; set; }
+        /// <summary>Round-40: the passive panel's range — min/max/
+        /// step, the source panel's pattern (0 step = auto 2%).</summary>
+        public double CapVarMin { get; set; } = 1e-15;
+        public double CapVarMax { get; set; } = 10.0;
+        public double CapVarStep { get; set; }
+        public double ResVarMin { get; set; } = 0.001;
+        public double ResVarMax { get; set; } = 1e9;
+        public double ResVarStep { get; set; }
 
         /// <summary>CC-style current limit (round-17): when on, the
         /// source never pushes more than the setpoint into the

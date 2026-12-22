@@ -904,6 +904,100 @@
                                                      Visibility="Collapsed"
                                                      PreviewKeyDown="OnValueKeyCapture"
                                                      ToolTip="Click, then press a key (A-Z, 0-9): that key steps this part's value live - hold to ramp, Shift = down, Del clears." />
+                                            <TextBox x:Name="ValueShortcutBBox"
+                                                     Width="48" Padding="6,4"
+                                                     FontSize="11" Margin="6,0,0,0"
+                                                     Visibility="Collapsed"
+                                                     PreviewKeyDown="OnValueKeyCaptureB"
+                                                     ToolTip="Round-40: the DOWN key of the pair - tap = one step lower, hold = ramp down. Del clears." />
+                                            </StackPanel>
+
+                                            <!-- Round-40: the pot's own
+                                                 range panel — min/max/step +
+                                                 a log-mapped slider, the
+                                                 source panel's pattern, with
+                                                 the live value beside it. -->
+                                            <StackPanel x:Name="ResVarRow"
+                                                        Visibility="Collapsed"
+                                                        Margin="0,5,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="RANGE Ω"
+                                                               FontSize="10.5"
+                                                               FontWeight="Bold"
+                                                               Margin="0,0,8,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.Accent}" />
+                                                    <TextBox x:Name="ResVarMinBox" Width="64"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnResVarRangeChanged"
+                                                             ToolTip="Minimum resistance (ohm)" />
+                                                    <TextBox x:Name="ResVarMaxBox" Width="64"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnResVarRangeChanged"
+                                                             ToolTip="Maximum resistance (ohm)" />
+                                                    <TextBox x:Name="ResVarStepBox" Width="64"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnResVarRangeChanged"
+                                                             ToolTip="Step for the shortcut keys (ohm); 0 = auto 2%" />
+                                                    <TextBlock x:Name="ResVarLiveText"
+                                                               Text="—"
+                                                               Margin="8,4,0,0"
+                                                               VerticalAlignment="Center"
+                                                               FontSize="12"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource Brush.Accent}" />
+                                                </StackPanel>
+                                                <Slider x:Name="ResVarSlider"
+                                                        Minimum="0" Maximum="1000"
+                                                        Value="500" Margin="0,4,0,0"
+                                                        ToolTip="Log-mapped: drag = the resistance live on the sheet"
+                                                        ValueChanged="OnResVarSlider" />
+                                            </StackPanel>
+
+                                            <!-- Round-40: the variable
+                                                 cap's range panel — same
+                                                 pattern. -->
+                                            <StackPanel x:Name="CapVarRow"
+                                                        Visibility="Collapsed"
+                                                        Margin="0,5,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="RANGE F"
+                                                               FontSize="10.5"
+                                                               FontWeight="Bold"
+                                                               Margin="0,0,8,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.Accent}" />
+                                                    <TextBox x:Name="CapVarMinBox" Width="72"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnCapVarRangeChanged"
+                                                             ToolTip="Minimum capacitance (farad)" />
+                                                    <TextBox x:Name="CapVarMaxBox" Width="72"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnCapVarRangeChanged"
+                                                             ToolTip="Maximum capacitance (farad)" />
+                                                    <TextBox x:Name="CapVarStepBox" Width="64"
+                                                             Padding="4,3" FontSize="11"
+                                                             Margin="0,0,6,0"
+                                                             TextChanged="OnCapVarRangeChanged"
+                                                             ToolTip="Step for the shortcut keys (farad); 0 = auto 2%" />
+                                                    <TextBlock x:Name="CapVarLiveText"
+                                                               Text="—"
+                                                               Margin="8,4,0,0"
+                                                               VerticalAlignment="Center"
+                                                               FontSize="12"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource Brush.Accent}" />
+                                                </StackPanel>
+                                                <Slider x:Name="CapVarSlider"
+                                                        Minimum="0" Maximum="1000"
+                                                        Value="500" Margin="0,4,0,0"
+                                                        ToolTip="Log-mapped: drag = the capacitance live on the sheet"
+                                                        ValueChanged="OnCapVarSlider" />
                                             </StackPanel>
 
                                             <!-- Round-24: capacitor reality —
@@ -1066,6 +1160,36 @@
                                                              Padding="4,3" FontSize="11"
                                                              TextChanged="OnSwitchBounceChanged"
                                                              ToolTip="Contact-bounce window after every make/break (ms) — inside it the contact flips completely at random" />
+                                                </StackPanel>
+                                                <!-- Round-40: keyboard for
+                                                     switches — press drives
+                                                     the contact like the
+                                                     canvas; Not inverts. -->
+                                                <StackPanel Orientation="Horizontal"
+                                                            Margin="0,4,0,0">
+                                                    <TextBlock Text="KEY"
+                                                               FontSize="10.5"
+                                                               FontWeight="Bold"
+                                                               Margin="0,0,8,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.Accent}" />
+                                                    <TextBox x:Name="SwitchShortcutBox"
+                                                             Width="48" Padding="6,4"
+                                                             FontSize="11"
+                                                             PreviewKeyDown="OnSwitchKeyCaptureV"
+                                                             ToolTip="Click, press a key: it drives this switch like pressing it. Del clears." />
+                                                    <TextBox x:Name="SwitchShortcutBBox"
+                                                             Width="48" Padding="6,4"
+                                                             FontSize="11" Margin="6,0,0,0"
+                                                             PreviewKeyDown="OnSwitchKeyCaptureB"
+                                                             ToolTip="Second key — bind the SAME key to another switch for a pair. Del clears." />
+                                                    <CheckBox x:Name="ShortcutNotCheck"
+                                                              Content="Not (invert)"
+                                                              Margin="10,0,0,0"
+                                                              VerticalAlignment="Center"
+                                                              Checked="OnSwitchShortcutNotChanged"
+                                                              Unchecked="OnSwitchShortcutNotChanged"
+                                                              ToolTip="Press = OPEN, release restores - one key, two switches, opposite behaviour." />
                                                 </StackPanel>
                                                 <TextBlock x:Name="SwitchStateText"
                                                            FontSize="10.5" Margin="0,4,0,0"

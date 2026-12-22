@@ -1388,6 +1388,49 @@ namespace Enf.OcsFFT.App.Views
                 ? (component.SourceShortcutValue ?? "")
                 : (isCap ? (component.CapShortcutValue ?? "")
                          : (component.ResShortcutValue ?? ""));
+            ValueShortcutBBox.Visibility = IsSourcePart(component)
+                ? Visibility.Collapsed
+                : ValueShortcutBox.Visibility;
+            ValueShortcutBBox.Text = IsSourcePart(component) ? ""
+                : (isCap ? (component.CapShortcutDown ?? "")
+                         : (component.ResShortcutDown ?? ""));
+            // Round-40: the range panels (min/max/step + slider).
+            bool showCapVar = isCap
+                && string.Equals(component.PartId, "cap-var",
+                    StringComparison.Ordinal);
+            CapVarRow.Visibility = showCapVar
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (showCapVar)
+            {
+                _syncingPanel = true;
+                CapVarMinBox.Text = component.CapVarMin.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                CapVarMaxBox.Text = component.CapVarMax.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                CapVarStepBox.Text = component.CapVarStep.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                CapVarSlider.Value = CapLogToSlider(component);
+                _syncingPanel = false;
+            }
+            bool showResVar = string.Equals(component.PartId,
+                "potentiometer", StringComparison.Ordinal)
+                || (component.ResVariable
+                    && string.Equals(component.PartId, "resistor",
+                        StringComparison.Ordinal));
+            ResVarRow.Visibility = showResVar
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (showResVar)
+            {
+                _syncingPanel = true;
+                ResVarMinBox.Text = component.ResVarMin.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                ResVarMaxBox.Text = component.ResVarMax.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                ResVarStepBox.Text = component.ResVarStep.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                ResVarSlider.Value = ResLogToSlider(component);
+                _syncingPanel = false;
+            }
             bool isIndW = component.PartId == "ind";
             IndRow.Visibility = isIndW
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -1416,6 +1459,15 @@ namespace Enf.OcsFFT.App.Views
                     .ToString("0.####", CultureInfo.InvariantCulture);
                 SwitchBounceBox.Text = component.SwitchBounceMs
                     .ToString("0.#", CultureInfo.InvariantCulture);
+                // Round-40: shortcut keys + the Not flag.
+                SwitchShortcutBox.Text =
+                    component.SwitchShortcutValue ?? "";
+                SwitchShortcutBBox.Text =
+                    component.SwitchShortcutBValue ?? "";
+                _syncingPanel = true;
+                ShortcutNotCheck.IsChecked =
+                    component.SwitchShortcutNot;
+                _syncingPanel = false;
                 // Multi-throw: the handle selector (A / OFF / B).
                 int npos = component.SwitchPositions;
                 SwitchPosRow.Visibility = npos > 1
@@ -5837,6 +5889,24 @@ namespace Enf.OcsFFT.App.Views
                     lcomp.DiodeLightSmooth = lsm;
                 }
             }
+            // Round-40: the variable parts' LIVE value on the
+            // panel — it changes instantly while the slider or a
+            // shortcut key moves it (his «لحظه تغییر بکنه»).
+            if (_selectedComponentId != null && _doc != null)
+            {
+                SchematicComponent vc = _doc.Sheet.FindComponent(
+                    _selectedComponentId);
+                if (vc != null && vc.PartId == "cap-var"
+                    && CapVarLiveText != null)
+                    CapVarLiveText.Text = PowerLabGeometry
+                        .FormatEngineering(vc.CapVarValue, "F");
+                else if (vc != null
+                    && (vc.PartId == "potentiometer"
+                        || vc.PartId == "resistor")
+                    && vc.ResVariable && ResVarLiveText != null)
+                    ResVarLiveText.Text = PowerLabGeometry
+                        .FormatEngineering(vc.ResVarValue, "\u03a9");
+            }
             SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
                 eng.TimeSeconds, _simUnitSeconds, _simUnitLabel);
             // round-30: the selected switch's contact line follows
@@ -5989,7 +6059,16 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < list.Count; i++)
             {
                 SchematicComponent c = list[i];
-                if (IsSourcePart(c))
+                if (c.IsSwitch)
+                {
+                    if (string.Equals(c.SwitchShortcutValue, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 4; return c; }
+                    if (string.Equals(c.SwitchShortcutBValue, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 5; return c; }
+                }
+                else if (IsSourcePart(c))
                 {
                     if (string.Equals(c.SourceShortcutValue, name,
                         StringComparison.OrdinalIgnoreCase))
@@ -6004,6 +6083,9 @@ namespace Enf.OcsFFT.App.Views
                     if (string.Equals(c.CapShortcutValue, name,
                         StringComparison.OrdinalIgnoreCase))
                     { kind = 2; return c; }
+                    if (string.Equals(c.CapShortcutDown, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 12; return c; }
                 }
                 else if (c.PartId == "resistor"
                     || c.PartId == "potentiometer")
@@ -6011,6 +6093,9 @@ namespace Enf.OcsFFT.App.Views
                     if (string.Equals(c.ResShortcutValue, name,
                         StringComparison.OrdinalIgnoreCase))
                     { kind = 3; return c; }
+                    if (string.Equals(c.ResShortcutDown, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    { kind = 13; return c; }
                 }
             }
             return null;
@@ -6044,6 +6129,33 @@ namespace Enf.OcsFFT.App.Views
         private void ShortcutApply(SchematicComponent c, int kind, int dir)
         {
             if (c == null) return;
+            if (kind == 12) { ShortcutApply(c, 2, -1); return; }
+            if (kind == 13) { ShortcutApply(c, 3, -1); return; }
+            if (kind == 4 || kind == 5)
+            {
+                // Round-40: the key drives the contact exactly like
+                // the canvas press/release — chatter/arc/weld and
+                // the stopped-sim instant apply all unchanged. Not
+                // = press opens, release restores the saved state
+                // (one key, two switches, opposite behaviour).
+                if (c.SwitchShortcutNot)
+                {
+                    if (dir > 0)
+                    {
+                        c.SwitchShortcutSaved = c.SwitchDesired;
+                        c.SwitchDesired = false;
+                    }
+                    else c.SwitchDesired = c.SwitchShortcutSaved;
+                    bool runS = _simTimer != null && _simTimer.IsEnabled;
+                    if (!runS) ApplySwitchInstantly(c);
+                }
+                else if (dir > 0) OnCanvasComponentPressed(c);
+                else OnCanvasComponentReleased(c);
+                ShortcutStatus(c, c.SwitchDesired ? "closed" : "open");
+                MarkDirty();
+                SheetCanvas.InvalidateVisual();
+                return;
+            }
             bool selected = _selectedComponentId == c.Id;
             if (kind == 0)
             {
@@ -6092,11 +6204,12 @@ namespace Enf.OcsFFT.App.Views
                     c.CapVarValue = double.IsNaN(seed) || seed <= 0.0
                         ? 1e-7 : seed;
                 }
-                double step = Math.Abs(c.CapVarValue) * 0.02;
+                double step = c.CapVarStep > 0.0 ? c.CapVarStep
+                    : Math.Abs(c.CapVarValue) * 0.02;
                 if (step <= 0.0) step = 1e-12;
                 double nv = c.CapVarValue + dir * step;
-                if (nv < 1e-15) nv = 1e-15;
-                if (nv > 10.0) nv = 10.0;
+                if (nv < c.CapVarMin) nv = c.CapVarMin;
+                if (nv > c.CapVarMax) nv = c.CapVarMax;
                 c.CapVarValue = nv;
                 ShortcutStatus(c, PowerLabGeometry.FormatEngineering(nv, "F"));
             }
@@ -6109,11 +6222,12 @@ namespace Enf.OcsFFT.App.Views
                     c.ResVarValue = double.IsNaN(seed) || seed <= 0.0
                         ? 10000.0 : seed;
                 }
-                double step = Math.Abs(c.ResVarValue) * 0.02;
+                double step = c.ResVarStep > 0.0 ? c.ResVarStep
+                    : Math.Abs(c.ResVarValue) * 0.02;
                 if (step <= 0.0) step = 0.001;
                 double nv = c.ResVarValue + dir * step;
-                if (nv < 0.001) nv = 0.001;
-                if (nv > 1e9) nv = 1e9;
+                if (nv < c.ResVarMin) nv = c.ResVarMin;
+                if (nv > c.ResVarMax) nv = c.ResVarMax;
                 c.ResVarValue = nv;
                 ShortcutStatus(c, PowerLabGeometry.FormatEngineering(nv, "\u03a9"));
             }
@@ -6147,6 +6261,8 @@ namespace Enf.OcsFFT.App.Views
             if (ke.RoutedEvent == Keyboard.KeyUpEvent)
             {
                 if (key != _scKey) return;
+                if (_scComp != null && (_scKind == 4 || _scKind == 5))
+                    ShortcutApply(_scComp, _scKind, -1);   // release
                 _scKey = Key.None;
                 if (_scDelay != null) _scDelay.Stop();
                 if (_scRamp != null) _scRamp.Stop();
@@ -6166,6 +6282,14 @@ namespace Enf.OcsFFT.App.Views
             _scKey = key;
             _scRampDir = (Keyboard.Modifiers & ModifierKeys.Shift) != 0
                 ? -1 : 1;
+            if (kind == 4 || kind == 5)
+            {
+                // Round-40: a switch drives on press/release only —
+                // the contact IS the state, no hold-ramp.
+                ShortcutApply(comp, kind, 1);
+                ke.Handled = true;
+                return;
+            }
             ShortcutApply(comp, kind, _scRampDir);   // the tap step
             _scDelay.Start();                       // hold -> ramp
             ke.Handled = true;
@@ -6203,6 +6327,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (which == 0) comp.SourceShortcutValue = "";
                 else if (which == 1) comp.SourceShortcutFreq = "";
+                else if (which == 3)
+                {
+                    if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                        || comp.PartId == "cap-var")
+                        comp.CapShortcutDown = "";
+                    else comp.ResShortcutDown = "";
+                }
                 else if (IsSourcePart(comp)) comp.SourceShortcutValue = "";
                 else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var") comp.CapShortcutValue = "";
@@ -6216,13 +6347,185 @@ namespace Enf.OcsFFT.App.Views
             if (name == null) return;   // modifiers etc - ignore
             if (which == 0) comp.SourceShortcutValue = name;
             else if (which == 1) comp.SourceShortcutFreq = name;
+            else if (which == 3)
+            {
+                if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                    || comp.PartId == "cap-var")
+                    comp.CapShortcutDown = name;
+                else comp.ResShortcutDown = name;
+            }
             else if (IsSourcePart(comp)) comp.SourceShortcutValue = name;
             else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
                 || comp.PartId == "cap-var") comp.CapShortcutValue = name;
             else comp.ResShortcutValue = name;
             tb.Text = name;
             SetStatus("Shortcut " + name + " bound on " + comp.Id
-                + "  (tap = step, hold = ramp, Shift+tap = down)");
+                + (which == 3
+                    ? "  (DOWN key: tap = one step lower, hold = ramp)"
+                    : "  (tap = step, hold = ramp, Shift+tap = down)"));
+            MarkDirty();
+        }
+
+        // ---- round-40: the second (down) key + switch keys ----
+        private void OnValueKeyCaptureB(object sender, KeyEventArgs e)
+        {
+            CaptureShortcutKey(sender, e, 3);
+        }
+
+        private void OnSwitchKeyCaptureV(object sender, KeyEventArgs e)
+        {
+            CaptureSwitchKey(sender, e, false);
+        }
+
+        private void OnSwitchKeyCaptureB(object sender, KeyEventArgs e)
+        {
+            CaptureSwitchKey(sender, e, true);
+        }
+
+        private void CaptureSwitchKey(object sender, KeyEventArgs e,
+            bool second)
+        {
+            e.Handled = true;
+            System.Windows.Controls.TextBox tb =
+                sender as System.Windows.Controls.TextBox;
+            SchematicComponent comp = _selectedComponentId == null
+                || _doc == null ? null
+                : _doc.Sheet.FindComponent(_selectedComponentId);
+            if (tb == null || comp == null || !comp.IsSwitch) return;
+            Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape || key == Key.Delete
+                || key == Key.Back)
+            {
+                if (second) comp.SwitchShortcutBValue = "";
+                else comp.SwitchShortcutValue = "";
+                tb.Text = "";
+                SetStatus("Switch shortcut cleared on " + comp.Id);
+                MarkDirty();
+                return;
+            }
+            string name = ShortcutKeyName(key);
+            if (name == null) return;
+            if (second) comp.SwitchShortcutBValue = name;
+            else comp.SwitchShortcutValue = name;
+            tb.Text = name;
+            SetStatus("Switch key " + name + " bound on " + comp.Id
+                + "  (press = drive, release = restore if Not)");
+            MarkDirty();
+        }
+
+        private void OnSwitchShortcutNotChanged(object sender,
+            RoutedEventArgs e)
+        {
+            if (_syncingPanel || _doc == null
+                || _selectedComponentId == null) return;
+            SchematicComponent c =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (c == null || !c.IsSwitch) return;
+            c.SwitchShortcutNot = ShortcutNotCheck.IsChecked == true;
+            MarkDirty();
+        }
+
+        // ---- round-40: passive range panels (log-mapped slider) ----
+        private static double CapLogToSlider(SchematicComponent c)
+        {
+            double lo = c.CapVarMin > 0.0 ? c.CapVarMin : 1e-15;
+            double hi = c.CapVarMax > lo ? c.CapVarMax : 10.0;
+            double v = c.CapVarValue > lo ? c.CapVarValue : lo;
+            double p = Math.Log(v / lo) / Math.Log(hi / lo);
+            if (double.IsNaN(p)) p = 0.0;
+            return Math.Max(0.0, Math.Min(1000.0, p * 1000.0));
+        }
+
+        private static double ResLogToSlider(SchematicComponent c)
+        {
+            double lo = c.ResVarMin > 0.0 ? c.ResVarMin : 0.001;
+            double hi = c.ResVarMax > lo ? c.ResVarMax : 1e9;
+            double v = c.ResVarValue > lo ? c.ResVarValue : lo;
+            double p = Math.Log(v / lo) / Math.Log(hi / lo);
+            if (double.IsNaN(p)) p = 0.0;
+            return Math.Max(0.0, Math.Min(1000.0, p * 1000.0));
+        }
+
+        private SchematicComponent PanelComp()
+        {
+            return _selectedComponentId == null || _doc == null
+                ? null
+                : _doc.Sheet.FindComponent(_selectedComponentId);
+        }
+
+        private void OnCapVarSlider(object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent c = PanelComp();
+            if (c == null || c.PartId != "cap-var") return;
+            double lo = c.CapVarMin > 0.0 ? c.CapVarMin : 1e-15;
+            double hi = c.CapVarMax > lo ? c.CapVarMax : 10.0;
+            c.CapVariable = true;
+            c.CapVarValue = lo * Math.Pow(hi / lo,
+                CapVarSlider.Value / 1000.0);
+            if (CapVarLiveText != null)
+                CapVarLiveText.Text = PowerLabGeometry
+                    .FormatEngineering(c.CapVarValue, "F");
+            MarkDirty();
+            SheetCanvas.InvalidateVisual();
+        }
+
+        private void OnResVarSlider(object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent c = PanelComp();
+            if (c == null) return;
+            if (c.PartId != "potentiometer"
+                && c.PartId != "resistor") return;
+            double lo = c.ResVarMin > 0.0 ? c.ResVarMin : 0.001;
+            double hi = c.ResVarMax > lo ? c.ResVarMax : 1e9;
+            c.ResVariable = true;
+            c.ResVarValue = lo * Math.Pow(hi / lo,
+                ResVarSlider.Value / 1000.0);
+            if (ResVarLiveText != null)
+                ResVarLiveText.Text = PowerLabGeometry
+                    .FormatEngineering(c.ResVarValue, "\u03a9");
+            MarkDirty();
+            SheetCanvas.InvalidateVisual();
+        }
+
+        private void OnCapVarRangeChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent c = PanelComp();
+            if (c == null || c.PartId != "cap-var") return;
+            double v;
+            if (double.TryParse(CapVarMinBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                c.CapVarMin = v;
+            if (double.TryParse(CapVarMaxBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > c.CapVarMin)
+                c.CapVarMax = v;
+            if (double.TryParse(CapVarStepBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                c.CapVarStep = v;
+            MarkDirty();
+        }
+
+        private void OnResVarRangeChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent c = PanelComp();
+            if (c == null) return;
+            double v;
+            if (double.TryParse(ResVarMinBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                c.ResVarMin = v;
+            if (double.TryParse(ResVarMaxBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > c.ResVarMin)
+                c.ResVarMax = v;
+            if (double.TryParse(ResVarStepBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                c.ResVarStep = v;
             MarkDirty();
         }
 
