@@ -133,6 +133,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         public string Name { get; set; }
         /// <summary>Library group: Passives / Sources / Semiconductors / Amplifiers / Power.</summary>
         public string Category { get; set; }
+        /// <summary>Round-40: family inside the category — the tree's
+        /// middle level («دیود → معمولی / زنر / LED»).</summary>
+        public string Family { get; set; } = "";
+        /// <summary>Round-40: the part number the tree descends to —
+        /// the leaf the operator searches by.</summary>
+        public string PartNumber { get; set; } = "";
         /// <summary>Designator prefix ("R", "C", "GND"…). Instances number as R1, R2…</summary>
         public string Designator { get; set; }
         public string Description { get; set; }

@@ -65,12 +65,23 @@ namespace Enf.OcsFFT.App.Views
             public string Category;
         }
 
+        /// <summary>Round-40: the tree's middle level — category →
+        /// family → the part-number leaf.</summary>
+        private sealed class FamilyEntry
+        {
+            public string Name;
+            public Expander Node;
+            public WrapPanel Row;
+            public List<LibraryEntry> Entries = new List<LibraryEntry>();
+        }
+
         private sealed class CategoryEntry
         {
             public string Name;
             public TextBlock Header;
             public Expander Node;
             public List<LibraryEntry> Entries = new List<LibraryEntry>();
+            public List<FamilyEntry> Families = new List<FamilyEntry>();
         }
 
         private readonly List<CategoryEntry> _categories = new List<CategoryEntry>();
@@ -149,29 +160,69 @@ namespace Enf.OcsFFT.App.Views
                 };
                 entry.Node = node;
 
-                var row = new WrapPanel();
+                // Round-40: a proper TREE — category → family → the
+                // part-number leaf («تا زمانی که درخت به پارت نامبر
+                // برسه»). Families keep catalog order; a part whose
+                // Family is empty sits directly under the category.
+                var content = new StackPanel();
+                var famMap = new Dictionary<string, FamilyEntry>();
                 LibraryPart[] parts = PowerLabLibrary.InCategory(category);
+                var direct = new WrapPanel();
                 for (int i = 0; i < parts.Length; i++)
                 {
                     LibraryPart part = parts[i];
+                    FamilyEntry fe = null;
+                    string fam = part.Family ?? "";
+                    if (fam.Length > 0)
+                    {
+                        if (!famMap.TryGetValue(fam, out fe))
+                        {
+                            fe = new FamilyEntry { Name = fam };
+                            var fh = new TextBlock
+                            {
+                                Text = fam,
+                                FontSize = 10,
+                                FontWeight = FontWeights.Normal,
+                                Foreground = TryFindResource("Brush.Text")
+                                    as System.Windows.Media.Brush
+                                    ?? System.Windows.Media.Brushes.Gainsboro,
+                                Margin = new Thickness(14, 2, 0, 2)
+                            };
+                            fe.Row = new WrapPanel();
+                            fe.Node = new Expander
+                            {
+                                IsExpanded = false,
+                                Margin = new Thickness(10, 1, 0, 0),
+                                Header = fh,
+                                Content = fe.Row
+                            };
+                            famMap[fam] = fe;
+                            content.Children.Add(fe.Node);
+                            entry.Families.Add(fe);
+                        }
+                    }
                     var button = new Button
                     {
                         Content = part.Name,
                         Tag = part.Id,
-                        ToolTip = part.Description,
+                        ToolTip = part.PartNumber + "\u2014"
+                            + (part.Description ?? ""),
                         Padding = new Thickness(8, 4, 8, 4),
                         Margin = new Thickness(0, 0, 6, 6),
                         FontSize = 11,
                         HorizontalAlignment = HorizontalAlignment.Left
                     };
                     button.Click += OnLibraryPartClicked;
-                    row.Children.Add(button);
+                    (fe != null ? fe.Row : direct).Children.Add(button);
 
                     var libEntry = new LibraryEntry { Part = part, PartButton = button, Category = category };
                     _library.Add(libEntry);
                     entry.Entries.Add(libEntry);
+                    if (fe != null) fe.Entries.Add(libEntry);
                 }
-                node.Content = row;
+                if (direct.Children.Count > 0)
+                    content.Children.Add(direct);
+                node.Content = content;
                 LibraryPanel.Children.Add(node);
                 _categories.Add(entry);
             }
@@ -241,8 +292,42 @@ namespace Enf.OcsFFT.App.Views
                 bool match = query.Length == 0
                     || entry.Part.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                     || entry.Part.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || entry.Part.Designator.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                    || entry.Part.Designator.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    // Round-40: search by FAMILY and by PART NUMBER
+                    // (and the description — real MPNs live there).
+                    || (!string.IsNullOrEmpty(entry.Part.Family)
+                        && entry.Part.Family.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    || (!string.IsNullOrEmpty(entry.Part.PartNumber)
+                        && entry.Part.PartNumber.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    || (!string.IsNullOrEmpty(entry.Part.Description)
+                        && entry.Part.Description.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
                 entry.PartButton.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            }
+            // Round-40: the family level follows its leaves — a hit
+            // opens the family branch at once.
+            for (int c = 0; c < _categories.Count; c++)
+            {
+                CategoryEntry cat0 = _categories[c];
+                if (cat0.Families == null) continue;
+                for (int f = 0; f < cat0.Families.Count; f++)
+                {
+                    FamilyEntry fe = cat0.Families[f];
+                    bool famAny = false;
+                    for (int i = 0; i < fe.Entries.Count; i++)
+                    {
+                        if (fe.Entries[i].PartButton.Visibility
+                            == Visibility.Visible)
+                        {
+                            famAny = true;
+                            break;
+                        }
+                    }
+                    if (fe.Node == null) continue;
+                    fe.Node.Visibility = famAny
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    if (famAny && query.Length > 0)
+                        fe.Node.IsExpanded = true;
+                }
             }
             for (int c = 0; c < _categories.Count; c++)
             {

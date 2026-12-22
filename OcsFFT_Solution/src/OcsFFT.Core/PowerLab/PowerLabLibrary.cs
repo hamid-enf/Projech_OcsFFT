@@ -33,7 +33,63 @@ namespace Enf.OcsFFT.Core.PowerLab
             "Amplifiers", "Power"
         };
 
-        public static readonly LibraryPart[] All = BuildParts();
+        public static readonly LibraryPart[] All = SeedTree();
+
+        /// <summary>Round-40: seed Family (the tree's middle level)
+        /// and PartNumber (the leaf) for every catalog part. Rules
+        /// are id-based so future parts still land in a branch.</summary>
+        private static LibraryPart[] SeedTree()
+        {
+            // Build FIRST: All is still being assigned here, so it
+            // must not be read (static-init order → NRE).
+            LibraryPart[] parts = BuildParts();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                LibraryPart p = parts[i];
+                if (string.IsNullOrEmpty(p.Family))
+                    p.Family = FamilyOf(p.Id, p.Category);
+                if (string.IsNullOrEmpty(p.PartNumber))
+                    p.PartNumber = p.Id;
+            }
+            return parts;
+        }
+
+        private static string FamilyOf(string id, string category)
+        {
+            id = id ?? "";
+            // Switches first (sw-* + plain "switch").
+            if (id == "switch" || id.StartsWith("sw-"))
+                return "Switches";
+            // The diode family tree, wherever the category put it.
+            if (id.StartsWith("d-led")) return "LEDs";
+            if (id == "d-zener") return "Zener diodes";
+            if (id == "d-tvs") return "TVS / protection";
+            if (id == "d-signal" || id == "d-schottky")
+                return "Standard diodes";
+            if (id == "diode") return "Standard diodes";
+            if (id == "led") return "LEDs";
+            if (id == "npn" || id == "pnp") return "BJT transistors";
+            if (id == "nmos" || id == "pmos") return "MOS transistors";
+            if (id == "opamp") return "Op-amps";
+            if (id == "transformer") return "Transformers";
+            if (id == "resistor") return "Resistors";
+            if (id == "potentiometer") return "Potentiometers";
+            if (id == "cap" || id == "cap-pol" || id == "cap-var")
+                return "Capacitors";
+            if (id == "ind") return "Inductors";
+            if (id == "vsource" || id == "isource") return "Sources";
+            if (id == "gnd") return "Ground";
+            // Fallbacks keep every future part inside a branch.
+            switch (category)
+            {
+                case "Meters": return "Meters & probes";
+                case "Sources": return "Sources";
+                case "Passives": return "Passives";
+                case "Semiconductors": return "Semiconductors";
+                case "Amplifiers": return "Amplifiers";
+                default: return "Power";
+            }
+        }
 
         public static LibraryPart Find(string id)
         {
