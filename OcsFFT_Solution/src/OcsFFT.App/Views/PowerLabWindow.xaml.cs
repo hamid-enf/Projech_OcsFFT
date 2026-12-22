@@ -279,6 +279,16 @@ namespace Enf.OcsFFT.App.Views
             _pendingPartId = partId;
             SheetCanvas.PendingPartId = partId;
             SetTool(SchematicTool.Place);
+            // Round-44 (the owner's always-on rule): clicking ANY part
+            // — palette pick or canvas select — shows Properties.
+            if (RightTabs != null && RightTabs.Items.Count > 0)
+                RightTabs.SelectedIndex = 0;
+            // Round-44: Space must rotate the FLOATING ghost too. The
+            // path existed (RotateSelection turns PendingRotation),
+            // but keyboard focus stayed on the palette BUTTON after
+            // the click — Space pressed the button (the "shock") and
+            // never reached the sheet until the first canvas click.
+            SheetCanvas.Focus();
             SetStatus("Click the sheet to place " + part.Name
                 + " — click again for another, Esc to finish.");
         }
@@ -611,6 +621,10 @@ namespace Enf.OcsFFT.App.Views
         {
             _selectedComponentId = component.Id;
             _selectedWireId = null;
+            // Round-44: selecting a placed part switches the right
+            // dock to Properties — the always-on rule for parts.
+            if (RightTabs != null && RightTabs.Items.Count > 0)
+                RightTabs.SelectedIndex = 0;
             if (SheetCanvas.SelectedIds.Count > 1)
             {
                 ShowMultiSelection(SheetCanvas.SelectedIds.Count);

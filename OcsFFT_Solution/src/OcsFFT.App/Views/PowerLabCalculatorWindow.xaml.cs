@@ -106,6 +106,12 @@ namespace Enf.OcsFFT.App.Views
             new Formula { Name = "RLC resonance  ω₀ = 1/√(LC)",
                 Expr = "1/sqrt(L*C)", Vars = new[] { "L", "C" },
                 Hint = "L in H, C in F → rad/s" },
+            // Round-44 (the owner's exact ask): the resonance
+            // FREQUENCY itself — f0 = 1/(2π√LC)). ω₀ above is the
+            // angular form; this is the Hz form he asked for.
+            new Formula { Name = "RLC resonance  f₀ = 1/(2π√(LC))",
+                Expr = "1/(2*pi*sqrt(L*C))", Vars = new[] { "L", "C" },
+                Hint = "L in H, C in F → Hz (series RLC)" },
         };
 
         private Formula _active;
