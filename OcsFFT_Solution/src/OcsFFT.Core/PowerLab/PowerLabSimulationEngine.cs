@@ -2117,8 +2117,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             //     on toggle order or machine load any more.
             if (steps > substepCap)
             {
+                // Round-43 (the owner's MAIN-scope quality report):
+                // NEVER stretch h past ChooseStep's physics bound —
+                // that was the quality killer (square → triangular,
+                // effective sample rate collapsing while the UI FPS
+                // stayed flat: cheaper sub-steps off-circuit is why
+                // the source-only test looked better). Keep the
+                // physics h and march FEWER sub-steps instead: the
+                // clock then advances slower than the wall (honest
+                // slow-mo under overload) and every waveform edge
+                // and timestamp stays exact.
                 steps = substepCap;
-                h = dtSeconds / steps;
+                dtSeconds = steps * h;
             }
             else
             {
