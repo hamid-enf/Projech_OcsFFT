@@ -5,6 +5,50 @@
         Width="820" Height="600" MinWidth="680" MinHeight="480"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Brush.Surface}">
+    <Window.Resources>
+        <!-- Round-43: the default WPF button template paints the
+             focused/hovered key light (the owner's «پرانتز باز
+             بک‌گراندش سفیده») — one dark style for every key. -->
+        <Style TargetType="Button">
+            <Setter Property="Background"
+                    Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Foreground"
+                    Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush"
+                    Value="{DynamicResource Brush.Border}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd"
+                                        Property="Background"
+                                        Value="#FF2B2B40" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd"
+                                        Property="Background"
+                                        Value="#FF3B3B58" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd"
+                                        Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <!-- Round-42: the owner's calculator — formulas with greyed
          placeholders you click and fill, SI suffixes, fractions.
          Not the Windows toy. -->

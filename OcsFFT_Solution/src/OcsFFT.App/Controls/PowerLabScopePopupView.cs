@@ -326,6 +326,20 @@ namespace Enf.OcsFFT.App.Controls
             // Shared autoscale: the peak of ALL channels maps to three
             // divisions (a mirror cannot have per-channel V/div — it
             // has no settings by design).
+            // Round-43 (the owner's sampling-quality report): the
+            // OLD stride polyline took every Nth sample — at a
+            // 1 MS/s session over a 100 ms window that is ~20 kS/s
+            // EFFECTIVE (his estimate exactly: n/maxPts), and a
+            // strided square meets each cycle at a random phase:
+            // uneven peaks and triangular edges, worse at 10/100
+            // MS/s where the stride changes. The main chart already
+            // draws per-column EXTREMA — the popup now does too:
+            // one bucket pass per channel gives every column's true
+            // min AND max, so any session rate renders the same
+            // shape and no narrow spike is ever skipped.
+            int maxPts = (int)(plot.Width * 2);
+            if (maxPts < 16) maxPts = 16;
+            EnsureBuckets(maxPts);
             double peak = 0;
             int maxCount = 0;
             for (int ch = 0; ch < ChannelCount; ch++)
@@ -335,10 +349,29 @@ namespace Enf.OcsFFT.App.Controls
                 if (n < 2 || _buf[ch] == null) continue;
                 int cap = _capacity;
                 int start = ((_write[ch] - n) % cap + cap) % cap;
-                int stride = n > 4096 ? n / 4096 : 1;
-                for (int i = 0; i < n; i += stride)
+                int cols = Math.Min(maxPts, n);
+                double[] bmin = _bMin[ch];
+                double[] bmax = _bMax[ch];
+                for (int c = 0; c < cols; c++)
                 {
-                    double a = Math.Abs(_buf[ch][(start + i) % cap]);
+                    bmin[c] = double.PositiveInfinity;
+                    bmax[c] = double.NegativeInfinity;
+                }
+                double inv = cols / (double)n;
+                for (int i = 0; i < n; i++)
+                {
+                    int c = (int)(i * inv);
+                    if (c >= cols) c = cols - 1;
+                    double v = _buf[ch][(start + i) % cap];
+                    if (v < bmin[c]) bmin[c] = v;
+                    if (v > bmax[c]) bmax[c] = v;
+                }
+                for (int c = 0; c < cols; c++)
+                {
+                    if (double.IsPositiveInfinity(bmin[c])) continue;
+                    double a = Math.Abs(bmin[c]);
+                    double b = Math.Abs(bmax[c]);
+                    if (b > a) a = b;
                     if (a > peak) peak = a;
                 }
             }
@@ -357,46 +390,35 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             }
 
-            // Traces — stride-capped so a 1 MS/s session draws the
-            // same smooth line as a 20 kS/s one.
-            int maxPts = (int)(plot.Width * 2);
-            if (maxPts < 16) maxPts = 16;
             for (int ch = 0; ch < ChannelCount; ch++)
             {
                 int n = Math.Min(winN, _count[ch]);
                 if (n < 2 || _buf[ch] == null) continue;
-                int cap = _capacity;
-                int start = ((_write[ch] - n) % cap + cap) % cap;
-                int stride = n > maxPts
-                    ? (n + maxPts - 1) / maxPts : 1;
+                int cols = Math.Min(maxPts, n);
+                double[] bmin = _bMin[ch];
+                double[] bmax = _bMax[ch];
                 var geo = new StreamGeometry();
                 using (StreamGeometryContext ctx = geo.Open())
                 {
                     bool first = true;
-                    int lastDrawn = -1;
-                    for (int i = 0; i < n; i += stride)
+                    double dx = plot.Width / Math.Max(1, cols - 1);
+                    for (int c = 0; c < cols; c++)
                     {
-                        double v = _buf[ch][(start + i) % cap];
-                        double x = plot.X
-                            + plot.Width * i / (n - 1);
-                        double y = midY
-                            - (v / vRange) * (plot.Height * 0.5);
-                        var pt = new Point(x, y);
+                        if (double.IsPositiveInfinity(bmin[c]))
+                            continue;
+                        double x = plot.X + c * dx;
+                        double y1 = midY
+                            - (bmin[c] / vRange) * (plot.Height * 0.5);
+                        double y2 = midY
+                            - (bmax[c] / vRange) * (plot.Height * 0.5);
                         if (first)
                         {
-                            ctx.BeginFigure(pt, false, false);
+                            ctx.BeginFigure(new Point(x, y1),
+                                false, false);
                             first = false;
                         }
-                        else ctx.LineTo(pt, true, false);
-                        lastDrawn = i;
-                    }
-                    if (!first && lastDrawn != n - 1)
-                    {
-                        double v = _buf[ch][(start + n - 1) % cap];
-                        ctx.LineTo(new Point(
-                            plot.Right,
-                            midY - (v / vRange) * (plot.Height * 0.5)),
-                            true, false);
+                        else ctx.LineTo(new Point(x, y1), true, false);
+                        ctx.LineTo(new Point(x, y2), true, false);
                     }
                 }
                 geo.Freeze();
@@ -404,6 +426,24 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             DrawLegend(dc, vdiv, w, dpi, false);
+        }
+
+        // Round-43: per-column min/max scratch (one bucket pass
+        // feeds both autoscale and the envelope draw).
+        private double[][] _bMin;
+        private double[][] _bMax;
+
+        private void EnsureBuckets(int maxPts)
+        {
+            if (_bMin != null && _bMin.Length >= ChannelCount
+                && _bMin[0].Length >= maxPts) return;
+            _bMin = new double[ChannelCount][];
+            _bMax = new double[ChannelCount][];
+            for (int ch = 0; ch < ChannelCount; ch++)
+            {
+                _bMin[ch] = new double[maxPts];
+                _bMax[ch] = new double[maxPts];
+            }
         }
 
         private void DrawLegend(DrawingContext dc, double vdiv,

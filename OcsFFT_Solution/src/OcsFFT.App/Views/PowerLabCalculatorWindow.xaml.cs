@@ -84,11 +84,35 @@ namespace Enf.OcsFFT.App.Views
             new Formula { Name = "Wavelength  λ = c/f",
                 Expr = "299792458/f", Vars = new[] { "f" },
                 Hint = "f in Hz → m (c = 299792458 m/s)" },
+            // Round-43: the RLC set the owner asked for.
+            new Formula { Name = "RLC series  Z = √(R²+(Xl−Xc)²)",
+                Expr = "sqrt(R*R+(Xl-Xc)*(Xl-Xc))",
+                Vars = new[] { "R", "Xl", "Xc" },
+                Hint = "R, Xl, Xc in Ω → Ω" },
+            new Formula { Name = "RLC series  I = V/Z",
+                Expr = "V/Z", Vars = new[] { "V", "Z" },
+                Hint = "V in V, Z in Ω → A" },
+            new Formula { Name = "RLC Q  Q = (1/R)·√(L/C)",
+                Expr = "(1/R)*sqrt(L/C)",
+                Vars = new[] { "R", "L", "C" },
+                Hint = "R in Ω, L in H, C in F → dimensionless" },
+            new Formula { Name = "RLC bandwidth  BW = R/(2πL)",
+                Expr = "R/(2*pi*L)", Vars = new[] { "R", "L" },
+                Hint = "R in Ω, L in H → Hz (series RLC)" },
+            new Formula { Name = "RLC  Xl−Xc at f",
+                Expr = "2*pi*f*L-1/(2*pi*f*C)",
+                Vars = new[] { "f", "L", "C" },
+                Hint = "f in Hz, L in H, C in F → Ω" },
+            new Formula { Name = "RLC resonance  ω₀ = 1/√(LC)",
+                Expr = "1/sqrt(L*C)", Vars = new[] { "L", "C" },
+                Hint = "L in H, C in F → rad/s" },
         };
 
         private Formula _active;
         private double _last;
         private bool _hasLast;
+        private readonly HashSet<string> _done =
+            new HashSet<string>();   // round-43: auto-advance
 
         public PowerLabCalculatorWindow()
         {
@@ -128,6 +152,7 @@ namespace Enf.OcsFFT.App.Views
                 b.Click += OnChipClicked;
                 ChipPanel.Children.Add(b);
             }
+            _done.Clear();
             if (f.Vars.Length > 0) VarNameText.Text = f.Vars[0];
             VarValueBox.Text = "";
         }
@@ -174,11 +199,33 @@ namespace Enf.OcsFFT.App.Views
                     b.Opacity = 0.35;
                 }
             }
+            _done.Add(name);
+            // Round-43: walk the parameters IN ORDER — after R the
+            // cursor lands on C by itself («اتوماتیک بره روی C»).
+            string next = null;
+            if (_active != null)
+            {
+                for (int i = 0; i < _active.Vars.Length; i++)
+                {
+                    if (!_done.Contains(_active.Vars[i]))
+                    {
+                        next = _active.Vars[i];
+                        break;
+                    }
+                }
+            }
             FormulaHint.Text = name + " = "
                 + PowerLabGeometry.FormatEngineering(val, "")
-                + "   —   " + (_active != null ? _active.Hint : "");
+                + (next != null ? "   →  now set " + next
+                                : "   —   done")
+                + (_active != null ? "   (" + _active.Hint + ")" : "");
             VarValueBox.Text = "";
-            ExpressionBox.Focus();
+            if (next != null)
+            {
+                VarNameText.Text = next;
+                VarValueBox.Focus();
+            }
+            else ExpressionBox.Focus();
         }
 
         private static string ReplaceToken(string expr, string name,

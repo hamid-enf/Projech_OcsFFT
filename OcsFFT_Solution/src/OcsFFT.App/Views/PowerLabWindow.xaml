@@ -1661,8 +1661,9 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
-                                                                                                <RowDefinition Height="Auto" />
-</Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
 
                                                 <TextBlock Grid.Row="0" Grid.Column="0"
                                                            Text="Value"
@@ -1751,11 +1752,11 @@
                                                          click a box, press
                                                          the key. Tap = one
                                                          step, hold = ramp. -->
-                                                    <TextBlock Grid.Row="5" Grid.Column="0"
+                                                    <TextBlock Grid.Row="6" Grid.Column="0"
                                                                Text="Shortcut (V / F)"
                                                                FontWeight="Bold" Margin="0,6,10,0"
                                                                VerticalAlignment="Center" />
-                                                    <StackPanel Grid.Row="5" Grid.Column="1"
+                                                    <StackPanel Grid.Row="6" Grid.Column="1"
                                                                 Orientation="Horizontal"
                                                                 Margin="0,6,0,0">
                                                         <TextBox x:Name="SourceVarKeyBox"
