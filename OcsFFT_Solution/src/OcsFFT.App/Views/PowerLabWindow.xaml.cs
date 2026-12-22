@@ -5924,7 +5924,10 @@ namespace Enf.OcsFFT.App.Views
                     }
                     var stepWatch = System.Diagnostics.Stopwatch
                         .StartNew();
-                    eng.Step(elapsed * unit * speed, subCap);
+                    // allowPartialAdvance: the live sim keeps the
+                    // physics h under overload (round-43 quality) —
+                    // Step(dt) callers keep the full-dt contract.
+                    eng.Step(elapsed * unit * speed, subCap, true);
                     stepWatch.Stop();
                     if (eng.LastStepDone > 0)
                     {

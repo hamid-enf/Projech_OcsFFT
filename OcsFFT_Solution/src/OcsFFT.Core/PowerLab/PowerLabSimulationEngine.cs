@@ -2084,7 +2084,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// real-time instead of drowning in 16384 LU solves per
         /// tick — the owner's SPARK report («1 ثانیه هر 2 ثانیه»).
         /// </summary>
-        public void Step(double dtSeconds, int substepCap)
+        public void Step(double dtSeconds, int substepCap,
+            bool allowPartialAdvance = false)
         {
             if (Faulted) return;
             if (substepCap < 256) substepCap = 256;
@@ -2117,18 +2118,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             //     on toggle order or machine load any more.
             if (steps > substepCap)
             {
-                // Round-43 (the owner's MAIN-scope quality report):
-                // NEVER stretch h past ChooseStep's physics bound —
-                // that was the quality killer (square → triangular,
-                // effective sample rate collapsing while the UI FPS
-                // stayed flat: cheaper sub-steps off-circuit is why
-                // the source-only test looked better). Keep the
-                // physics h and march FEWER sub-steps instead: the
-                // clock then advances slower than the wall (honest
-                // slow-mo under overload) and every waveform edge
-                // and timestamp stays exact.
                 steps = substepCap;
-                dtSeconds = steps * h;
+                if (allowPartialAdvance)
+                {
+                    // Round-43 quality path (the LIVE TIMER only —
+                    // it opts in): NEVER stretch h past ChooseStep's
+                    // physics bound — that was the MAIN-scope quality
+                    // killer (square → triangular, effective sample
+                    // rate collapsing while the UI FPS stayed flat).
+                    // Keep the physics h and march FEWER sub-steps:
+                    // the clock advances slower than the wall (honest
+                    // slow-mo under overload) and every waveform edge
+                    // and timestamp stays exact.
+                    dtSeconds = steps * h;
+                }
+                else
+                {
+                    // Round-34 CONTRACT: Step(dt) always advances the
+                    // FULL dtSeconds — h refits to dt/steps (the
+                    // documented stretch). The self-tests depend on
+                    // this (a 6 s DC-settle or a thermal runaway must
+                    // actually RUN 6 s / 40 s of simulated time; the
+                    // round-43d under-advance starved them — cap
+                    // leakage read ~0 A, Burned stayed false).
+                    h = dtSeconds / steps;
+                }
             }
             else
             {
