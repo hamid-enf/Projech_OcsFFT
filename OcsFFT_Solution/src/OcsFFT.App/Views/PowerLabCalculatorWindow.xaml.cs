@@ -264,7 +264,7 @@ namespace Enf.OcsFFT.App.Views
                     - (double)h1 / (double)k1);
                 if (diff <= Math.Abs(x) * 1e-12 + 1e-15)
                 {
-                    p = sign * h1; q = k1;
+                    p = sign < 0.0 ? -h1 : h1; q = k1;   // long, not double*long
                     return true;
                 }
                 double frac = b - a;
