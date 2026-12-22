@@ -1,0 +1,537 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Enf.OcsFFT.Core.PowerLab;
+
+namespace Enf.OcsFFT.App.Views
+{
+    /// <summary>Round-42: the owner's engineer's calculator — a
+    /// formula catalog whose placeholders become clickable chips
+    /// (click, type a value with an SI suffix, set), a real
+    /// expression evaluator (+ − × ÷ ^, functions, π/e, SI
+    /// suffixes), engineering-notation output and a p/q fraction
+    /// view. Not the Windows toy.</summary>
+    public partial class PowerLabCalculatorWindow : Window
+    {
+        private sealed class Formula
+        {
+            public string Name;
+            public string Expr;
+            public string[] Vars;
+            public string Hint;
+        }
+
+        private static readonly Formula[] Catalog = new Formula[]
+        {
+            new Formula { Name = "RC cutoff  f = 1/(2πRC)",
+                Expr = "1/(2*pi*R*C)", Vars = new[] { "R", "C" },
+                Hint = "R in Ω, C in F → cutoff in Hz" },
+            new Formula { Name = "RL cutoff  f = R/(2πL)",
+                Expr = "R/(2*pi*L)", Vars = new[] { "R", "L" },
+                Hint = "R in Ω, L in H → cutoff in Hz" },
+            new Formula { Name = "LC resonance  f = 1/(2π√(LC))",
+                Expr = "1/(2*pi*sqrt(L*C))", Vars = new[] { "L", "C" },
+                Hint = "L in H, C in F → resonance in Hz" },
+            new Formula { Name = "Ohm  V = I·R",
+                Expr = "I*R", Vars = new[] { "I", "R" },
+                Hint = "I in A, R in Ω → V" },
+            new Formula { Name = "Ohm  I = V/R",
+                Expr = "V/R", Vars = new[] { "V", "R" },
+                Hint = "V in V, R in Ω → A" },
+            new Formula { Name = "Power  P = V·I",
+                Expr = "V*I", Vars = new[] { "V", "I" },
+                Hint = "V in V, I in A → W" },
+            new Formula { Name = "Power  P = I²R",
+                Expr = "I*I*R", Vars = new[] { "I", "R" },
+                Hint = "I in A, R in Ω → W" },
+            new Formula { Name = "Power  P = V²/R",
+                Expr = "V*V/R", Vars = new[] { "V", "R" },
+                Hint = "V in V, R in Ω → W" },
+            new Formula { Name = "Divider  Vout = Vin·R2/(R1+R2)",
+                Expr = "Vin*R2/(R1+R2)",
+                Vars = new[] { "Vin", "R1", "R2" },
+                Hint = "all in V / Ω → V" },
+            new Formula { Name = "LED series R  R = (Vs−Vf)/I",
+                Expr = "(Vs-Vf)/I", Vars = new[] { "Vs", "Vf", "I" },
+                Hint = "Vs,Vf in V, I in A → Ω" },
+            new Formula { Name = "τ RC time constant",
+                Expr = "R*C", Vars = new[] { "R", "C" },
+                Hint = "R in Ω, C in F → s" },
+            new Formula { Name = "τ RL time constant",
+                Expr = "L/R", Vars = new[] { "L", "R" },
+                Hint = "L in H, R in Ω → s" },
+            new Formula { Name = "Cap reactance  Xc = 1/(2πfC)",
+                Expr = "1/(2*pi*f*C)", Vars = new[] { "f", "C" },
+                Hint = "f in Hz, C in F → Ω" },
+            new Formula { Name = "Ind reactance  Xl = 2πfL",
+                Expr = "2*pi*f*L", Vars = new[] { "f", "L" },
+                Hint = "f in Hz, L in H → Ω" },
+            new Formula { Name = "Two parallel  R1∥R2",
+                Expr = "R1*R2/(R1+R2)", Vars = new[] { "R1", "R2" },
+                Hint = "Ω → Ω" },
+            new Formula { Name = "Cap energy  E = ½CV²",
+                Expr = "0.5*C*V*V", Vars = new[] { "C", "V" },
+                Hint = "C in F, V in V → J" },
+            new Formula { Name = "Ind energy  E = ½LI²",
+                Expr = "0.5*L*I*I", Vars = new[] { "L", "I" },
+                Hint = "L in H, I in A → J" },
+            new Formula { Name = "Gain  dB = 20·log10(V1/V2)",
+                Expr = "20*log(V1/V2)", Vars = new[] { "V1", "V2" },
+                Hint = "same units → dB" },
+            new Formula { Name = "Wavelength  λ = c/f",
+                Expr = "299792458/f", Vars = new[] { "f" },
+                Hint = "f in Hz → m (c = 299792458 m/s)" },
+        };
+
+        private Formula _active;
+        private double _last;
+        private bool _hasLast;
+
+        public PowerLabCalculatorWindow()
+        {
+            InitializeComponent();
+            for (int i = 0; i < Catalog.Length; i++)
+                FormulaList.Items.Add(Catalog[i].Name);
+            if (FormulaList.Items.Count > 0)
+                FormulaList.SelectedIndex = 0;   // loads the first formula
+        }
+
+        // ---- formula catalog → chips ----
+        private void OnFormulaPicked(object sender,
+            SelectionChangedEventArgs e)
+        {
+            int i = FormulaList.SelectedIndex;
+            if (i < 0 || i >= Catalog.Length) return;
+            Formula f = Catalog[i];
+            _active = f;
+            ExpressionBox.Text = f.Expr;
+            FormulaHint.Text = f.Hint;
+            ResultText.Text = "—";
+            EngText.Text = "";
+            FracText.Text = "";
+            ChipPanel.Children.Clear();
+            for (int vi = 0; vi < f.Vars.Length; vi++)
+            {
+                string v = f.Vars[vi];
+                var b = new Button
+                {
+                    Content = v,
+                    Tag = v,
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Padding = new Thickness(9, 3, 9, 3),
+                    MinWidth = 40,
+                    FontWeight = FontWeights.SemiBold
+                };
+                b.Click += OnChipClicked;
+                ChipPanel.Children.Add(b);
+            }
+            if (f.Vars.Length > 0) VarNameText.Text = f.Vars[0];
+            VarValueBox.Text = "";
+        }
+
+        private void OnChipClicked(object sender, RoutedEventArgs e)
+        {
+            var b = sender as Button;
+            if (b == null) return;
+            VarNameText.Text = b.Tag as string ?? "";
+            VarValueBox.Focus();
+            VarValueBox.SelectAll();
+        }
+
+        private void OnSetVar(object sender, RoutedEventArgs e)
+        {
+            SetVar();
+        }
+
+        private void OnVarEnter(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) { SetVar(); e.Handled = true; }
+        }
+
+        private void SetVar()
+        {
+            string name = VarNameText.Text;
+            if (string.IsNullOrEmpty(name)) return;
+            double val;
+            if (!TryParseNumber(VarValueBox.Text, out val))
+            {
+                FormulaHint.Text = "value for " + name
+                    + " must be a number — SI suffixes ok (4.7k, 100n, 2u)";
+                return;
+            }
+            ExpressionBox.Text = ReplaceToken(ExpressionBox.Text,
+                name, val.ToString("R", CultureInfo.InvariantCulture));
+            foreach (UIElement el in ChipPanel.Children)
+            {
+                var b = el as Button;
+                if (b != null && string.Equals(b.Tag as string, name,
+                    StringComparison.Ordinal))
+                {
+                    b.IsEnabled = false;
+                    b.Opacity = 0.35;
+                }
+            }
+            FormulaHint.Text = name + " = "
+                + PowerLabGeometry.FormatEngineering(val, "")
+                + "   —   " + (_active != null ? _active.Hint : "");
+            VarValueBox.Text = "";
+            ExpressionBox.Focus();
+        }
+
+        private static string ReplaceToken(string expr, string name,
+            string num)
+        {
+            return System.Text.RegularExpressions.Regex.Replace(expr,
+                "\\b" + System.Text.RegularExpressions.Regex.Escape(name)
+                    + "\\b",
+                "(" + num + ")",
+                System.Text.RegularExpressions.RegexOptions.None);
+        }
+
+        // ---- evaluate ----
+        private void OnEval(object sender, RoutedEventArgs e)
+        {
+            EvaluateNow();
+        }
+
+        private void OnExprEnter(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) { EvaluateNow(); e.Handled = true; }
+        }
+
+        private void EvaluateNow()
+        {
+            try
+            {
+                double v = Eval(ExpressionBox.Text);
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                    throw new EvalException("result is not finite");
+                _last = v;
+                _hasLast = true;
+                ResultText.Text = v.ToString("0.###############",
+                    CultureInfo.InvariantCulture);
+                EngText.Text = PowerLabGeometry.FormatEngineering(v, "");
+                FracText.Text = "";
+                FormulaHint.Text = "ok — p/q shows the fraction form";
+            }
+            catch (EvalException ex)
+            {
+                ResultText.Text = "—";
+                EngText.Text = "";
+                FormulaHint.Text = ex.Message;
+            }
+            catch (Exception ex)
+            {
+                ResultText.Text = "—";
+                EngText.Text = "";
+                FormulaHint.Text = ex.Message;
+            }
+        }
+
+        // ---- fraction view (continued fractions) ----
+        private void OnFraction(object sender, RoutedEventArgs e)
+        {
+            if (!_hasLast) { FracText.Text = "evaluate first"; return; }
+            long p, q;
+            if (ApproxRatio(_last, out p, out q))
+                FracText.Text = "≈ " + p.ToString(CultureInfo.InvariantCulture)
+                    + "/" + q.ToString(CultureInfo.InvariantCulture);
+            else
+                FracText.Text = "no small fraction";
+        }
+
+        private static bool ApproxRatio(double x, out long p, out long q)
+        {
+            p = 0; q = 1;
+            if (double.IsNaN(x) || double.IsInfinity(x)) return false;
+            if (x == 0.0) return true;
+            long h0 = 0, h1 = 1, k0 = 1, k1 = 0;
+            double b = Math.Abs(x);
+            double sign = x < 0 ? -1 : 1;
+            for (int it = 0; it < 40; it++)
+            {
+                double a = Math.Floor(b);
+                long ai = (long)a;
+                long h2 = ai * h1 + h0;
+                long k2 = ai * k1 + k0;
+                h0 = h1; h1 = h2;
+                k0 = k1; k1 = k2;
+                if (k1 > 10000 || k1 <= 0) return false;
+                double diff = Math.Abs(Math.Abs(x)
+                    - (double)h1 / (double)k1);
+                if (diff <= Math.Abs(x) * 1e-12 + 1e-15)
+                {
+                    p = sign * h1; q = k1;
+                    return true;
+                }
+                double frac = b - a;
+                if (frac < 1e-15) break;
+                b = 1.0 / frac;
+            }
+            return false;
+        }
+
+        // ---- keypad ----
+        private void OnKey(object sender, RoutedEventArgs e)
+        {
+            var b = sender as Button;
+            string t = b == null ? null : b.Tag as string;
+            if (t == null) return;
+            if (t == "C") { ExpressionBox.Text = ""; ExpressionBox.Focus(); return; }
+            if (t == "BS")
+            {
+                int s = ExpressionBox.SelectionStart;
+                if (s > 0 && ExpressionBox.Text.Length > 0)
+                {
+                    ExpressionBox.Text = ExpressionBox.Text.Remove(s - 1, 1);
+                    ExpressionBox.SelectionStart = s - 1;
+                }
+                ExpressionBox.Focus();
+                return;
+            }
+            int c = ExpressionBox.SelectionStart;
+            ExpressionBox.Text = ExpressionBox.Text.Insert(c, t);
+            ExpressionBox.SelectionStart = c + t.Length;
+            ExpressionBox.Focus();
+        }
+
+        // ---- the evaluator: recursive descent, SI suffixes ----
+        private sealed class EvalException : Exception
+        {
+            public EvalException(string m) : base(m) { }
+        }
+
+        private static double Eval(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                throw new EvalException("expression is empty");
+            string s = text;
+            int i = 0;
+            double v = ParseExpr(s, ref i);
+            Skip(s, ref i);
+            if (i < s.Length)
+                throw new EvalException("unexpected '"
+                    + s.Substring(i) + "'");
+            return v;
+        }
+
+        private static void Skip(string s, ref int i)
+        {
+            while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
+        }
+
+        private static double ParseExpr(string s, ref int i)
+        {
+            double v = ParseTerm(s, ref i);
+            for (;;)
+            {
+                Skip(s, ref i);
+                if (i < s.Length && (s[i] == '+' || s[i] == '-'))
+                {
+                    char op = s[i++];
+                    double r = ParseTerm(s, ref i);
+                    v = op == '+' ? v + r : v - r;
+                }
+                else return v;
+            }
+        }
+
+        private static double ParseTerm(string s, ref int i)
+        {
+            double v = ParseUnary(s, ref i);
+            for (;;)
+            {
+                Skip(s, ref i);
+                if (i < s.Length && (s[i] == '*' || s[i] == '/'))
+                {
+                    char op = s[i++];
+                    double r = ParseUnary(s, ref i);
+                    if (op == '/')
+                    {
+                        if (r == 0.0) throw new EvalException("divide by zero");
+                        v /= r;
+                    }
+                    else v *= r;
+                }
+                else return v;
+            }
+        }
+
+        private static double ParseUnary(string s, ref int i)
+        {
+            Skip(s, ref i);
+            if (i < s.Length && s[i] == '-') { i++; return -ParseUnary(s, ref i); }
+            if (i < s.Length && s[i] == '+') { i++; return ParseUnary(s, ref i); }
+            return ParsePower(s, ref i);
+        }
+
+        private static double ParsePower(string s, ref int i)
+        {
+            double b = ParsePrimary(s, ref i);
+            Skip(s, ref i);
+            if (i < s.Length && s[i] == '^')
+            {
+                i++;
+                double ex = ParseUnary(s, ref i);   // right-assoc
+                return Math.Pow(b, ex);
+            }
+            return b;
+        }
+
+        private static double ParsePrimary(string s, ref int i)
+        {
+            Skip(s, ref i);
+            if (i >= s.Length) throw new EvalException("unexpected end");
+            char c = s[i];
+            if (c == '(')
+            {
+                i++;
+                double v = ParseExpr(s, ref i);
+                Skip(s, ref i);
+                if (i >= s.Length || s[i] != ')')
+                    throw new EvalException("missing ')'");
+                i++;
+                return v;
+            }
+            if (char.IsDigit(c) || c == '.')
+            {
+                double v;
+                if (!ReadNumber(s, ref i, out v))
+                    throw new EvalException("bad number near '"
+                        + s.Substring(i) + "'");
+                return v;
+            }
+            if (char.IsLetter(c) || c == '_')
+            {
+                int st = i;
+                while (i < s.Length
+                    && (char.IsLetterOrDigit(s[i]) || s[i] == '_')) i++;
+                string id = s.Substring(st, i - st);
+                string lower = id.ToLowerInvariant();
+                Skip(s, ref i);
+                if (i < s.Length && s[i] == '(')
+                {
+                    i++;
+                    var args = new List<double>();
+                    Skip(s, ref i);
+                    if (i < s.Length && s[i] == ')') i++;
+                    else
+                    {
+                        for (;;)
+                        {
+                            args.Add(ParseExpr(s, ref i));
+                            Skip(s, ref i);
+                            if (i < s.Length && s[i] == ',') { i++; continue; }
+                            if (i < s.Length && s[i] == ')') { i++; break; }
+                            throw new EvalException(
+                                "bad argument list in " + id + "()");
+                        }
+                    }
+                    return Call(lower, args);
+                }
+                if (lower == "pi") return Math.PI;
+                if (lower == "e") return Math.E;
+                throw new EvalException("unknown name \"" + id
+                    + "\" — click its chip and set a value first");
+            }
+            throw new EvalException("unexpected '" + c + "'");
+        }
+
+        private static double Call(string fn, List<double> a)
+        {
+            double x = a.Count > 0 ? a[0] : 0.0;
+            switch (fn)
+            {
+                case "sin": return Math.Sin(x);
+                case "cos": return Math.Cos(x);
+                case "tan": return Math.Tan(x);
+                case "asin": case "arcsin": return Math.Asin(x);
+                case "acos": case "arccos": return Math.Acos(x);
+                case "atan": case "arctan": return Math.Atan(x);
+                case "sinh": return Math.Sinh(x);
+                case "cosh": return Math.Cosh(x);
+                case "tanh": return Math.Tanh(x);
+                case "ln": return Math.Log(x);
+                case "log": case "log10": return Math.Log10(x);
+                case "sqrt": return Math.Sqrt(x);
+                case "cbrt":
+                    return x < 0 ? -Math.Pow(-x, 1.0 / 3.0)
+                                 : Math.Pow(x, 1.0 / 3.0);
+                case "abs": return Math.Abs(x);
+                case "exp": return Math.Exp(x);
+                case "min": return a.Count > 1 ? Math.Min(a[0], a[1]) : x;
+                case "max": return a.Count > 1 ? Math.Max(a[0], a[1]) : x;
+                case "pow": return a.Count > 1 ? Math.Pow(a[0], a[1]) : x;
+            }
+            throw new EvalException("unknown function " + fn + "()");
+        }
+
+        /// <summary>Number with an optional SPICE-style SI suffix
+        /// (4.7k, 100n, 2u, 1e-3, 3.3Meg).</summary>
+        private static bool TryParseNumber(string text, out double v)
+        {
+            v = 0.0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string s = text.Trim();
+            int i = 0;
+            if (!ReadNumber(s, ref i, out v)) return false;
+            Skip(s, ref i);
+            return i == s.Length;
+        }
+
+        private static bool ReadNumber(string s, ref int i, out double v)
+        {
+            v = 0.0;
+            int st = i;
+            bool digits = false;
+            while (i < s.Length && char.IsDigit(s[i])) { i++; digits = true; }
+            if (i < s.Length && s[i] == '.')
+            {
+                i++;
+                while (i < s.Length && char.IsDigit(s[i])) { i++; digits = true; }
+            }
+            if (!digits) { i = st; return false; }
+            // exponent: e/E followed by digits or a sign+digits
+            if (i < s.Length && (s[i] == 'e' || s[i] == 'E'))
+            {
+                int save = i;
+                i++;
+                if (i < s.Length && (s[i] == '+' || s[i] == '-')) i++;
+                if (i < s.Length && char.IsDigit(s[i]))
+                {
+                    while (i < s.Length && char.IsDigit(s[i])) i++;
+                }
+                else i = save;
+            }
+            if (!double.TryParse(s.Substring(st, i - st),
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out v))
+            {
+                i = st;
+                return false;
+            }
+            // one SI suffix (SPICE spelling: m = milli, M = milli too)
+            if (i < s.Length)
+            {
+                double m;
+                switch (s[i])
+                {
+                    case 't': case 'T': m = 1e12; break;
+                    case 'g': case 'G': m = 1e9; break;
+                    case 'k': case 'K': m = 1e3; break;
+                    case 'm': case 'M': m = 1e-3; break;
+                    case 'u': case 'U': m = 1e-6; break;
+                    case 'n': case 'N': m = 1e-9; break;
+                    case 'p': case 'P': m = 1e-12; break;
+                    case 'f': case 'F': m = 1e-15; break;
+                    default: m = 0.0; break;
+                }
+                if (m != 0.0) { v *= m; i++; }
+            }
+            return true;
+        }
+    }
+}

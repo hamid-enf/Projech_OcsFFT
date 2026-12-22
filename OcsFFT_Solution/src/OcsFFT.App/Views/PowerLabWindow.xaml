@@ -457,6 +457,10 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
                                     <ToggleButton x:Name="ScopePopupToggle"
                                                   Width="34" Height="26"
                                                   Padding="0"
@@ -477,6 +481,24 @@
                                                FontSize="11"
                                                Foreground="{DynamicResource Brush.TextDim}"
                                                Text="Scope popup — floating CH1/CH2/CH3 mirror on the sheet" />
+                                    <!-- Round-42: the engineer's calculator,
+                                         right under the scope button. -->
+                                    <Button x:Name="CalcButton"
+                                            Grid.Row="1" Grid.Column="0"
+                                            Width="34" Height="26" Padding="0"
+                                            Click="OnCalculatorClicked"
+                                            Content="&#402;x"
+                                            FontSize="12" FontWeight="SemiBold"
+                                            ToolTip="Engineer's calculator — formulas with clickable placeholders, SI suffixes, fractions"
+                                            Foreground="{DynamicResource Brush.Accent}"
+                                            Background="{DynamicResource Brush.Surface}"
+                                            BorderBrush="{DynamicResource Brush.Border}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Text="Calculator — formulas, SI units, fractions" />
                                 </Grid>
 
                                 <StackPanel x:Name="WirePanel" Visibility="Collapsed">

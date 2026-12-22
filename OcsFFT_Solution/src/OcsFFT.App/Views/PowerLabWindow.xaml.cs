@@ -5592,6 +5592,25 @@ namespace Enf.OcsFFT.App.Views
             _popupVisible = open;   // the feed worker reads THIS, never the layer
         }
 
+        // Round-42: the engineer's calculator — one window at a
+        // time, re-activated if already open.
+        private PowerLabCalculatorWindow _calcWindow;
+
+        private void OnCalculatorClicked(object sender, RoutedEventArgs e)
+        {
+            if (_calcWindow != null)
+            {
+                try { _calcWindow.Activate(); return; }
+                catch { _calcWindow = null; }
+            }
+            _calcWindow = new PowerLabCalculatorWindow
+            {
+                Owner = this
+            };
+            _calcWindow.Closed += (s, a) => _calcWindow = null;
+            _calcWindow.Show();
+        }
+
         private void OnScopePopupToggle(object sender, RoutedEventArgs e)
         {
             SetScopePopupOpen(ScopePopupToggle.IsChecked == true);
