@@ -6043,7 +6043,7 @@ namespace Enf.OcsFFT.App.Views
             PreProcessInputEventArgs e)
         {
             KeyEventArgs ke = e.StagingItem != null
-                ? e.StagingItem.InputEventArgs as KeyEventArgs
+                ? e.StagingItem.Input as KeyEventArgs
                 : null;
             if (ke == null) return;
             if (ke.RoutedEvent != Keyboard.KeyDownEvent
