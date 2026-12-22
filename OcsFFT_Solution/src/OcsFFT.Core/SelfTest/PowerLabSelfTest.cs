@@ -492,9 +492,10 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(100, PowerLabLibrary.All.Length,
-                "the Power Lab ships one hundred parts (45 stock"
-                + " rows + 56 generated family/probe rows, after"
+            SelfTestHost.CheckEqual(102, PowerLabLibrary.All.Length,
+                "the Power Lab ships 102 parts (45 stock rows + 58"
+                + " generated family/probe/variable rows — round-39"
+                + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row)");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
@@ -1162,12 +1163,14 @@ namespace Enf.OcsFFT.Core
 
             // (1) Placement seeds the live channels from the value.
             SelfTestHost.Check(pot.ResVariable
-                && pot.ResVarValue > 900.0 && pot.ResVarValue < 1100.0,
-                "a potentiometer places with its live ohms channel on",
+                && pot.ResVarValue > 9000.0 && pot.ResVarValue < 11000.0,
+                "a potentiometer places with its live ohms channel on"
+                + " (seeded from the 10k placement default)",
                 detail: () => $"{SelfTestHost.V(() => pot.ResVariable)} | {SelfTestHost.V(() => pot.ResVarValue)}");
             SelfTestHost.Check(cv.CapVariable
-                && cv.CapVarValue > 9e-7 && cv.CapVarValue < 1.1e-6,
-                "a variable capacitor places with its live farads channel on",
+                && cv.CapVarValue > 9e-8 && cv.CapVarValue < 1.1e-7,
+                "a variable capacitor places with its live farads channel on"
+                + " (seeded from the 100n placement default)",
                 detail: () => $"{SelfTestHost.V(() => cv.CapVariable)} | {SelfTestHost.V(() => cv.CapVarValue)}");
 
             // (2) Both parts netlist through their R / C templates.
@@ -1191,8 +1194,9 @@ namespace Enf.OcsFFT.Core
             e.Reset();
             e.Step(0.005);
             double i0 = e.ComponentCurrentA(pot.Id);
-            SelfTestHost.Check(i0 > 0.009 && i0 < 0.011,
-                "the pot starts at its placement value (10 mA)",
+            SelfTestHost.Check(i0 > 0.0009 && i0 < 0.0011,
+                "the pot starts at its placement seed (10 V / 10 k"
+                + " = 1 mA — the mirror already owns the solve)",
                 detail: () => $"{SelfTestHost.V(() => i0)}");
             pot.ResVarValue = 2000.0;
             e.Step(0.005);

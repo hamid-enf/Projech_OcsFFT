@@ -3854,6 +3854,25 @@ namespace Enf.OcsFFT.App.Views
             string value = ValueBox.Text;
             if (comp.Value == value) return;
             comp.Value = value;
+            // Round-39: a typed Value re-seeds the live channel of
+            // a variable part — until this edit the shortcut/
+            // slider owns it, so without this the panel would show
+            // "470" while the solve still ran the placement seed.
+            if (comp.ResVariable && (comp.PartId == "resistor"
+                || comp.PartId == "potentiometer"))
+            {
+                double ohm = PowerLabSimulationEngine.ParseSpiceValue(value);
+                if (!double.IsNaN(ohm) && ohm > 0.0)
+                    comp.ResVarValue = ohm;
+            }
+            if (comp.CapVariable && (comp.PartId == "cap"
+                || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var"))
+            {
+                double ff = PowerLabSimulationEngine.ParseSpiceValue(value);
+                if (!double.IsNaN(ff) && ff > 0.0)
+                    comp.CapVarValue = ff;
+            }
             MarkDirty();
             SheetCanvas.Refresh();
         }

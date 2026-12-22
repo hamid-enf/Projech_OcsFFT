@@ -58,6 +58,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public static bool IsDiodePartId(string partId)
         {
             return partId == "diode"
+                || partId == "led"     // round-39F: the palette LED
                 || (partId != null
                     && partId.StartsWith("d-", StringComparison.Ordinal));
         }

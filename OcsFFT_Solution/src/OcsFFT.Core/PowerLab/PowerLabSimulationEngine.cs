@@ -4454,6 +4454,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 || part.SpiceTemplate.Length == 0
                 || part.SpiceTemplate[0] != 'R')
                 return double.NaN;
+            // Round-39: a variable resistor's LIVE channel owns the
+            // solve — divide by the SAME resistance the stamp used
+            // (the Value text is only the placement seed; a
+            // shortcut/slider moves the channel, not the text).
+            if (comp.ResVariable)
+            {
+                for (int i = 0; i < _rs.Count; i++)
+                {
+                    ElR er = _rs[i];
+                    if (er.Comp != comp) continue;
+                    double rohm = ResEffectiveOhm(er);
+                    if (rohm > 0.0) return (va - vb) / rohm;
+                }
+            }
             string value = comp.Value;
             if (string.IsNullOrWhiteSpace(value)) value = part.DefaultValue;
             double ohm = ParseSpiceValue(value);

@@ -561,6 +561,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.DiodePowerW = 5.0;
                     comp.DiodeCj0F = 100e-12;
                     break;
+                case "led":
+                    // Round-39F: the palette's generic LED carries
+                    // the emissive class too (it used to fall
+                    // through to the plain-diode defaults, so its
+                    // halo never glowed). Value stays the model
+                    // name ("LED_RED"); the curve is the class.
+                    comp.DiodeKind = "led";
+                    comp.DiodeIs = 1e-19;
+                    comp.DiodeN = 2.0;
+                    comp.DiodeRsOhm = 5.0;
+                    comp.DiodeBreakdownV = 5.0;
+                    comp.DiodeBreakdownR = 5.0;
+                    comp.DiodeMaxReverseV = 5.0;
+                    comp.DiodeMaxCurrentA = 0.02;
+                    comp.DiodePowerW = 0.1;
+                    comp.DiodeCj0F = 30e-12;
+                    comp.DiodeVjV = 1.5;
+                    comp.DiodeEgEv = 1.95;
+                    comp.DiodeColor = "red";
+                    break;
                 case "d-led":
                     // Emissive junction: Is 1e-19 with n = 2 puts
                     // 2.1 V at 20 mA (the green/red class); reverse
