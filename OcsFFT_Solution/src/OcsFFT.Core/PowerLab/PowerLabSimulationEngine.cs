@@ -2131,29 +2131,47 @@ namespace Enf.OcsFFT.Core.PowerLab
             //     on toggle order or machine load any more.
             if (steps > substepCap)
             {
-                steps = substepCap;
                 if (allowPartialAdvance)
                 {
-                    // Round-43 quality path (the LIVE TIMER only —
-                    // it opts in): NEVER stretch h past ChooseStep's
-                    // physics bound — that was the MAIN-scope quality
-                    // killer (square → triangular, effective sample
-                    // rate collapsing while the UI FPS stayed flat).
-                    // Keep the physics h and march FEWER sub-steps:
-                    // the clock advances slower than the wall (honest
-                    // slow-mo under overload) and every waveform edge
-                    // and timestamp stays exact.
+                    // Round-43 opt-in path (unused by the live
+                    // timer since 44d): keep the physics h, march
+                    // fewer sub-steps, let the clock lag.
+                    steps = substepCap;
                     dtSeconds = steps * h;
                 }
                 else
                 {
-                    // Round-34 CONTRACT: Step(dt) always advances the
-                    // FULL dtSeconds — h refits to dt/steps (the
-                    // documented stretch). The self-tests depend on
-                    // this (a 6 s DC-settle or a thermal runaway must
-                    // actually RUN 6 s / 40 s of simulated time; the
-                    // round-43d under-advance starved them — cap
-                    // leakage read ~0 A, Burned stayed false).
+                    // Round-45 (the owner's physics-first mandate):
+                    // the stretch still fills the FULL dt (the
+                    // round-34 contract), but it is no longer
+                    // unbounded —
+                    //   * wall: 4x the fitted sub-step budget (FPS
+                    //     may drop to 1/4; the clock stays ratio 1),
+                    //   * quality: never coarser than 1/(25*fMax) —
+                    //     25 points/period on the fastest source,
+                    //     so a square stops degenerating above
+                    //     ~30 kHz,
+                    //   * survival: 1M sub-steps per call (a 1 MHz
+                    //     source at x1 then runs ~46 ns steps —
+                    //     slow frames, honest physics, no freeze).
+                    // A DC bench (fMax = 0) keeps today's behavior
+                    // exactly: the quality bound is +inf and only
+                    // the 4x wall applies.
+                    double fMax = MaxSourceHz();
+                    double hQual = fMax > 0.0
+                        ? 1.0 / (25.0 * fMax)
+                        : double.PositiveInfinity;
+                    double hWall = dtSeconds / (substepCap * 4.0);
+                    double hNew = Math.Min(hWall, hQual);
+                    const double capAbs = 1000000.0;
+                    double stepsTry = dtSeconds / hNew;
+                    if (stepsTry > capAbs)
+                    {
+                        hNew = dtSeconds / capAbs;
+                        stepsTry = capAbs;
+                    }
+                    steps = (int)Math.Ceiling(stepsTry - 1e-9);
+                    if (steps < 1) steps = 1;
                     h = dtSeconds / steps;
                 }
             }
@@ -2499,6 +2517,20 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// 1/(200 f) of the fastest sine — whichever is smallest
         /// (round-34: the accuracy divisors, always — the phase is
         /// an intrinsic bench property, independent of any scope).</summary>
+        /// <summary>Round-45: the highest live source frequency —
+        /// the quality anchor never stretches h coarser than
+        /// 1/(25·f) (25 points/period, envelope-rendered).</summary>
+        private double MaxSourceHz()
+        {
+            double fMax = 0.0;
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                double f = LiveFreq(_vs[i]);
+                if (f > fMax) fMax = f;
+            }
+            return fMax;
+        }
+
         private double ChooseStep(double dt)
         {
             double h = Math.Min(dt, MaxThermalStepSeconds);
