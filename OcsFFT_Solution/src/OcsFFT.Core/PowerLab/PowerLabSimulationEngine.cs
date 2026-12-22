@@ -3685,6 +3685,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // on a 10 V node, far below gmin and any measurement —
             // while genuine changes (limits, switch edges, topology)
             // are orders of magnitude larger and still refactor.
+            const double eps = 1e-6;
             for (int r = 0; r < total; r++)
             {
                 int rb = r * total;
