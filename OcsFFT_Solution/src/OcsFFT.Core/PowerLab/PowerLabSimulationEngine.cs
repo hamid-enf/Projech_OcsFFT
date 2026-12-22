@@ -1507,6 +1507,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 s = s.Substring(0, s.Length - 1);
             else if (s.EndsWith("ohm", StringComparison.OrdinalIgnoreCase))
                 s = s.Substring(0, s.Length - 3);
+            // Round-40: a trailing H/h is the HENRY marker ("10mH",
+            // "1H", "250uH", "1nH") — without this the value fell
+            // through to TryParse -> NaN -> the L stamp silently
+            // used 0 H: an inductor SHORT (output = input, 1uH vs
+            // 1nH identical, models irrelevant — the owner's
+            // «خانواده سلفا کاملا مشکل دارن»). Strip it like Ω/F.
+            if (s.Length >= 1
+                && (s[s.Length - 1] == 'H' || s[s.Length - 1] == 'h'))
+                s = s.Substring(0, s.Length - 1);
             if (s.Length >= 2)
             {
                 char tail = s[s.Length - 1];
