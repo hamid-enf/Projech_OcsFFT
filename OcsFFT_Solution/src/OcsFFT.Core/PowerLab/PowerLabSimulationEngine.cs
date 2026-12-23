@@ -2430,18 +2430,35 @@ namespace Enf.OcsFFT.Core.PowerLab
                         {
                             _clipLu = new DenseLu(total);
                             _clipLuTotal = total;
+                            _clipPrev = null;
                         }
-                        _clipLu.SetMatrix(a);
-                        try
+                        // Round-54 (P6): compare BEFORE factor — at
+                        // 400-500 kHz every sub-step clips to the next
+                        // source edge (planned h > T/2), so this
+                        // stamped matrix repeats every pass while the
+                        // unconditional SetMatrix+Factor paid O(N^3)
+                        // on all of them (owner's 53d log: skip=0,
+                        // done = steps*2+16 exactly, PhMain 1.1 us of
+                        // the ~1.2 us budget). Same 1e-6 relative
+                        // compare as the main path; switch toggles,
+                        // tempco beyond the tolerance and hStep
+                        // changes still refactor exactly as before.
+                        if (!MatrixMatchesClipFactored(a, total))
                         {
-                            _clipLu.Factor();
+                            _clipLu.SetMatrix(a);
+                            try
+                            {
+                                _clipLu.Factor();
+                            }
+                            catch (SingularMatrixException ex)
+                            {
+                                Faulted = true;
+                                FailureDetail = ex.Message;
+                                break;
+                            }
+                            SaveClipMatrix(a, total);
                         }
-                        catch (SingularMatrixException ex)
-                        {
-                            Faulted = true;
-                            FailureDetail = ex.Message;
-                            break;
-                        }
+                        else LastStepFactorSkips++;
                     }
                     else if (!MatrixMatchesFactored(a, total))
                     {
@@ -4169,6 +4186,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         // per edge.
         private DenseLu _clipLu;
         private int _clipLuTotal = -1;
+        // Round-54 (P6): flat copy of the matrix the CLIP LU last
+        // factored — the clip path's "may I skip Factor?" compare.
+        private double[] _clipPrev;
         // Round-37: flat copy of the matrix the solver last factored —
         // the per-sub-step "may I skip Factor?" compare (round-37's
         // real-time cut: the factorization is the dominant sub-step
@@ -4177,7 +4197,23 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private bool MatrixMatchesFactored(double[,] a, int total)
         {
-            if (_matPrev == null || _matPrev.Length != total * total)
+            return MatrixMatchesPrev(a, total, _matPrev);
+        }
+
+        // Round-54 (P6): the clip path's own compare — _clipPrev is
+        // the matrix the CLIP LU last factored (lu/_matPrev keep the
+        // quality-h one): same tolerance, same semantics, so an
+        // edge-march pass reuses the clip factorization instead of
+        // paying O(N^3) for an identical matrix.
+        private bool MatrixMatchesClipFactored(double[,] a, int total)
+        {
+            return MatrixMatchesPrev(a, total, _clipPrev);
+        }
+
+        private bool MatrixMatchesPrev(double[,] a, int total,
+            double[] prev)
+        {
+            if (prev == null || prev.Length != total * total)
                 return false;
             // Round-38: compared with a 1e-9 relative tolerance, not
             // bit-equality — the default part tempcos (Cap 150 ppm,
@@ -4205,11 +4241,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int c = 0; c < total; c++)
                 {
                     double cur = a[r, c];
-                    double prev = _matPrev[rb + c];
-                    double mag = Math.Abs(cur) > Math.Abs(prev)
-                        ? Math.Abs(cur) : Math.Abs(prev);
+                    double pv = prev[rb + c];
+                    double mag = Math.Abs(cur) > Math.Abs(pv)
+                        ? Math.Abs(cur) : Math.Abs(pv);
                     double tol = mag > 1.0 ? mag * eps : eps;
-                    if (Math.Abs(cur - prev) > tol) return false;
+                    if (Math.Abs(cur - pv) > tol) return false;
                 }
             }
             return true;
@@ -4219,11 +4255,25 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (_matPrev == null || _matPrev.Length != total * total)
                 _matPrev = new double[total * total];
+            SavePrevMatrix(a, total, _matPrev);
+        }
+
+        // Round-54 (P6): snapshot for the clip-path compare.
+        private void SaveClipMatrix(double[,] a, int total)
+        {
+            if (_clipPrev == null || _clipPrev.Length != total * total)
+                _clipPrev = new double[total * total];
+            SavePrevMatrix(a, total, _clipPrev);
+        }
+
+        private static void SavePrevMatrix(double[,] a, int total,
+            double[] prev)
+        {
             for (int r = 0; r < total; r++)
             {
                 int rb = r * total;
                 for (int c = 0; c < total; c++)
-                    _matPrev[rb + c] = a[r, c];
+                    prev[rb + c] = a[r, c];
             }
         }
 
