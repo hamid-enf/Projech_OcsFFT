@@ -2223,6 +2223,32 @@ namespace Enf.OcsFFT.Core.PowerLab
                         hNew = dtSeconds / capAbs;
                         stepsTry = capAbs;
                     }
+                    // Round-53c (the ~400 kHz edge): the ceiling may
+                    // stretch h past 2/3 of the fastest source's
+                    // period — h >= period thrashes the solve
+                    // (owner's 390 kHz rows: done = 2x plan, skip=0,
+                    // ratio 0.89, duty 58.5%, amplitude 3.2 of 4 V)
+                    // and the retries burn MORE wall than the extra
+                    // steps they waste. Push the march to 1.5 steps
+                    // per period (h = 2/3 T) when the ceiling broke
+                    // that floor. Live timer only (wallFitSteps > 0)
+                    // — self-tests keep the exact old march; bounded
+                    // by min(2x the wall fit, 1M) so a 10 MHz source
+                    // can never blow the budget — beyond reach stays
+                    // beyond reach until P6.
+                    if (wallFitSteps > 0 && fMax > 0.0
+                        && hNew > 0.6666666666666666 / fMax)
+                    {
+                        double stepsP = Math.Ceiling(
+                            1.5 * dtSeconds * fMax);
+                        double stepsPWall = Math.Min(
+                            wallFitSteps * 2.0, 1000000.0);
+                        if (stepsP > stepsTry && stepsP <= stepsPWall)
+                        {
+                            stepsTry = stepsP;
+                            hNew = dtSeconds / stepsTry;
+                        }
+                    }
                     steps = (int)Math.Ceiling(stepsTry - 1e-9);
                     if (steps < 1) steps = 1;
                     h = dtSeconds / steps;
