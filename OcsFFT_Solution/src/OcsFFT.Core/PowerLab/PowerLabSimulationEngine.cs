@@ -3104,13 +3104,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     continue;
                 }
-                // Round-52 (P6): a plain film resistor contributes
-                // ONLY to the matrix — no series-L history, no body-C
-                // inject — so the b-rebuild pass skips it entirely.
-                // (The switch and MOV branches above carry RHS terms
-                // and always run; parasitized films below do too.)
-                if (!_stampMatrix && rr.LsH <= 0.0 && rr.CpF <= 0.0)
-                    continue;
+                // Round-52b: the plain-film row also injects the
+                // Johnson-Nyquist noise into b and consumes the RNG
+                // stream — skipping it made the fast path solve a
+                // DIFFERENT system than the full path (the cap
+                // current bench caught the divergence). The row runs
+                // on every path; its StampG is gated internally.
                 // Round-29: the film/wirewound TCR — the matrix sees
                 // the HOT value, via the one helper the state commit
                 // also uses (the duplicated-math law).
