@@ -2120,7 +2120,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// tick — the owner's SPARK report («1 ثانیه هر 2 ثانیه»).
         /// </summary>
         public void Step(double dtSeconds, int substepCap,
-            bool allowPartialAdvance = false)
+            bool allowPartialAdvance = false, int wallFitSteps = 0)
         {
             if (Faulted) return;
             if (substepCap < 256) substepCap = 256;
@@ -2195,7 +2195,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // Steps by 10x (slowest case back from 9.6 s).
                     // Quality regime (Q=25 exact, normal FPS) now
                     // reaches ~80 kHz at a 50 ms frame.
-                    const double capAbs = 100000.0;
+                    // Round-53 (the accuracy mandate): the work
+                    // ceiling follows the CALLER's wall-honest fit
+                    // instead of a fixed 100k — the live timer passes
+                    // fit = 0.75 x frame / cost, so the quality law
+                    // (25 points/period) buys as many steps as the
+                    // wall slot actually affords, and a later cost
+                    // drop (P6) raises the ceiling by itself. The
+                    // self-test default (wallFitSteps = 0) reduces
+                    // to exactly the old capAbs = 100000, floored
+                    // there and survival-capped at 1M.
+                    double capAbs = Math.Min(
+                        Math.Max((double)wallFitSteps, 100000.0),
+                        1000000.0);
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
                     {

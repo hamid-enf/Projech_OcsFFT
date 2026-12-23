@@ -5916,6 +5916,7 @@ namespace Enf.OcsFFT.App.Views
                     // itself stays deterministic: cap is an input.
                     int subCap = PowerLabSimulationEngine
                         .MaxSubstepsPerStep;
+                    int wallFit = 0;
                     if (_substepCostS > 0.0)
                     {
                         // Round-44e: 0.5 -> 0.75 — the effective
@@ -5926,6 +5927,7 @@ namespace Enf.OcsFFT.App.Views
                         // impact bounded by construction.
                         int fit = (int)(elapsed * 0.75 / _substepCostS);
                         if (fit < 256) fit = 256;
+                        wallFit = fit;
                         if (fit < subCap) subCap = fit;
                     }
                     var stepWatch = System.Diagnostics.Stopwatch
@@ -5941,7 +5943,8 @@ namespace Enf.OcsFFT.App.Views
                     // by refit — exactly the contract Step(dt)
                     // restored for the self-tests in 44c. Sampling
                     // shape lives in the chart envelopes (43).
-                    eng.Step(elapsed * unit * speed, subCap);
+                    eng.Step(elapsed * unit * speed, subCap,
+                        wallFitSteps: wallFit);
                     stepWatch.Stop();
                     if (eng.LastStepDone > 0)
                     {
