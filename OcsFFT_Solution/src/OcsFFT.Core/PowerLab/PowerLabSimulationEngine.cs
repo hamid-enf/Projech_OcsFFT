@@ -2261,6 +2261,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                             hNew = dtSeconds / stepsTry;
                         }
                     }
+                    // Round-54d (P6): kill the near-T/2 zigzag. When
+                    // h lands just under half a period (h >= 0.9*T/2)
+                    // edge-landing walks h, T/2-h, h, T/2-h ... — two
+                    // solves per half period with avg hStep = T/4
+                    // (owner's P6c rows: done 395260 for 197640
+                    // advancing steps at 200 kHz, 396560 for 198300
+                    // at 300 kHz) — and the main/clip class flip
+                    // forces a full stamp every pass. Snap the plan
+                    // down to h >= T/2: the mid-step being dropped sat
+                    // within 10% of the next edge (redundant with it),
+                    // the march becomes one solver class so the fast
+                    // path holds, and done halves. Above the band the
+                    // 53c guard already owns h (2/3 T); below it the
+                    // mid-plateau sampling is real and untouched;
+                    // smooth sources only move h by <= 11 %. Live
+                    // timer only — self-tests keep the exact march.
+                    if (wallFitSteps > 0 && fMax > 0.0)
+                    {
+                        double stepsEdge = 2.0 * dtSeconds * fMax;
+                        if (stepsTry > stepsEdge
+                            && stepsTry
+                                <= stepsEdge * 1.1111111111111112)
+                        {
+                            double stepsSnap =
+                                Math.Floor(stepsEdge);
+                            if (stepsSnap >= 1.0
+                                && stepsSnap < stepsTry)
+                            {
+                                stepsTry = stepsSnap;
+                                hNew = dtSeconds / stepsTry;
+                            }
+                        }
+                    }
                     steps = (int)Math.Ceiling(stepsTry - 1e-9);
                     if (steps < 1) steps = 1;
                     h = dtSeconds / steps;
