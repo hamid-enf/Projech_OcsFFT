@@ -2232,17 +2232,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // steps they waste. Push the march to 1.5 steps
                     // per period (h = 2/3 T) when the ceiling broke
                     // that floor. Live timer only (wallFitSteps > 0)
-                    // — self-tests keep the exact old march; bounded
-                    // by min(2x the wall fit, 1M) so a 10 MHz source
-                    // can never blow the budget — beyond reach stays
-                    // beyond reach until P6.
+                    // — self-tests keep the exact old march. Bounded
+                    // by min(2x the wall fit, 1.5x capAbs): stepsP
+                    // scales with dt, so without an ABSOLUTE bound
+                    // its wall share feeds the frame back (measured
+                    // at 400 kHz: frame 489 -> 952 ms and climbing,
+                    // wall share ~0.96 of the frame). 1.5x capAbs =
+                    // 300k steps caps the wall at ~480-580 ms and
+                    // the frame with it; beyond reach stays beyond
+                    // reach until P6.
                     if (wallFitSteps > 0 && fMax > 0.0
                         && hNew > 0.6666666666666666 / fMax)
                     {
                         double stepsP = Math.Ceiling(
                             1.5 * dtSeconds * fMax);
                         double stepsPWall = Math.Min(
-                            wallFitSteps * 2.0, 1000000.0);
+                            wallFitSteps * 2.0, capAbs * 1.5);
                         if (stepsP > stepsTry && stepsP <= stepsPWall)
                         {
                             stepsTry = stepsP;
