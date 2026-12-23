@@ -548,9 +548,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double _burnPendingH;
         // Round-46: matrix fast path. _stampMatrix=false makes the
         // Stamp helpers skip every a-write (b is always rebuilt);
-        // _matValid says the current a IS the factored matrix.
+        // _matValid says the current a IS the factored matrix;
+        // _matH is the hStep that matrix was stamped with. Round-54b
+        // (P6): the fast path may trust `a` across a clip step too
+        // while |hStep - _matH| stays inside the same 1e-6 the
+        // factor compare accepts — an edge-march repeats its hStep
+        // every pass, so Clear + matrix-Stamp + the N^2 compare drop
+        // out of every pass after the first.
         private bool _stampMatrix = true;
         private bool _matValid;
+        private double _matH;
         private int _stampAge;
         private bool _sheetHasSwitch;
         private bool _sheetHasCcLimited;
@@ -2371,7 +2378,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     TimeSeconds = tEndLoop;
                     break;
                 }
-                if (hStep != h) _matValid = false;
+                // Round-54b (P6): the hStep change no longer drops
+                // _matValid here — the fast path compares hStep to
+                // _matH (1e-6 relative) instead, so an edge-march
+                // pass whose hStep repeats keeps the fast path while
+                // a real hStep change still forces the full stamp.
                 // Round-52 (P6): the phase clock reads QPC six
                 // times per sub-step (~0.1 us — near 10 % of the
                 // whole 1.2 us budget). Sample 1 step in 16: the
@@ -2387,7 +2398,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 while (!solvedStep && !Faulted)
                 {
                     if (_matValid && _stampAge < 1024
-                        && !_sheetHasSwitch && !_sheetHasCcLimited)
+                        && !_sheetHasSwitch && !_sheetHasCcLimited
+                        && Math.Abs(hStep - _matH)
+                            <= Math.Abs(_matH) * 1e-6)
                     {
                         // Round-46: matrix fast path — a IS the
                         // factored matrix; rebuild only b (sources
@@ -2479,7 +2492,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         SaveFactoredMatrix(a, total);
                     }
                     else LastStepFactorSkips++;
-                        _matValid = hStep == h;
+                        _matValid = true;
+                        _matH = hStep;
                         _stampAge = 0;
                     }
                     SolveCount++;
@@ -2585,7 +2599,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                         MarchDelta = delta;
                         if (delta < 1e-7) break;
                     }
+                    // Round-54b: keep the old (hStep == h) gate here —
+                    // the nonlinear march re-stamps `a` and factors
+                    // `lu`, so a clip pass must not advertise itself
+                    // as fast-path-valid for _clipLu.
                     _matValid = hStep == h;
+                    _matH = hStep;
                     _stampAge = 0;
                 }
                 long phC = phSample
