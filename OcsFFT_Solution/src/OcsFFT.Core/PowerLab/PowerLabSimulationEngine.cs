@@ -2397,8 +2397,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 bool solvedStep = false;
                 while (!solvedStep && !Faulted)
                 {
+                    // Round-54c: solver-CLASS consistency — a dust
+                    // clip (hStep != h but inside 1e-6 of it) must
+                    // not reach the fast path on a main-class
+                    // validity: it dispatches to _clipLu, which that
+                    // exit never created (owner's first P6b run:
+                    // NullReferenceException at solver.IsFactored,
+                    // 188/1). Main steps need _matH == h (lu fresh),
+                    // clip steps need _matH != h (clip exit created
+                    // _clipLu); the second clause is the belt.
                     if (_matValid && _stampAge < 1024
                         && !_sheetHasSwitch && !_sheetHasCcLimited
+                        && (hStep == h) == (_matH == h)
+                        && (hStep == h || _clipLu != null)
                         && Math.Abs(hStep - _matH)
                             <= Math.Abs(_matH) * 1e-6)
                     {
