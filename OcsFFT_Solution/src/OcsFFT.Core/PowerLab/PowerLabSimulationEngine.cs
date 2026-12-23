@@ -2353,7 +2353,33 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // edits fail the compare and refactor exactly as
                     // before; the RHS (b) still varies per sub-step and
                     // is solved fresh every time. Identical math.
-                    if (!MatrixMatchesFactored(a, total))
+                    if (hStep != h)
+                    {
+                        // Round-51 (P4.5): a clipped (edge-landing)
+                        // step factors into the TRANSIENT clip LU —
+                        // lu and _matPrev (the quality-h
+                        // factorization) stay intact, so the return
+                        // step reuses them with a cheap compare
+                        // instead of a second O(N^3) factor per
+                        // edge (300k edges/s at 150 kHz).
+                        if (_clipLu == null || _clipLuTotal != total)
+                        {
+                            _clipLu = new DenseLu(total);
+                            _clipLuTotal = total;
+                        }
+                        _clipLu.SetMatrix(a);
+                        try
+                        {
+                            _clipLu.Factor();
+                        }
+                        catch (SingularMatrixException ex)
+                        {
+                            Faulted = true;
+                            FailureDetail = ex.Message;
+                            break;
+                        }
+                    }
+                    else if (!MatrixMatchesFactored(a, total))
                     {
                         lu.SetMatrix(a);
                         try
@@ -2376,16 +2402,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                         _stampAge = 0;
                     }
                     SolveCount++;
-                    if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                    DenseLu solver = hStep != h ? _clipLu : lu;
+                    if (!solver.IsFactored || solver.Failure != SolveFailure.None)
                     {
                         Faulted = true;
                         FailureDetail = "the circuit matrix is singular at t = "
                             + TimeSeconds.ToString(CultureInfo.InvariantCulture)
-                            + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                            + " s (row " + solver.SingularRow.ToString(CultureInfo.InvariantCulture)
                             + ") — check for a voltage loop with no resistance";
                         break;
                     }
-                    double[] solved = lu.Solve(b, x);
+                    double[] solved = solver.Solve(b, x);
                     if (solved == null)
                     {
                         Faulted = true;
@@ -4059,6 +4086,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] _stepX;
         private double[] _stepAgain;
         private DenseLu _stepLu;
+        // Round-51 (P4.5): the transient LU for clipped (edge-
+        // landing) sub-steps — keeps lu/_matPrev (the quality-h
+        // factorization) intact so the return step reuses them
+        // with a cheap compare instead of a second O(N^3) factor
+        // per edge.
+        private DenseLu _clipLu;
+        private int _clipLuTotal = -1;
         // Round-37: flat copy of the matrix the solver last factored —
         // the per-sub-step "may I skip Factor?" compare (round-37's
         // real-time cut: the factorization is the dominant sub-step

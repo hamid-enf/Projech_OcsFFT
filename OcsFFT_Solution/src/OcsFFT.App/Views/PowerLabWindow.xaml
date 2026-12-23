@@ -2390,7 +2390,7 @@
                                 <ComboBox x:Name="ScopeRateBox" Grid.Row="1" Grid.Column="1"
                                          Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="130"
                                          SelectionChanged="OnScopeSessionSettingChanged"
-                                         ToolTip="The session's honest grid — the engine marches one display sample per sub-step at this rate (1 MS/s = 1 µs), up to 100 MS/s.">
+                                         ToolTip="The scope's ADC grid — the feed resamples the sim's true-timestamped sub-step trace onto it (linear, edge-accurate); the engine never sees this rate. 100 kS/s … 100 MS/s.">
                                     <ComboBoxItem Content="100 kS/s"/>
                                     <ComboBoxItem Content="1 MS/s" IsSelected="True"/>
                                     <ComboBoxItem Content="10 MS/s"/>
