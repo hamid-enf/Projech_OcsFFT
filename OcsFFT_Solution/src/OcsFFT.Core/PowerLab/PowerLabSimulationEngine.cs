@@ -2199,15 +2199,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // ceiling follows the CALLER's wall-honest fit
                     // instead of a fixed 100k — the live timer passes
                     // fit = 0.75 x frame / cost, so the quality law
-                    // (25 points/period) buys as many steps as the
-                    // wall slot actually affords, and a later cost
-                    // drop (P6) raises the ceiling by itself. The
-                    // self-test default (wallFitSteps = 0) reduces
-                    // to exactly the old capAbs = 100000, floored
-                    // there and survival-capped at 1M.
+                    // (25 points/period) buys steps as the wall slot
+                    // affords. Round-53b bounds that fit ABSOLUTELY
+                    // at 200k: the first cut let the fit ratchet with
+                    // the frame it inflated (measured on the owner's
+                    // 200-300 kHz run: frame 380 -> 2000 ms as step
+                    // work and the feed load grew together — FPS
+                    // 2.6 -> 0.5). 200k steps x today's ~1.2 us cost
+                    // = ~240 ms of wall, the pre-53 cadence, while
+                    // still 2x the old 100k and h < period through
+                    // ~450 kHz (thrash, skip=0 and the ratio dip
+                    // stay gone). The self-test default
+                    // (wallFitSteps = 0) still reduces to exactly
+                    // the old capAbs = 100000. P6 re-opens the
+                    // bound later: at a lower per-step cost the same
+                    // wall slot simply carries more steps.
                     double capAbs = Math.Min(
                         Math.Max((double)wallFitSteps, 100000.0),
-                        1000000.0);
+                        200000.0);
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
                     {
