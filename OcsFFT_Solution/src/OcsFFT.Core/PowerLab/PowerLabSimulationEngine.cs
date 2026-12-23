@@ -549,6 +549,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private bool _matValid;
         private int _stampAge;
         private bool _sheetHasSwitch;
+        private bool _sheetHasCcLimited;
         // Round-47: switch list rebuilt each Step (the scan the
         // fast-path already needs) + the wire-thermal 1 ms batch
         // (the per-sub-step closure in his log was the gc0 storm).
@@ -2222,16 +2223,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             _stampAge = 0;
             _switchComps.Clear();
             _sheetHasSwitch = false;
+            _sheetHasCcLimited = false;
             if (_sheet != null)
             {
                 for (int ci = 0; ci < _sheet.Components.Count; ci++)
                 {
                     SchematicComponent scx = _sheet.Components[ci];
-                    if (scx != null && scx.IsSwitch)
+                    if (scx == null) continue;
+                    if (scx.IsSwitch)
                     {
                         _switchComps.Add(scx);
                         _sheetHasSwitch = true;
                     }
+                    // Round-46b: a current-limited source's Stamp
+                    // REPLACES its matrix row when LimitNow flips —
+                    // the fast path (b-only) would keep the old row
+                    // and turn the current clamp into a voltage set.
+                    if (scx.PartId == "vsource"
+                        && scx.SourceCurrentLimited)
+                        _sheetHasCcLimited = true;
                 }
             }
 
@@ -2289,7 +2299,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 while (!solvedStep && !Faulted)
                 {
                     if (_matValid && _stampAge < 1024
-                        && !_sheetHasSwitch)
+                        && !_sheetHasSwitch && !_sheetHasCcLimited)
                     {
                         // Round-46: matrix fast path — a IS the
                         // factored matrix; rebuild only b (sources
