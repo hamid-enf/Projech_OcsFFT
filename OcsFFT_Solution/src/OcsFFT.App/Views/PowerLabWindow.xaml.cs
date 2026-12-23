@@ -5504,6 +5504,8 @@ namespace Enf.OcsFFT.App.Views
                 if (len < 2) len = 2;
                 step = (t1 - t0) / (len - 1);
             }
+            long feedInnerA = System.Diagnostics.Stopwatch
+                .GetTimestamp();
             EnsureScopeHubRun();
             // Round-33: feed the WHOLE span in ≤65536-sample
             // pieces — the old single-call cap silently dropped
@@ -5511,25 +5513,39 @@ namespace Enf.OcsFFT.App.Views
             // at 10 MS/s (starvation dressed as a buffer limit).
             for (int ch = 0; ch < 3; ch++)
             {
+                // Round-54e (P6): no probe on this channel means
+                // constant zeros — skip the feed (the lists still
+                // clear below; assigning a probe resumes next tick).
+                if (_simEngine != null
+                    && !_simEngine.ChannelHasProbe(ch))
+                    continue;
                 System.Collections.Generic.List<double> vals =
                     ch == 0 ? _probeV1 : ch == 1 ? _probeV2 : _probeV3;
                 int offset = 0;
+                // Round-54e: the search cursor survives the 65536
+                // chunking — restarting it per chunk re-walked the
+                // whole probe list ~16 times per channel.
+                int cursor = 0;
                 while (offset < len)
                 {
                     int take = len - offset;
                     if (take > 65536) take = 65536;
                     FeedProbeChannel(ch, vals, t0 + offset * step,
-                        step, take);
+                        step, take, ref cursor);
                     offset += take;
                 }
             }
             _probeT.Clear(); _probeV1.Clear();
             _probeV2.Clear(); _probeV3.Clear();
+            _feedMs = (System.Diagnostics.Stopwatch.GetTimestamp()
+                - feedInnerA)
+                / (double)System.Diagnostics.Stopwatch.Frequency
+                * 1000.0;
         }
 
         private void FeedProbeChannel(int ch,
             System.Collections.Generic.List<double> vals,
-            double t0, double step, int len)
+            double t0, double step, int len, ref int cursor)
         {
             // Length-exact pooling (round-37): every consumer counts
             // on chunk.Length — a padded buffer would feed stale tail
@@ -5548,7 +5564,7 @@ namespace Enf.OcsFFT.App.Views
                     _feedChunkTail = new double[len];
                 chunk = _feedChunkTail;
             }
-            int j = 0;
+            int j = cursor;
             for (int i = 0; i < len; i++)
             {
                 double t = t0 + i * step;
@@ -5565,6 +5581,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 chunk[i] = v;
             }
+            cursor = j;
             Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk, _feedFrontEnd);
             Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
             // Round-29: the floating scope popup mirrors the SAME
@@ -5955,7 +5972,13 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (ReferenceEquals(_simEngine, eng))
                     {
+                        long feedA = System.Diagnostics.Stopwatch
+                            .GetTimestamp();
                         ScopeFeedTick();
+                        _feedMs = (System.Diagnostics.Stopwatch
+                            .GetTimestamp() - feedA)
+                            / (double)System.Diagnostics.Stopwatch
+                                .Frequency * 1000.0;
                         LogSimTick(elapsed, simT0, eng);
                     }
                     // Queues are worker-owned during the run (the UI
@@ -6003,6 +6026,7 @@ namespace Enf.OcsFFT.App.Views
             // Stale-queue guard: Stop/Play may have swapped the
             // engine between this update being queued and running.
             if (!ReferenceEquals(_simEngine, eng)) return;
+            long uiA = System.Diagnostics.Stopwatch.GetTimestamp();
             // Round-40: the LED's display smoothing runs HERE —
             // once per UI tick with REAL elapsed time (τ = 30 ms) —
             // not per repaint. The old per-repaint EMA made the glow
@@ -6097,6 +6121,10 @@ namespace Enf.OcsFFT.App.Views
             FollowAutoSweep();
             UpdateMeterReadout();
             RefreshSheet();
+            _uiMs = (System.Diagnostics.Stopwatch.GetTimestamp()
+                - uiA)
+                / (double)System.Diagnostics.Stopwatch.Frequency
+                * 1000.0;
         }
 
         // Round-34: ~1 SIMTICK line per second of wall time while
@@ -6107,6 +6135,12 @@ namespace Enf.OcsFFT.App.Views
         // what the scope feed received.
         private long _simTickLogAt;
         private int _simTickGc0;
+        // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
+        // on the worker, ui = the SimTickUi half (previous tick, it
+        // runs after the log line is written). frameMs - stepMs -
+        // feedMs - uiMs = timer wait + dispatch.
+        private double _feedMs;
+        private double _uiMs;
 
         private void LogSimTick(double elapsed, double simT0,
             PowerLabSimulationEngine eng)
@@ -6146,7 +6180,7 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -6155,7 +6189,8 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
                 wr, eng.LastStepFactorSkips,
                 eng.PhMainUs, eng.PhMarchUs, eng.PhStateUs,
-                eng.PhBurnUs, eng.PhProbeUs));
+                eng.PhBurnUs, eng.PhProbeUs,
+                _feedMs, _uiMs));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
