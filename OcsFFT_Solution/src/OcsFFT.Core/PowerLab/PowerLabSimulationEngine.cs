@@ -541,6 +541,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double PhProbeUs { get; private set; }
         private long _phMainAcc, _phMarchAcc, _phStateAcc;
         private long _phBurnAcc, _phProbeAcc;
+        // Round-52 (P6): how many sub-steps the phase clock actually
+        // sampled (1 of 16) — phScale divides by THIS, so the per-
+        // step microsecond averages stay honest.
+        private long _phN;
         private double _burnPendingH;
         // Round-46: matrix fast path. _stampMatrix=false makes the
         // Stamp helpers skip every a-write (b is always rebuilt);
@@ -2287,7 +2291,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // double[] per sub-step (thousands per tick) was pure
             // gen0 churn (the owner's GC pressure).
             var againBuf = _stepAgain;
-            _phMainAcc = 0; _phMarchAcc = 0;
+            _phMainAcc = 0; _phMarchAcc = 0; _phN = 0;
             _phStateAcc = 0; _phBurnAcc = 0; _phProbeAcc = 0;
 
             // Round-49 (P4): event-aware stepping — each sub-step
@@ -2316,7 +2320,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                     break;
                 }
                 if (hStep != h) _matValid = false;
-                long phA = System.Diagnostics.Stopwatch.GetTimestamp();
+                // Round-52 (P6): the phase clock reads QPC six
+                // times per sub-step (~0.1 us — near 10 % of the
+                // whole 1.2 us budget). Sample 1 step in 16: the
+                // per-step averages stay statistically honest (any
+                // step, clipped or not, can land in the sample) at
+                // 1/16 the clock cost.
+                bool phSample = (step & 15) == 0;
+                long phA = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ClearLimitFlags();
                 int limitPass = 0;
                 bool solvedStep = false;
@@ -2432,7 +2444,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     solvedStep = true;
                 }
-                long phB = System.Diagnostics.Stopwatch.GetTimestamp();
+                long phB = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 if (Faulted) break;
                 // Round-26: a transistor sub-step iterates its own
                 // linearization to convergence BEFORE DetectBurns can
@@ -2506,7 +2519,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _matValid = hStep == h;
                     _stampAge = 0;
                 }
-                long phC = System.Diagnostics.Stopwatch.GetTimestamp();
+                long phC = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 if (Faulted) break;
                 // Round-31: honest solve residual over the exact
                 // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
@@ -2522,7 +2536,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 CommitHistory(x, hStep);
                 AdvanceThermal(hStep);
                 AdvanceComponentThermals(hStep);
-                long phS = System.Diagnostics.Stopwatch.GetTimestamp();
+                long phS = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
                 // windows are milliseconds, so a 1 ms cadence (plus
                 // a flush at every Step end, which keeps the
@@ -2537,7 +2552,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         || _pendingBroken.Count > 0)
                         _matValid = false;
                 }
-                long phB2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                long phB2 = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 TimeSeconds += hStep;
                 step++;
                 LastStepDone = step;
@@ -2553,7 +2569,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         pv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
                     trace(TimeSeconds, pv1, pv2, pv3);
                 }
-                long phD = System.Diagnostics.Stopwatch.GetTimestamp();
+                long phD = phSample
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                if (phSample) _phN++;
                 _phMainAcc += phB - phA;
                 _phMarchAcc += phC - phB;
                 _phStateAcc += phS - phC;
@@ -2600,7 +2618,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
             {
-                long phN = LastStepDone > 0 ? LastStepDone : 1;
+                long phN = _phN > 0 ? _phN : 1;
                 double phScale = 1e6
                     / (System.Diagnostics.Stopwatch.Frequency * (double)phN);
                 PhMainUs = _phMainAcc * phScale;
@@ -3086,6 +3104,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     continue;
                 }
+                // Round-52 (P6): a plain film resistor contributes
+                // ONLY to the matrix — no series-L history, no body-C
+                // inject — so the b-rebuild pass skips it entirely.
+                // (The switch and MOV branches above carry RHS terms
+                // and always run; parasitized films below do too.)
+                if (!_stampMatrix && rr.LsH <= 0.0 && rr.CpF <= 0.0)
+                    continue;
                 // Round-29: the film/wirewound TCR — the matrix sees
                 // the HOT value, via the one helper the state commit
                 // also uses (the duplicated-math law).
@@ -3721,7 +3746,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void StampSourceShunt(double[,] a, double[] b, double h,
             int va, int vb, double leakOhm, double capF)
         {
-            if (leakOhm > 0.0)
+            if (leakOhm > 0.0 && _stampMatrix)
             {
                 double hum = 1.0
                     + (AmbientHumidityPercent - 50.0) / 500.0;
