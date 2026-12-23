@@ -3494,7 +3494,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             return e * (u - u * u);
         }
 
-        private static double WaveMean(WaveGen g, int wave,
+        private double WaveMean(WaveGen g, int wave,
             double offset, double amp, double freq, double riseS,
             double t0, double h, bool advance)
         {
