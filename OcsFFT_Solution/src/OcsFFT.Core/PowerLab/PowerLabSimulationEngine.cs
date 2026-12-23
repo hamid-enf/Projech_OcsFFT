@@ -2290,8 +2290,32 @@ namespace Enf.OcsFFT.Core.PowerLab
             _phMainAcc = 0; _phMarchAcc = 0;
             _phStateAcc = 0; _phBurnAcc = 0; _phProbeAcc = 0;
 
-            for (int step = 0; step < steps && !Faulted; step++)
+            // Round-49 (P4): event-aware stepping — each sub-step
+            // clips h to land EXACTLY on the next source/switch edge
+            // (PWM duty, chatter flips, sweep steps), then the
+            // quality h resumes. The clock law holds: the loop runs
+            // until tEnd = t0 + h·steps — the same span the fixed
+            // grid covered (clips only SUBDIVIDE it) — a final
+            // clamp lands on tEnd and fp dust snaps instead of
+            // stepping.
+            int step = 0;
+            double tEndLoop = TimeSeconds + h * steps;
+            while (step < steps * 2 + 16 && TimeSeconds < tEndLoop
+                && !Faulted)
             {
+                double hStep = h;
+                double bp = NextBreakpoint(TimeSeconds, tEndLoop);
+                if (bp > TimeSeconds && bp < TimeSeconds + hStep
+                    && bp - TimeSeconds >= h * 1e-4)
+                    hStep = bp - TimeSeconds;
+                if (TimeSeconds + hStep > tEndLoop)
+                    hStep = tEndLoop - TimeSeconds;
+                if (hStep < h * 1e-4)
+                {
+                    TimeSeconds = tEndLoop;
+                    break;
+                }
+                if (hStep != h) _matValid = false;
                 long phA = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClearLimitFlags();
                 int limitPass = 0;
@@ -2310,7 +2334,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // 1024 sub-steps (tempco drift bound).
                         Array.Clear(b, 0, b.Length);
                         _stampMatrix = false;
-                        try { Stamp(a, b, h); }
+                        try { Stamp(a, b, hStep); }
                         finally { _stampMatrix = true; }
                         _stampAge++;
                     }
@@ -2318,7 +2342,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                     Array.Clear(a, 0, a.Length);
                     Array.Clear(b, 0, b.Length);
-                    Stamp(a, b, h);
+                    Stamp(a, b, hStep);
                     // Round-37: reuse the factorization while the
                     // stamped matrix is bit-identical to the one already
                     // factored. Within one Step h is fixed, so linear,
@@ -2348,7 +2372,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         SaveFactoredMatrix(a, total);
                     }
                     else LastStepFactorSkips++;
-                        _matValid = true;
+                        _matValid = hStep == h;
                         _stampAge = 0;
                     }
                     SolveCount++;
@@ -2405,7 +2429,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
                         _lastX = x;   // StampBjt linearizes from the fresh solve
-                        Stamp(a, b, h);
+                        Stamp(a, b, hStep);
                         // Round-37: same reuse as the main pass — a
                         // converged linearization repeats its matrix.
                         if (!MatrixMatchesFactored(a, total))
@@ -2452,7 +2476,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         MarchDelta = delta;
                         if (delta < 1e-7) break;
                     }
-                    _matValid = true;
+                    _matValid = hStep == h;
                     _stampAge = 0;
                 }
                 long phC = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2466,35 +2490,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // post-Step value is identical while ~15k sub-step
                 // n² passes/tick disappear (a 1 MS/s bench). _lastA/
                 // _lastB still refresh every sub-step (references).
-                if (step == steps - 1)
-                {
-                    _lastResid = 0.0;
-                    _lastResidRow = -1;
-                    for (int r = 0; r < total; r++)
-                    {
-                        double acc = 0.0;
-                        for (int c = 0; c < total; c++)
-                            acc += a[r, c] * x[c];
-                        double err = Math.Abs(acc - b[r]);
-                        if (err > _lastResid)
-                        {
-                            _lastResid = err;
-                            _lastResidRow = r;
-                        }
-                    }
-                }
                 _lastA = a;
                 _lastB = b;
-                CommitHistory(x, h);
-                AdvanceThermal(h);
-                AdvanceComponentThermals(h);
+                CommitHistory(x, hStep);
+                AdvanceThermal(hStep);
+                AdvanceComponentThermals(hStep);
                 long phS = System.Diagnostics.Stopwatch.GetTimestamp();
                 // Round-44f: burn law time-batched — the EMA/hold
                 // windows are milliseconds, so a 1 ms cadence (plus
                 // a flush at every Step end, which keeps the
                 // single-sub-step self-tests bit-identical) replaces
                 // the per-sub-step full component scan.
-                _burnPendingH += h;
+                _burnPendingH += hStep;
                 if (_burnPendingH >= 1e-3)
                 {
                     DetectBurns(_burnPendingH);
@@ -2504,8 +2511,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         _matValid = false;
                 }
                 long phB2 = System.Diagnostics.Stopwatch.GetTimestamp();
-                TimeSeconds += h;
-                LastStepDone = step + 1;
+                TimeSeconds += hStep;
+                step++;
+                LastStepDone = step;
                 Action<double, double, double, double> trace = ProbeTrace;
                 if (trace != null)
                 {
@@ -2524,6 +2532,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _phStateAcc += phS - phC;
                 _phBurnAcc += phB2 - phS;
                 _phProbeAcc += phD - phB2;
+            }
+            // Round-49: the honest solve residual, once on the
+            // FINAL committed solve (moved out of the loop so a
+            // clipped last step or an fp-dust snap cannot skip it).
+            if (!Faulted)
+            {
+                _lastResid = 0.0;
+                _lastResidRow = -1;
+                for (int r = 0; r < total; r++)
+                {
+                    double acc = 0.0;
+                    for (int c = 0; c < total; c++)
+                        acc += a[r, c] * x[c];
+                    double err = Math.Abs(acc - b[r]);
+                    if (err > _lastResid)
+                    {
+                        _lastResid = err;
+                        _lastResidRow = r;
+                    }
+                }
             }
             if (_burnPendingH > 0.0)
             {
@@ -2741,6 +2769,100 @@ namespace Enf.OcsFFT.Core.PowerLab
             g.NextSpikeT = -1.0;
             g.SpikeStartT = -1.0;
             g.SpikeAmp = 0.0;
+        }
+
+        /// <summary>Round-49 (P4): the earliest source/switch
+        /// event strictly after t, capped at tMax. Read-only —
+        /// peeking a Poisson schedule never advances it. Edges:
+        /// square/burst pulse grids, burst envelope boundaries,
+        /// poisson arrivals & pulse ends, spike arrivals, variable
+        /// sweep steps, switch chatter flips. Continuous kinds
+        /// (sine/triangle/saw/white) add nothing.</summary>
+        private double NextBreakpoint(double t, double tMax)
+        {
+            double best = tMax;
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                ElV v = _vs[i];
+                best = NextWaveBp(v.G, v.Wave, v.FreqHz, t, best);
+                if (v.Comp != null)
+                    best = NextSweepBp(v.Comp, t, best);
+            }
+            for (int i = 0; i < _is.Count; i++)
+            {
+                ElI s = _is[i];
+                best = NextWaveBp(s.G, s.Wave, s.FreqHz, t, best);
+                if (s.Comp != null)
+                    best = NextSweepBp(s.Comp, t, best);
+            }
+            for (int i = 0; i < _switchComps.Count; i++)
+            {
+                SchematicComponent sc = _switchComps[i];
+                if (sc.SwitchNextFlipS > t && sc.SwitchNextFlipS < best)
+                    best = sc.SwitchNextFlipS;
+                if (sc.SwitchBounceEndS > t && sc.SwitchBounceEndS < best)
+                    best = sc.SwitchBounceEndS;
+            }
+            return best > tMax ? tMax : best;
+        }
+
+        private static double NextWaveBp(WaveGen g, int wave,
+            double freq, double t, double best)
+        {
+            if (g == null || freq <= 0.0) return best;
+            if (wave == 2 || wave == 5)
+            {
+                double duty = g.DutyPct * 0.01;
+                if (duty < 0.0) duty = 0.0;
+                if (duty > 1.0) duty = 1.0;
+                double n = Math.Floor(t * freq);
+                double c1 = (n + duty) / freq;
+                double c2 = (n + 1.0) / freq;
+                if (c1 <= t) c1 = (n + 1.0 + duty) / freq;
+                if (c2 <= t) c2 = (n + 2.0) / freq;
+                if (c1 > t && c1 < best) best = c1;
+                if (c2 > t && c2 < best) best = c2;
+                if (wave == 5)
+                {
+                    double per = 1.0 / freq;
+                    double nn = g.BurstN > 0.0 ? g.BurstN : 4.0;
+                    double gap = g.BurstGapS >= 0.0 ? g.BurstGapS : per;
+                    double cycle = nn * per + gap;
+                    if (cycle > 0.0)
+                    {
+                        double k = Math.Floor(t / cycle);
+                        double cb = (k + 1.0) * cycle;
+                        if (cb > t && cb < best) best = cb;
+                        double be = k * cycle + nn * per;
+                        if (be > t && be < best) best = be;
+                    }
+                }
+                return best;
+            }
+            if (wave == 6 || wave == 8)
+            {
+                if (g.NextSpikeT > t && g.NextSpikeT < best)
+                    best = g.NextSpikeT;
+                if (g.SpikeStartT >= 0.0)
+                {
+                    double w = g.WidthS > 0.0 ? g.WidthS : 1e-4;
+                    double end = g.SpikeStartT + w;
+                    if (end > t && end < best) best = end;
+                }
+                return best;
+            }
+            return best;
+        }
+
+        private static double NextSweepBp(SchematicComponent c,
+            double t, double best)
+        {
+            if (!c.SourceVariable || !c.SourceVarAuto) return best;
+            double iv = c.SourceVarIntervalS;
+            if (!(iv > 0.0)) return best;
+            double cand = (Math.Floor(t / iv) + 1.0) * iv;
+            if (cand > t && cand < best) best = cand;
+            return best;
         }
 
         private void ClearLimitFlags()
@@ -3119,7 +3241,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             p -= Math.Floor(p);
             if (duty <= 0.0) return 0.0;
             if (duty >= 1.0) return 1.0;
-            if (e <= 1e-15) return p < duty ? 1.0 : 0.0;
+            // Round-49 (P4): an EXACT-edge sample (event-aware
+            // steps land there) takes the PRE-edge side, with a
+            // 1e-12 phase window for fp dust — non-boundary
+            // samples are unchanged.
+            if (e <= 1e-15)
+            {
+                if (p <= 1e-12) return 0.0;
+                return p <= duty + 1e-12 ? 1.0 : 0.0;
+            }
             if (e > 0.49) e = 0.49;
             double d;
             if (p <= duty) d = Math.Min(p, duty - p);
@@ -3190,7 +3320,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (cycle <= 0.0) return offset;
                     double tc = t % cycle;
                     if (tc < 0.0) tc += cycle;
-                    if (tc >= n * per) return offset;
+                    // Round-49: exact-boundary samples take the OLD
+                    // side (end-evaluated steps land on the edge).
+                    if (tc <= per * 1e-9 && t > 0.0) return offset;
+                    if (tc > n * per + per * 1e-9) return offset;
                     double e = freq > 0.0 ? riseS * freq : 0.0;
                     double L = DutyLevel(tc * freq,
                         g.DutyPct * 0.01, e);
