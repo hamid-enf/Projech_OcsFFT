@@ -81,6 +81,7 @@ namespace Enf.OcsFFT.Core
             SourceWaveformsBehave();
             NoiseSourceBehave();
             PulseTrainBehave();
+            WaveformShapeQualityHoldsAcrossTheSweep();
         }
 
         /// <summary>Round-39: the built-in example circuits (the
@@ -3719,6 +3720,263 @@ namespace Enf.OcsFFT.Core
                     && iB > 0.999e-3 && iB < 1.001e-3,
                 "isource TRIANGLE through the shared parser:"
                 + " 0 A @ 0.25, 1.000 mA @ 0.50", detail: () => $"{SelfTestHost.V(() => iA)} | {SelfTestHost.V(() => iB)}");
+        }
+
+        /// <summary>Round-56 (the owner's quality mandate): the
+        /// waveform SHAPE at 400-500 kHz must be as good as at
+        /// 80-90 kHz — frequency accuracy alone is not the bar. A
+        /// 100 Ω × 16 nF low-pass (τ = 1.6 µs) under a ±4 V 50 %
+        /// square is marched twice per band: the LIVE regime (one
+        /// 0.24 s Step at wallFitSteps = 200000 — the window's own
+        /// ceiling, h stretched to dt/200k exactly as the frame law
+        /// does) and a FINE reference (per-period Steps at
+        /// ChooseStep's 1/(200 f) accuracy bound). Duty at the 50 %
+        /// crossings, the mean, and peak-to-peak retention (live vs
+        /// reference — the closed form p2p = 2A(1-r)/(1+r),
+        /// r = exp(-T/(2τ)), validates the reference itself) hold
+        /// in BOTH bands, and the high band's retention may not
+        /// fall below 70 % of the low band's: the as-good-as law,
+        /// measured.</summary>
+        private static void WaveformShapeQualityHoldsAcrossTheSweep()
+        {
+            const double tau = 1.6e-6;    // 100 Ω × 16 nF
+            const double amp = 4.0;       // SQUARE(0 4 …) = ±4 V
+            const double liveDt = 0.24;   // the frame law's dt
+            ShapeBandResult lo = RunShapeBand(85000.0, tau, liveDt);
+            ShapeBandResult hi = RunShapeBand(450000.0, tau, liveDt);
+            CheckShapeBand(lo, 85000.0, tau, amp, "85 kHz");
+            CheckShapeBand(hi, 450000.0, tau, amp, "450 kHz");
+            double qLo = lo.P2pLive / lo.P2pRef;
+            double qHi = hi.P2pLive / hi.P2pRef;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            SelfTestHost.Check(qHi >= 0.70 * qLo,
+                "the as-good-as law: 450 kHz keeps at least 70 %"
+                + " of the 85 kHz peak-to-peak retention (q450="
+                + qHi.ToString("0.000", ic) + ", q85="
+                + qLo.ToString("0.000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => qHi - 0.70 * qLo)}");
+            SelfTestHost.Check(Math.Abs(hi.DutyLive - 0.5)
+                    <= Math.Abs(lo.DutyLive - 0.5) + 0.03,
+                "the 450 kHz duty error grows by at most 3 points"
+                + " over the 85 kHz one (e450="
+                + Math.Abs(hi.DutyLive - 0.5).ToString("0.0000", ic)
+                + ", e85="
+                + Math.Abs(lo.DutyLive - 0.5).ToString("0.0000", ic)
+                + ")",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(hi.DutyLive - 0.5) - Math.Abs(lo.DutyLive - 0.5) - 0.03)}");
+        }
+
+        private class ShapeBandResult
+        {
+            public bool Faulted;
+            public string Fault;
+            public double AdvanceRatio;
+            public double DutyLive;
+            public double P2pLive;
+            public double MeanLive;
+            public double DutyRef;
+            public double P2pRef;
+            public int WindowSamples;
+        }
+
+        /// <summary>One band of the shape bench: the live frame
+        /// under the window's law, then the fine reference, both
+        /// sampled through the ch1 probe over the last six
+        /// periods.</summary>
+        private static ShapeBandResult RunShapeBand(
+            double fHz, double tau, double liveDt)
+        {
+            var res = new ShapeBandResult();
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            double period = 1.0 / fHz;
+            double win = 6.0 * period;
+
+            // The live regime: one frame at the window's ceiling.
+            SchematicSheet sheet = BuildShapeSheet(fHz);
+            PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+            e.Reset();
+            double winStart = liveDt - win;
+            var lt = new List<double>();
+            var lv = new List<double>();
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                // 1 ps of slack keeps the fp-accumulated boundary
+                // sample inside the window (duty and mean hang on
+                // the exact six-period span).
+                if (t >= winStart - 1e-12)
+                {
+                    lt.Add(t);
+                    lv.Add(p1);
+                }
+            };
+            e.Step(liveDt,
+                PowerLabSimulationEngine.MaxSubstepsPerStep,
+                wallFitSteps: 200000);
+            e.ProbeTrace = null;
+            res.Faulted = e.Faulted;
+            res.Fault = e.FailureDetail;
+            res.AdvanceRatio = e.TimeSeconds / liveDt;
+            res.WindowSamples = lt.Count;
+            ShapeMetrics(lt, lv, out res.DutyLive,
+                out res.P2pLive, out res.MeanLive);
+
+            // The fine reference: per-period Steps at ChooseStep's
+            // accuracy bound (wallFitSteps = 0 keeps the exact
+            // old march).
+            double need = 12.0 * tau + win;
+            int nRef = (int)Math.Ceiling(need / period);
+            if (nRef < 8) nRef = 8;
+            double refEnd = nRef * period;
+            sheet = BuildShapeSheet(fHz);
+            e = TestCreate(sheet, amb, null);
+            e.Reset();
+            double refWinStart = refEnd - win;
+            var rt = new List<double>();
+            var rv = new List<double>();
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                if (t >= refWinStart - 1e-12)
+                {
+                    rt.Add(t);
+                    rv.Add(p1);
+                }
+            };
+            for (int k = 0; k < nRef; k++) e.Step(period);
+            e.ProbeTrace = null;
+            if (e.Faulted && !res.Faulted)
+            {
+                res.Faulted = true;
+                res.Fault = e.FailureDetail;
+            }
+            double refMean;
+            ShapeMetrics(rt, rv, out res.DutyRef,
+                out res.P2pRef, out refMean);
+            return res;
+        }
+
+        private static void ShapeMetrics(List<double> t,
+            List<double> v, out double duty, out double p2p,
+            out double mean)
+        {
+            duty = double.NaN;
+            p2p = double.NaN;
+            mean = double.NaN;
+            int n = t.Count;
+            if (n < 4 || t[n - 1] <= t[0]) return;
+            double min = v[0];
+            double max = v[0];
+            for (int i = 1; i < n; i++)
+            {
+                if (v[i] < min) min = v[i];
+                if (v[i] > max) max = v[i];
+            }
+            p2p = max - min;
+            double mid = (max + min) * 0.5;
+            double area = 0.0;
+            double high = 0.0;
+            for (int i = 0; i < n - 1; i++)
+            {
+                double dt = t[i + 1] - t[i];
+                if (dt <= 0.0) continue;
+                area += (v[i] + v[i + 1]) * 0.5 * dt;
+                double a = v[i] - mid;
+                double b = v[i + 1] - mid;
+                if (a >= 0.0 && b >= 0.0)
+                {
+                    high += dt;
+                }
+                else if ((a < 0.0) != (b < 0.0))
+                {
+                    double tc = t[i] + dt * (-a) / (b - a);
+                    if (a < 0.0) high += t[i + 1] - tc;
+                    else high += tc - t[i];
+                }
+            }
+            double span = t[n - 1] - t[0];
+            mean = area / span;
+            duty = high / span;
+        }
+
+        private static SchematicSheet BuildShapeSheet(double fHz)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+            SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+            sheet.AddComponent("ch1", 6, 6);
+            sheet.AddComponent("gnd", 0, 6);
+            v.Value = "SQUARE(0 4 "
+                + fHz.ToString(System.Globalization.CultureInfo
+                    .InvariantCulture)
+                + " 50)";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            r.Value = "100";
+            c.Value = "16n";
+            sheet.AddLabel("SRC", 0, -3);   // v.pos
+            sheet.AddLabel("SRC", 3, -4);   // r.1
+            sheet.AddLabel("N2", 9, -4);    // r.2
+            sheet.AddLabel("N2", 9, 0);     // c.1
+            sheet.AddLabel("N2", 3, 6);     // probe tip
+            sheet.AddLabel("GND", 15, 0);   // c.2
+            sheet.AddLabel("GND", 9, 6);    // probe clip
+            sheet.AddLabel("GND", 0, 3);    // v.neg
+            sheet.AddLabel("GND", 0, 6);    // g
+            return sheet;
+        }
+
+        private static void CheckShapeBand(ShapeBandResult res,
+            double fHz, double tau, double amp, string label)
+        {
+            double period = 1.0 / fHz;
+            double rr = Math.Exp(-period / (2.0 * tau));
+            double p2pA = 2.0 * amp * (1.0 - rr) / (1.0 + rr);
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            SelfTestHost.Check(!res.Faulted,
+                "the " + label + " shape bench runs without a fault"
+                + (res.Faulted ? " (" + res.Fault + ")" : ""));
+            SelfTestHost.Check(res.AdvanceRatio >= 0.999,
+                "the live " + label + " frame lands the FULL dt —"
+                + " the ratio=1.000 clock law (advance="
+                + res.AdvanceRatio.ToString("0.000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => res.AdvanceRatio - 0.999)}");
+            SelfTestHost.Check(Math.Abs(res.DutyLive - 0.5) <= 0.05,
+                "the live " + label + " duty at the 50 % crossings"
+                + " stays within 5 points of half (duty="
+                + res.DutyLive.ToString("0.0000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.DutyLive - 0.5) - 0.05)}");
+            SelfTestHost.Check(Math.Abs(res.MeanLive) <= 0.10,
+                "the live " + label + " mean sits at 0 V — a"
+                + " symmetric square charges symmetrically (mean="
+                + res.MeanLive.ToString("0.0000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.MeanLive) - 0.10)}");
+            SelfTestHost.Check(res.P2pLive >= 0.65 * res.P2pRef,
+                "the live " + label + " peak-to-peak keeps at least"
+                + " 65 % of the fine-h reference (live="
+                + res.P2pLive.ToString("0.000", ic) + " V, ref="
+                + res.P2pRef.ToString("0.000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => res.P2pLive - 0.65 * res.P2pRef)}");
+            SelfTestHost.Check(Math.Abs(res.P2pRef - p2pA)
+                    <= 0.10 * p2pA,
+                "the fine-h " + label + " reference matches the"
+                + " closed form p2p = 2A(1-r)/(1+r) within 10 %"
+                + " (ref="
+                + res.P2pRef.ToString("0.000", ic) + " V, ideal="
+                + p2pA.ToString("0.000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.P2pRef - p2pA) - 0.10 * p2pA)}");
+            SelfTestHost.Check(Math.Abs(res.DutyRef - 0.5) <= 0.02,
+                "the fine-h " + label + " reference duty is half"
+                + " the period (duty="
+                + res.DutyRef.ToString("0.0000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.DutyRef - 0.5) - 0.02)}");
+            SelfTestHost.Check(res.WindowSamples >= 6,
+                "the " + label + " live window really sampled the"
+                + " probe (samples="
+                + res.WindowSamples.ToString(ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => res.WindowSamples - 6)}");
         }
 
         /// <summary>Round-15: the noise generator — band-limited
