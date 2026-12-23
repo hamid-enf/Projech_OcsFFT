@@ -3178,7 +3178,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElI s = _is[i];
                 // Time-varying amplitude: DC or SINE with tempco,
                 // ripple and noise — the same real-source layer.
-                double amp = SourceAmps(s, TimeSeconds + h, h, true);
+                double amp = SourceAmps(s, TimeSeconds + h, h,
+                    true, true);
                 AddRhs(b, s.A, -amp);
                 AddRhs(b, s.B, amp);
                 if (s.ShuntOhm > 0.0)
@@ -3205,7 +3206,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the source is evaluated at t + h, so the committed
                 // sample lands exactly on TimeSeconds. The EMF carries
                 // tempco, DC ripple and the per-step noise draw.
-                b[row] = SourceEmf(v, TimeSeconds + h, h);
+                b[row] = SourceEmf(v, TimeSeconds + h, h, true);
                 StampSourceShunt(a, b, h, v.A, v.B, v.LeakOhm, v.CapF);
                 // Round-17 CURRENT LIMIT: while clamped, the branch
                 // row stops being a voltage law and becomes i = limit
@@ -3428,7 +3429,117 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// real-source layer (round-14/15). h feeds the white
         /// filter's step-size-exact scaling; this call is the
         /// STAMP, so it always advances generator state.</summary>
-        private double SourceEmf(ElV v, double t, double h)
+        /// <summary>Round-50 (P3): the exact window mean of a
+        /// deterministic waveform over [t0, t0+h] — closed-form
+        /// integration instead of the single end-sample. The
+        /// end-sample error is O(h*v') on the RHS; the mean is
+        /// exact for sine/square/triangle/saw, so the locked
+        /// high-h regime stops smearing smooth sources (no extra
+        /// sub-steps, pure output honesty). Burst/poisson/white/
+        /// spikes keep the end-sample — event-aware stepping
+        /// already lands their boundaries.</summary>
+        private static double SineMean(double freq, double t0,
+            double t1)
+        {
+            double h = t1 - t0;
+            if (h <= 0.0 || freq <= 0.0)
+                return Math.Sin(2.0 * Math.PI * freq * t1);
+            double w = 2.0 * Math.PI * freq;
+            double ph = w * h;
+            if (Math.Abs(ph) < 1e-6)
+                return Math.Sin(w * (t0 + 0.5 * h));
+            return (Math.Cos(w * t0) - Math.Cos(w * t1)) / ph;
+        }
+
+        private static double Frac1(double p)
+        {
+            p -= Math.Floor(p);
+            return p;
+        }
+
+        private static double PhaseOverlap(double a0, double a1,
+            double b0, double b1)
+        {
+            double lo = a0 > b0 ? a0 : b0;
+            double hi = a1 < b1 ? a1 : b1;
+            return hi > lo ? hi - lo : 0.0;
+        }
+
+        private static double HighPhaseSpan(double p0, double p1,
+            double duty)
+        {
+            if (p1 <= p0) return 0.0;
+            double k0 = Math.Floor(p0);
+            double k1 = Math.Floor(p1);
+            if (k0 == k1)
+                return PhaseOverlap(p0, p1, k0, k0 + duty);
+            double hi = PhaseOverlap(p0, k0 + 1.0, k0, k0 + duty);
+            hi += PhaseOverlap(k1, p1, k1, k1 + duty);
+            double full = k1 - k0 - 1.0;
+            if (full > 0.0) hi += full * duty;
+            return hi;
+        }
+
+        private static double TriF(double p)
+        {
+            if (p <= 0.5) return 2.0 * p * p - p;
+            return -2.0 * p * p + 3.0 * p - 1.0;
+        }
+
+        private static double SawF(double p, double e)
+        {
+            double w = 1.0 - e;
+            if (p <= w) return p * p / w - p;
+            double u = (p - w) / e;
+            return e * (u - u * u);
+        }
+
+        private static double WaveMean(WaveGen g, int wave,
+            double offset, double amp, double freq, double riseS,
+            double t0, double h, bool advance)
+        {
+            double end = t0 + h;
+            if (h <= 0.0 || freq <= 0.0 || amp == 0.0)
+                return EvalWaveform(g, wave, offset, amp, freq,
+                    riseS, end, h, advance);
+            double p0 = t0 * freq;
+            double p1 = end * freq;
+            double nSpan = p1 - p0;
+            if (!(nSpan > 0.0))
+                return EvalWaveform(g, wave, offset, amp, freq,
+                    riseS, end, h, advance);
+            switch (wave)
+            {
+                case 1:
+                    return offset + amp * SineMean(freq, t0, end);
+                case 2:
+                {
+                    double duty = g.DutyPct * 0.01;
+                    if (duty <= 0.0) return offset - amp;
+                    if (duty >= 1.0) return offset + amp;
+                    double hi = HighPhaseSpan(p0, p1, duty);
+                    return offset + amp * (2.0 * hi / nSpan - 1.0);
+                }
+                case 3:
+                    return offset + amp
+                        * (TriF(Frac1(p1)) - TriF(Frac1(p0))) / nSpan;
+                case 4:
+                {
+                    double e = riseS * freq;
+                    if (e > 0.45) e = 0.45;
+                    if (e <= 1e-15) e = 1e-15;
+                    return offset + amp
+                        * (SawF(Frac1(p1), e) - SawF(Frac1(p0), e))
+                        / nSpan;
+                }
+                default:
+                    return EvalWaveform(g, wave, offset, amp, freq,
+                        riseS, end, h, advance);
+            }
+        }
+
+        private double SourceEmf(ElV v, double t, double h,
+            bool mean)
         {
             // Round-22: a Value typed while the sim RUNS must reach the
             // engine live (the old build-time parse froze it at Play —
@@ -3465,14 +3576,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             // Round-15: every non-DC kind flows through the shared
             // evaluator (the stamp always advances its state).
-            double e = v.Sine
-                ? EvalWaveform(v.G, v.Wave, offset, amp, freq,
-                    v.RiseS, t, h, true)
-                : dc;
+            double e;
+            if (v.Sine)
+            {
+                e = mean && h > 0.0
+                    ? WaveMean(v.G, v.Wave, offset, amp, freq,
+                        v.RiseS, t - h, h, true)
+                    : EvalWaveform(v.G, v.Wave, offset, amp, freq,
+                        v.RiseS, t, h, true);
+            }
+            else e = dc;
             e *= ThermalFactor(v.TempcoPpm);
             if (!v.Sine && v.RippleVpp > 0.0 && v.RippleHz > 0.0)
-                e += 0.5 * v.RippleVpp
-                    * Math.Sin(2.0 * Math.PI * v.RippleHz * t);
+            {
+                double rf = v.RippleHz;
+                e += mean && h > 0.0
+                    ? 0.5 * v.RippleVpp * SineMean(rf, t - h, t)
+                    : 0.5 * v.RippleVpp
+                        * Math.Sin(2.0 * Math.PI * rf * t);
+            }
             if (v.NoiseRms > 0.0) e += v.NoiseRms * NextGaussian();
             return e;
         }
@@ -3480,7 +3602,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>The current source's amplitude at time t — the
         /// same waveform x tempco x ripple x noise treatment.</summary>
         private double SourceAmps(ElI s, double t, double h,
-            bool advance)
+            bool advance, bool mean)
         {
             // Round-22: live typed-Value edits, exactly like SourceEmf.
             if (s.Comp != null && !s.Comp.SourceVariable
@@ -3510,14 +3632,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             // Round-15: the shared evaluator; the stamp advances
             // state, the readback path (advance = false) does not.
-            double value = s.Sine
-                ? EvalWaveform(s.G, s.Wave, offset, amp, freq,
-                    s.RiseS, t, h, advance)
-                : amp;
+            double value;
+            if (s.Sine)
+            {
+                value = mean && h > 0.0
+                    ? WaveMean(s.G, s.Wave, offset, amp, freq,
+                        s.RiseS, t - h, h, advance)
+                    : EvalWaveform(s.G, s.Wave, offset, amp, freq,
+                        s.RiseS, t, h, advance);
+            }
+            else value = amp;
             value *= ThermalFactor(s.TempcoPpm);
             if (!s.Sine && s.RippleVpp > 0.0 && s.RippleHz > 0.0)
-                value += 0.5 * s.RippleVpp
-                    * Math.Sin(2.0 * Math.PI * s.RippleHz * t);
+            {
+                double rf = s.RippleHz;
+                value += mean && h > 0.0
+                    ? 0.5 * s.RippleVpp * SineMean(rf, t - h, t)
+                    : 0.5 * s.RippleVpp
+                        * Math.Sin(2.0 * Math.PI * rf * t);
+            }
             if (s.NoiseRms > 0.0) value += s.NoiseRms * NextGaussian();
             // Round-17 current limit: the CC clamp bites on the TOTAL
             // instantaneous current (signal + ripple + noise).
@@ -4852,7 +4985,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // a panel refresh must not consume
                         // randomness or move a spike schedule.
                         return SourceAmps(_is[i], TimeSeconds,
-                            0.0, false);
+                            0.0, false, false);
                 }
                 return double.NaN;
             }
