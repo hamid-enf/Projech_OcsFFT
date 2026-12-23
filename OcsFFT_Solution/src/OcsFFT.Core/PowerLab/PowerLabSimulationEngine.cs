@@ -497,6 +497,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         // Round-28 scope probes: the CH1..CH3 branches (each a real
         // 1 MΩ // 10 pF probe load) — they ARE the trace tap.
         private readonly ElR[] _chProbes = new ElR[3];
+
+        // Round-54e (P6): the scope feed skips channels with no
+        // probe — an unassigned channel traces constant zeros, and
+        // at the owner's 100 MS/s setting that was two million dead
+        // interpolations + ring writes per tick (the ~109 ms gap
+        // between frameMs and stepMs his FPS lives in).
+        public bool ChannelHasProbe(int ch)
+        {
+            return ch >= 0 && ch < 3 && _chProbes[ch] != null;
+        }
         /// <summary>Per-sub-step probe trace (t, v1, v2, v3) in volts.
         /// The Power Lab window subscribes and feeds ScopeTapHub with
         /// it — the same hub the ethernet data enters, so the scope,
