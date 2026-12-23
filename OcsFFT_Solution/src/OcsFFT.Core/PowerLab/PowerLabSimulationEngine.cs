@@ -548,8 +548,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         private bool _stampMatrix = true;
         private bool _matValid;
         private int _stampAge;
-        private bool _switchScanDone;
         private bool _sheetHasSwitch;
+        // Round-47: switch list rebuilt each Step (the scan the
+        // fast-path already needs) + the wire-thermal 1 ms batch
+        // (the per-sub-step closure in his log was the gc0 storm).
+        private readonly System.Collections.Generic.List<SchematicComponent>
+            _switchComps =
+                new System.Collections.Generic.List<SchematicComponent>();
+        private readonly Dictionary<string, double> _wirePeakScratch =
+            new Dictionary<string, double>(StringComparer.Ordinal);
+        private Func<SchematicWire, double> _wireThermFn;
+        private double _wirePendingH;
 
         /// <summary>Set when the solver refuses a singular matrix; the
         /// engine stops stepping and says why.</summary>
@@ -2211,18 +2220,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             // chatter rewrites the matrix every sub-step).
             _matValid = false;
             _stampAge = 0;
-            if (!_switchScanDone)
+            _switchComps.Clear();
+            _sheetHasSwitch = false;
+            if (_sheet != null)
             {
-                _switchScanDone = true;
-                if (_sheet != null)
+                for (int ci = 0; ci < _sheet.Components.Count; ci++)
                 {
-                    for (int ci = 0; ci < _sheet.Components.Count; ci++)
+                    SchematicComponent scx = _sheet.Components[ci];
+                    if (scx != null && scx.IsSwitch)
                     {
-                        if (_sheet.Components[ci].IsSwitch)
-                        {
-                            _sheetHasSwitch = true;
-                            break;
-                        }
+                        _switchComps.Add(scx);
+                        _sheetHasSwitch = true;
                     }
                 }
             }
@@ -2519,6 +2527,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _matValid = false;
                 _phBurnAcc += System.Diagnostics.Stopwatch.GetTimestamp()
                     - phFa;
+            }
+            if (_wirePendingH > 0.0)
+            {
+                RunWireThermals();
+                _wirePendingH = 0.0;
             }
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
             {
@@ -3909,10 +3922,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             // they meet when the bounce window settles. Every edge
             // also feeds the weld (over-rated break current) and
             // the arc (loaded / voltage-heavy break residue).
-            for (int ci = 0; ci < _sheet.Components.Count; ci++)
+            for (int ci = 0; ci < _switchComps.Count; ci++)
             {
-                SchematicComponent sc = _sheet.Components[ci];
-                if (!sc.IsSwitch) continue;
+                SchematicComponent sc = _switchComps[ci];
                 // The arc residue decays with τ = 50 ms whether or
                 // not anything else happens this step.
                 if (sc.SwitchArcFactor > 1.0)
@@ -4142,40 +4154,82 @@ namespace Enf.OcsFFT.Core.PowerLab
                         + hop0 * bounceWindow;
                 }
             }
-            var peaks = new Dictionary<string, double>(StringComparer.Ordinal);
+            // Round-47: the series-L IPrev refresh is BE STATE and
+            // stays per sub-step — now reading the shared RCached
+            // quantum (the same r the stamp uses; the old fresh
+            // rho(T) here disagreed with the stamp's cache).
+            // Everything thermal — fresh rho per sub-edge, the peak
+            // dictionary (a per-sub-step closure: the gc0 storm in
+            // his log), and the sheet's wire thermal ODE — runs on
+            // the 1 ms batch with a Step-end flush (DetectBurns
+            // law).
             for (int w = 0; w < _wires.Count; w++)
             {
                 WireEdge edge = _wires[w];
                 if (EdgeBroken(edge)) continue;
-                double peak = 0.0;
                 for (int s = 0; s < edge.Subs.Count; s++)
                 {
                     WireSub sub = edge.Subs[s];
-                    double r = PowerLabWirePhysics.ResistanceOhm(
-                        sub.LengthMm, edge.DiameterMils,
-                        WireTemperatureC(edge), AmbientHumidityPercent);
-                    if (r <= 0) continue;
-                    double i = (Volts(sub.A) - Volts(sub.B)) / r;
-                    if (Math.Abs(i) > peak) peak = Math.Abs(i);
-                    // Round-29: the series-L companion's history —
-                    // the same Ohm-with-L/h form the stamp solves,
-                    // refreshed with the fresh voltages every
-                    // sub-step (the resistor's IPrev law, mirrored).
+                    double r = sub.RCached;
+                    if (r <= 0) r = 1e-12;
                     double lwP = PowerLabWirePhysics.InductanceHPerMm
                         * sub.LengthMm;
                     double lOverHp = lwP > 0.0 ? lwP / h : 0.0;
                     sub.IPrev = (Volts(sub.A) - Volts(sub.B))
                         / (r + lOverHp);
                 }
-                peaks[edge.WireId] = peak;
             }
-            List<string> melted = _sheet.AdvanceWireThermals(h,
-                AmbientTemperatureC, AmbientHumidityPercent,
-                delegate(SchematicWire sw)
+            _wirePendingH += h;
+            if (_wirePendingH >= 1e-3)
+            {
+                RunWireThermals();
+                _wirePendingH = 0.0;
+            }
+        }
+
+        /// <summary>Round-47: the wire thermal batch — fresh rho(T)
+        /// per sub-edge (quantum-gated), the peak dictionary, and
+        /// the sheet's thermal ODE + melt detection. Runs at most
+        /// once per ms of sim time, flushed at every Step end.</summary>
+        private void RunWireThermals()
+        {
+            if (_sheet == null || _wires.Count == 0) return;
+            _wirePeakScratch.Clear();
+            for (int w = 0; w < _wires.Count; w++)
+            {
+                WireEdge edge = _wires[w];
+                if (EdgeBroken(edge)) continue;
+                double peak = 0.0;
+                double temp = WireTemperatureC(edge);
+                for (int s = 0; s < edge.Subs.Count; s++)
+                {
+                    WireSub sub = edge.Subs[s];
+                    bool fresh = temp == sub.RCachedTempC
+                        || Math.Abs(temp - sub.RCachedTempC) <= 0.25;
+                    if (!fresh)
+                    {
+                        sub.RCached = PowerLabWirePhysics.ResistanceOhm(
+                            sub.LengthMm, edge.DiameterMils, temp,
+                            AmbientHumidityPercent);
+                        sub.RCachedTempC = temp;
+                    }
+                    double r = sub.RCached;
+                    if (r <= 0) continue;
+                    double i = (Volts(sub.A) - Volts(sub.B)) / r;
+                    if (Math.Abs(i) > peak) peak = Math.Abs(i);
+                }
+                _wirePeakScratch[edge.WireId] = peak;
+            }
+            if (_wireThermFn == null)
+                _wireThermFn = delegate (SchematicWire sw)
                 {
                     double c;
-                    return peaks.TryGetValue(sw.Id, out c) ? c : 0.0;
-                });
+                    return _wirePeakScratch.TryGetValue(sw.Id, out c)
+                        ? c : 0.0;
+                };
+            List<string> melted = _sheet.AdvanceWireThermals(
+                _wirePendingH, AmbientTemperatureC,
+                AmbientHumidityPercent, _wireThermFn);
             for (int i = 0; i < melted.Count; i++)
                 _pendingBroken.Add(melted[i]);
         }
