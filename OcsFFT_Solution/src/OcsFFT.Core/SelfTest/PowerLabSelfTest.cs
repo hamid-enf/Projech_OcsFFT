@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.Core
             NoiseSourceBehave();
             PulseTrainBehave();
             WaveformShapeQualityHoldsAcrossTheSweep();
+            OverloadContractAtOneMegahertz();
         }
 
         /// <summary>Round-39: the built-in example circuits (the
@@ -3777,6 +3778,8 @@ namespace Enf.OcsFFT.Core
             public double DutyRef;
             public double P2pRef;
             public int WindowSamples;
+            public long Done;
+            public double CostUs;
         }
 
         /// <summary>One band of the shape bench: the live frame
@@ -3977,6 +3980,168 @@ namespace Enf.OcsFFT.Core
                 + " probe (samples="
                 + res.WindowSamples.ToString(ic) + ")",
                 detail: () => $"{SelfTestHost.V(() => res.WindowSamples - 6)}");
+        }
+
+        /// <summary>Round-57 (the overload contract): at 1 MHz the
+        /// physics cannot fit the wall slot — 2·f·cost = 1.56 > 1
+        /// has NO fixed point — so the engine must take the
+        /// designed slow-motion (44d) instead of the 53b ratchet:
+        /// the march hits the steps·2+16 iteration bound EXACTLY
+        /// (400016 solves at wallFitSteps = 200000), advances
+        /// bound·T/2 = 0.200008 s of the 0.35 s request, never
+        /// faults, and the waveform keeps its duty, mean and
+        /// peak-to-peak shape against the fine-h reference. The
+        /// bound IS the wall guard: done = 400016 exactly — a
+        /// larger count means the ratchet is back.</summary>
+        private static void OverloadContractAtOneMegahertz()
+        {
+            const double tau = 1.6e-6;
+            const double amp = 4.0;
+            const double liveDt = 0.35;
+            const double fHz = 1000000.0;
+            double period = 1.0 / fHz;
+            double win = 6.0 * period;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var res = new ShapeBandResult();
+            SchematicSheet sheet = BuildShapeSheet(fHz);
+            PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+            e.Reset();
+            var lt = new List<double>();
+            var lv = new List<double>();
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                lt.Add(t);
+                lv.Add(p1);
+            };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            e.Step(liveDt,
+                PowerLabSimulationEngine.MaxSubstepsPerStep,
+                wallFitSteps: 200000);
+            sw.Stop();
+            e.ProbeTrace = null;
+            res.Faulted = e.Faulted;
+            res.Fault = e.FailureDetail;
+            double adv = e.TimeSeconds;
+            res.AdvanceRatio = adv / liveDt;
+            res.Done = e.LastStepDone;
+            res.CostUs = sw.Elapsed.TotalSeconds * 1e6
+                / Math.Max(1L, e.LastStepDone);
+
+            // Metrics over the last six periods of what ACTUALLY
+            // ran — the overload stops early, so the window hangs
+            // off the achieved advance, not the request.
+            var wt = new List<double>();
+            var wv = new List<double>();
+            double winStart = adv - win - 1e-12;
+            for (int i = 0; i < lt.Count; i++)
+            {
+                if (lt[i] >= winStart)
+                {
+                    wt.Add(lt[i]);
+                    wv.Add(lv[i]);
+                }
+            }
+            res.WindowSamples = wt.Count;
+            ShapeMetrics(wt, wv, out res.DutyLive,
+                out res.P2pLive, out res.MeanLive);
+
+            // The fine-h reference at 1 MHz (same bench law as
+            // Round-56: per-period Steps at the accuracy bound).
+            int nRef = (int)Math.Ceiling((12.0 * tau + win) / period);
+            if (nRef < 8) nRef = 8;
+            sheet = BuildShapeSheet(fHz);
+            e = TestCreate(sheet, amb, null);
+            e.Reset();
+            var rt = new List<double>();
+            var rv = new List<double>();
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                rt.Add(t);
+                rv.Add(p1);
+            };
+            for (int k = 0; k < nRef; k++) e.Step(period);
+            e.ProbeTrace = null;
+            if (e.Faulted && !res.Faulted)
+            {
+                res.Faulted = true;
+                res.Fault = e.FailureDetail;
+            }
+            double refWinStart = e.TimeSeconds - win - 1e-12;
+            var rwt = new List<double>();
+            var rwv = new List<double>();
+            for (int i = 0; i < rt.Count; i++)
+            {
+                if (rt[i] >= refWinStart)
+                {
+                    rwt.Add(rt[i]);
+                    rwv.Add(rv[i]);
+                }
+            }
+            double refMean;
+            ShapeMetrics(rwt, rwv, out res.DutyRef,
+                out res.P2pRef, out refMean);
+
+            double rr = Math.Exp(-period / (2.0 * tau));
+            double p2pA = 2.0 * amp * (1.0 - rr) / (1.0 + rr);
+
+            SelfTestHost.Check(!res.Faulted,
+                "the 1 MHz overload bench runs without a fault"
+                + (res.Faulted ? " (" + res.Fault + ")" : ""));
+            SelfTestHost.Check(adv >= 0.195 && adv <= 0.205,
+                "the overload advances bound·T/2 ≈ 0.200008 s of"
+                + " the 0.35 s request — the designed slow-motion"
+                + " (advance=" + adv.ToString("0.000000", ic) + " s)",
+                detail: () => $"{SelfTestHost.V(() => adv)}");
+            SelfTestHost.Check(res.AdvanceRatio < 0.999,
+                "1 MHz runs as DESIGNED slow-motion, never the 53b"
+                + " ratchet (ratio="
+                + res.AdvanceRatio.ToString("0.000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => res.AdvanceRatio - 0.999)}");
+            SelfTestHost.Check(res.Done == 400016L,
+                "the wall guard fired EXACTLY: done = steps·2+16 ="
+                + " 400016 solves (done=" + res.Done.ToString(ic)
+                + ") — a larger count means the 53b ratchet is back",
+                detail: () => $"{SelfTestHost.V(() => res.Done - 400016L)}");
+            SelfTestHost.Check(Math.Abs(res.DutyLive - 0.5) <= 0.05,
+                "the overloaded 1 MHz duty stays within 5 points"
+                + " of half (duty="
+                + res.DutyLive.ToString("0.0000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.DutyLive - 0.5) - 0.05)}");
+            SelfTestHost.Check(Math.Abs(res.MeanLive) <= 0.10,
+                "the overloaded 1 MHz mean sits at 0 V (mean="
+                + res.MeanLive.ToString("0.0000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.MeanLive) - 0.10)}");
+            SelfTestHost.Check(res.P2pLive >= 0.65 * res.P2pRef,
+                "the overloaded 1 MHz peak-to-peak keeps at least"
+                + " 65 % of the fine-h reference (live="
+                + res.P2pLive.ToString("0.000", ic) + " V, ref="
+                + res.P2pRef.ToString("0.000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => res.P2pLive - 0.65 * res.P2pRef)}");
+            SelfTestHost.Check(Math.Abs(res.P2pRef - p2pA)
+                    <= 0.10 * p2pA,
+                "the 1 MHz fine-h reference matches the closed"
+                + " form within 10 % (ref="
+                + res.P2pRef.ToString("0.000", ic) + " V, ideal="
+                + p2pA.ToString("0.000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.P2pRef - p2pA) - 0.10 * p2pA)}");
+            SelfTestHost.Check(Math.Abs(res.DutyRef - 0.5) <= 0.02,
+                "the 1 MHz fine-h reference duty is half the"
+                + " period (duty="
+                + res.DutyRef.ToString("0.0000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => Math.Abs(res.DutyRef - 0.5) - 0.02)}");
+            SelfTestHost.Check(res.WindowSamples >= 6,
+                "the 1 MHz window really sampled the probe"
+                + " (samples=" + res.WindowSamples.ToString(ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => res.WindowSamples - 6)}");
+            SelfTestHost.Check(res.CostUs <= 2.0,
+                "the 1 MHz solve cost stays under 2.0 µs per"
+                + " sub-step — the perf floor (cost="
+                + res.CostUs.ToString("0.000", ic) + " µs)",
+                detail: () => $"{SelfTestHost.V(() => res.CostUs - 2.0)}");
         }
 
         /// <summary>Round-15: the noise generator — band-limited
