@@ -542,6 +542,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private long _phMainAcc, _phMarchAcc, _phStateAcc;
         private long _phBurnAcc, _phProbeAcc;
         private double _burnPendingH;
+        // Round-46: matrix fast path. _stampMatrix=false makes the
+        // Stamp helpers skip every a-write (b is always rebuilt);
+        // _matValid says the current a IS the factored matrix.
+        private bool _stampMatrix = true;
+        private bool _matValid;
+        private int _stampAge;
+        private bool _switchScanDone;
+        private bool _sheetHasSwitch;
 
         /// <summary>Set when the solver refuses a singular matrix; the
         /// engine stops stepping and says why.</summary>
@@ -2197,6 +2205,27 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepSubsteps = steps;
             LastStepDone = 0;
             LastStepFactorSkips = 0;
+            // Round-46: h belongs to THIS call — the previous
+            // factorization is stale; sub-step 0 re-stamps. Switch
+            // sheets opt out of the fast path entirely (contact
+            // chatter rewrites the matrix every sub-step).
+            _matValid = false;
+            _stampAge = 0;
+            if (!_switchScanDone)
+            {
+                _switchScanDone = true;
+                if (_sheet != null)
+                {
+                    for (int ci = 0; ci < _sheet.Components.Count; ci++)
+                    {
+                        if (_sheet.Components[ci].IsSwitch)
+                        {
+                            _sheetHasSwitch = true;
+                            break;
+                        }
+                    }
+                }
+            }
 
             // Round-39: live variable channels (the shortcut/slider
             // driven passives) mirror into the elements once per
@@ -2251,6 +2280,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 bool solvedStep = false;
                 while (!solvedStep && !Faulted)
                 {
+                    if (_matValid && _stampAge < 1024
+                        && !_sheetHasSwitch)
+                    {
+                        // Round-46: matrix fast path — a IS the
+                        // factored matrix; rebuild only b (sources
+                        // and histories) and skip Clear(a) + the
+                        // matrix half of Stamp + the N^2 compare.
+                        // Validity drops on Step start (h changed),
+                        // limit clamps, burns/wire breaks, and every
+                        // 1024 sub-steps (tempco drift bound).
+                        Array.Clear(b, 0, b.Length);
+                        _stampMatrix = false;
+                        try { Stamp(a, b, h); }
+                        finally { _stampMatrix = true; }
+                        _stampAge++;
+                    }
+                    else
+                    {
                     Array.Clear(a, 0, a.Length);
                     Array.Clear(b, 0, b.Length);
                     Stamp(a, b, h);
@@ -2283,6 +2330,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         SaveFactoredMatrix(a, total);
                     }
                     else LastStepFactorSkips++;
+                        _matValid = true;
+                        _stampAge = 0;
+                    }
                     SolveCount++;
                     if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                     {
@@ -2308,6 +2358,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (limitPass < 4 && ApplyCurrentLimits(x))
                     {
                         limitPass++;
+                        _matValid = false;
                         continue;
                     }
                     solvedStep = true;
@@ -2383,6 +2434,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         MarchDelta = delta;
                         if (delta < 1e-7) break;
                     }
+                    _matValid = true;
+                    _stampAge = 0;
                 }
                 long phC = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Faulted) break;
@@ -2428,6 +2481,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     DetectBurns(_burnPendingH);
                     _burnPendingH = 0.0;
+                    if (_pendingBurned.Count > 0
+                        || _pendingBroken.Count > 0)
+                        _matValid = false;
                 }
                 long phB2 = System.Diagnostics.Stopwatch.GetTimestamp();
                 TimeSeconds += h;
@@ -2458,6 +2514,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 long phFa = System.Diagnostics.Stopwatch.GetTimestamp();
                 DetectBurns(_burnPendingH);
                 _burnPendingH = 0.0;
+                if (_pendingBurned.Count > 0
+                    || _pendingBroken.Count > 0)
+                    _matValid = false;
                 _phBurnAcc += System.Diagnostics.Stopwatch.GetTimestamp()
                     - phFa;
             }
@@ -2987,14 +3046,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 int row = _rows + i;
                 int ra = RowOf(v.A);
                 int rb = RowOf(v.B);
-                if (ra >= 0) { a[ra, row] += 1.0; a[row, ra] += 1.0; }
-                if (rb >= 0) { a[rb, row] -= 1.0; a[row, rb] -= 1.0; }
+                if (_stampMatrix && ra >= 0)
+                { a[ra, row] += 1.0; a[row, ra] += 1.0; }
+                if (_stampMatrix && rb >= 0)
+                { a[rb, row] -= 1.0; a[row, rb] -= 1.0; }
                 // Series output impedance on BOTH leads (round-14):
                 // the branch law becomes vA - vB - i*(Rs+ + Rs-) = E,
                 // so the terminal sags under load — real load
                 // regulation, no extra nodes.
                 double rs = v.RsPos + v.RsNeg;
-                if (rs > 0.0) a[row, row] -= rs;
+                if (_stampMatrix && rs > 0.0) a[row, row] -= rs;
                 // Backward Euler is implicit at the END of the step:
                 // the source is evaluated at t + h, so the committed
                 // sample lands exactly on TimeSeconds. The EMF carries
@@ -3008,16 +3069,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // voltage falls to whatever maintains the setpoint).
                 if (v.LimitNow)
                 {
-                    for (int k = 0; k < a.GetLength(1); k++)
-                        a[row, k] = 0.0;
-                    a[row, row] = 1.0;
+                    if (_stampMatrix)
+                    {
+                        for (int k = 0; k < a.GetLength(1); k++)
+                            a[row, k] = 0.0;
+                        a[row, row] = 1.0;
+                    }
                     b[row] = v.LimitAmp;
                 }
             }
 
             // Gmin on every voltage row (never on branch rows): a
             // floating island still has a defined voltage.
-            for (int r = 0; r < _rows; r++) a[r, r] += GminSiemens;
+            if (_stampMatrix)
+                for (int r = 0; r < _rows; r++) a[r, r] += GminSiemens;
         }
 
         /// <summary>Soft-edge level for a duty-cycle waveform
@@ -3432,11 +3497,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             StampG(a, q.B, te, gBE);
             StampG(a, q.B, tc, gBR);
             // gmF · vbe into the collector
-            a[tc, q.B] += gmF; a[tc, te] -= gmF;
-            a[te, q.B] -= gmF; a[te, te] += gmF;
+            if (_stampMatrix)
+            {
+                a[tc, q.B] += gmF; a[tc, te] -= gmF;
+                a[te, q.B] -= gmF; a[te, te] += gmF;
+            }
             // −gmR · vbc (reverse transfer into the collector)
-            a[tc, q.B] -= gmR; a[tc, tc] += gmR;
-            a[te, q.B] += gmR; a[te, tc] -= gmR;
+            if (_stampMatrix)
+            {
+                a[tc, q.B] -= gmR; a[tc, tc] += gmR;
+                a[te, q.B] += gmR; a[te, tc] -= gmR;
+            }
             // constants: the leaving-node currents at the op point
             AddRhs(b, q.B, -ieqB);
             AddRhs(b, tc, -ieqC);
@@ -3645,6 +3716,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private void StampG(double[,] a, int va, int vb, double g)
         {
+            if (!_stampMatrix) return;
             int ra = RowOf(va);
             int rb = RowOf(vb);
             if (ra >= 0) a[ra, ra] += g;
