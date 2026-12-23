@@ -2163,7 +2163,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                         : double.PositiveInfinity;
                     double hWall = dtSeconds / (substepCap * 4.0);
                     double hNew = Math.Min(hWall, hQual);
-                    const double capAbs = 1000000.0;
+                    // Round-45b: 1M -> 100k. In the quality-lock
+                    // regime the frame IS capAbs*cost, so the 1M
+                    // ceiling made every anchored bench update once
+                    // per ~1.8 s (his report) while h there equals
+                    // cost REGARDLESS of the cap — lowering it buys
+                    // FPS (5.5/s at cost 1.8us) with zero quality
+                    // change, and it speeds the self-tests' long
+                    // Steps by 10x (slowest case back from 9.6 s).
+                    // Quality regime (Q=25 exact, normal FPS) now
+                    // reaches ~80 kHz at a 50 ms frame.
+                    const double capAbs = 100000.0;
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
                     {
