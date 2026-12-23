@@ -570,6 +570,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double _matH;
         private int _stampAge;
         private bool _sheetHasSwitch;
+        // Round-58: switch sheets now REACH the matrix fast path.
+        // The gate used to exclude them outright (contact chatter
+        // rewrites the matrix every sub-step), but the expensive
+        // truth is narrower: only a LIVE bounce window redraws the
+        // contact conductance per sub-step. _switchSig fingerprints
+        // every A-affecting switch field; while a window is open
+        // the fingerprint returns a fresh nonce so the gate stays
+        // shut for exactly the chatter, and any flip / weld /
+        // contact-R move re-opens the else path (full stamp plus
+        // compare) for exactly one sub-step.
+        private long _switchSig;
+        private long _switchSigNonce;
         private bool _sheetHasCcLimited;
         // Round-47: switch list rebuilt each Step (the scan the
         // fast-path already needs) + the wire-thermal 1 ms batch
@@ -2323,8 +2335,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepFactorSkips = 0;
             // Round-46: h belongs to THIS call — the previous
             // factorization is stale; sub-step 0 re-stamps. Switch
-            // sheets opt out of the fast path entirely (contact
-            // chatter rewrites the matrix every sub-step).
+            // sheets used to opt out of the fast path entirely;
+            // Round-58 fingerprints them instead (SwitchStampSig)
+            // so only a live bounce window pays the full stamp.
             _matValid = false;
             _stampAge = 0;
             _switchComps.Clear();
@@ -2450,7 +2463,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // clip steps need _matH != h (clip exit created
                     // _clipLu); the second clause is the belt.
                     if (_matValid && _stampAge < 1024
-                        && !_sheetHasSwitch && !_sheetHasCcLimited
+                        && SwitchStampSig() == _switchSig
+                        && !_sheetHasCcLimited
                         && (hStep == h) == (_matH == h)
                         && (hStep == h || _clipLu != null)
                         && Math.Abs(hStep - _matH)
@@ -2468,6 +2482,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         try { Stamp(a, b, hStep); }
                         finally { _stampMatrix = true; }
                         _stampAge++;
+                        LastStepFactorSkips++;
                     }
                     else
                     {
@@ -2549,6 +2564,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         _matValid = true;
                         _matH = hStep;
                         _stampAge = 0;
+                        _switchSig = SwitchStampSig();
                     }
                     SolveCount++;
                     DenseLu solver = hStep != h ? _clipLu : lu;
@@ -4402,6 +4418,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         }
 
         // ------------------------------------------------------ thermal
+
+        /// <summary>Round-58: the fingerprint of everything that
+        /// puts a switch into the MATRIX (throw states, welds,
+        /// contact R, arc residue, position count). A bounce window
+        /// draws a fresh gaussian contact conductance every
+        /// sub-step, so while any window is open this returns a NEW
+        /// nonce on each call — the fast path stays shut for
+        /// exactly the chatter, and one sub-step after it settles
+        /// the reuse begins. Every other input changes at a Step
+        /// boundary or an event, which the normal else path (full
+        /// stamp + compare + refactor) already catches.</summary>
+        private long SwitchStampSig()
+        {
+            if (!_sheetHasSwitch) return 0;
+            long sig = 1;
+            for (int ci = 0; ci < _switchComps.Count; ci++)
+            {
+                SchematicComponent sc = _switchComps[ci];
+                // Live chatter: the stamped conductance is a fresh
+                // gaussian draw per sub-step — always-dirty.
+                if (sc.SwitchBounceEndS >= 0.0)
+                    return long.MinValue + ++_switchSigNonce;
+                long v = (sc.SwitchClosed ? 1L : 0L)
+                    | (sc.SwitchClosedB ? 2L : 0L)
+                    | (sc.SwitchWelded ? 4L : 0L)
+                    | ((long)sc.SwitchWeldedSlot << 4)
+                    | ((long)sc.SwitchPositions << 8)
+                    | ((long)sc.SwitchPosition << 12);
+                v ^= System.BitConverter.DoubleToInt64Bits(
+                         sc.SwitchContactROhm) * 0x9E3779B97F4A7C15L;
+                v ^= System.BitConverter.DoubleToInt64Bits(
+                         sc.SwitchArcFactor) * 0xC2B2AE3D27D4EB4FL;
+                sig = unchecked(sig * 31 + v);
+            }
+            return sig;
+        }
 
         /// <summary>The wire's temperature for R(T): ambient plus the
         /// stress scaled to the IPC rating's temperature rise (stress
