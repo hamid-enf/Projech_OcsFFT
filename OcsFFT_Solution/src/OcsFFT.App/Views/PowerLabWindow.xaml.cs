@@ -5363,7 +5363,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 _simTimer = new DispatcherTimer(
                     DispatcherPriority.Background);
-                _simTimer.Interval = TimeSpan.FromMilliseconds(33);
+                // Round-55: 33 -> 10 ms. The cadence only
+                // quantizes the phase after a worker finishes
+                // (avg 16.5 -> 5 ms); a skipped tick is a CAS and
+                // a return, and Round-38 accrual keeps the clock
+                // wall-honest either way.
+                _simTimer.Interval = TimeSpan.FromMilliseconds(10);
                 _simTimer.Tick += OnSimTick;
             }
             _simTimer.Start();
@@ -5917,6 +5922,12 @@ namespace Enf.OcsFFT.App.Views
                 ref _simWorkerBusy, 1, 0) != 0)
                 return;
             _simLastTickTimestamp = now;
+            // Round-55: idle window since the previous worker
+            // finished (first tick: _workerDoneTs == 0 -> 0 ms).
+            if (_workerDoneTs != 0)
+                _waitMs = (now - _workerDoneTs)
+                    / (double)System.Diagnostics.Stopwatch.Frequency
+                    * 1000.0;
             PowerLabSimulationEngine eng = _simEngine;
             double unit = _simUnitSeconds;
             double speed = _simSpeed;
@@ -6000,6 +6011,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 finally
                 {
+                    _workerDoneTs = System.Diagnostics.Stopwatch
+                        .GetTimestamp();
                     System.Threading.Interlocked.Exchange(
                         ref _simWorkerBusy, 0);
                 }
@@ -6137,10 +6150,17 @@ namespace Enf.OcsFFT.App.Views
         private int _simTickGc0;
         // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
         // on the worker, ui = the SimTickUi half (previous tick, it
-        // runs after the log line is written). frameMs - stepMs -
-        // feedMs - uiMs = timer wait + dispatch.
+        // runs after the log line is written).
+        // Round-55 (P6): the residual is now MEASURED instead of
+        // subtracted — waitMs = worker-done -> next enqueue, which
+        // contains SimTickUi + chart/composition pump + the timer
+        // phase. The windows pair exactly:
+        //   frameMs(N) = stepMs(N-1) + feedMs(N-1) + waitMs(N),
+        // so a session median satisfies frame ≈ step+feed+wait.
         private double _feedMs;
         private double _uiMs;
+        private double _waitMs;
+        private long _workerDoneTs;
 
         private void LogSimTick(double elapsed, double simT0,
             PowerLabSimulationEngine eng)
@@ -6180,7 +6200,7 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -6190,7 +6210,7 @@ namespace Enf.OcsFFT.App.Views
                 wr, eng.LastStepFactorSkips,
                 eng.PhMainUs, eng.PhMarchUs, eng.PhStateUs,
                 eng.PhBurnUs, eng.PhProbeUs,
-                _feedMs, _uiMs));
+                _feedMs, _uiMs, _waitMs));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
