@@ -7052,12 +7052,18 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(plain.CapEslH - 8e-9) < 1e-15,
                     "a fresh capacitor's ESL follows its D5 package (8 nH disc leads)",
                     detail: () => $"{SelfTestHost.V(() => plain.CapEslH)}");
+                // Pre-declared (not inline out): the detail
+                // lambda below captures eslCan, and definite
+                // assignment cannot see through the && chain
+                // (CS0165 on the Round-62 build).
+                double esl1206 = 0.0;
+                double eslCan = 0.0;
                 SelfTestHost.Check(
                     PowerLabCapacitorModels.TryGetEsl("1206",
-                        out double esl1206)
+                        out esl1206)
                     && Math.Abs(esl1206 - 1e-9) < 1e-15
                     && PowerLabCapacitorModels.TryGetEsl("EL10x25",
-                        out double eslCan)
+                        out eslCan)
                     && eslCan > plain.CapEslH,
                     "chip ESL (1206 ~1 nH) sits far below a can's (EL10x25)",
                     detail: () => $"{SelfTestHost.V(() => eslCan)}");
