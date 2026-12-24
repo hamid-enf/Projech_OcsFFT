@@ -4446,10 +4446,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     | ((long)sc.SwitchWeldedSlot << 4)
                     | ((long)sc.SwitchPositions << 8)
                     | ((long)sc.SwitchPosition << 12);
+                // Odd multipliers with the top bit CLEAR: the
+                // literals must stay long (a 0x9.../0xC... value
+                // would type as ulong and CS0034 the multiply).
                 v ^= System.BitConverter.DoubleToInt64Bits(
-                         sc.SwitchContactROhm) * 0x9E3779B97F4A7C15L;
+                         sc.SwitchContactROhm) * 0x1E3779B97F4A7C15L;
                 v ^= System.BitConverter.DoubleToInt64Bits(
-                         sc.SwitchArcFactor) * 0xC2B2AE3D27D4EB4FL;
+                         sc.SwitchArcFactor) * 0x42B2AE3D27D4EB4FL;
                 sig = unchecked(sig * 31 + v);
             }
             return sig;
