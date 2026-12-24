@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core
         /// envelope (drift-denied early, budget-chunked jumps
         /// later, endpoint on the oracle), a slow-envelope RC
         /// (armed but drift-denied for the whole Step), a
-        /// two-tone bench (never armed, bit-identical twin), and
+        /// two-tone bench (never armed, plan-identical twin), and
         /// a thermal bench (the analytic body jump vs a fine
         /// Euler oracle, 20 s of sim in one Step). Plus the
         /// step-ceiling budget actuator on its own.</summary>
@@ -382,15 +382,39 @@ namespace Enf.OcsFFT.Core
                 eE.Step(200.0 * period, 1024, false, 0, 0, false);
                 double ve = eE.ComponentVoltageV(capE.Id);
 
+                // Round-63.3a: the twin voltage check CANNOT
+                // be bit-exact -- Reset() reseeds the Johnson
+                // noise per engine on purpose (Round-24: two
+                // identical runs really differ), so the 1 kOhm
+                // stamp draws a different stream in each twin.
+                // The cap's kT/C noise on 100 nF at 298.15 K is
+                // sigma = sqrt(kT/C) = 2.03e-7 V per run (pair
+                // sigma 2.87e-7; the owner's failing run read
+                // 9.1e-8 = 0.32 sigma -- pure noise, verified
+                // by a discrete Monte Carlo of the BE stamp).
+                // The deterministic plan is pinned EXACTLY
+                // instead (same h, same sub-step count, same
+                // landing) and the voltage band is 3e-6 =
+                // 10.5 pair-sigma. This check never actually
+                // ran before Round-63.1: the Round-63 build
+                // crashed earlier in this method (the "cap"
+                // id fix), aborting the remaining checks.
                 SelfTestHost.Check(
                     !eD.LastStepCycleSkipArmed
                     && eD.LastStepSkippedPeriods == 0
                     && eD.TimeSeconds == eE.TimeSeconds
-                    && Math.Abs(vd - ve) < 1e-9,
+                    && eD.LastStepH == eE.LastStepH
+                    && eD.LastStepSubsteps
+                        == eE.LastStepSubsteps
+                    && eD.LastStepDone == eE.LastStepDone
+                    && Math.Abs(vd - ve) < 3e-6,
                     "cycle skip (two-tone): mismatched source "
-                    + "frequencies never arm -- the march is "
-                    + "bit-identical to the skip-off twin",
-                    detail: () => $"{SelfTestHost.V(() => vd)} | {SelfTestHost.V(() => ve)}");
+                    + "frequencies never arm -- the march plan "
+                    + "(h, sub-steps, landing) is identical to "
+                    + "the skip-off twin and the endpoint "
+                    + "agrees within the kT/C Johnson-noise "
+                    + "band of the per-engine noise streams",
+                    detail: () => $"{SelfTestHost.V(() => vd)} | {SelfTestHost.V(() => ve)} | {SelfTestHost.V(() => Math.Abs(vd - ve))} | h {SelfTestHost.V(() => eD.LastStepH)} vs {SelfTestHost.V(() => eE.LastStepH)}");
             }
 
             // ---- thermal: analytic body jump vs Euler oracle ----
