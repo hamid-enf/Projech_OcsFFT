@@ -6879,7 +6879,13 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent c = sheet.AddComponent("cap", 12, 0);
                 SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
                 v.Value = "10";
-                r.Value = "1M";
+                // SPICE: "1M" is 1 MILLIohm (m = milli, shared with the
+                // inductor spellings); mega is "meg" -- the library's own
+                // 1-megohm default is spelled "1meg" the same way. The old
+                // "1M" made this a 1 mOhm fixture: no divider (vs ~ 10 V,
+                // not 5 V) and a TR ringing residual in Iprev cancelled
+                // the leakage term -- the pre-existing failure on base.
+                r.Value = "1meg";
                 c.Value = "1u";
                 c.CapLeakOhm = 1e6;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos

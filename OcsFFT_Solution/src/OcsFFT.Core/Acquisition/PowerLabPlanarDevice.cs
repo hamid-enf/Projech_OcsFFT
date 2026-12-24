@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Acquisition / PowerLabPlanarDevice.cs
 // ---------------------------------------------------------------------------
 // 2026-12-24 (1 MHz program, slice 1 — producer side only): the Power
@@ -61,10 +61,25 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _publishedFrames;
         private long _publishedSamplesPerChannel;
 
-        public event EventHandler<DeviceDataEventArgs> DataAvailable;
+        /// <summary>Planar-only device: the legacy non-planar channel is
+        /// never raised (consumers subscribe to PlanarDataAvailable --
+        /// PlanarLiveSession does). Empty accessors rather than a field
+        /// event: a stored handler that is never invoked is exactly what
+        /// CS0067 flags, and not storing it changes nothing observable.</summary>
+        public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+
         public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable;
-        public event EventHandler<DeviceErrorEventArgs> Error;
-        public event EventHandler Completed;
+
+        /// <summary>Never raised: this push-driven device reports failures
+        /// synchronously by throwing to the pusher (the feed service counts
+        /// and logs them). There is no background thread that could fault
+        /// silently, which is the case Error exists for.</summary>
+        public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+
+        /// <summary>Never raised -- Completed means a finite acquisition
+        /// delivered its last frame (file replay); the bench feed is live
+        /// and unbounded. Same law as EnfDevice.Completed.</summary>
+        public event EventHandler Completed { add { } remove { } }
 
         public PowerLabPlanarDevice(int channelCount)
         {
