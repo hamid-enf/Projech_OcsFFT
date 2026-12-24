@@ -1014,7 +1014,12 @@
             rd.RatedPowerW = 5.0;
 
             WireM(sheet, vdd, "pos", rup, "1", 0, -14, 16, -14);
-            WireM(sheet, vdd, "pos", m1, "s", 0, -20, 36, -20);
+            // Round-66.6: the source lead is a 44-cell lane, not
+            // the 62-cell y=-20 jog — at Id ~ -180 mA its wire
+            // resistance (~0.0033 ohm/cell) degenerates Vsg enough
+            // to miss the pinned Vsd band (owner: -160.8 mA /
+            // Vsd -4.39 vs band -4.2; HEAD's routed leg ~27 cells).
+            WireM(sheet, vdd, "pos", m1, "s", 0, -11);
             Wire(sheet, rup, "2", rdn, "2");
             WireM(sheet, rup, "2", m1, "g", 33, -3);
             Wire(sheet, rdn, "1", g1, "g", 16, 14);

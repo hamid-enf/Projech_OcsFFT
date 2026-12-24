@@ -1145,6 +1145,12 @@ namespace Enf.OcsFFT.Core
             // (~0.09 ohm over 27 cells) drops the effective
             // Vsg. Nodal mirror with wire R: Id -179 mA,
             // V(Rd) 8.42 V, V(Rtop) 1.081 V (round-65.6).
+            // Round-66.6: the clean-layout redraw lengthened the
+            // source lead to 62 cells (~0.21 ohm) and the point
+            // slid to Id -160.8 mA / Vsd -4.39 (owner-measured,
+            // band edge -4.2); the lead is back to a 44-cell lane
+            // (~0.15 ohm, nodal interpolation Id ~-171 mA,
+            // Vsd ~-3.9 — inside every band with margin).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("PMOS", sheet);

@@ -3648,7 +3648,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             double fDiv = 200.0;
             double minR = double.MaxValue;
             for (int i = 0; i < _rs.Count; i++)
-                if (_rs[i].Ohm > 0 && _rs[i].Ohm < minR) minR = _rs[i].Ohm;
+            {
+                // Round-66.6: internal device resistances (diode
+                // bulk Rs, switch contact, varistor body) are not
+                // circuit resistors — letting one set the tau
+                // fallback bound strangled the march (owner DIA:
+                // LED bulk Rs ~2 ohm -> h~1e-7 -> thousands of
+                // substeps per Step; the 25 s guard fired with
+                // the cap only at 21 V).
+                SchematicComponent rcomp = _rs[i].Comp;
+                if (rcomp != null && (rcomp.IsDiode
+                    || rcomp.IsVaristor || rcomp.IsSwitch
+                    || rcomp.IsBjt || rcomp.IsMosfet
+                    || rcomp.IsIgbt || rcomp.IsTriac))
+                    continue;
+                if (_rs[i].Ohm > 0 && _rs[i].Ohm < minR)
+                    minR = _rs[i].Ohm;
+            }
             if (minR == double.MaxValue) minR = 1.0;
             for (int i = 0; i < _cs.Count; i++)
             {
