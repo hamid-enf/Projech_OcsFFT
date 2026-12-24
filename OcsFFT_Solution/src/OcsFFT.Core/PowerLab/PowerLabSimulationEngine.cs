@@ -6632,18 +6632,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             // re-decides breakover at the committed voltage.
             for (int i = 0; i < _xs.Count; i++)
             {
-                ElX x = _xs[i];
-                SchematicComponent xc = x.Comp;
-                double vC = Volts(x.A) - Volts(x.K);
+                // (xd, not x: the solution vector parameter is x.)
+                ElX xd = _xs[i];
+                SchematicComponent xc = xd.Comp;
+                double vC = Volts(xd.A) - Volts(xd.K);
                 double gleak = DiacLeakConductance(xc);
-                double icC = x.StampOn
-                    ? x.GStamp * vC + x.IeqStamp
+                double icC = xd.StampOn
+                    ? xd.GStamp * vC + xd.IeqStamp
                     : gleak * vC;
                 double vbo = xc != null ? xc.DiacVboV : 32.0;
-                x.On = x.StampOn || Math.Abs(vC) >= vbo;
-                x.StickOn = false;
-                x.ItLast = (xc != null && xc.Burned) ? 0.0 : icC;
-                x.VakPrev = vC;
+                xd.On = xd.StampOn || Math.Abs(vC) >= vbo;
+                xd.StickOn = false;
+                xd.ItLast = (xc != null && xc.Burned) ? 0.0 : icC;
+                xd.VakPrev = vC;
             }
             // Round-66: the lamp's committed branch current
             // (the thermal advance integrates the filament from
