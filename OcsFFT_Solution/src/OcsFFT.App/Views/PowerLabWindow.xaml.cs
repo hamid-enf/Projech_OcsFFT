@@ -5684,8 +5684,13 @@ namespace Enf.OcsFFT.App.Views
             if (patJ < lo || patJ > segJ
                 || phase < patPhasePrev - 1e-12)
             {
-                int idx = _probeT.BinarySearch(tt, lo,
-                    segJ - lo + 1);
+                // List.BinarySearch is (index, count, item,
+                // comparer) -- Round-63.2 first cut passed the
+                // item first (CS7036 on the owner's build).
+                int idx = _probeT.BinarySearch(lo,
+                    segJ - lo + 1, tt,
+                    System.Collections.Generic
+                        .Comparer<double>.Default);
                 if (idx < 0) idx = ~idx - 1;
                 if (idx < lo) idx = lo;
                 else if (idx > segJ) idx = segJ;
