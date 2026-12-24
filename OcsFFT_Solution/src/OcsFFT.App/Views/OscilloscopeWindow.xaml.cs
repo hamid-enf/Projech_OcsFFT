@@ -6367,6 +6367,36 @@ namespace Enf.OcsFFT.App.Views
             if (trace != null) trace.Record(ScopeTraceSite.AutoSweepPath, planarBlock != null ? 1 : 0,
                 rawRequest, planarBlock != null ? planarBlock.Count : -1);
             ScopeChart.SetScopeDataTrace(trace);
+            // Slice 2 (1 MHz program): bench-planar AUTO window. When the
+            // rolling run latched the bench RINGS (session-open law), the
+            // AUTO window reads the planar store's synchronized tail
+            // NON-CONSUMINGLY (same G on every plane, store gap/overflow
+            // flags) instead of each ring's independent peek. Ownership:
+            // the drain keeps sole ownership of the ring cursor, and no
+            // planar source cursor advances here either (the feed peeks
+            // with a local G cursor) -- both readers describe the same
+            // newest waveform, the hardware-planar law emulated. Runs
+            // latched to hardware never reach this (planarBlock above owns
+            // them); a rate mismatch against a stale latch (feed rebuilt
+            // at a new rate before re-latch) falls back to the ring peek.
+            Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PeekBlock benchPeek = null;
+            if (planarBlock == null)
+            {
+                bool benchAttached = false;
+                for (int bch = 0; bch < _sources.Length; bch++)
+                    if (Enf.OcsFFT.App.Services.PowerLabScopeSource
+                        .IsBenchSource(_sources[bch])) { benchAttached = true; break; }
+                if (benchAttached)
+                {
+                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PeekBlock candidate;
+                    if (Enf.OcsFFT.App.Services.PowerLabPlanarFeed
+                            .TryPeekLatestBlock(rawRequest, out candidate)
+                        && candidate.Count > 0
+                        && Math.Abs(candidate.SampleRateHz - _activeSampleRate)
+                            <= Math.Abs(_activeSampleRate) * 1e-6)
+                        benchPeek = candidate;
+                }
+            }
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 // Round-28: a channel no hardware run owns may still
@@ -6396,6 +6426,25 @@ namespace Enf.OcsFFT.App.Views
                     if (discontinuity && (chunk.Length == 0 || _autoWireEnd[ch] < 0 || _autoWireEnd[ch] == wireStart))
                         MarkAutoDiscontinuity(ch);
                 }
+                else if (benchPeek != null
+                    && ch < benchPeek.PlanesByScopeChannel.Length)
+                {
+                    // Slice 2: the planar synchronized tail (see the
+                    // benchPeek fetch above). Unlike the ring peek this
+                    // carries a REAL wire G, so the indexed-jump seam law
+                    // (ObserveAutoWireChunk below) applies to bench data
+                    // for the first time; gap/overflow flags from the
+                    // store mark the same seam the hardware-planar branch
+                    // marks.
+                    wireStart = benchPeek.StartG;
+                    chunk = benchPeek.PlanesByScopeChannel[ch] ?? new double[0];
+                    bool benchDiscontinuity = benchPeek.Overflowed
+                        || benchPeek.SkippedSamples > 0
+                        || benchPeek.SkippedGapEvents > 0;
+                    if (benchDiscontinuity
+                        && (chunk.Length == 0 || _autoWireEnd[ch] < 0 || _autoWireEnd[ch] == wireStart))
+                        MarkAutoDiscontinuity(ch);
+                }
                 else if (Enf.OcsFFT.App.Services.PowerLabScopeSource
                     .IsBenchSource(_sources[ch]))
                 {
@@ -6405,6 +6454,8 @@ namespace Enf.OcsFFT.App.Views
                     // must never steal samples from the 60 Hz display
                     // pull, and both readers then describe the SAME
                     // waveform (the hardware-planar law, emulated).
+                    // Reached when no planar tail was available (fresh
+                    // session, feed fault, or stale-latch rate mismatch).
                     wireStart = -1;
                     chunk = Enf.OcsFFT.App.Services.PowerLabScopeSource
                         .Peek(ch, rawRequest);

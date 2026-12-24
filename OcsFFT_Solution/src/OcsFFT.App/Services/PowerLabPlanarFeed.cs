@@ -1,16 +1,23 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Services / PowerLabPlanarFeed.cs
 // ---------------------------------------------------------------------------
-// 2026-12-24 (1 MHz program, slice 1 — producer side only): publishes
-// the Power Lab bench feed into a PlanarLiveSession through
-// PowerLabPlanarDevice (Core), i.e. through the same door the physical
-// board entrance uses (R286 law). The main scope still reads the
-// legacy bench ring in this slice -- consumption moves to the planar
-// sources in the next slice, after this producer is proven on the
-// owner's machine. Publishing here therefore changes NOTHING the
-// operator sees; it proves (via the SIMTICK planar= counters) that
-// lockstep Float64 groups land in the planar store at the session
-// rate, with the store's own retention/gap accounting.
+// 2026-12-24 (1 MHz program, slices 1-2): publishes the Power Lab
+// bench feed into a PlanarLiveSession through PowerLabPlanarDevice
+// (Core), i.e. through the same door the physical board entrance uses
+// (R286 law). Slice 1 was producer-only (owner-proven: session open at
+// 10 MS/s, planar= counting, planarFail=0). Slice 2 adds the first
+// consumption: the main scope's AUTO sweep reads a NON-CONSUMING
+// synchronized tail peek from the planar store (TryPeekLatestBlock)
+// instead of the legacy ring's per-channel peek -- same G on every
+// plane, gap/overflow flags carried honestly into the sweep's seam
+// law. The rolling drain still consumes the legacy ring (its sole
+// consuming cursor, unchanged and proven), and the scope latch,
+// triggered mode, and the hardware path are untouched: bench planar
+// sources deliberately never enter the scope's _sources[], because
+// the drain retires any run that observes a planar source on the
+// legacy path, and the synchronized reader would consume cursors the
+// drain owns. Full planar citizenship (direct render) is a later
+// slice, decided on evidence from this one.
 //
 // Failure law: this feed must never break the existing hub/ring/
 // popup path. Any planar failure is counted (Failures) and logged
@@ -80,14 +87,181 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>The lockstep source for scope channel 0..2 of the
         /// current planar session, or null before the first publish.
-        /// Slice-2 consumption hook: the main scope will read these
-        /// instead of the legacy rings once the producer is proven.</summary>
+        /// Kept for diagnostics/future citizenship; the scope's AUTO
+        /// sweep consumes via TryPeekLatestBlock (non-consuming), NOT
+        /// via these sources' cursors -- see the file header.</summary>
         public static PlanarChannelStreamSource TryGetPlanarSource(int channel)
         {
             if (channel < 0 || channel >= ChannelCount) return null;
             lock (Gate)
             {
                 return _sources == null ? null : _sources[channel];
+            }
+        }
+
+        /// <summary>One synchronized, non-consuming tail block peeked from
+        /// the planar store: every plane covers the SAME G range, with the
+        /// store's own gap/overflow accounting attached (never sewn over).</summary>
+        public sealed class PeekBlock
+        {
+            /// <summary>Owned sample planes indexed by SCOPE channel
+            /// (mapped via the session's plane->scope-channel law),
+            /// each trimmed to Count samples.</summary>
+            public double[][] PlanesByScopeChannel;
+            public long StartG;
+            public int Count;
+            public long SkippedSamples;
+            public int SkippedGapEvents;
+            public bool Overflowed;
+            public bool GapAfter;
+            public double SampleRateHz;
+        }
+
+        private static long _peekFailures;
+        private static bool _peekLogged;
+        private static double[][] _peekScratch;
+
+        /// <summary>Samples peek-failed so far (counted, first/every-1000th
+        /// logged -- same law as Failures, separate counter so SIMTICK's
+        /// planarFail stays a pure publish-health number).</summary>
+        public static long PeekFailures
+        {
+            get { return Volatile.Read(ref _peekFailures); }
+        }
+
+        /// <summary>The newest `count` bench samples as one synchronized
+        /// block, WITHOUT consuming any source cursor (a local G cursor is
+        /// passed to the store's synchronized copy, so the rolling drain's
+        /// ring cursor and the planar sources' cursors are both untouched
+        /// -- the AUTO-peek ownership law). Returns false (never throws)
+        /// when there is no healthy session/retained data yet; the caller
+        /// falls back to the legacy ring peek. The copy runs under Gate so
+        /// a concurrent session rebuild (rate change) cannot dispose the
+        /// store mid-peek; the publisher waits at most one peek duration,
+        /// once per AUTO sweep.</summary>
+        public static bool TryPeekLatestBlock(int count, out PeekBlock peek)
+        {
+            peek = null;
+            if (count <= 0) return false;
+            // Same aggregate payload ceiling as PlanarSynchronizedReader
+            // (64 MiB of doubles across all planes); larger windows take
+            // the newest retained tail the ceiling admits, honestly short.
+            long maxByPayload = (64L * 1024 * 1024 / sizeof(double)) / ChannelCount;
+            if (count > maxByPayload) count = (int)maxByPayload;
+            lock (Gate)
+            {
+                if (_session == null || _device == null) return false;
+                try
+                {
+                    Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore store = _session.Store;
+                    if (store.IsFaulted || _session.RejectedFrames != 0
+                        || _session.FaultCount != 0 || store.RateTransitionsRejected != 0)
+                        return false;
+                    long published = store.PublishedG;
+                    if (published <= 0L) return false;
+                    long cursor = published - count;
+                    if (cursor < 0L) cursor = 0L;
+                    // Allocation hint only (the copy below re-derives the
+                    // retained boundary under the store gate and reports
+                    // any skip honestly): size the result planes to the
+                    // snapshot's retained span, not the full request, so a
+                    // fresh session does not allocate the payload ceiling.
+                    Enf.OcsFFT.Core.Acquisition.PlanarStoreSnapshot snap = store.CaptureSnapshot();
+                    long hintG = cursor > snap.FirstValidG ? cursor : snap.FirstValidG;
+                    int hint = (int)Math.Min((long)count,
+                        Math.Max(0L, snap.PublishedG - hintG));
+
+                    if (_peekScratch == null)
+                    {
+                        _peekScratch = new double[ChannelCount][];
+                        for (int p = 0; p < ChannelCount; p++)
+                            _peekScratch[p] = new double[Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints];
+                    }
+                    double[][] planes = new double[ChannelCount][];
+                    for (int p = 0; p < ChannelCount; p++) planes[p] = new double[hint];
+
+                    int total = 0;
+                    long startG = -1L;
+                    long skippedTotal = 0L;
+                    int gapEventsTotal = 0;
+                    bool overflowed = false;
+                    bool gapAfter = false;
+                    double rate = 0.0;
+                    while (total < count)
+                    {
+                        int want = Math.Min(
+                            Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints,
+                            count - total);
+                        long wireStart, skipped;
+                        int gaps;
+                        bool ov, hole;
+                        double r;
+                        int got = store.TryCopySynchronizedContiguousSegment(
+                            ref cursor, _peekScratch, want,
+                            out wireStart, out skipped, out gaps, out ov, out hole,
+                            out r, out _, out _);
+                        if (got <= 0) break;
+                        if (startG < 0L) startG = wireStart;
+                        skippedTotal += skipped;
+                        gapEventsTotal += gaps;
+                        overflowed |= ov;
+                        rate = r;
+                        // The snapshot was only a hint: concurrent publish
+                        // may offer more than the hinted capacity (bounded
+                        // by the clamped count) -- grow, never overflow.
+                        if (total + got > planes[0].Length)
+                            for (int p = 0; p < ChannelCount; p++)
+                                Array.Resize(ref planes[p], count);
+                        for (int p = 0; p < ChannelCount; p++)
+                            Array.Copy(_peekScratch[p], 0, planes[p], total, got);
+                        total += got;
+                        if (hole) { gapAfter = true; break; }
+                        if (got < want) break;
+                    }
+                    if (total <= 0 || startG < 0L) return false;
+                    if (total != count)
+                        for (int p = 0; p < ChannelCount; p++) Array.Resize(ref planes[p], total);
+                    double[][] byScope = new double[ChannelCount][];
+                    for (int p = 0; p < ChannelCount; p++)
+                    {
+                        int sc = _session.GetScopeChannelForPlane(p);
+                        if (sc < 0 || sc >= ChannelCount) return false;
+                        byScope[sc] = planes[p];
+                    }
+                    peek = new PeekBlock
+                    {
+                        PlanesByScopeChannel = byScope,
+                        StartG = startG,
+                        Count = total,
+                        SkippedSamples = skippedTotal,
+                        SkippedGapEvents = gapEventsTotal,
+                        Overflowed = overflowed,
+                        GapAfter = gapAfter,
+                        SampleRateHz = rate
+                    };
+                    if (!_peekLogged)
+                    {
+                        _peekLogged = true;
+                        Enf.OcsFFT.Core.Log.Info(
+                            "POWERLAB planar AUTO peek active: rate=" + rate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                            + " retained=" + total
+                            + " startG=" + startG
+                            + " (non-consuming synchronized tail; rolling drain still owns the legacy ring cursor).");
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    long failures = Interlocked.Increment(ref _peekFailures);
+                    if (failures == 1L || failures % 1000L == 0L)
+                    {
+                        Enf.OcsFFT.Core.Log.Warn(
+                            "POWERLAB planar peek failed (count=" + failures
+                            + "): " + ex.Message
+                            + " -- AUTO sweep falls back to the legacy ring peek.");
+                    }
+                    return false;
+                }
             }
         }
 
@@ -205,6 +379,7 @@ namespace Enf.OcsFFT.App.Services
             _session = session;
             _sources = sources;
             _rateHz = rateHz;
+            _peekLogged = false;   // new epoch: the peek-active line may log again
             _retentionSamples = plan.CapacitySamples;
             _retentionLimitedByBudget = plan.LimitedByBudget;
             Enf.OcsFFT.Core.Log.Info(
