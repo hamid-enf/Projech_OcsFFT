@@ -5828,7 +5828,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             bool on = t.On;
             if (on)
             {
-                if (Math.Abs(t.ItLast) < ih) on = false;
+                // Round-66.4: dropout watches the current ALONG
+                // the latched direction — reverse current cannot
+                // sustain the regenerative pair. (With the main
+                // shorted to a 0 V source the on-branch V0 offset
+                // alone pumps |I| > Ih through the load forever;
+                // the old |It| test then never released the latch
+                // — owner TRI main-off = 0.037 A, Dir=1, It<0.)
+                double idirLast = (t.Dir < 0 ? -1.0 : 1.0) * t.ItLast;
+                if (idirLast < ih) on = false;
                 else if (!t.Latched && Math.Abs(t.ItLast) < ilq
                     && Math.Abs(ig) < igtq) on = false;
             }
@@ -6602,7 +6610,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     on = true;
                     latched = t.Latched || Math.Abs(icC) >= ilq;
-                    if (Math.Abs(icC) < ih) latched = false;
+                    double idirC = (t.Dir < 0 ? -1.0 : 1.0) * icC;
+                    if (idirC < ih) latched = false;   // R66.4
                 }
                 else
                 {
