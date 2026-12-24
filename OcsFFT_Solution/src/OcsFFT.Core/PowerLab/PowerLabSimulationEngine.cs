@@ -3441,8 +3441,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // bit-for-bit the old ideal-cap companion.
                 double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
                 double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
-                double leak = cc != null && cc.CapLeakOhm > 0.0
-                    ? HumidityLeakFactor() / cc.CapLeakOhm : 0.0;
+                // Round-62: the one leakage law (preset ||
+                // datasheet floor || reverse-polarity climb) --
+                // see CapLeakConductance.
+                double leak = cc != null
+                    ? CapLeakConductance(cc, Volts(c.A) - Volts(c.B),
+                        c.Farad) : 0.0;
                 double capF = c.Farad;
                 if (cc != null && cc.CapTempcoPpm != 0.0)
                 {
@@ -4040,6 +4044,53 @@ namespace Enf.OcsFFT.Core.PowerLab
             return f;
         }
 
+        /// <summary>Round-62: ONE capacitor-leakage law shared by
+        /// the stamp, the thermal loop and the current readback
+        /// (the one-math contract). Three physical layers:
+        ///   1. the preset ohmic path (CapLeakOhm, humidity-scaled,
+        ///      round-61) — only when the part carries one;
+        ///   2. the datasheet leakage FLOOR for polarised families
+        ///      (electrolytic / tantalum / polymer):
+        ///      I_leak ≤ 0.01·C(µF)·V_rated (µA) is the universal
+        ///      vendor spec form, i.e. G_spec = 1e-8·C(µF) siemens
+        ///      — a 4700 µF can really leaks ~100× a 10 µF one,
+        ///      which the bare preset ohm could never say. The
+        ///      floor only ever RAISES the conductance (worst-case
+        ///      part), never lowers the preset;
+        ///   3. REVERSE bias on a polarised part: beyond ~1 V of
+        ///      reverse the oxide stops blocking and leakage
+        ///      climbs steeply (×~40 by full reverse rating) —
+        ///      the reversed electrolytic the bench could not
+        ///      tell from a correct one (round-61 audit finding
+        ///      3, polarity half). vpol is pin1−pin2 voltage
+        ///      (the "+" plate is pin 1 on cap-pol).</summary>
+        private double CapLeakConductance(SchematicComponent cc,
+            double vpol, double farad)
+        {
+            if (cc == null || cc.CapLeakOhm <= 0.0) return 0.0;
+            double hum = HumidityLeakFactor();
+            double g = hum / cc.CapLeakOhm;
+            bool polar = cc.PartId == "cap-pol"
+                || cc.CapType == "Electrolytic"
+                || cc.CapType == "Tantalum"
+                || cc.CapType == "Polymer";
+            if (!polar) return g;
+            if (farad > 0.0)
+            {
+                double gSpec = hum * 1e-8 * (farad * 1e6);
+                if (gSpec > g) g = gSpec;
+            }
+            if (vpol < 0.0)
+            {
+                double ur = cc.RatedVoltageV > 0.0
+                    ? cc.RatedVoltageV : 25.0;
+                double excess = -vpol - 1.0;
+                if (excess > 0.0)
+                    g *= 1.0 + 40.0 * excess / ur;
+            }
+            return g;
+        }
+
         /// <summary>Humidity-scaled insulation leakage plus the
         /// differential output capacitor, stamped across a source's
         /// two terminals (no new nodes).</summary>
@@ -4113,7 +4164,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             // leaves the well-behaved exponential range.
             double vbex = vbe < -0.75 ? -0.75 : (vbe > 0.75 ? 0.75 : vbe);
             double vbcx = vbc < -0.75 ? -0.75 : (vbc > 0.75 ? 0.75 : vbc);
-            const double isat = 1e-14;   // (NOT 'is' — reserved word!)
+            // Round-62: Is carries the SAME temperature law as
+            // the diode junction (Eg 1.12 eV) -- with a constant
+            // Is the model's Vbe ROSE ~+2 mV/degC (Vt alone),
+            // the wrong sign against every real transistor.
+            // Factor is exactly 1 at 298.15 K.
+            double tkQ = tempC + 273.15;
+            double isat = 1e-14;
+            if (tkQ > 1.0)
+                isat *= Math.Pow(tkQ / 298.15, 3.0)
+                    * Math.Exp(-1.12 / 8.617333262e-5
+                        * (1.0 / tkQ - 1.0 / 298.15));
             // Round-26: >= 1.0 (was > 1.0) — the hFE Properties field
             // is set to exactly 1 in the self-test ("hFE=1 cuts Ic"),
             // and β = 1 is a legitimate device state; the old strict
@@ -4268,7 +4329,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // (the classic "doubles every ~10 K" of a real
                 // junction). Factor is exactly 1 at 298.15 K, so
                 // every 25 °C leakage bar is untouched.
-                if (tk > 1.0)
+                // Round-62: the 0.5 K deadband the Is(T) law
+                // above already uses -- skipped Pow/Exp when the
+                // factor is 1.00+-0.03 (a per-sub-step saving on
+                // every diode stamp at room temperature).
+                if (tk > 1.0 && Math.Abs(tk - 298.15) > 0.5)
                 {
                     double egGen = dc.DiodeEgEv > 0.1
                         ? dc.DiodeEgEv : 1.12;
@@ -5461,8 +5526,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (comp.FailedShort)
                         return _cs[i].Iprev;       // short current
                     double vs = va - vb;
-                    double leak = comp.CapLeakOhm > 0.0
-                        ? HumidityLeakFactor() / comp.CapLeakOhm : 0.0;
+                    double leak = CapLeakConductance(comp, vs,
+                        _cs[i].Farad);
                     return _cs[i].Iprev + vs * leak;
                 }
                 return double.NaN;
@@ -5953,8 +6018,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
                 double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
-                double leak = cc != null && cc.CapLeakOhm > 0.0
-                    ? HumidityLeakFactor() / cc.CapLeakOhm : 0.0;
+                // Round-62: the one leakage law (preset ||
+                // datasheet floor || reverse-polarity climb) --
+                // see CapLeakConductance.
+                double leak = cc != null
+                    ? CapLeakConductance(cc, Volts(c.A) - Volts(c.B),
+                        c.Farad) : 0.0;
                 double capF = c.Farad;
                 if (cc != null && cc.CapTempcoPpm != 0.0)
                 {

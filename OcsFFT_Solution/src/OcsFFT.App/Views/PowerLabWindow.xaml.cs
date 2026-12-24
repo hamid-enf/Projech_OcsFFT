@@ -1811,18 +1811,37 @@ namespace Enf.OcsFFT.App.Views
             else if (isCap)
             {
                 RatingText.Text = comp.RatedVoltageV.ToString("0.#",
-                    CultureInfo.InvariantCulture) + " V · "
+                    CultureInfo.InvariantCulture) + " V · ESR "
+                    + PowerLabGeometry.FormatEngineering(
+                        comp.CapEsrOhm, "Ω") + " · ESL "
+                    + PowerLabGeometry.FormatEngineering(
+                        comp.CapEslH, "H") + " · "
                     + (string.IsNullOrEmpty(comp.Model3D)
                         ? "no model" : comp.Model3D);
             }
             else if (isInd)
             {
+                // Round-62: the winding Cp and the value's SRF
+                // ride along -- the two numbers that say where
+                // this package stops being an inductor.
+                string srfText = "";
+                double lVal = PowerLabSimulationEngine
+                    .ParseSpiceValue(comp.Value);
+                if (lVal > 0.0 && comp.IndCpF > 0.0)
+                    srfText = " · SRF " + PowerLabGeometry
+                        .FormatEngineering(
+                            1.0 / (2.0 * Math.PI
+                                * Math.Sqrt(lVal * comp.IndCpF)),
+                            "Hz");
                 RatingText.Text = PowerLabGeometry.FormatEngineering(
                     comp.IndDcrOhm, "Ω") + " DCR · Isat "
                     + PowerLabGeometry.FormatEngineering(
                         comp.IndIsatA, "A") + " · Irated "
                     + PowerLabGeometry.FormatEngineering(
-                        comp.IndIratedA, "A")
+                        comp.IndIratedA, "A") + " · Cp "
+                    + (comp.IndCpF * 1e12).ToString("0.#",
+                        CultureInfo.InvariantCulture) + " pF"
+                    + srfText
                     + (string.IsNullOrEmpty(comp.Model3D)
                         ? "" : " · " + comp.Model3D);
             }
@@ -1876,6 +1895,10 @@ namespace Enf.OcsFFT.App.Views
             if (!capPart && !indPart)
                 comp.RatedPowerW = StandardWatt(defModel);
             if (indPart) PowerLabInductorModels.Apply(comp);
+            // Round-62: the package pick owns the capacitor's
+            // ESL (PowerLabCapacitorModels) -- mount change lands
+            // on the mount's standard package, ESL follows it.
+            if (capPart) PowerLabCapacitorModels.Apply(comp);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
@@ -1927,13 +1950,22 @@ namespace Enf.OcsFFT.App.Views
             // DCR / Isat / Irated / MaxT / winding CpF all follow
             // the package you see.
             bool indApplied = indPart && PowerLabInductorModels.Apply(comp);
+            // Round-62: the package pick owns the capacitor's
+            // ESL -- model change lands the package inductance.
+            bool capApplied = capPart
+                && PowerLabCapacitorModels.Apply(comp);
             MarkDirty();
             SyncPhysicalPanel(comp);
             BuildCube(comp);
             if (capPart)
             {
                 SetStatus(comp.Designator + ": cap model " + model
-                    + " — ChilaBoard STEP graphic.");
+                    + " — ChilaBoard STEP graphic"
+                    + (capApplied
+                        ? "; ESL follows the package ("
+                            + PowerLabGeometry.FormatEngineering(
+                                comp.CapEslH, "H") + ")."
+                        : "."));
                 return;
             }
             if (indPart)
@@ -4093,12 +4125,15 @@ namespace Enf.OcsFFT.App.Views
             // and DC current, tempco drift, puncture voltage, max
             // body temperature). User-set capacitance (Value) and
             // Vmax are never overwritten — only the family defaults.
+            // Round-62: ESL is PACKAGE geometry now
+            // (PowerLabCapacitorModels) -- the family presets
+            // below no longer set it; picking a 3D model does.
             if (type == "Film")
             {
                 // Polyester film: non-polar, self-healing, excellent
                 // insulation (GΩ), modest ESR, negative tempco.
                 comp.CapEsrOhm = 0.20;
-                comp.CapEslH = 5e-9;
+
                 comp.CapLeakOhm = 5e9;
                 comp.RatedVoltageV = 63.0;
                 comp.CapTempcoPpm = -200.0;
@@ -4111,7 +4146,7 @@ namespace Enf.OcsFFT.App.Views
                 // lot (mΩ-class → almost no ripple heating), higher
                 // leakage than film, low voltage ratings, 105 °C.
                 comp.CapEsrOhm = 0.01;
-                comp.CapEslH = 3e-9;
+
                 comp.CapLeakOhm = 2e7;
                 comp.RatedVoltageV = 16.0;
                 comp.CapTempcoPpm = -400.0;
@@ -4124,7 +4159,7 @@ namespace Enf.OcsFFT.App.Views
                 // but the leakiest, biggest ESL, strongest negative
                 // tempco (−2000 ppm/°C) and it dries out at 105 °C.
                 comp.CapEsrOhm = 0.15;
-                comp.CapEslH = 20e-9;
+
                 comp.CapLeakOhm = 1e6;
                 comp.RatedVoltageV = 25.0;
                 comp.CapTempcoPpm = -2000.0;
@@ -4137,7 +4172,7 @@ namespace Enf.OcsFFT.App.Views
                 // polarized part — but surge-sensitive (derate 50 %)
                 // and it fails SHORT when stressed.
                 comp.CapEsrOhm = 0.10;
-                comp.CapEslH = 1e-9;
+
                 comp.CapLeakOhm = 1e7;
                 comp.RatedVoltageV = 16.0;
                 comp.CapTempcoPpm = -100.0;
@@ -4151,7 +4186,7 @@ namespace Enf.OcsFFT.App.Views
                 // temperature (X7R class).
                 type = "Ceramic";
                 comp.CapEsrOhm = 0.05;
-                comp.CapEslH = 1e-9;
+
                 comp.CapLeakOhm = 1e9;
                 comp.RatedVoltageV = 50.0;
                 comp.CapTempcoPpm = 150.0;
@@ -5672,8 +5707,47 @@ namespace Enf.OcsFFT.App.Views
             {
                 Owner = this
             };
+            _calcWindow.SendToPartHandler = ApplyCalculatorValue;
             _calcWindow.Closed += (s, a) => _calcWindow = null;
             _calcWindow.Show();
+        }
+
+        // Round-62: the calculator's "send to part" hook -- the
+        // computed value becomes the selected part's Value text
+        // (the solve reads it live, like every Properties edit).
+        private string ApplyCalculatorValue(double v)
+        {
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null)
+                return "select a part on the sheet first";
+            string pid = comp.PartId;
+            bool numeric = pid == "resistor"
+                || pid == "potentiometer"
+                || pid == "cap" || pid == "cap-pol"
+                || pid == "cap-var" || pid == "ind"
+                || pid == "vsource" || pid == "isource";
+            if (!numeric)
+                return comp.Designator + " (" + pid
+                    + ") takes no plain numeric value -- pick an "
+                    + "R / C / L / source part";
+            if (comp.Value != null
+                && comp.Value.IndexOf('(') >= 0)
+                return comp.Designator + " runs a waveform "
+                    + "expression (" + comp.Value + ") -- edit it "
+                    + "in Properties instead";
+            PushUndo();
+            // FormatEngineering floors at nH/nF scale -- below
+            // 1 nF/nH-class values it would print 0, so tiny
+            // magnitudes go through FormatSpice's full decimal.
+            string text = Math.Abs(v) < 1e-9
+                ? PowerLabGeometry.FormatSpice(v)
+                : PowerLabGeometry.FormatEngineering(v, "")
+                    .Replace(" ", "");
+            comp.Value = text;
+            MarkDirty();
+            ShowSelection(comp);
+            return comp.Designator + " := " + text
+                + " (live -- the solve reads it now)";
         }
 
         private void OnScopePopupToggle(object sender, RoutedEventArgs e)

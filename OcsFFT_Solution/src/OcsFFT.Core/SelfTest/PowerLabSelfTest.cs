@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core
             CurrentLimitClampsLikeABenchSupply();
             ResistorsBurnOnRealRatings();
             BjtSwitchesAndBurns();
+            BjtTemperatureSignIsPhysical();
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
@@ -86,22 +87,30 @@ namespace Enf.OcsFFT.Core
             SineQualityHoldsAt450kHz();
         }
 
-        /// <summary>Round-39: the built-in example circuits (the
-        /// owner's RC / RL / RCL benches) are well-formed sheets —
-        /// documented part counts, a sine source, the right number of
-        /// SCOPE PROBES and NO meters (his «آمپرمترها و ولتمترها رو
-        /// بردار» brief), and every net label sitting on a real pin
-        /// cell with the two same-text labels the engine needs to
-        /// bridge the net.</summary>
+        /// <summary>Round-62: the built-in examples are WIRED
+        /// loops now (round-39's label-only sheets never drew a
+        /// wire): documented part/wire counts, a sine source, the
+        /// right scope probes, NO meters, NO net labels -- every
+        /// wire pin-attached or landing exactly on a pin cell --
+        /// and each circuit actually SOLVES to its analytic
+        /// steady-state peak (RC/RL at fc, RCL at resonance, SP
+        /// source-into-probe at 100 kHz).</summary>
         private static void ExamplesAreWellFormed()
         {
-            string[] ids = { "RC", "RL", "RCL" };
-            // Round-39: probes replaced the meters — RCL = source +
-            // R + C + L + gnd + THREE probes (CH1 across the cap,
-            // CH2 across the inductor, CH3 across the resistor —
-            // V_R / R is the branch current, the ammeter's job).
-            int[] partCounts = { 6, 6, 8 };
-            int[] channelCounts = { 2, 2, 3 };
+            string[] ids = { "RC", "RL", "RCL", "SP" };
+            int[] partCounts = { 6, 6, 8, 3 };
+            int[] channelCounts = { 2, 2, 3, 1 };
+            int[] wireCounts = { 8, 8, 11, 3 };
+            // Analytic peaks (10 Vpk drive at 1.6 kHz): RC Vc =
+            // 10*Xc/sqrt(R^2+Xc^2) = 7.05 V; RL Vl = 7.09 V;
+            // RCL Vc = 21.2 V at resonance (I=21.3 mA); SP reads
+            // the 1 Vpk source through its 50 ohm termination.
+            string[] peakParts = { "cap", "ind", "cap", "ch1" };
+            double[] peakLo = { 6.7, 6.75, 19.5, 0.92 };
+            double[] peakHi = { 7.4, 7.5, 22.8, 1.08 };
+            double[] peakTotal = { 0.02, 0.02, 0.02, 0.002 };
+            double[] peakDt = { 5e-5, 5e-5, 5e-5, 1e-5 };
+            AmbientConditions amb = AmbientConditions.CreateStandard();
             for (int k = 0; k < ids.Length; k++)
             {
                 var sheet = new SchematicSheet();
@@ -115,6 +124,8 @@ namespace Enf.OcsFFT.Core
                 int channels = 0;
                 int meters = 0;
                 bool sine = false;
+                SchematicComponent peakComp = null;
+                SchematicComponent sourceComp = null;
                 for (int i = 0; i < sheet.Components.Count; i++)
                 {
                     SchematicComponent comp = sheet.Components[i];
@@ -124,7 +135,11 @@ namespace Enf.OcsFFT.Core
                         || comp.PartId == "ammeter") meters++;
                     if (comp.PartId == "vsource" && comp.Value != null
                         && comp.Value.StartsWith("SINE"))
+                    {
                         sine = true;
+                        sourceComp = comp;
+                    }
+                    if (comp.PartId == peakParts[k]) peakComp = comp;
                 }
                 SelfTestHost.Check(sine,
                     ids[k] + " example drives a SINE source", detail: () => $"{SelfTestHost.V(() => sine)}");
@@ -137,55 +152,81 @@ namespace Enf.OcsFFT.Core
                     ids[k] + " example carries no meters — probes only",
                     detail: () => $"{SelfTestHost.V(() => meters)}");
 
-                // Every label must sit on a real pin cell (the engine
-                // only forms a net from labels it finds at vertices),
-                // and each net needs its two same-text labels.
-                var perText = new Dictionary<string, int>();
-                int onPin = 0;
-                for (int li = 0; li < sheet.Labels.Count; li++)
-                {
-                    NetLabel label = sheet.Labels[li];
-                    if (label.Text == null) continue;
-                    perText[label.Text] =
-                        (perText.ContainsKey(label.Text)
-                            ? perText[label.Text] : 0) + 1;
-                    for (int c = 0; c < sheet.Components.Count; c++)
-                    {
-                        SchematicComponent lcomp = sheet.Components[c];
-                        LibraryPart part =
-                            PowerLabLibrary.Find(lcomp.PartId);
-                        if (part == null || part.Pins == null) continue;
-                        bool hit = false;
-                        for (int p = 0; p < part.Pins.Length; p++)
-                        {
-                            double wx, wy;
-                            if (lcomp.TryPinWorld(part, part.Pins[p].Id,
-                                    out wx, out wy)
-                                && Math.Abs(wx - label.X) < 1e-9
-                                && Math.Abs(wy - label.Y) < 1e-9)
-                            {
-                                hit = true;
-                                break;
-                            }
-                        }
-                        if (hit) { onPin++; break; }
-                    }
-                }
-                SelfTestHost.Check(onPin == sheet.Labels.Count,
-                    ids[k] + " example labels all sit on pin cells ("
-                    + onPin.ToString(
+                // Round-62: WIRED, not labels -- the sheet carries
+                // real pin-to-pin wires and no net labels at all,
+                // and every wire end resolves (attached, or a
+                // free cell sitting exactly on a pin cell).
+                SelfTestHost.Check(sheet.Wires.Count == wireCounts[k]
+                    && sheet.Labels.Count == 0,
+                    ids[k] + " example is wired loops, not label nets ("
+                    + sheet.Wires.Count.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + "/" + sheet.Labels.Count.ToString(
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + ")", detail: () => $"{SelfTestHost.V(() => onPin)}");
-                bool bridges = true;
-                foreach (KeyValuePair<string, int> kv in perText)
+                    + " wires)",
+                    detail: () => $"{SelfTestHost.V(() => sheet.Wires.Count)} | {SelfTestHost.V(() => sheet.Labels.Count)}");
+                bool wiresResolve = true;
+                for (int wi = 0; wi < sheet.Wires.Count; wi++)
                 {
-                    if (kv.Value < 2) bridges = false;
+                    double wx1, wy1, wx2, wy2;
+                    if (!sheet.TryResolveEndpoint(
+                            sheet.Wires[wi].Start, out wx1, out wy1)
+                        || !sheet.TryResolveEndpoint(
+                            sheet.Wires[wi].End, out wx2, out wy2))
+                        wiresResolve = false;
                 }
-                SelfTestHost.Check(bridges,
-                    ids[k] + " example nets all carry their two labels", detail: () => $"{SelfTestHost.V(() => bridges)}");
+                SelfTestHost.Check(wiresResolve,
+                    ids[k] + " example wire ends all resolve to pins",
+                    detail: () => $"{SelfTestHost.V(() => wiresResolve)}");
+
+                // The circuit SOLVES to its analytic peak.
+                double peak = ExamplePeakV(sheet, peakComp.Id,
+                    peakTotal[k], peakDt[k], amb);
+                SelfTestHost.Check(peak > peakLo[k] && peak < peakHi[k],
+                    ids[k] + " example reaches its analytic peak ("
+                    + peak.ToString("0.00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " Vpk on " + peakParts[k] + ")",
+                    detail: () => $"{SelfTestHost.V(() => peak)}");
+                if (ids[k] == "RCL")
+                {
+                    // 21 Vpk on the capacitor stays under the
+                    // fresh ceramic's 50 V rating -- resonance
+                    // must not puncture its own example.
+                    SelfTestHost.Check(!peakComp.FailedShort,
+                        "RCL example cap survives resonance (no puncture at 21 Vpk < 50 V)",
+                        detail: () => $"{SelfTestHost.V(() => peakComp.FailedShort)}");
+                }
+                if (ids[k] == "SP")
+                {
+                    SelfTestHost.Check(sourceComp != null
+                        && Math.Abs(sourceComp.SourceRpOhm - 50.0) < 1e-12,
+                        "SP example source is a real 50 ohm generator",
+                        detail: () => $"{SelfTestHost.V(() => sourceComp == null ? -1.0 : sourceComp.SourceRpOhm)}");
+                }
             }
+        }
+
+        /// <summary>Peak |voltage| a component sees over a run
+        /// (settled region only -- the first tenth is the
+        /// switch-on transient).</summary>
+        private static double ExamplePeakV(SchematicSheet sheet,
+            string compId, double totalS, double dtS,
+            AmbientConditions amb)
+        {
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            double peak = 0.0;
+            double t = 0.0;
+            while (t < totalS)
+            {
+                e.Step(dtS);
+                t += dtS;
+                if (t > totalS * 0.1)
+                {
+                    double v = Math.Abs(e.ComponentVoltageV(compId));
+                    if (v > peak) peak = v;
+                }
+            }
+            return peak;
         }
 
         /// <summary>Round-28: the inductor shelf (the owner's brief) —
@@ -271,6 +312,20 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(
                 eng.ComponentShuntFarad(coil.Id) - 15e-12) < 1e-24,
                 "the engine reads the winding self-capacitance back", detail: () => $"{SelfTestHost.V(() => eng.ComponentShuntFarad(coil.Id) - 15e-12)}");
+
+            // Round-62: placement IS a model pick -- a fresh
+            // inductor carries its L6-8-3 family from birth
+            // (graphic and parameters agree without ever
+            // opening the Properties panel).
+            var freshSheet = new SchematicSheet();
+            SchematicComponent fresh =
+                freshSheet.AddComponent("ind", 0, 0);
+            SelfTestHost.Check(fresh.Model3D == "L6-8-3"
+                && Math.Abs(fresh.IndDcrOhm - 0.10) < 1e-12
+                && Math.Abs(fresh.IndIsatA - 2.0) < 1e-12
+                && Math.Abs(fresh.IndCpF - 8e-12) < 1e-24,
+                "a fresh inductor ships on the L6-8-3 family (DCR/Isat/Cp from birth)",
+                detail: () => $"{SelfTestHost.V(() => fresh.Model3D)} | {SelfTestHost.V(() => fresh.IndDcrOhm)}");
         }
 
         /// <summary>Round-28 (the owner's spike brief): a one-sub-step
@@ -6817,6 +6872,62 @@ namespace Enf.OcsFFT.Core
                 "a burned transistor reads an honest 0 A", detail: () => $"{SelfTestHost.V(() => hot.ComponentCurrentA(q.Id))}");
         }
 
+        /// <summary>Round-62: a hot transistor's Vbe FALLS
+        /// ~2 mV/°C. The companion held Is constant while Vt
+        /// grew, so its Vbe ROSE with heat -- the wrong sign
+        /// against every real BJT. Same bench at 25 °C and
+        /// 85 °C ambient (the diode fixture's pattern): the
+        /// hotter switch conducts harder at the same bias, so
+        /// its Vce sits LOWER (independent mirror: 5.633 V at
+        /// 25 °C -> 5.586 °C at 85 °C, delta -47 mV).</summary>
+        private static void BjtTemperatureSignIsPhysical()
+        {
+            double[] vceAt = new double[2];
+            double[] temps = { 25.0, 85.0 };
+            for (int ti = 0; ti < 2; ti++)
+            {
+                AmbientConditions ambT =
+                    AmbientConditions.CreateStandard();
+                ambT.TemperatureC = temps[ti];
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent q = sheet.AddComponent("npn", 12, 0);
+                SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                v.Value = "10";
+                v.SourceNoise = 0.0;
+                v.SourceRipple = 0.0;
+                rb.Value = "100k";
+                rc.Value = "470";
+                sheet.AddLabel("VCC", 0, -3);     // v.pos
+                sheet.AddLabel("VCC", 3, -6);     // rb.1
+                sheet.AddLabel("VCC", 15, -6);    // rc.1
+                sheet.AddLabel("BASE", 9, -6);    // rb.2
+                sheet.AddLabel("BASE", 9, 0);     // q.b
+                sheet.AddLabel("COL", 21, -6);    // rc.2
+                sheet.AddLabel("COL", 15, -2);    // q.c
+                sheet.AddLabel("GND", 0, 3);      // v.neg
+                sheet.AddLabel("GND", 15, 2);     // q.e
+                sheet.AddLabel("GND", 12, 8);     // g
+                PowerLabSimulationEngine e =
+                    TestCreate(sheet, ambT, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.01);
+                vceAt[ti] = e.ComponentVoltageV(q.Id);
+            }
+            SelfTestHost.Check(vceAt[1] < vceAt[0] - 0.015
+                && vceAt[0] - vceAt[1] < 0.20,
+                "Vbe falls with heat -- the 85 C switch's Vce sits below the 25 C one (25C="
+                + vceAt[0].ToString("0.000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V, 85C="
+                + vceAt[1].ToString("0.000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V)",
+                detail: () => $"{SelfTestHost.V(() => vceAt[0] - vceAt[1])}");
+        }
+
         /// <summary>Round-23: the CHOSEN package changes the physics —
         /// series inductance and shunt capacitance are model-driven
         /// (the fields docs/power-lab-resistor-fields.md documents).</summary>
@@ -6921,10 +7032,35 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(pol.CapEsrOhm - 0.15) < 1e-12
                     && Math.Abs(pol.CapLeakOhm - 1e6) < 1.0
                     && Math.Abs(pol.RatedVoltageV - 25.0) < 1e-9
-                    && Math.Abs(pol.CapTanDelta - 0.10) < 1e-12,
+                    && Math.Abs(pol.CapTanDelta - 0.10) < 1e-12
+                    && pol.Model3D == "EL6x7"
+                    && Math.Abs(pol.CapEslH - 20e-9) < 1e-15,
                     "a fresh polarised capacitor ships with the"
                     + " electrolytic preset (ESR/leak/tanδ/rating)",
                     detail: () => $"{SelfTestHost.V(() => pol.CapType)} | {SelfTestHost.V(() => pol.CapEsrOhm)} | {SelfTestHost.V(() => pol.CapTanDelta)}");
+            }
+
+            // ---- 0b) placement package (Round-62): a fresh
+            // plain capacitor ships on its D5 disc with the
+            // package's lead inductance (8 nH) -- the model pick
+            // owns ESL from birth, like the inductor shelf.
+            {
+                var capSheet = new SchematicSheet();
+                SchematicComponent plain =
+                    capSheet.AddComponent("cap", 0, 0);
+                SelfTestHost.Check(plain.Model3D == "D5"
+                    && Math.Abs(plain.CapEslH - 8e-9) < 1e-15,
+                    "a fresh capacitor's ESL follows its D5 package (8 nH disc leads)",
+                    detail: () => $"{SelfTestHost.V(() => plain.CapEslH)}");
+                SelfTestHost.Check(
+                    PowerLabCapacitorModels.TryGetEsl("1206",
+                        out double esl1206)
+                    && Math.Abs(esl1206 - 1e-9) < 1e-15
+                    && PowerLabCapacitorModels.TryGetEsl("EL10x25",
+                        out double eslCan)
+                    && eslCan > plain.CapEslH,
+                    "chip ESL (1206 ~1 nH) sits far below a can's (EL10x25)",
+                    detail: () => $"{SelfTestHost.V(() => eslCan)}");
             }
 
             // ---- 1) ESR: 10 V through 5 Ω into a cap with ESR 5 Ω
@@ -7144,6 +7280,101 @@ namespace Enf.OcsFFT.Core
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " A)",
                     detail: () => $"{SelfTestHost.V(() => iq[0])} | {SelfTestHost.V(() => iq[1])}");
+            }
+
+            // ---- 6) polarity (Round-62): a REVERSED
+            // electrolytic leaks hard -- the oxide stops blocking
+            // beyond ~1 V reverse (conductance x~40 by full
+            // reverse rating). 10 V / 100 kΩ divider into the
+            // fresh cap-pol (10 µF, 1 MOhm leak, 25 V): forward
+            // settles ~9.1 µA; reversed the divider self-limits
+            // (Vrev collapses as the leak opens) at ~45 µA --
+            // the mirror's fixed point, asserted with margin.
+            {
+                double[] amps = new double[2];
+                for (int rev = 0; rev < 2; rev++)
+                {
+                    var sheet = new SchematicSheet();
+                    SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent r = sheet.AddComponent("resistor", 8, -6);
+                    SchematicComponent c = sheet.AddComponent("cap-pol", 16, -6);
+                    SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                    v.Value = "10";
+                    v.SourceNoise = 0.0;
+                    v.SourceRipple = 0.0;
+                    r.Value = "100k";
+                    r.RatedPowerW = 5.0;
+                    // cap-pol placement preset: 10uF, 1 MOhm leak,
+                    // 25 V rated, ESR 0.15 ohm, pin "1" is "+".
+                    sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                        WireEndpoint.OnPin(r.Id, "1"),
+                        new GridPoint[] { new GridPoint(0, -6) });
+                    sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                        WireEndpoint.OnPin(c.Id, rev == 0 ? "1" : "2"));
+                    sheet.AddWire(WireEndpoint.OnPin(c.Id,
+                        rev == 0 ? "2" : "1"),
+                        WireEndpoint.OnPin(g.Id, "g"),
+                        new GridPoint[] { new GridPoint(19, 6) });
+                    sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                        WireEndpoint.OnPin(g.Id, "g"));
+                    PowerLabSimulationEngine e =
+                        PowerLabSimulationEngine.Create(sheet, amb, null);
+                    e.Step(6.0);
+                    amps[rev] = Math.Abs(e.ComponentCurrentA(c.Id));
+                    SelfTestHost.Check(!c.FailedShort,
+                        (rev == 0 ? "forward" : "reversed")
+                        + " 10 V stays under the 25 V rating -- no puncture",
+                        detail: () => $"{SelfTestHost.V(() => c.FailedShort)}");
+                }
+                SelfTestHost.Check(amps[0] > 5e-6 && amps[0] < 15e-6
+                    && amps[1] > amps[0] * 3.0 && amps[1] > 25e-6,
+                    "a reversed electrolytic leaks several-fold harder than forward (fwd="
+                    + amps[0].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A, rev="
+                    + amps[1].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A)",
+                    detail: () => $"{SelfTestHost.V(() => amps[0])} | {SelfTestHost.V(() => amps[1])}");
+            }
+
+            // ---- 7) datasheet leakage floor (Round-62): the
+            // polarised leak spec scales with capacitance
+            // (I <= 0.01*C*Ur) -- a 1000 uF can on the 1 MOhm
+            // preset ohm really leaks ~100 kohm worth: 10 V
+            // through 1 kohm settles ~99 uA, where the preset
+            // ohm alone would read ~10 uA.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 8, -6);
+                SchematicComponent c = sheet.AddComponent("cap-pol", 16, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                v.Value = "10";
+                v.SourceNoise = 0.0;
+                v.SourceRipple = 0.0;
+                r.Value = "1k";
+                r.RatedPowerW = 5.0;
+                c.Value = "1000u";
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
+                    WireEndpoint.OnPin(r.Id, "1"),
+                    new GridPoint[] { new GridPoint(0, -6) });
+                sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
+                    WireEndpoint.OnPin(c.Id, "1"));
+                sheet.AddWire(WireEndpoint.OnPin(c.Id, "2"),
+                    WireEndpoint.OnPin(g.Id, "g"),
+                    new GridPoint[] { new GridPoint(19, 6) });
+                sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
+                    WireEndpoint.OnPin(g.Id, "g"));
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Step(6.0);
+                double iLeak = Math.Abs(e.ComponentCurrentA(c.Id));
+                SelfTestHost.Check(iLeak > 60e-6 && iLeak < 140e-6,
+                    "a 1000 uF electrolytic leaks by the C-scaled spec (~99 uA here), not the bare preset ohm"
+                    + " (i=" + iLeak.ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A)", detail: () => $"{SelfTestHost.V(() => iLeak)}");
             }
         }
 

@@ -1852,7 +1852,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     Category = "Meters",
                     Designator = "CH" + chi,
                     Description = "Oscilloscope probe CH" + chi
-                        + " — 1 MΩ // 10 pF loading, own ground clip"
+                        + " — loading by its Value: 1meg = x1 (1 MΩ // 10 pF), "
+                        + "10meg = x10 (10 MΩ // 10 pF); own ground clip"
                         + " (differential: clip it to the part's OTHER"
                         + " side). Tip = pin 1, clip = pin 2. Feeds"
                         + " Scope channel " + chi + " live.",

@@ -107,7 +107,7 @@
                          Padding="6,4" FontSize="12"
                          FontFamily="Consolas"
                          KeyDown="OnVarEnter"
-                         ToolTip="Value with SI suffix (4.7k, 100n, 2u) — Enter or Set"
+                         ToolTip="Value with SI suffix (4.7k, 100n, 2u, 1meg) — Enter or Set"
                          Foreground="{DynamicResource Brush.Text}"
                          Background="{DynamicResource Brush.Surface}"
                          BorderBrush="{DynamicResource Brush.Border}" />
@@ -122,6 +122,10 @@
                         Click="OnFraction"
                         ToolTip="Show the last result as a fraction a/b"
                         Foreground="{DynamicResource Brush.Accent}" />
+                <Button Content="→ part" Margin="8,0,0,0"
+                        Padding="10,4" Click="OnSendToPart"
+                        ToolTip="Send the last result into the selected part's Value on the bench (R / C / L / source)"
+                        Foreground="{DynamicResource Brush.Accent}" />
                 <Button Content="C" Margin="8,0,0,0" Padding="10,4"
                         Click="OnKey" Tag="C"
                         Foreground="{DynamicResource Brush.Accent}" />
@@ -129,7 +133,7 @@
             <TextBlock x:Name="FormulaHint" Margin="0,6,0,0"
                        FontSize="11" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.TextDim}"
-                       Text="Pick a formula on the right — its placeholders become chips; click a chip, type the value, set. SI suffixes: 4.7k, 100n, 2u, 1e-3." />
+                       Text="Pick a formula on the right — its placeholders become chips; click a chip, type the value, set. SI suffixes: 4.7k, 100n, 2u, 1meg (mega — bare M is milli, the SPICE law), 1e-3." />
         </StackPanel>
 
         <!-- Row 4: the keypad -->
@@ -163,6 +167,8 @@
                 <Button Content="e" Tag="e" Click="OnKey" Width="46" Height="30" Margin="0,0,4,4" />
                 <Button Content="E9" Tag="e9" Click="OnKey" Width="46" Height="30" Margin="0,0,4,4"
                         ToolTip="×10^ (type the exponent after)" />
+                <Button Content="Ans" Tag="ans" Click="OnKey" Width="46" Height="30" Margin="0,0,4,4"
+                        ToolTip="Last result" />
                 <Button Content="1/x" Tag="1/(" Click="OnKey" Width="46" Height="30" Margin="0,0,4,4" />
                 <Button Content="x²" Tag="^2" Click="OnKey" Width="46" Height="30" Margin="0,0,4,4" />
             </WrapPanel>

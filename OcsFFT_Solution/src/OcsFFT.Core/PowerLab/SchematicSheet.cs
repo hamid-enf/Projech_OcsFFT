@@ -223,7 +223,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? "D5"
                     : part.Id == "resistor"
                         ? "0207"
-                        : null,
+                        : part.Id == "ind"
+                            ? "L6-8-3"
+                            : null,
                 // New capacitors start on the ceramic family's real
                 // dielectric loss (round-25) — 0 would silently skip
                 // the heat physics the owner watches live.
@@ -251,7 +253,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 comp.CapTempcoPpm = -2000.0;
                 comp.CapMaxTempC = 105.0;
                 comp.CapTanDelta = 0.10;
+                // Round-62: the polarised part ships on its own
+                // graphic too — an EL6x7 radial can, not the D5
+                // ceramic disc every cap shared. The package
+                // table below reads this key (ESL 20 nH agrees
+                // with the preset above by construction).
+                comp.Model3D = "EL6x7";
             }
+            // Round-62: placement IS a model pick — a fresh
+            // inductor carries its L6-8-3 family (DCR/Isat/Irated/
+            // MaxT/Cp) from birth instead of waiting for the
+            // Properties panel to adopt a model as a side effect;
+            // a fresh capacitor's ESL follows its package. Both
+            // tables are the single source the window reads.
+            if (part.Id == "ind")
+                PowerLabInductorModels.Apply(comp);
+            if (part.Id == "cap" || part.Id == "cap-pol"
+                || part.Id == "cap-var")
+                PowerLabCapacitorModels.Apply(comp);
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);

@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
             new Formula { Name = "RL cutoff  f = R/(2πL)",
                 Expr = "R/(2*pi*L)", Vars = new[] { "R", "L" },
                 Hint = "R in Ω, L in H → cutoff in Hz" },
-            new Formula { Name = "LC resonance  f = 1/(2π√(LC))",
+            new Formula { Name = "LC resonance  f₀ = 1/(2π√(LC))",
                 Expr = "1/(2*pi*sqrt(L*C))", Vars = new[] { "L", "C" },
                 Hint = "L in H, C in F → resonance in Hz" },
             new Formula { Name = "Ohm  V = I·R",
@@ -106,17 +106,44 @@ namespace Enf.OcsFFT.App.Views
             new Formula { Name = "RLC resonance  ω₀ = 1/√(LC)",
                 Expr = "1/sqrt(L*C)", Vars = new[] { "L", "C" },
                 Hint = "L in H, C in F → rad/s" },
-            // Round-44 (the owner's exact ask): the resonance
-            // FREQUENCY itself — f0 = 1/(2π√LC)). ω₀ above is the
-            // angular form; this is the Hz form he asked for.
-            new Formula { Name = "RLC resonance  f₀ = 1/(2π√(LC))",
-                Expr = "1/(2*pi*sqrt(L*C))", Vars = new[] { "L", "C" },
-                Hint = "L in H, C in F → Hz (series RLC)" },
+            // Round-62: the AC bench set (the owner's sweep
+            // quantities) + charge/series laws the catalog lacked.
+            new Formula { Name = "RC low-pass  |H| = 1/√(1+(f/fc)²)",
+                Expr = "1/sqrt(1+(f/fc)^2)",
+                Vars = new[] { "f", "fc" },
+                Hint = "f, fc in Hz → Vout/Vin (RC low-pass)" },
+            new Formula { Name = "RC low-pass  φ = −atan(f/fc) [deg]",
+                Expr = "-atan(f/fc)*180/pi",
+                Vars = new[] { "f", "fc" },
+                Hint = "f, fc in Hz → degrees (RC low-pass)" },
+            new Formula { Name = "Characteristic Z₀ = √(L/C)",
+                Expr = "sqrt(L/C)", Vars = new[] { "L", "C" },
+                Hint = "L in H, C in F → Ω (tank / line Z₀)" },
+            new Formula { Name = "Parallel RLC Q  Q = Rp·√(C/L)",
+                Expr = "Rp*sqrt(C/L)", Vars = new[] { "Rp", "L", "C" },
+                Hint = "Rp in Ω, L in H, C in F → dimensionless" },
+            new Formula { Name = "Cap charge  Q = C·V",
+                Expr = "C*V", Vars = new[] { "C", "V" },
+                Hint = "C in F, V in V → coulomb" },
+            new Formula { Name = "RC charge time  t = −RC·ln(1−V/Vs)",
+                Expr = "-R*C*ln(1-V/Vs)",
+                Vars = new[] { "R", "C", "V", "Vs" },
+                Hint = "R Ω, C F, V/Vs in V → s to reach V" },
+            new Formula { Name = "Power gain  dB = 10·log10(P1/P2)",
+                Expr = "10*log(P1/P2)", Vars = new[] { "P1", "P2" },
+                Hint = "both in W (or mW) → dB" },
+            new Formula { Name = "Series caps  C = C1·C2/(C1+C2)",
+                Expr = "C1*C2/(C1+C2)", Vars = new[] { "C1", "C2" },
+                Hint = "C1, C2 in F → F" },
         };
 
         private Formula _active;
         private double _last;
         private bool _hasLast;
+        // Round-62: Ans -- the last evaluated result, usable as
+        // a name inside any later expression.
+        private static double _ansValue;
+        private static bool _hasAns;
         private readonly HashSet<string> _done =
             new HashSet<string>();   // round-43: auto-advance
 
@@ -190,7 +217,8 @@ namespace Enf.OcsFFT.App.Views
             if (!TryParseNumber(VarValueBox.Text, out val))
             {
                 FormulaHint.Text = "value for " + name
-                    + " must be a number — SI suffixes ok (4.7k, 100n, 2u)";
+                    + " must be a number — SI suffixes ok (4.7k, 100n, 2u, "
+                    + "1meg = mega; bare M = milli, SPICE law)";
                 return;
             }
             ExpressionBox.Text = ReplaceToken(ExpressionBox.Text,
@@ -264,6 +292,8 @@ namespace Enf.OcsFFT.App.Views
                     throw new EvalException("result is not finite");
                 _last = v;
                 _hasLast = true;
+                _ansValue = v;
+                _hasAns = true;
                 ResultText.Text = v.ToString("0.###############",
                     CultureInfo.InvariantCulture);
                 EngText.Text = PowerLabGeometry.FormatEngineering(v, "");
@@ -327,6 +357,32 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        /// <summary>Round-62: optional bench hook -- the Power Lab
+        /// window registers its selected-part writer here, so a
+        /// computed value lands straight in the part's Value box
+        /// (null when the calculator is opened standalone).</summary>
+        public Func<double, string> SendToPartHandler;
+
+        private void OnSendToPart(object sender, RoutedEventArgs e)
+        {
+            if (!_hasLast) { FormulaHint.Text = "evaluate first -- "
+                + "the last result is what gets sent"; return; }
+            if (SendToPartHandler == null)
+            {
+                FormulaHint.Text = "open the calculator from the "
+                    + "Power Lab bench to send values to a part";
+                return;
+            }
+            try
+            {
+                FormulaHint.Text = SendToPartHandler(_last);
+            }
+            catch (Exception ex)
+            {
+                FormulaHint.Text = "send failed: " + ex.Message;
+            }
+        }
+
         // ---- keypad ----
         private void OnKey(object sender, RoutedEventArgs e)
         {
@@ -361,7 +417,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (string.IsNullOrWhiteSpace(text))
                 throw new EvalException("expression is empty");
-            string s = text;
+            string s = text.Replace('\u00b5', 'u')
+                .Replace('\u03bc', 'u');
             int i = 0;
             double v = ParseExpr(s, ref i);
             Skip(s, ref i);
@@ -487,6 +544,13 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (lower == "pi") return Math.PI;
                 if (lower == "e") return Math.E;
+                if (lower == "ans")
+                {
+                    if (!_hasAns)
+                        throw new EvalException("Ans is empty -- "
+                            + "evaluate something first");
+                    return _ansValue;
+                }
                 throw new EvalException("unknown name \"" + id
                     + "\" — click its chip and set a value first");
             }
@@ -528,7 +592,8 @@ namespace Enf.OcsFFT.App.Views
         {
             v = 0.0;
             if (string.IsNullOrWhiteSpace(text)) return false;
-            string s = text.Trim();
+            string s = text.Trim().Replace('\u00b5', 'u')
+                .Replace('\u03bc', 'u');
             int i = 0;
             if (!ReadNumber(s, ref i, out v)) return false;
             Skip(s, ref i);
@@ -566,23 +631,65 @@ namespace Enf.OcsFFT.App.Views
                 i = st;
                 return false;
             }
-            // one SI suffix (SPICE spelling: m = milli, M = milli too)
+            // One SI suffix -- the SAME law as the bench parser
+            // (ParseSpiceValue): "meg" is mega, a bare m/M is
+            // MILLI (type 1meg, never 1M, for a megohm), and the
+            // unit tails F/H/ohm/ohm-sign after a suffix are
+            // consumed ("100nF", "10mH", "4.7kohm" all parse).
+            // Round-62 parity fix: this block used to stop at
+            // the first suffix letter, so "1meg" failed outright
+            // and "100nF" errored mid-expression.
             if (i < s.Length)
             {
-                double m;
-                switch (s[i])
+                double m = 0.0;
+                if (i + 2 < s.Length
+                    && (s[i] == 'm' || s[i] == 'M')
+                    && (s[i + 1] == 'e' || s[i + 1] == 'E')
+                    && (s[i + 2] == 'g' || s[i + 2] == 'G'))
                 {
-                    case 't': case 'T': m = 1e12; break;
-                    case 'g': case 'G': m = 1e9; break;
-                    case 'k': case 'K': m = 1e3; break;
-                    case 'm': case 'M': m = 1e-3; break;
-                    case 'u': case 'U': m = 1e-6; break;
-                    case 'n': case 'N': m = 1e-9; break;
-                    case 'p': case 'P': m = 1e-12; break;
-                    case 'f': case 'F': m = 1e-15; break;
-                    default: m = 0.0; break;
+                    m = 1e6; i += 3;
                 }
-                if (m != 0.0) { v *= m; i++; }
+                else if (i + 1 < s.Length
+                    && (s[i + 1] == 'F' || s[i + 1] == 'f')
+                    && "uUnNpPmMkKgGtT".IndexOf(s[i]) >= 0)
+                {
+                    switch (s[i])
+                    {
+                        case 't': case 'T': m = 1e12; break;
+                        case 'g': case 'G': m = 1e9; break;
+                        case 'k': case 'K': m = 1e3; break;
+                        case 'm': case 'M': m = 1e-3; break;
+                        case 'u': case 'U': m = 1e-6; break;
+                        case 'n': case 'N': m = 1e-9; break;
+                        case 'p': case 'P': m = 1e-12; break;
+                    }
+                    i += 2;
+                }
+                else
+                {
+                    switch (s[i])
+                    {
+                        case 't': case 'T': m = 1e12; break;
+                        case 'g': case 'G': m = 1e9; break;
+                        case 'k': case 'K': m = 1e3; break;
+                        case 'm': case 'M': m = 1e-3; break;
+                        case 'u': case 'U': m = 1e-6; break;
+                        case 'n': case 'N': m = 1e-9; break;
+                        case 'p': case 'P': m = 1e-12; break;
+                        case 'f': case 'F': m = 1e-15; break;
+                        default: m = 0.0; break;
+                    }
+                    if (m != 0.0) i++;
+                }
+                if (m != 0.0) v *= m;
+                if (i < s.Length && (s[i] == 'H' || s[i] == 'h'
+                    || s[i] == '\u03a9'))
+                    i++;
+                else if (i + 2 < s.Length
+                    && (s[i] == 'o' || s[i] == 'O')
+                    && (s[i + 1] == 'h' || s[i + 1] == 'H')
+                    && (s[i + 2] == 'm' || s[i + 2] == 'M'))
+                    i += 3;
             }
             return true;
         }
