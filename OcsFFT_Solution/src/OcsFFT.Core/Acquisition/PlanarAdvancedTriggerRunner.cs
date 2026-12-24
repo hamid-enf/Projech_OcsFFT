@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using Enf.OcsFFT.Core.Signals;
 
@@ -24,6 +24,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long LastSkippedSamples { get; internal set; }
         public long MaxKnownLagSamples { get; internal set; }
         public bool HasKnownLag { get; internal set; }
+        /// <summary>Round-67: scanner frontier resyncs (evictions
+        /// absorbed instead of faulting the capture).</summary>
+        public long Resyncs { get; internal set; }
         public string Outcome { get; internal set; }
 
         internal void Reset()
@@ -32,7 +35,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             InitialPublishedG = InitialFirstValidG = RetentionSamples = 0;
             FirstStepDelayMs = -1;
             TotalMs = MaxStepMs = 0;
-            Steps = ReadCalls = Examined = LastPublishedG = LastSkippedSamples = MaxKnownLagSamples = 0;
+            Steps = ReadCalls = Examined = LastPublishedG = LastSkippedSamples = MaxKnownLagSamples = Resyncs = 0;
             HasKnownLag = false;
             Outcome = "initializing";
         }
@@ -146,6 +149,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                             diagnostics.LastSkippedSamples = scanner.DiagnosticLastSkipped;
                             diagnostics.MaxKnownLagSamples = scanner.DiagnosticMaxKnownLag;
                             diagnostics.HasKnownLag = scanner.DiagnosticHasKnownLag;
+                            diagnostics.Resyncs = scanner.DiagnosticResyncs;
                         }
                     }
                     if (session.Trace != null && (traceStepCounter++ & 63) == 0)
@@ -229,8 +233,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!expectedBoundary.HasSameStoreGeneration(boundary) || !object.ReferenceEquals(capture.Owner, session.Store)
                 || capture.Generation != boundary.Generation)
                 throw new InvalidOperationException("Planar re-arm refused: capture, store identity or generation changed.");
-            if (!boundary.IsSeeded || cursor < boundary.FirstValidG || cursor > boundary.PublishedG)
-                throw new InvalidOperationException("Planar re-arm fell behind retained data; trigger events may have been missed.");
+            if (!boundary.IsSeeded || cursor > boundary.PublishedG)
+                throw new InvalidOperationException("Planar re-arm cursor is unseeded or ahead of published data.");
+            if (cursor < boundary.FirstValidG)
+            {
+                // Round-67: the store lapped the re-arm tail — resume
+                // at the oldest retained sample (filter history only;
+                // decisions here are never captured) instead of
+                // faulting the whole triggered run.
+                cursor = boundary.FirstValidG;
+                for (int p = 0; p < sources.Length; p++)
+                    sources[p].SyncCursorTo(cursor);
+            }
             if (cursor < boundary.PublishedG && boundary.Gaps.IntersectsInclusive(cursor, boundary.PublishedG - 1))
                 throw new WireCaptureDiscontinuityException("Planar re-arm encountered a wire gap; this candidate was not published.");
             long epoch = -1; object clock = null;

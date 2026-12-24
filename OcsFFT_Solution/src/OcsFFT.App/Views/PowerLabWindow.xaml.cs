@@ -3295,9 +3295,15 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     }
                 }
+                // Round-67: a lamp's ThermalTempC is the filament
+                // KELVIN temperature (2700 K at rating) — showing it
+                // raw as \u00b0C read "2700 \u00b0C". Convert honestly.
+                double shownTempC = (live != null && live.IsLamp)
+                    ? live.ThermalTempC - 273.15
+                    : (live != null ? live.ThermalTempC : 0.0);
                 CompLiveTempText.Text = live == null ? "\u2014"
                     : PowerLabGeometry.FormatEngineering(
-                        live.ThermalTempC, "\u00b0C");
+                        shownTempC, "\u00b0C");
             }
         }
 

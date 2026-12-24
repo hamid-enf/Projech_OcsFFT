@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
@@ -77,6 +77,13 @@ namespace Enf.OcsFFT.Core.Acquisition
         internal long DiagnosticLastSkipped { get; private set; }
         internal long DiagnosticMaxKnownLag { get; private set; }
         internal bool DiagnosticHasKnownLag { get; private set; }
+        /// <summary>Round-67: times the scan fell behind retained
+        /// data and resynced to the retained frontier instead of
+        /// faulting (the fault looped forever on a borrowed bench
+        /// session that laps the scan — 2026-12-25 log, gens 16-19).
+        /// Evicted samples are lost; the trigger re-arms on fresh
+        /// retained data, exactly like RecoverPacedRearmGap.</summary>
+        internal long DiagnosticResyncs { get; private set; }
         /// <summary>Number of trigger samples fed, including a pending or completed firing sample.</summary>
         public long Examined { get { return _triggerG >= 0 ? _triggerExamined : _examined; } }
         public PlanarAdvancedTriggerCapture Capture { get; private set; }
@@ -176,13 +183,32 @@ namespace Enf.OcsFFT.Core.Acquisition
                     DiagnosticHasKnownLag = true;
                 }
                 RequireUnchangedIngress();
-                if (overflow || missing > 0 || gaps > 0)
+                if (overflow)
+                {
+                    // Round-67: the producer lapped the scan (a borrowed
+                    // bench session keeps writing) — the cursor is behind
+                    // retained data. Resync to the first retained/copied
+                    // sample, reset the trigger (its filter history now
+                    // describes evicted data), and keep searching. The
+                    // old throw retired the scanner and the scope's
+                    // re-arm picked another stale cursor, faulting forever
+                    // with no data shown (2026-12-25 log).
+                    if (got > 0) _cursor = wireStart;
+                    else
+                    {
+                        var snap = _session.Store.CaptureSnapshot();
+                        _cursor = snap.IsSeeded ? snap.FirstValidG : published;
+                    }
+                    _trigger.Reset();
+                    _examined = 0;
+                    DiagnosticResyncs++;
+                    return PlanarAdvancedTriggerStep.Searching;
+                }
+                if (missing > 0 || gaps > 0)
                 {
                     // A re-arm may resume at the first copied sample after the
                     // discontinuity, not after a whole unread scratch block.
                     if (got > 0) _cursor = wireStart;
-                    if (overflow)
-                        throw new InvalidOperationException("Planar trigger scan fell behind retained data; trigger events may have been missed.");
                     throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a wire gap.", missing, gaps, 0);
                 }
                 if (got == 0) return PlanarAdvancedTriggerStep.Searching;

@@ -8529,8 +8529,44 @@ namespace Enf.OcsFFT.Core.PowerLab
                     er.IPrev = dv / (rEff + lh);
                     p = c.Burned ? 0.0 : dv * dv / rEff;
                 }
-                double target = AmbientTemperatureC + p * rth;
-                c.ThermalTempC += (target - c.ThermalTempC) * step;
+                // Round-67: rating-scaled body law (see ResRthCW).
+                // Varistors keep the fixed disc law; meters never
+                // thermally burn (round-26 instrument immunity).
+                double rthR = rth;
+                double stepR = step;
+                bool isMeter = c.PartId == "ammeter"
+                    || c.PartId == "voltmeter";
+                if (!c.IsVaristor && !isMeter)
+                {
+                    double pr = c.RatedPowerW;
+                    if (c.ResRthCW > 0.0) rthR = c.ResRthCW;
+                    else if (pr > 0.0)
+                    {
+                        rthR = 130.0 / pr;
+                        if (rthR < 2.0) rthR = 2.0;
+                        if (rthR > 800.0) rthR = 800.0;
+                    }
+                    double tauR = c.ResTauS > 0.0 ? c.ResTauS
+                        : (pr > 0.0
+                            ? 8.0 * Math.Sqrt(pr / 0.25) : tau);
+                    if (tauR < 2.0) tauR = 2.0;
+                    if (tauR > 120.0) tauR = 120.0;
+                    stepR = h / tauR;
+                    if (stepR > 1.0) stepR = 1.0;
+                    if (stepR < 0.0) stepR = 0.0;
+                }
+                double target = AmbientTemperatureC + p * rthR;
+                c.ThermalTempC += (target - c.ThermalTempC) * stepR;
+                if (!c.IsVaristor && !isMeter && !c.Burned)
+                {
+                    double tMax = c.ResMaxTempC > 0.0
+                        ? c.ResMaxTempC : 350.0;
+                    if (c.ThermalTempC > tMax)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                    }
+                }
             }
             // Round-61: the diode's OWN body heat. StampDiode has
             // always READ ThermalTempC (Is(T), Vf tempco, knee

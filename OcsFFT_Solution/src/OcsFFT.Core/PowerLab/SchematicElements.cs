@@ -936,6 +936,26 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// no steady-state bar moves; heat is what changes it
         /// (docs/power-lab-resistor-fields.md).</summary>
         public double ResTcrPpm { get; set; } = 100.0;
+        /// <summary>Round-67 thermal normalization: body thermal
+        /// resistance (°C/W). 0 = automatic from RatedPowerW — a
+        /// part dissipating its full rating rises ~130 K (the
+        /// real datasheet derating class), so Rθ = 130/P_rated,
+        /// clamped [2, 800]. The pre-67 fixed 60 °C/W made a 20 W
+        /// wirewound read 1200 °C at rating and a small film part
+        /// read cold at 13x overload. Explicit value wins.</summary>
+        public double ResRthCW { get; set; } = 0.0;
+        /// <summary>Round-67: body thermal time constant (s).
+        /// 0 = automatic — 8 s at 1/4 W scaling with sqrt(P_rated)
+        /// (bigger bodies, more copper/ceramic mass), clamped
+        /// [2, 120]. Explicit value wins.</summary>
+        public double ResTauS { get; set; } = 0.0;
+        /// <summary>Round-67: sustained body temperature (°C) at
+        /// which the part thermally fails open (film char ~350 °C,
+        /// wirewound enamel ~300-400). 0 = automatic 350. The
+        /// τ-filtered body state makes this a sustained-overload
+        /// law, never a spike detector — the instantaneous power
+        /// law in DetectBurns still owns spikes.</summary>
+        public double ResMaxTempC { get; set; } = 0.0;
         public bool Burned { get; set; }
 
         /// <summary>Body temperature in °C — runtime memory: rises

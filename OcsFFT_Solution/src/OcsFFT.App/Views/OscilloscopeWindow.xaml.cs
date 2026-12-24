@@ -9738,6 +9738,7 @@ namespace Enf.OcsFFT.App.Views
                 + " lastPublished=" + d.LastPublishedG.ToString(c)
                 + " skipped/ch=" + d.LastSkippedSamples.ToString(c)
                 + " maxKnownLag/ch=" + (d.HasKnownLag ? d.MaxKnownLagSamples.ToString(c) : "unknown")
+                + " resyncs=" + d.Resyncs.ToString(c)
                 + " (store observations; not a physical continuity guarantee)";
         }
 
