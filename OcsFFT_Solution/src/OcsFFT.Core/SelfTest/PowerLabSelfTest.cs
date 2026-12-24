@@ -6747,12 +6747,29 @@ namespace Enf.OcsFFT.Core
                     .Create(sheet, amb, null);
                 e.Step(6.0);
                 double i = e.ComponentCurrentA(c.Id);
+                // Round-58b: self-diagnosing readback — KCL caps the
+                // total at Vs/Rseries = 10 µA, so a bigger number
+                // means vs or Iprev is off the trajectory; the
+                // failure line must name WHICH term (vs ≈ 7.79 V =>
+                // a resistance problem; vs ≈ 5 V and Iprev ≈ 7.79 µA
+                // => a stale companion history).
+                double vsL = e.ComponentVoltageV(c.Id);
                 SelfTestHost.Check(Math.Abs(i) > 2e-6
                         && Math.Abs(i) < 1.2e-5,
                     "cap leakage keeps a real DC current — µA, not zero"
                     + " (i=" + i.ToString("0.######",
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " A" + Diag(e) + ")", detail: () => $"{SelfTestHost.V(() => i)}");
+                    + " A, vs=" + vsL.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " V, Iprev=" + (i - vsL * 1e-6).ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A, t=" + e.TimeSeconds.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " s, done=" + e.LastStepDone.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + ", h=" + e.LastStepH.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + Diag(e) + ")", detail: () => $"{SelfTestHost.V(() => i)}");
             }
 
             // ---- 3) breakdown: 100 V through 1 kΩ into a 50 V cap
