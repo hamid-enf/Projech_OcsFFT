@@ -8956,6 +8956,23 @@ namespace Enf.OcsFFT.App.Views
                 int armRev = System.Threading.Volatile.Read(ref _triggerArmRevision);
                 try
                 {
+                    // Round-64: a borrowed bench session must still
+                    // BE the feed's current epoch (the rolling drain
+                    // retires the same change at its tick head; the
+                    // triggered loop has no drain, so it checks here,
+                    // once per capture). A feed rate-change rebuild
+                    // disposes the old session under the capture.
+                    if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
+                        && _runPlanarShadow != null
+                        && !object.ReferenceEquals(
+                            Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession(),
+                            _runPlanarShadow))
+                    {
+                        throw new InvalidOperationException(
+                            "Bench planar session epoch changed under the triggered run "
+                            + "(feed rebuilt at a new rate); stopping the run"
+                            + " -- press Run again to latch the new session.");
+                    }
                     double rawLevel;
                     TriggerEdge edge;
                     IStreamTrigger advanced = null;
@@ -10784,6 +10801,19 @@ namespace Enf.OcsFFT.App.Views
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
+                // Round-64: same borrowed-epoch retire as the edge loop.
+                if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
+                    && _runPlanarShadow != null
+                    && !object.ReferenceEquals(
+                        Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession(),
+                        _runPlanarShadow))
+                {
+                    pairFault = "Bench planar session epoch changed under the segmented run "
+                        + "(feed rebuilt at a new rate); stopping the run"
+                        + " -- press Run again to latch the new session.";
+                    collector.Stop(pairFault);
+                    break;
+                }
                 if (segmentPair != null && indexedReader == null && planarReader == null
                     && _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted)
                 {
@@ -12561,9 +12591,17 @@ namespace Enf.OcsFFT.App.Views
             // run WITHOUT touching the board: no COM-port refusal, no
             // firewall prompt, the standard hardware path below stays
             // byte-identical for every run when the sim is not live.
-            // Triggered stays board-only (its window counts live on
-            // the raw grid — the R270 law).
-            if (!forTriggered && Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive())
+            // Round-64 (the owner's trigger-mode ask): the sim latch
+            // now serves TRIGGERED runs too -- the triggered engine
+            // (planar edge fast path / advanced planar / segmented
+            // planar reader, else the generic CaptureMulti over the
+            // latched sources) is source-generic, and the citizen
+            // planar bundle is the same PlanarLiveSession the board
+            // planar runs ride. Window counts live on the session's
+            // raw grid (_decimFactor = 1 here), so the R270 law holds
+            // unchanged. Borrowed-device teardown exemptions are
+            // type-based and already mode-independent.
+            if (Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive())
             {
                 // Slice 3 (1 MHz program): rolling bench citizenship.
                 // The owner's bench run is a ROLLING run (his log:
@@ -12719,7 +12757,7 @@ namespace Enf.OcsFFT.App.Views
                     + sessionBits.ToString(CultureInfo.InvariantCulture)
                     + "-bit · Power Lab bench feed (no board"
                     + (benchCitizen ? ", planar block drain" : ", legacy ring") + ")";
-                Log.Info("Run start (rolling): Power Lab simulation feed"
+                Log.Info("Run start (" + (forTriggered ? "triggered" : "rolling") + "): Power Lab simulation feed"
                     + " — " + _enabledCount.ToString(CultureInfo.InvariantCulture)
                     + " ch @ " + FormatRate(_activeSampleRate)
                     + " · link " + sessionLink

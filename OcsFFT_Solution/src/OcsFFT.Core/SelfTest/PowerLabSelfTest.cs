@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
             InductorReality();
+            InductorPackageLawAndNoise();
             ExamplesAreWellFormed();
             InductorFamiliesAreReal();
             SpikesDoNotBurnButSustainedDoes();
@@ -7964,6 +7965,7 @@ namespace Enf.OcsFFT.Core
                 r.RatedPowerW = 10.0;
                 l.Value = "10m";
                 l.IndDcrOhm = 0.0;
+                l.IndRefH = 0.0;   // Round-64: isolate the direct-set law from the package turn scaling
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
                 sheet.AddLabel("VCC", 3, -4);   // r.1
                 sheet.AddLabel("MID", 9, -4);   // r.2
@@ -7992,6 +7994,7 @@ namespace Enf.OcsFFT.Core
                 v.Value = "10";
                 l.Value = "1m";
                 l.IndDcrOhm = 2.0;
+                l.IndRefH = 0.0;   // Round-64: isolate the direct-set law from the package turn scaling
                 l.IndTempcoPpm = 0.0;   // isolate the DCR law here
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
                 sheet.AddLabel("VCC", 3, 0);    // l.1
@@ -8038,6 +8041,7 @@ namespace Enf.OcsFFT.Core
                 r.RatedPowerW = 50.0;
                 l.Value = "1";
                 l.IndDcrOhm = 0.0;
+                l.IndRefH = 0.0;   // Round-64: isolate the direct-set law from the package turn scaling
                 l.IndIsatA = 1.0;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
                 sheet.AddLabel("VCC", 3, -4);   // r.1
@@ -8071,6 +8075,7 @@ namespace Enf.OcsFFT.Core
                 v.Value = "10";
                 l.Value = "1m";
                 l.IndDcrOhm = 10.0;
+                l.IndRefH = 0.0;   // Round-64: isolate the direct-set law from the package turn scaling
                 l.IndMaxTempC = 80.0;
                 sheet.AddLabel("VCC", 0, -3);   // v.pos
                 sheet.AddLabel("VCC", 3, 0);    // l.1
@@ -8092,6 +8097,194 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(!l.Burned,
                     "repair reseals the inductor — flag clears", detail: () => $"{SelfTestHost.V(() => l.Burned)}");
             }
+        }
+
+        /// <summary>Round-64 fixture bench: a DC current source
+        /// forcing the inductor (portrait of the Round-25 IR law
+        /// bench, labels zero-length so lead resistance cannot
+        /// move the answer).</summary>
+        private static SchematicSheet BuildIndCurrentBench(
+            string indValue, string amps, out SchematicComponent indC)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent isrc =
+                sheet.AddComponent("isource", 0, 0);
+            SchematicComponent ind =
+                sheet.AddComponent("ind", 6, 0);
+            SchematicComponent g =
+                sheet.AddComponent("gnd", 0, 6);
+            isrc.Value = amps;
+            isrc.SourceNoise = 0.0;
+            isrc.SourceRipple = 0.0;
+            ind.Value = indValue;
+            sheet.AddLabel("NA", 0, -3);   // isrc.pos
+            sheet.AddLabel("NA", 3, 0);    // ind.1
+            sheet.AddLabel("GA", 9, 0);    // ind.2
+            sheet.AddLabel("GA", 0, 3);    // isrc.neg
+            sheet.AddLabel("GA", 0, 6);    // g
+            for (int li = 0; li < sheet.Labels.Count; li++)
+                sheet.Labels[li].LengthMm = 0.0;
+            indC = ind;
+            return sheet;
+        }
+
+        /// <summary>Round-64 (the owner's package-law brief): the
+        /// chosen 3D model IS the parameter picker, and the engine
+        /// scales the package numbers by the fixed-core turn law
+        /// (x = √(L/RefH) clamped [0.2, 5]: DCR×x, Isat/x) — more
+        /// inductance in the same package is more turns of wire,
+        /// exactly like the part on a PCB. Plus the winding's
+        /// Johnson noise (the DCR is a real resistor) and the
+        /// catalogue's honesty pins (MOSFET/op-amp say plainly
+        /// they are not simulated yet).</summary>
+        private static void InductorPackageLawAndNoise()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- (1) the XAL5050 shelf lands incl. its RefH ----
+            SchematicComponent probe;
+            BuildIndCurrentBench("10u", "0.1", out probe);
+            probe.Model3D = "XAL5050";
+            bool applied = PowerLabInductorModels.Apply(probe);
+            SelfTestHost.Check(applied
+                && Math.Abs(probe.IndRefH - 10e-6) < 1e-15,
+                "XAL5050 Apply stamps the family incl. its "
+                + "reference inductance (RefH = 10 uH)",
+                detail: () => $"{SelfTestHost.V(() => probe.IndRefH)}");
+
+            // ---- (2) turn-scaled DCR: 0.1 A forced, V = I·DCR(x)
+            foreach (double[] kase in new[]
+            {
+                new[] { 2.5e-6, 1.2e-3 },
+                new[] { 10e-6, 2.4e-3 },
+                new[] { 40e-6, 4.8e-3 }
+            })
+            {
+                SchematicComponent indC;
+                var sheet = BuildIndCurrentBench(
+                    kase[0].ToString("R", ic), "0.1", out indC);
+                indC.Model3D = "XAL5050";
+                PowerLabInductorModels.Apply(indC);
+                PowerLabSimulationEngine e =
+                    TestCreate(sheet, amb, null);
+                e.Reset();
+                e.Step(0.01, 1024);
+                double sum = 0.0;
+                for (int k = 0; k < 200; k++)
+                {
+                    e.Step(0.0002, 1024);
+                    sum += e.ComponentVoltageV(indC.Id);
+                }
+                double avg = sum / 200.0;
+                double expect = kase[1];
+                SelfTestHost.Check(Math.Abs(avg - expect)
+                    < 0.05 * expect,
+                    "turn law: L=" + kase[0].ToString("E1", ic)
+                    + " in XAL5050 reads DCR scaled by sqrt(L/RefH)"
+                    + " (V=" + avg.ToString("E3", ic)
+                    + " V at 0.1 A, expect " + expect.ToString("E3", ic)
+                    + " V)",
+                    detail: () => $"{SelfTestHost.V(() => avg - expect)}");
+            }
+
+            // ---- (3) turn-scaled Isat: at I = Isat(x) the core
+            // sits at its knee, Leff = L/2 ----
+            {
+                SchematicComponent indC;
+                var sheet = BuildIndCurrentBench(
+                    "40u", "7", out indC);
+                indC.Model3D = "XAL5050";
+                PowerLabInductorModels.Apply(indC);   // Isat 14 A at
+                // RefH 10 uH -> x=2 at 40 uH -> IsatEff = 7 A.
+                PowerLabSimulationEngine e =
+                    TestCreate(sheet, amb, null);
+                e.Reset();
+                e.Step(0.05, 1024);
+                e.Step(0.05, 1024);
+                double leff = e.ComponentInductanceH(indC.Id);
+                double ratio = leff / 40e-6;
+                SelfTestHost.Check(ratio > 0.42 && ratio < 0.58,
+                    "turn law: Isat scales /sqrt(L/RefH) -- at "
+                    + "7 A the 40 uH XAL5050 sits at its knee "
+                    + "(Leff/L=" + ratio.ToString("0.00", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => ratio)}");
+            }
+
+            // ---- (4) the winding hisses: two identical benches
+            // differ only by their DCR Johnson streams ----
+            {
+                double[][] runs = new double[2][];
+                for (int t = 0; t < 2; t++)
+                {
+                    SchematicComponent indC;
+                    var sheet = BuildIndCurrentBench(
+                        "1m", "0.1", out indC);
+                    indC.IndDcrOhm = 2.0;
+                    indC.IndTempcoPpm = 0.0;
+                    indC.IndIsatA = 0.0;
+                    indC.IndCpF = 0.0;
+                    indC.IndRefH = 0.0;
+                    PowerLabSimulationEngine e =
+                        TestCreate(sheet, amb, null);
+                    e.Reset();
+                    e.Step(0.05, 1024);
+                    var samples = new double[60];
+                    for (int k = 0; k < samples.Length; k++)
+                    {
+                        e.Step(0.001, 1024);
+                        samples[k] = e.ComponentVoltageV(indC.Id);
+                    }
+                    runs[t] = samples;
+                }
+                double maxDiff = 0.0, sd0 = 0.0, sd1 = 0.0;
+                double m0 = 0.0, m1 = 0.0;
+                for (int k = 0; k < 60; k++)
+                {
+                    m0 += runs[0][k];
+                    m1 += runs[1][k];
+                    double d = Math.Abs(runs[0][k] - runs[1][k]);
+                    if (d > maxDiff) maxDiff = d;
+                }
+                m0 /= 60.0;
+                m1 /= 60.0;
+                for (int k = 0; k < 60; k++)
+                {
+                    sd0 += (runs[0][k] - m0) * (runs[0][k] - m0);
+                    sd1 += (runs[1][k] - m1) * (runs[1][k] - m1);
+                }
+                sd0 = Math.Sqrt(sd0 / 60.0);
+                sd1 = Math.Sqrt(sd1 / 60.0);
+                SelfTestHost.Check(sd0 > 1e-8 && sd1 > 1e-8
+                    && maxDiff > 1e-7,
+                    "the DCR hisses: identical benches carry "
+                    + "independent Johnson streams (sd="
+                    + sd0.ToString("E1", ic) + "/" + sd1.ToString("E1", ic)
+                    + " V, max pair diff " + maxDiff.ToString("E1", ic)
+                    + " V)",
+                    detail: () => $"{SelfTestHost.V(() => sd0)} | {SelfTestHost.V(() => sd1)} | {SelfTestHost.V(() => maxDiff)}");
+                SelfTestHost.Check(Math.Abs(m0 - 0.2) < 0.005
+                    && Math.Abs(m1 - 0.2) < 0.005,
+                    "the hiss averages to the honest mean: "
+                    + "0.1 A through 2 ohm = 0.2 V (means "
+                    + m0.ToString("0.0000", ic) + "/"
+                    + m1.ToString("0.0000", ic) + " V)",
+                    detail: () => $"{SelfTestHost.V(() => m0 - 0.2)} | {SelfTestHost.V(() => m1 - 0.2)}");
+            }
+
+            // ---- (5) catalogue honesty: parts the engine does
+            // not simulate yet say so on their face ----
+            LibraryPart nmos = PowerLabLibrary.Find("nmos");
+            LibraryPart pmos = PowerLabLibrary.Find("pmos");
+            LibraryPart opamp = PowerLabLibrary.Find("opamp");
+            SelfTestHost.Check(nmos != null && pmos != null
+                && opamp != null
+                && !string.IsNullOrEmpty(nmos.UnsupportedReason)
+                && !string.IsNullOrEmpty(pmos.UnsupportedReason)
+                && !string.IsNullOrEmpty(opamp.UnsupportedReason),
+                "MOSFETs and the op-amp plainly declare "
+                + "UnsupportedReason (no invented curves)",
+                detail: () => $"{SelfTestHost.V(() => nmos == null ? "?" : nmos.UnsupportedReason)}");
         }
 
         /// <summary>Round-29 (physics audit): the two tempco laws
@@ -8195,6 +8388,7 @@ namespace Enf.OcsFFT.Core
             lr.Value = "10";
             ll.Value = "1m";
             ll.IndDcrOhm = 10.0;
+            ll.IndRefH = 0.0;      // Round-64: no turn scaling here
             ll.IndIsatA = 0.0;     // saturation off — this is the DCR law
             lv.SourceNoise = 0.0;
             lv.SourceTempcoPpm = 0.0;   // DCR law only (round-16)
@@ -8225,6 +8419,7 @@ namespace Enf.OcsFFT.Core
             lr2.Value = "10";
             ll2.Value = "1m";
             ll2.IndDcrOhm = 10.0;
+            ll2.IndRefH = 0.0;     // Round-64: no turn scaling here
             ll2.IndIsatA = 0.0;
             hv2.SourceNoise = 0.0;
             hv2.SourceTempcoPpm = 0.0;  // DCR law only (round-16)

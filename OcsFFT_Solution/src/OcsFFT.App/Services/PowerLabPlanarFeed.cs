@@ -17,8 +17,11 @@
 // teardown exempts the borrowed device/session), and the drain tick
 // head revalidates the session reference so a rate-change rebuild
 // retires the run honestly. Partial enablement keeps the proven ring
-// latch + slice-2 peek. Triggered mode and the hardware path remain
-// untouched; direct-chart render citizenship is a later decision.
+// latch + slice-2 peek. Round-64: triggered runs latch the same
+// borrowed bundle through TryBuildSources (the triggered engine is
+// source-generic; the epoch retire lives in its capture loops).
+// The hardware path remains untouched; direct-chart render
+// citizenship is a later decision.
 //
 // Failure law: this feed must never break the existing hub/ring/
 // popup path. Any planar failure is counted (Failures) and logged

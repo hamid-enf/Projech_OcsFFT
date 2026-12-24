@@ -516,6 +516,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Category = "Semiconductors",
                 Designator = "Q",
                 Description = "N-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
+                UnsupportedReason = "the MOSFET level-1 model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a curve (accuracy clause 1)",
                 DefaultValue = "IRF540",
                 SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
                 Pins = new PartPin[]
@@ -551,6 +552,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Category = "Semiconductors",
                 Designator = "Q",
                 Description = "P-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
+                UnsupportedReason = "the MOSFET level-1 model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a curve (accuracy clause 1)",
                 DefaultValue = "IRF9540",
                 SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
                 Pins = new PartPin[]
@@ -587,6 +589,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Category = "Amplifiers",
                 Designator = "U",
                 Description = "Idealised op-amp (3-pin). Pins: + − out (node order).",
+                UnsupportedReason = "the op-amp model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a gain (accuracy clause 1)",
                 DefaultValue = "OPAMP_IDEAL",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
                 ModelNote = "OPAMP_IDEAL is a placeholder subcircuit name — attach a real "

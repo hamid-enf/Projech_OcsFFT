@@ -263,6 +263,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Iprev;
             public double RthOhm;  // round-26: cached Thevenin (0 = not computed)
             public double CpF;     // round-28: winding self-capacitance
+            // Round-64: Johnson scale sqrt(2kT/DCRhot) snapshotted
+            // at Step start (the ElR.NoiseS0 law) -- the winding's
+            // copper hisses like every other resistor in the sheet.
+            public double NoiseS0;
             public SchematicComponent Comp;   // round-25: live fields
         }
 
@@ -353,24 +357,60 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// two drift apart). Model: DCR in series, soft saturation
         /// L/(1+(I/Isat)²); with DCR=0 and Isat off this is exactly
         /// the old ideal-L pair (g=h/L, k=1).</summary>
-        private static void LCompanion(ElL l, double h,
-            out double g, out double k)
+        /// <summary>Round-64: the fixed-core turn-law factor
+        /// x = √(L/RefH) (clamped [0.2, 5]) — the shelf quotes
+        /// DCR/Isat at the package's reference inductance; a coil
+        /// wound for 100× the inductance in the same package has
+        /// ~10× the turns: DCR×x, Isat/x. RefH = 0 (direct field
+        /// edits, legacy sheets) returns 1 — bit-identical to the
+        /// pre-64 law.</summary>
+        private static double IndScaleX(ElL l)
         {
             SchematicComponent cc = l.Comp;
-            double dcr = cc != null ? Math.Abs(cc.IndDcrOhm) : 0.0;
-            // Round-29 (physics audit): the SOLVE sees copper heat
-            // too. The thermal and readback paths already apply
-            // (T−25)·IndTempcoPpm — the companion used the COLD
-            // value, so a hot coil's real DCR rise (+39 % at 100 °C
-            // over the 25 °C reference) never reached the solution.
-            // Same law, now shared where the matrix is built.
-            if (dcr > 0.0 && cc != null && cc.IndTempcoPpm != 0.0)
+            if (cc == null) return 1.0;
+            // Round-64: ONE turn-law implementation, shared with
+            // the Properties panel's effective-value display.
+            return PowerLabInductorModels.TurnFactor(
+                l.Henry, cc.IndRefH);
+        }
+
+        /// <summary>Round-64: the winding's series resistance the
+        /// SOLVE sees — shelf DCR scaled by the turn law, then
+        /// copper tempco (Round-29: the hot value, shared by the
+        /// companion, the i²·DCR heat and the power readback --
+        /// one law, three callers). At RefH = 0 this is exactly
+        /// the pre-64 cold×tempco computation.</summary>
+        private static double IndDcrHot(ElL l)
+        {
+            SchematicComponent cc = l.Comp;
+            if (cc == null) return 0.0;
+            double dcr = Math.Abs(cc.IndDcrOhm);
+            double x = IndScaleX(l);
+            if (x != 1.0) dcr *= x;
+            if (dcr > 0.0 && cc.IndTempcoPpm != 0.0)
             {
                 dcr *= 1.0 + cc.IndTempcoPpm
                     * (cc.ThermalTempC - 25.0) * 1e-6;
                 if (dcr < 0.0) dcr = 0.0;
             }
+            return dcr;
+        }
+
+        private static void LCompanion(ElL l, double h,
+            out double g, out double k)
+        {
+            SchematicComponent cc = l.Comp;
+            // Round-29 + Round-64: hot, turn-scaled DCR (see
+            // IndDcrHot) -- the cold value alone once hid a real
+            // coil's +39 % copper rise at 100 °C from the solve.
+            double dcr = IndDcrHot(l);
             double isat = cc != null ? cc.IndIsatA : 0.0;
+            if (isat > 0.0)
+            {
+                // Round-64: Isat scales inversely with turns.
+                double xs = IndScaleX(l);
+                if (xs != 1.0) isat /= xs;
+            }
             double leff = l.Henry;
             if (isat > 0.0)
             {
@@ -2632,6 +2672,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 rr0.NoiseS0 = Math.Sqrt(
                     2.0 * 1.380649e-23 * tK0 / r0);
             }
+            // Round-64: the winding's Johnson scale, snapshotted
+            // with the resistors' (body temperature mirrors once
+            // per Step; the hot scaled DCR is the noise resistance).
+            for (int li0 = 0; li0 < _ls.Count; li0++)
+            {
+                ElL ll0 = _ls[li0];
+                SchematicComponent lc0 = ll0.Comp;
+                double rn0 = IndDcrHot(ll0);
+                double tkL0 = (lc0 != null
+                    ? lc0.ThermalTempC : AmbientTemperatureC)
+                    + 273.15;
+                if (tkL0 < 1.0) tkL0 = 1.0;
+                ll0.NoiseS0 = rn0 > 0.0
+                    ? Math.Sqrt(2.0 * 1.380649e-23 * tkL0 / rn0)
+                    : 0.0;
+            }
 
             // Round-39: live variable channels (the shortcut/slider
             // driven passives) mirror into the elements once per
@@ -3720,6 +3776,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double cinj = gcL * dPrevL;
                     AddRhs(b, l.A, cinj);
                     AddRhs(b, l.B, -cinj);
+                }
+                // Round-64: the winding's Johnson-Nyquist noise --
+                // the DCR is a real resistor in series with the
+                // coil, so it hisses with the same Norton law as
+                // every ElR (sigma = sqrt(2kT/(h·DCRhot)), drawn
+                // once per Stamp on EVERY path -- the Round-52b
+                // stream law). DCR = 0 (ideal field edits) stays
+                // silent, bit-identical to before.
+                if (l.NoiseS0 > 0.0 && IndDcrHot(l) > 0.0)
+                {
+                    double inoiseL = l.NoiseS0 * invSqrtH
+                        * NextGaussian();
+                    AddRhs(b, l.A, -inoiseL);
+                    AddRhs(b, l.B, inoiseL);
                 }
             }
             for (int i = 0; i < _is.Count; i++)
@@ -5822,10 +5892,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     if (_ls[i].Comp != comp) continue;
                     if (comp.Burned) return 0.0;
-                    double dcr = Math.Abs(comp.IndDcrOhm)
-                        * (1.0 + comp.IndTempcoPpm
-                            * (comp.ThermalTempC - 25.0) * 1e-6);
-                    if (dcr < 0.0) dcr = 0.0;
+                    // Round-64: same hot scaled DCR as the solve.
+                    double dcr = IndDcrHot(_ls[i]);
                     return _ls[i].Iprev * _ls[i].Iprev * dcr;
                 }
                 return double.NaN;
@@ -6416,10 +6484,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElL l = _ls[i];
                 SchematicComponent lc = l.Comp;
                 if (lc == null || l.Henry <= 0.0) continue;
-                double dcr = Math.Abs(lc.IndDcrOhm);
-                double dcrT = dcr * (1.0 + lc.IndTempcoPpm
-                    * (lc.ThermalTempC - 25.0) * 1e-6);
-                if (dcrT < 0.0) dcrT = 0.0;
+                // Round-64: the one hot-DCR law (turn-scaled) --
+                // the heat the matrix saw is the heat the body feels.
+                double dcrT = IndDcrHot(l);
                 double p = lc.Burned
                     ? 0.0 : l.Iprev * l.Iprev * dcrT;
                 double target = AmbientTemperatureC + p * rth;

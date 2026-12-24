@@ -8,6 +8,12 @@
 // گرافیکیش همخوانی داشته باشه").
 //
 // THE LAW (>= 95 % real, never less):
+//   * Round-64 turn law: the quoted DCR/Isat belong to the family's
+//     reference inductance (RefH); the engine scales DCR×√(L/RefH),
+//     Isat÷√(L/RefH) (clamped [0.2, 5]) -- more turns in the same
+//     package really is the winding you chose. RatedA (heating) is
+//     a package copper-mass fact and stays unscaled; the burn law
+//     earns it either way through i²·DCR heat vs IndMaxTempC.
 //   * DCR / Isat / Rated / MaxT / winding CpF DIFFER per model — a package
 //     that looks bigger on the sheet really carries more copper (lower
 //     DCR, higher saturation and rating). The table is class-typical
@@ -41,6 +47,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double TempcoPpm;
         /// <summary>Winding self-capacitance — the HF self-resonance.</summary>
         public double CpF;
+        /// <summary>Round-64: the reference inductance (H) the
+        /// quoted DCR/Isat belong to (class-typical mid value for
+        /// the package; the -153/-102 Coilcraft suffixes are the
+        /// inductance codes themselves). The engine applies the
+        /// fixed-core turn law x = √(L/RefH) (clamped [0.2, 5]):
+        /// DCR×x, Isat/x.</summary>
+        public double RefH;
     }
 
     /// <summary>The complete inductor model shelf: keys, package
@@ -81,53 +94,53 @@ namespace Enf.OcsFFT.Core.PowerLab
             // --- THT drums/cans (the three PASSIVE_THD bodies) ---
             // L6-8-3 is the fresh-part default: it matches the
             // SchematicElement field defaults exactly.
-            t["L6-8-3"] = F(0.10, 2.0, 1.0, 125.0, 8e-12);
-            t["IND10x12"] = F(0.055, 3.5, 2.0, 125.0, 15e-12);
-            t["IND7x3"] = F(0.28, 0.9, 0.55, 125.0, 3e-12);
+            t["L6-8-3"] = F(0.10, 2.0, 1.0, 125.0, 8e-12, 100e-6);
+            t["IND10x12"] = F(0.055, 3.5, 2.0, 125.0, 15e-12, 100e-6);
+            t["IND7x3"] = F(0.28, 0.9, 0.55, 125.0, 3e-12, 10e-6);
             // --- chip inductors: package class, one step per size ---
-            t["IND0402"] = F(0.35, 0.35, 0.28, 125.0, 0.3e-12);
-            t["IND0603"] = F(0.25, 0.50, 0.40, 125.0, 0.4e-12);
-            t["IND0805"] = F(0.18, 0.70, 0.55, 125.0, 0.55e-12);
-            t["IND1206"] = F(0.12, 1.0, 0.80, 125.0, 0.8e-12);
-            t["IND1210"] = F(0.10, 1.3, 1.0, 125.0, 1.0e-12);
-            t["IND4532"] = F(0.08, 2.2, 1.6, 125.0, 1.5e-12);
+            t["IND0402"] = F(0.35, 0.35, 0.28, 125.0, 0.3e-12, 220e-9);
+            t["IND0603"] = F(0.25, 0.50, 0.40, 125.0, 0.4e-12, 470e-9);
+            t["IND0805"] = F(0.18, 0.70, 0.55, 125.0, 0.55e-12, 1e-6);
+            t["IND1206"] = F(0.12, 1.0, 0.80, 125.0, 0.8e-12, 2.2e-6);
+            t["IND1210"] = F(0.10, 1.3, 1.0, 125.0, 1.0e-12, 4.7e-6);
+            t["IND4532"] = F(0.08, 2.2, 1.6, 125.0, 1.5e-12, 10e-6);
             // --- SMD power inductors: size-ordered, bigger = stronger ---
-            t["DR0608"] = F(0.09, 2.6, 1.8, 130.0, 3e-12);
-            t["DR73"] = F(0.04, 6.0, 4.0, 130.0, 6e-12);
-            t["PulseRR"] = F(0.02, 10.0, 6.5, 130.0, 10e-12);
-            t["IND10x10"] = F(0.03, 8.0, 5.0, 130.0, 8e-12);
-            t["LPD3015"] = F(0.13, 2.6, 2.0, 130.0, 2e-12);
-            t["LPD5030"] = F(0.047, 4.5, 3.5, 130.0, 4e-12);
-            t["LPS4018"] = F(0.12, 2.4, 1.8, 130.0, 2.5e-12);
-            t["SLC1175"] = F(0.075, 3.2, 2.2, 130.0, 4e-12);
+            t["DR0608"] = F(0.09, 2.6, 1.8, 130.0, 3e-12, 10e-6);
+            t["DR73"] = F(0.04, 6.0, 4.0, 130.0, 6e-12, 47e-6);
+            t["PulseRR"] = F(0.02, 10.0, 6.5, 130.0, 10e-12, 47e-6);
+            t["IND10x10"] = F(0.03, 8.0, 5.0, 130.0, 8e-12, 33e-6);
+            t["LPD3015"] = F(0.13, 2.6, 2.0, 130.0, 2e-12, 2.2e-6);
+            t["LPD5030"] = F(0.047, 4.5, 3.5, 130.0, 4e-12, 10e-6);
+            t["LPS4018"] = F(0.12, 2.4, 1.8, 130.0, 2.5e-12, 4.7e-6);
+            t["SLC1175"] = F(0.075, 3.2, 2.2, 130.0, 4e-12, 10e-6);
             // --- Coilcraft XAL class: key = package, params follow
             // the package (the graphics/parameters consistency law) ---
-            t["XAL4014"] = F(0.085, 5.0, 3.0, 155.0, 3e-12);
-            t["XAL4020"] = F(0.065, 6.5, 4.0, 155.0, 3.5e-12);
-            t["XAL4030"] = F(0.047, 8.0, 5.0, 155.0, 4e-12);
-            t["XAL4040"] = F(0.036, 10.0, 6.0, 155.0, 4.5e-12);
-            t["XAL5020"] = F(0.055, 7.5, 4.5, 155.0, 4.5e-12);
-            t["XAL5030"] = F(0.038, 10.0, 6.0, 155.0, 5.5e-12);
-            t["XAL5050"] = F(0.024, 14.0, 8.0, 155.0, 7e-12);
-            t["XAL6020"] = F(0.045, 9.5, 5.5, 155.0, 5.5e-12);
-            t["XAL6030"] = F(0.030, 13.0, 7.5, 155.0, 6.5e-12);
-            t["XAL6060"] = F(0.018, 18.0, 10.0, 155.0, 9e-12);
-            t["XAL7020"] = F(0.038, 11.0, 6.5, 155.0, 6.5e-12);
-            t["XAL7030"] = F(0.025, 15.0, 9.0, 155.0, 8e-12);
-            t["XAL7070"] = F(0.013, 24.0, 13.0, 155.0, 12e-12);
-            t["XAL8080"] = F(0.010, 30.0, 16.0, 155.0, 15e-12);
-            t["XAL1010"] = F(0.008, 20.0, 12.0, 155.0, 15e-12);
-            t["XAL1030"] = F(0.012, 24.0, 14.0, 155.0, 14e-12);
-            t["XAL1060"] = F(0.010, 22.0, 13.0, 155.0, 15e-12);
-            t["XAL1350"] = F(0.007, 28.0, 16.0, 155.0, 20e-12);
-            t["XAL1510-153"] = F(0.006, 32.0, 18.0, 155.0, 24e-12);
-            t["XAL1513-153"] = F(0.005, 36.0, 20.0, 155.0, 26e-12);
-            t["XAL1580-102"] = F(0.006, 30.0, 17.0, 155.0, 24e-12);
+            t["XAL4014"] = F(0.085, 5.0, 3.0, 155.0, 3e-12, 1.5e-6);
+            t["XAL4020"] = F(0.065, 6.5, 4.0, 155.0, 3.5e-12, 2.2e-6);
+            t["XAL4030"] = F(0.047, 8.0, 5.0, 155.0, 4e-12, 3.3e-6);
+            t["XAL4040"] = F(0.036, 10.0, 6.0, 155.0, 4.5e-12, 4.7e-6);
+            t["XAL5020"] = F(0.055, 7.5, 4.5, 155.0, 4.5e-12, 3.3e-6);
+            t["XAL5030"] = F(0.038, 10.0, 6.0, 155.0, 5.5e-12, 4.7e-6);
+            t["XAL5050"] = F(0.024, 14.0, 8.0, 155.0, 7e-12, 10e-6);
+            t["XAL6020"] = F(0.045, 9.5, 5.5, 155.0, 5.5e-12, 4.7e-6);
+            t["XAL6030"] = F(0.030, 13.0, 7.5, 155.0, 6.5e-12, 10e-6);
+            t["XAL6060"] = F(0.018, 18.0, 10.0, 155.0, 9e-12, 22e-6);
+            t["XAL7020"] = F(0.038, 11.0, 6.5, 155.0, 6.5e-12, 10e-6);
+            t["XAL7030"] = F(0.025, 15.0, 9.0, 155.0, 8e-12, 22e-6);
+            t["XAL7070"] = F(0.013, 24.0, 13.0, 155.0, 12e-12, 47e-6);
+            t["XAL8080"] = F(0.010, 30.0, 16.0, 155.0, 15e-12, 68e-6);
+            t["XAL1010"] = F(0.008, 20.0, 12.0, 155.0, 15e-12, 10e-6);
+            t["XAL1030"] = F(0.012, 24.0, 14.0, 155.0, 14e-12, 22e-6);
+            t["XAL1060"] = F(0.010, 22.0, 13.0, 155.0, 15e-12, 47e-6);
+            t["XAL1350"] = F(0.007, 28.0, 16.0, 155.0, 20e-12, 100e-6);
+            t["XAL1510-153"] = F(0.006, 32.0, 18.0, 155.0, 24e-12, 15e-6);
+            t["XAL1513-153"] = F(0.005, 36.0, 20.0, 155.0, 26e-12, 15e-6);
+            t["XAL1580-102"] = F(0.006, 30.0, 17.0, 155.0, 24e-12, 1e-3);
             return t;
         }
 
         private static PowerLabInductorFamily F(double dcr, double isat,
-            double rated, double maxT, double cpF)
+            double rated, double maxT, double cpF, double refH)
         {
             return new PowerLabInductorFamily
             {
@@ -137,7 +150,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 MaxTempC = maxT,
                 // Copper is copper: every winding uses the same law.
                 TempcoPpm = 3900.0,
-                CpF = cpF
+                CpF = cpF,
+                RefH = refH
             };
         }
 
@@ -168,6 +182,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             return TryGet(model, out unused);
         }
 
+        /// <summary>Round-64: the fixed-core turn-law factor
+        /// x = √(L/RefH), clamped [0.2, 5] -- App and engine share
+        /// this ONE implementation (panel shows the effective
+        /// DCR/Isat the solve uses; the engine scales by x).</summary>
+        public static double TurnFactor(double henry, double refH)
+        {
+            if (!(refH > 0.0) || !(henry > 0.0)) return 1.0;
+            double x = Math.Sqrt(henry / refH);
+            if (x < 0.2) x = 0.2;
+            else if (x > 5.0) x = 5.0;
+            return x;
+        }
+
         /// <summary>Stamp the model's parameters onto the component (the
         /// model picker is the parameter picker). Returns false when the
         /// key is unknown — the component keeps its current values.</summary>
@@ -182,6 +209,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.IndMaxTempC = f.MaxTempC;
             comp.IndTempcoPpm = f.TempcoPpm;
             comp.IndCpF = f.CpF;
+            comp.IndRefH = f.RefH;
             return true;
         }
     }

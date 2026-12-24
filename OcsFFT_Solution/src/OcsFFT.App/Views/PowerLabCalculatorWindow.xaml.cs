@@ -103,6 +103,21 @@ namespace Enf.OcsFFT.App.Views
                 Expr = "2*pi*f*L-1/(2*pi*f*C)",
                 Vars = new[] { "f", "L", "C" },
                 Hint = "f in Hz, L in H, C in F → Ω" },
+            // Round-64 (the owner's missing F0): the series-RLC
+            // resonance and its exact half-power cutoffs in Hz --
+            // the catalog carried only omega0 (rad/s) in this set;
+            // f1*f2 = f0^2 and f2-f1 = BW = R/(2*pi*L) exactly.
+            new Formula { Name = "RLC F0 resonance  f₀ = 1/(2π√(LC))",
+                Expr = "1/(2*pi*sqrt(L*C))", Vars = new[] { "L", "C" },
+                Hint = "L in H, C in F → f0 in Hz (series RLC centre)" },
+            new Formula { Name = "RLC lower cutoff  f1 = f0-BW/2 (exact)",
+                Expr = "-R/(4*pi*L)+sqrt((R/(4*pi*L))^2+1/(4*pi*pi*L*C))",
+                Vars = new[] { "R", "L", "C" },
+                Hint = "R in Ω, L in H, C in F → Hz (lower -3 dB)" },
+            new Formula { Name = "RLC upper cutoff  f2 = f0+BW/2 (exact)",
+                Expr = "R/(4*pi*L)+sqrt((R/(4*pi*L))^2+1/(4*pi*pi*L*C))",
+                Vars = new[] { "R", "L", "C" },
+                Hint = "R in Ω, L in H, C in F → Hz (upper -3 dB)" },
             new Formula { Name = "RLC resonance  ω₀ = 1/√(LC)",
                 Expr = "1/sqrt(L*C)", Vars = new[] { "L", "C" },
                 Hint = "L in H, C in F → rad/s" },

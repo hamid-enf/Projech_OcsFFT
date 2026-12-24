@@ -1535,9 +1535,17 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             if (isIndW)
             {
-                IndDcrBox.Text = component.IndDcrOhm.ToString("0.####",
-                    CultureInfo.InvariantCulture);
-                IndIsatBox.Text = component.IndIsatA.ToString("0.###",
+                // Round-64: the panel shows the EFFECTIVE values
+                // the solve uses (shelf x turn factor at the
+                // chosen L) -- display and physics never disagree.
+                double xTurn = PowerLabInductorModels.TurnFactor(
+                    PowerLabSimulationEngine.ParseSpiceValue(
+                        component.Value), component.IndRefH);
+                IndDcrBox.Text = (component.IndDcrOhm * xTurn)
+                    .ToString("0.####", CultureInfo.InvariantCulture);
+                IndIsatBox.Text = (xTurn > 0.0
+                    ? component.IndIsatA / xTurn
+                    : component.IndIsatA).ToString("0.###",
                     CultureInfo.InvariantCulture);
                 IndIratedBox.Text = component.IndIratedA.ToString("0.###",
                     CultureInfo.InvariantCulture);
@@ -1833,10 +1841,15 @@ namespace Enf.OcsFFT.App.Views
                             1.0 / (2.0 * Math.PI
                                 * Math.Sqrt(lVal * comp.IndCpF)),
                             "Hz");
+                // Round-64: effective (turn-scaled) numbers --
+                // the same ones the solve and the boxes use.
+                double xEff = PowerLabInductorModels.TurnFactor(
+                    lVal, comp.IndRefH);
                 RatingText.Text = PowerLabGeometry.FormatEngineering(
-                    comp.IndDcrOhm, "Ω") + " DCR · Isat "
+                    comp.IndDcrOhm * xEff, "Ω") + " DCR · Isat "
                     + PowerLabGeometry.FormatEngineering(
-                        comp.IndIsatA, "A") + " · Irated "
+                        xEff > 0.0 ? comp.IndIsatA / xEff
+                            : comp.IndIsatA, "A") + " · Irated "
                     + PowerLabGeometry.FormatEngineering(
                         comp.IndIratedA, "A") + " · Cp "
                     + (comp.IndCpF * 1e12).ToString("0.#",
@@ -4502,8 +4515,14 @@ namespace Enf.OcsFFT.App.Views
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
             if (d < 0.0) d = 0.0;
-            if (Math.Abs(d - comp.IndDcrOhm) < 1e-12) return;
-            comp.IndDcrOhm = d;
+            // Round-64: the box edits the EFFECTIVE DCR; store
+            // the shelf value (divide the turn factor back out).
+            double xDcr = PowerLabInductorModels.TurnFactor(
+                PowerLabSimulationEngine.ParseSpiceValue(comp.Value),
+                comp.IndRefH);
+            double shelf = xDcr > 0.0 ? d / xDcr : d;
+            if (Math.Abs(shelf - comp.IndDcrOhm) < 1e-12) return;
+            comp.IndDcrOhm = shelf;
             MarkDirty();
             SetStatus("winding DCR = "
                 + d.ToString("0.####", CultureInfo.InvariantCulture)
@@ -4520,8 +4539,14 @@ namespace Enf.OcsFFT.App.Views
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
             if (d < 0.0) d = 0.0;
-            if (Math.Abs(d - comp.IndIsatA) < 1e-12) return;
-            comp.IndIsatA = d;
+            // Round-64: the box edits the EFFECTIVE Isat; store
+            // the shelf value (multiply the turn factor back in).
+            double xIsat = PowerLabInductorModels.TurnFactor(
+                PowerLabSimulationEngine.ParseSpiceValue(comp.Value),
+                comp.IndRefH);
+            double shelfI = d * xIsat;
+            if (Math.Abs(shelfI - comp.IndIsatA) < 1e-12) return;
+            comp.IndIsatA = shelfI;
             MarkDirty();
             SetStatus("saturation current = "
                 + d.ToString("0.###", CultureInfo.InvariantCulture)

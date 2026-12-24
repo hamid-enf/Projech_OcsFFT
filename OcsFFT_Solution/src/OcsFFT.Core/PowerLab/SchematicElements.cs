@@ -385,6 +385,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// frequency; above SRF it behaves like a capacitor. Applied
         /// per model by PowerLabInductorModels.</summary>
         public double IndCpF { get; set; } = 8e-12;
+        /// <summary>Round-64: the reference inductance (H) at which
+        /// the shelf's DCR/Isat are quoted for this package. The
+        /// engine scales them by the fixed-core turn law
+        /// (x = √(L/RefH), clamped [0.2, 5]: DCR×x, Isat/x) — a
+        /// 100× larger L in the same package really is more turns
+        /// of wire. 0 = unscaled (direct field edits, legacy
+        /// sheets: bit-identical to the pre-64 law).</summary>
+        public double IndRefH { get; set; } = 0.0;
 
         // -------------------------------------------------------
         // Real-source physics (round-14): every source ships with
