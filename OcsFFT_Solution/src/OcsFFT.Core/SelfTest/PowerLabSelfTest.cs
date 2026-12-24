@@ -704,35 +704,56 @@ namespace Enf.OcsFFT.Core
                 2e-5, 2e-5, 5e-5, 1e-5 };
             for (int k = 0; k < ids.Length; k++)
             {
-                var sheet = new SchematicSheet();
-                PowerLabExamples.Populate(ids[k], sheet);
-                bool wired = sheet.Labels.Count == 0
-                    && sheet.Wires.Count > 0;
-                for (int wi = 0; wi < sheet.Wires.Count; wi++)
+                // Round-64.3: one broken example must FAIL its own
+                // check, never kill the suite — an exception escaping
+                // Populate/peak froze the whole self-test right after
+                // the SP checks (owner report on 51932c8).
+                bool wired = false;
+                double peak = double.NaN;
+                string fault = null;
+                try
                 {
-                    double wx1, wy1, wx2, wy2;
-                    if (!sheet.TryResolveEndpoint(
-                            sheet.Wires[wi].Start, out wx1, out wy1)
-                        || !sheet.TryResolveEndpoint(
-                            sheet.Wires[wi].End, out wx2, out wy2))
-                        wired = false;
+                    var sheet = new SchematicSheet();
+                    PowerLabExamples.Populate(ids[k], sheet);
+                    wired = sheet.Labels.Count == 0
+                        && sheet.Wires.Count > 0;
+                    for (int wi = 0; wi < sheet.Wires.Count; wi++)
+                    {
+                        double wx1, wy1, wx2, wy2;
+                        if (!sheet.TryResolveEndpoint(
+                                sheet.Wires[wi].Start, out wx1, out wy1)
+                            || !sheet.TryResolveEndpoint(
+                                sheet.Wires[wi].End, out wx2, out wy2))
+                            wired = false;
+                    }
+                    SchematicComponent peakComp = null;
+                    for (int i = 0; i < sheet.Components.Count; i++)
+                        if (sheet.Components[i].PartId == peakParts[k])
+                            peakComp = sheet.Components[i];
+                    peak = peakComp != null
+                        ? ExamplePeakV(sheet, peakComp.Id,
+                            peakTotal[k], peakDt[k], amb)
+                        : double.NaN;
                 }
-                SchematicComponent peakComp = null;
-                for (int i = 0; i < sheet.Components.Count; i++)
-                    if (sheet.Components[i].PartId == peakParts[k])
-                        peakComp = sheet.Components[i];
-                double peak = peakComp != null
-                    ? ExamplePeakV(sheet, peakComp.Id,
-                        peakTotal[k], peakDt[k], amb)
-                    : double.NaN;
-                SelfTestHost.Check(wired
+                catch (Exception ex)
+                {
+                    fault = ex.GetType().Name + ": " + ex.Message;
+                }
+                SelfTestHost.Check(fault == null && wired
                     && peak > peakLo[k] && peak < peakHi[k],
                     ids[k] + " example is wired and reaches its "
-                    + "analytic level (" + peak.ToString("0.00", ic)
-                    + " V on " + peakParts[k] + ")",
-                    detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}");
+                    + "analytic level ("
+                    + (fault ?? peak.ToString("0.00", ic) + " V")
+                    + " on " + peakParts[k] + ")",
+                    detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}" + (fault == null ? "" : " | " + fault));
             }
 
+            // Round-64.3: the detail blocks below share the peak
+            // loop's law — a fault fails ONE named check and the
+            // suite marches on (an escaping exception froze the
+            // whole self-test after SP on 51932c8).
+            try
+            {
             // ---- BJT: saturated switch — V(Rc) ~ 11.8 V with
             // Vce small is the analytic signature.
             {
@@ -866,6 +887,13 @@ namespace Enf.OcsFFT.Core
                     + iLoop.ToString("E2", ic) + " A (10 k/10 k "
                     + "divider on 10 V)" + Diag(e),
                     detail: () => $"{SelfTestHost.V(() => vMid)} | {SelfTestHost.V(() => iLoop)}");
+            }
+            }
+            catch (Exception ex)
+            {
+                SelfTestHost.Check(false,
+                    "catalogue detail checks (BJT/NOISE/INDX/MTR) complete",
+                    detail: () => ex.GetType().Name + ": " + ex.Message);
             }
         }
 

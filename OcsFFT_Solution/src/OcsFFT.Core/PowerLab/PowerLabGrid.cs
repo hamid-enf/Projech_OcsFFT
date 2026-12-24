@@ -497,6 +497,27 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 List<GridPoint> leg = Route45(anchors[i - 1], anchors[i],
                     blocked);
+                if (leg == null)
+                {
+                    // Round-64.3: a goal cell SEALED inside a foreign
+                    // part's padded bounds (a probe stub landing on a
+                    // pin cell inside that part's body rect — every
+                    // neighbour blocked) makes the obstacle search
+                    // fail outright, and the null used to escape as a
+                    // NullReferenceException that froze the self-test
+                    // right after the SP checks (owner on 51932c8: the
+                    // DREC/CH1 stubs). Fall back to the unblocked
+                    // route: the wire still joins its true endpoints,
+                    // exactly as a user-drawn straight wire would;
+                    // body cells the path crosses do not conduct.
+                    leg = Route45(anchors[i - 1], anchors[i], null);
+                }
+                if (leg == null)
+                {
+                    // Belt: never hand a null leg to the caller.
+                    leg = new List<GridPoint>
+                        { anchors[i - 1], anchors[i] };
+                }
                 for (int j = 0; j < leg.Count; j++)
                 {
                     if (flat[flat.Count - 1] != leg[j]) flat.Add(leg[j]);

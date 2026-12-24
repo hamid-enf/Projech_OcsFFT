@@ -8956,22 +8956,39 @@ namespace Enf.OcsFFT.App.Views
                 int armRev = System.Threading.Volatile.Read(ref _triggerArmRevision);
                 try
                 {
-                    // Round-64: a borrowed bench session must still
-                    // BE the feed's current epoch (the rolling drain
-                    // retires the same change at its tick head; the
-                    // triggered loop has no drain, so it checks here,
-                    // once per capture). A feed rate-change rebuild
-                    // disposes the old session under the capture.
+                    // Round-64/64.3: a borrowed bench session must
+                    // still BE the feed's current epoch (a feed
+                    // rate-change rebuild disposes the old session
+                    // under the capture). The Round-64 law THREW and
+                    // killed the run at the first capture (owner on
+                    // 51932c8: Trigger mode stops ~25-130 ms in, every
+                    // attempt). The rolling drain re-latches at its
+                    // tick head instead — the triggered loop now does
+                    // the same: re-latch shadow + sources onto the
+                    // new epoch and restart THIS capture attempt. No
+                    // window is ever emitted from mixed epochs.
                     if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
-                        && _runPlanarShadow != null
-                        && !object.ReferenceEquals(
-                            Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession(),
-                            _runPlanarShadow))
+                        && _runPlanarShadow != null)
                     {
-                        throw new InvalidOperationException(
-                            "Bench planar session epoch changed under the triggered run "
-                            + "(feed rebuilt at a new rate); stopping the run"
-                            + " -- press Run again to latch the new session.");
+                        var currentBench = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession();
+                        if (!object.ReferenceEquals(currentBench, _runPlanarShadow))
+                        {
+                            _runPlanarShadow = currentBench;
+                            if (currentBench != null)
+                            {
+                                for (int bp = 0; bp < currentBench.PlaneCount; bp++)
+                                {
+                                    int ch = currentBench.GetScopeChannelForPlane(bp);
+                                    if (ch >= 0 && ch < _sources.Length)
+                                    {
+                                        var src = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
+                                        if (src != null) _sources[ch] = src;
+                                    }
+                                }
+                            }
+                            Log.Warn("Bench planar session epoch changed under the triggered run (feed rebuilt); re-latched onto the new session and restarted the trigger search.");
+                            continue;
+                        }
                     }
                     double rawLevel;
                     TriggerEdge edge;
@@ -9261,6 +9278,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     faulted = true;
                     string message = ex.Message;
+                    // Round-64.3: the fault must reach the LOG too —
+                    // ConfigHint alone left the owner's file silent
+                    // while triggered bench runs died in ~25 ms.
+                    Log.Warn("Triggered capture faulted gen="
+                        + generation.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + ": " + ex.GetType().Name + ": " + message);
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (generation == _triggerGeneration) ConfigHint.Text = "Triggered acquisition failed: " + message;
@@ -10801,18 +10824,40 @@ namespace Enf.OcsFFT.App.Views
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
-                // Round-64: same borrowed-epoch retire as the edge loop.
+                // Round-64/64.3: borrowed-epoch law as the edge loop —
+                // re-latch while no reader is bound to the old epoch's
+                // sources yet; retire honestly (and audibly) mid-capture.
                 if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
-                    && _runPlanarShadow != null
-                    && !object.ReferenceEquals(
-                        Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession(),
-                        _runPlanarShadow))
+                    && _runPlanarShadow != null)
                 {
-                    pairFault = "Bench planar session epoch changed under the segmented run "
-                        + "(feed rebuilt at a new rate); stopping the run"
-                        + " -- press Run again to latch the new session.";
-                    collector.Stop(pairFault);
-                    break;
+                    var currentBenchSeg = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession();
+                    if (!object.ReferenceEquals(currentBenchSeg, _runPlanarShadow))
+                    {
+                        if (planarReader == null && indexedReader == null)
+                        {
+                            _runPlanarShadow = currentBenchSeg;
+                            if (currentBenchSeg != null)
+                            {
+                                for (int bp = 0; bp < currentBenchSeg.PlaneCount; bp++)
+                                {
+                                    int ch = currentBenchSeg.GetScopeChannelForPlane(bp);
+                                    if (ch >= 0 && ch < _sources.Length)
+                                    {
+                                        var src = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
+                                        if (src != null) _sources[ch] = src;
+                                    }
+                                }
+                            }
+                            Log.Warn("Bench planar session epoch changed under the segmented run (feed rebuilt); re-latched before capture started.");
+                            continue;
+                        }
+                        pairFault = "Bench planar session epoch changed under the segmented run "
+                            + "(feed rebuilt at a new rate); stopping the run"
+                            + " -- press Run again to latch the new session.";
+                        Log.Warn(pairFault);
+                        collector.Stop(pairFault);
+                        break;
+                    }
                 }
                 if (segmentPair != null && indexedReader == null && planarReader == null
                     && _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted)
