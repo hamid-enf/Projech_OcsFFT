@@ -99,6 +99,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         // skipCyc= field and the self-test oracle read these.
         public long LastStepSkippedPeriods { get; private set; }
         public bool LastStepCycleSkipArmed { get; private set; }
+        // Round-63.2: the verified span length of the last
+        // Step (0 = no skip armed). The window's feed tiles
+        // skip gaps with the span pattern ending at the gap --
+        // the display twin of the engine's replay.
+        public double LastSkipSpanSeconds { get; private set; }
         // Round-63.1: the per-step cost the ceilings divide by.
         // Only ticks that marched >= 1000 sub-steps may refresh
         // it -- a cycle-skip tick marches ~50 steps and spreads
@@ -557,6 +562,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double _skipT;
         private double _skipTspan;
         private int _skipAccN;
+        private long _skipReplayLeft;
         private int _skipSnapBurnPend;
         private double[] _skipSnapCapV;
         private double[] _skipSnapCapI;
@@ -6387,6 +6393,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             _skipArmed = false;
             LastStepCycleSkipArmed = false;
+            LastSkipSpanSeconds = 0.0;
+            _skipReplayLeft = 400000L;
             _skipHasSnap = false;
             _skipSpanCount = 0;
             _skipSpanInvalid = false;
@@ -6448,6 +6456,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             _skipM = strideM;
             _skipArmed = true;
             LastStepCycleSkipArmed = true;
+            LastSkipSpanSeconds = span;
             SkipEnsureBuffers();
         }
 
@@ -6752,8 +6761,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         ///    the limit is a certain burn;
         ///  * wire stress: integrated once over the span at the
         ///    span's peak currents.
-        /// The probe trace replays the verified span (bounded
-        /// callbacks -- the window's feed buffer caps anyway).</summary>
+        /// The probe trace replays the verified span tail-first
+        /// under a per-Step callback budget (Round-63.2).</summary>
         private void SkipJump(
             Action<double, double, double, double> trace,
             long jumpSpans, double hPlan)
@@ -6890,18 +6899,38 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (trace != null && _skipTrT != null
                 && _skipTrT.Count > 0)
             {
-                long perSpan = _skipTrT.Count;
-                long maxReplay = 100000L
-                    / Math.Max(1L, perSpan);
-                long replay = jumpSpans < maxReplay
-                    ? jumpSpans : maxReplay;
-                for (long sIdx = 1; sIdx <= replay; sIdx++)
+                // Round-63.2: TAIL-aligned replay under a
+                // per-Step callback budget. The old head-first
+                // replay (100k cap per jump) left the rest of a
+                // long jump uncovered, and the feed drew a flat
+                // line across it (owner's 2026-12-8 log: data
+                // "sitting on a fixed line"). The scope only
+                // ever shows the newest ring window, so the
+                // replay now covers the END of the jump --
+                // contiguous with the marched samples that
+                // follow -- and any middle gap is tiled by the
+                // feed from the verified span pattern. The
+                // budget is per-Step (not per-jump) so chunked
+                // envelope jumps cannot multiply the cost.
+                long perSpan = Math.Max(1L, _skipTrT.Count);
+                long budgetSpans = _skipReplayLeft / perSpan;
+                long replaySpans = jumpSpans < budgetSpans
+                    ? jumpSpans : budgetSpans;
+                if (replaySpans > 0)
                 {
-                    double shift = sIdx * _skipTspan;
-                    for (int j = 0; j < _skipTrT.Count; j++)
-                        trace(_skipTrT[j] + shift,
-                            _skipTr1[j], _skipTr2[j],
-                            _skipTr3[j]);
+                    long firstK = jumpSpans - replaySpans + 1;
+                    for (long kk = 0; kk < replaySpans; kk++)
+                    {
+                        double shift = (firstK + kk)
+                            * _skipTspan;
+                        for (int j = 0; j < _skipTrT.Count; j++)
+                            trace(_skipTrT[j] + shift,
+                                _skipTr1[j], _skipTr2[j],
+                                _skipTr3[j]);
+                    }
+                    _skipReplayLeft -= replaySpans * perSpan;
+                    if (_skipReplayLeft < 0)
+                        _skipReplayLeft = 0;
                 }
             }
         }

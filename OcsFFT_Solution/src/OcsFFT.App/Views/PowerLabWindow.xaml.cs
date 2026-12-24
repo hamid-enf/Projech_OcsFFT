@@ -5509,9 +5509,23 @@ namespace Enf.OcsFFT.App.Views
             // ×1 33 ms tick can carry ~10k sub-steps (and ×100
             // speed far more) — the old4096 bound silently cut the
             // trace mid-tick and skewed the feed. 262144 points
-            // (≈8 MB across the four lists) is the honest ceiling;
-            // the feed chunking downstream handles any span.
-            if (_probeT.Count >= 262144) return;
+            // (≈8 MB across the four lists) was the ceiling until
+            // Round-63.2: the servo's 600k-sub-step ticks blew
+            // through it and the DROP-NEWEST cap discarded every
+            // callback after 262144 -- the feed then lost each
+            // tick's tail (owner's 2026-12-8 log: probe=262144
+            // on 13 ticks, waveform jumps). The ceiling is now
+            // 1M points with DROP-OLDEST trimming: the newest
+            // samples always survive (the feed tail-keeps them
+            // anyway), a trim only ever costs the head.
+            if (_probeT.Count >= 1000000)
+            {
+                const int trim = 250000;
+                _probeT.RemoveRange(0, trim);
+                _probeV1.RemoveRange(0, trim);
+                _probeV2.RemoveRange(0, trim);
+                _probeV3.RemoveRange(0, trim);
+            }
             _probeT.Add(t);
             _probeV1.Add(v1);
             _probeV2.Add(v2);
@@ -5585,6 +5599,10 @@ namespace Enf.OcsFFT.App.Views
             // no probe skips its legacy feed (zeros are staged for
             // the planar group instead), and each channel's search
             // cursor survives the 65536 chunking.
+            // Round-63.2: the engine's verified span length --
+            // the feed tiles skip gaps with it (FeedProbeChannel).
+            double skipSpanS = _simEngine != null
+                ? _simEngine.LastSkipSpanSeconds : 0.0;
             bool[] hasProbe = new bool[3];
             for (int ch = 0; ch < 3; ch++)
                 hasProbe[ch] = _simEngine == null || _simEngine.ChannelHasProbe(ch);
@@ -5609,7 +5627,8 @@ namespace Enf.OcsFFT.App.Views
                     // the next channel call -- stage (copy) it NOW,
                     // inside this piece, never after the loop.
                     double[] chunk = FeedProbeChannel(ch, vals,
-                        t0 + offset * step, step, take, ref cursors[ch]);
+                        t0 + offset * step, step, take, ref cursors[ch],
+                        skipSpanS);
                     Enf.OcsFFT.App.Services.PowerLabPlanarFeed.StageChannel(
                         ch, chunk, take);
                 }
@@ -5625,12 +5644,71 @@ namespace Enf.OcsFFT.App.Views
                 * 1000.0;
         }
 
+        // Round-63.2: the value at time t inside a skip gap
+        // (ta, tb) -- the probe pattern in (ta-spanS, ta] tiled
+        // with period spanS. The pattern is the span the engine
+        // itself verified (two marched boundaries, drift below
+        // tolerance), so the tiling is the same physics as the
+        // engine's probe replay, completed across the part of
+        // the jump the replay budget did not cover. Falls back
+        // to the plain segment interpolation when the pattern
+        // window holds fewer than two samples.
+        private double TileGapValue(
+            System.Collections.Generic.List<double> vals,
+            int segJ, double ta, double tb, double t, double spanS,
+            ref int patJ, ref double patPhasePrev,
+            ref int patSeg, ref int patLo)
+        {
+            double va = vals[segJ];
+            if (t <= ta) return va;
+            double pStart = ta - spanS;
+            if (segJ != patSeg)
+            {
+                patSeg = segJ;
+                patJ = -1;
+                patPhasePrev = -1.0;
+                patLo = _probeT.BinarySearch(pStart);
+                if (patLo < 0) patLo = ~patLo;
+            }
+            int lo = patLo;
+            if (segJ - lo < 1)
+            {
+                double vb2 = vals[segJ + 1];
+                return tb > ta
+                    ? va + (vb2 - va) * ((t - ta) / (tb - ta)) : va;
+            }
+            double phase = t - pStart;
+            phase -= Math.Floor(phase / spanS) * spanS;
+            if (phase < 0.0) phase = 0.0;
+            double tt = pStart + phase;
+            if (patJ < lo || patJ > segJ
+                || phase < patPhasePrev - 1e-12)
+            {
+                int idx = _probeT.BinarySearch(tt, lo,
+                    segJ - lo + 1);
+                if (idx < 0) idx = ~idx - 1;
+                if (idx < lo) idx = lo;
+                else if (idx > segJ) idx = segJ;
+                patJ = idx;
+            }
+            patPhasePrev = phase;
+            int pj = patJ;
+            while (pj + 1 <= segJ && _probeT[pj + 1] < tt) pj++;
+            patJ = pj;
+            if (pj >= segJ) return va;
+            double pa = _probeT[pj], pb = _probeT[pj + 1];
+            double pva = vals[pj], pvb = vals[pj + 1];
+            return pb > pa
+                ? pva + (pvb - pva) * ((tt - pa) / (pb - pa)) : pva;
+        }
+
         // Returns the populated chunk (pooled storage -- valid until
         // the next FeedProbeChannel call; the planar publish copies
         // it immediately, inside the same piece).
         private double[] FeedProbeChannel(int ch,
             System.Collections.Generic.List<double> vals,
-            double t0, double step, int len, ref int cursor)
+            double t0, double step, int len, ref int cursor,
+            double skipSpanS)
         {
             // Length-exact pooling (round-37): every consumer counts
             // on chunk.Length — a padded buffer would feed stale tail
@@ -5650,6 +5728,12 @@ namespace Enf.OcsFFT.App.Views
                 chunk = _feedChunkTail;
             }
             int j = cursor;
+            // Round-63.2 gap-tiling state (pattern cursor +
+            // last phase) -- only engaged inside skip gaps.
+            int patJ = -1;
+            double patPhasePrev = -1.0;
+            int patSeg = -1;
+            int patLo = -1;
             for (int i = 0; i < len; i++)
             {
                 double t = t0 + i * step;
@@ -5660,9 +5744,27 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double ta = _probeT[j], tb = _probeT[j + 1];
                     double va = vals[j], vb = vals[j + 1];
-                    v = tb > ta
-                        ? va + (vb - va) * ((t - ta) / (tb - ta))
-                        : va;
+                    if (skipSpanS > 0.0
+                        && tb - ta > skipSpanS * 0.9
+                        && tb - ta > step * 16.0)
+                    {
+                        // A cycle-skip gap: the engine verified
+                        // this waveform repeats every skipSpanS,
+                        // so tile the pattern ending at ta across
+                        // the jump instead of interpolating a
+                        // flat line between its endpoints (the
+                        // owner's 2026-12-8 "data sits on a fixed
+                        // line" artifact).
+                        v = TileGapValue(vals, j, ta, tb, t,
+                            skipSpanS, ref patJ, ref patPhasePrev,
+                            ref patSeg, ref patLo);
+                    }
+                    else
+                    {
+                        v = tb > ta
+                            ? va + (vb - va) * ((t - ta) / (tb - ta))
+                            : va;
+                    }
                 }
                 chunk[i] = v;
             }

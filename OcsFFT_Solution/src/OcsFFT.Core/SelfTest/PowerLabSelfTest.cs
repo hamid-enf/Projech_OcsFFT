@@ -217,6 +217,48 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vSkip)} | {SelfTestHost.V(() => vOr)}");
             }
 
+            // ---- replay contract (Round-63.2): tail-aligned,
+            // monotonic, span exported for the feed's tiling ----
+            {
+                double period = 1e-5;
+                var shR = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shR);
+                PowerLabSimulationEngine eR =
+                    TestCreate(shR, amb, null);
+                eR.Reset();
+                var capT = new System.Collections.Generic
+                    .List<double>();
+                eR.ProbeTrace = delegate (
+                    double t, double a, double b, double c)
+                {
+                    capT.Add(t);
+                };
+                eR.Step(600.0 * period, 1024, false, 0, 0, true);
+                bool mono = true;
+                for (int i = 1; i < capT.Count; i++)
+                {
+                    if (capT[i] < capT[i - 1])
+                    {
+                        mono = false;
+                        break;
+                    }
+                }
+                double tMax = capT.Count > 0
+                    ? capT[capT.Count - 1] : 0.0;
+                SelfTestHost.Check(
+                    capT.Count > 10000 && capT.Count <= 410000
+                    && mono
+                    && Math.Abs(tMax - eR.TimeSeconds)
+                        < period * 0.05
+                    && Math.Abs(eR.LastSkipSpanSeconds - period)
+                        < period * 1e-9,
+                    "cycle skip replay: callbacks are monotonic, "
+                    + "cover the jump, end exactly at the "
+                    + "landing time (tail-aligned), and export "
+                    + "the verified span (T) for gap tiling",
+                    detail: () => $"{SelfTestHost.V(() => capT.Count)} | {SelfTestHost.V(() => tMax)} | {SelfTestHost.V(() => eR.LastSkipSpanSeconds)}");
+            }
+
             // ---- RC envelope: denied early, chunked later ----
             {
                 double period = 1e-5;
