@@ -591,7 +591,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         // compare) for exactly one sub-step.
         private long _switchSig;
         private long _switchSigNonce;
-        private bool _sheetHasCcLimited;
+        // Round-59b: MaxSourceHz snapshotted at Step start — the
+        // cap stamp's TR/BE guard reads it per sub-step.
+        private double _maxSrcHz;
         // Round-47: switch list rebuilt each Step (the scan the
         // fast-path already needs) + the wire-thermal 1 ms batch
         // (the per-sub-step closure in his log was the gc0 storm).
@@ -2367,7 +2369,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             _stampAge = 0;
             _switchComps.Clear();
             _sheetHasSwitch = false;
-            _sheetHasCcLimited = false;
+            // Round-59b: the resolved-band guard for the cap
+            // integrator (TR only while h <= 1/(8 fMax)) — one
+            // source-frequency snapshot per Step, beside the
+            // component scan that already runs here.
+            _maxSrcHz = MaxSourceHz();
             if (_sheet != null)
             {
                 for (int ci = 0; ci < _sheet.Components.Count; ci++)
@@ -2379,13 +2385,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                         _switchComps.Add(scx);
                         _sheetHasSwitch = true;
                     }
-                    // Round-46b: a current-limited source's Stamp
-                    // REPLACES its matrix row when LimitNow flips —
-                    // the fast path (b-only) would keep the old row
-                    // and turn the current clamp into a voltage set.
-                    if (scx.PartId == "vsource"
-                        && scx.SourceCurrentLimited)
-                        _sheetHasCcLimited = true;
                 }
             }
 
@@ -3400,14 +3399,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (capF < 1e-18) capF = 1e-18;
                 }
                 double lh = esl > 0.0 ? esl / h : 0.0;
-                // Round-59: TRAPEZOIDAL on the C (SPICE's rule) —
-                // g = 1/(esr + lh + h/2C) and the history carries
-                // +i_prev·h/2C beside the unchanged BE ESL term;
-                // for esr=lh=0 this is exactly
-                // v = Vprev + (h/2C)(i + i_prev).
-                double g = 1.0 / (esr + lh + h / (2.0 * capF));
-                double inject = g * (c.Vprev
-                    + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev);
+                // Round-59b: TRAPEZOIDAL only where it WINS — while
+                // the march resolves the source band (h <= 1/(8·fMax),
+                // omega·h <= pi/4). Below Nyquist both methods alias,
+                // but trapezoidal's response NULLS the sampled output
+                // (450 kHz shape bench at h = 1.2 us: TR p2p 0.25 V
+                // vs BE 1.81 V) while BE's aliasing stays benign —
+                // DC (fMax = 0) and resolved runs keep TR.
+                bool useTr = h * _maxSrcHz <= 0.125;
+                double g, inject;
+                if (useTr)
+                {
+                    g = 1.0 / (esr + lh + h / (2.0 * capF));
+                    inject = g * (c.Vprev
+                        + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev);
+                }
+                else
+                {
+                    g = 1.0 / (esr + lh + h / capF);
+                    inject = g * (c.Vprev - lh * c.Iprev);
+                }
                 StampG(a, c.A, c.B, g);
                 AddRhs(b, c.A, inject);
                 AddRhs(b, c.B, -inject);
@@ -5821,11 +5832,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (capF < 1e-18) capF = 1e-18;
                 }
                 double lh = esl > 0.0 ? esl / h : 0.0;
-                // Round-59: the trapezoidal state — the same g/hist
-                // law the stamp used (h/2C, +i_prev).
-                double g = 1.0 / (esr + lh + h / (2.0 * capF));
-                double hist = c.Vprev
-                    + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev;
+                // Round-59b: the SAME TR/BE switch as the stamp —
+                // one law per sub-step, never mixed.
+                bool useTr = h * _maxSrcHz <= 0.125;
+                double g, hist;
+                if (useTr)
+                {
+                    g = 1.0 / (esr + lh + h / (2.0 * capF));
+                    hist = c.Vprev
+                        + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev;
+                }
+                else
+                {
+                    g = 1.0 / (esr + lh + h / capF);
+                    hist = c.Vprev - lh * c.Iprev;
+                }
                 double cur = g * (vab - hist);
                 // Round-25: three honest heat sources — ohmic ESR,
                 // DC leakage, and the dielectric's tanδ AC loss
@@ -5839,10 +5860,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double target = AmbientTemperatureC + p * rth;
                     cc.ThermalTempC += (target - cc.ThermalTempC) * step;
                 }
-                // Round-59: the TR voltage history — the C moves by
-                // the trapezoid (i + i_prev)/2·h/C, not the BE
-                // rectangle; c.Iprev is still the OLD current here.
-                c.Vprev += (h / (2.0 * capF)) * (cur + c.Iprev);
+                // Round-59b: history update under the same guard;
+                // c.Iprev is still the OLD current here.
+                if (useTr)
+                    c.Vprev += (h / (2.0 * capF)) * (cur + c.Iprev);
+                else
+                    c.Vprev += cur * h / capF;
                 c.Iprev = cur;
             }
             for (int i = 0; i < _rs.Count; i++)

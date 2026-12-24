@@ -6915,6 +6915,8 @@ namespace Enf.OcsFFT.Core
                         System.Globalization.CultureInfo.InvariantCulture)
                     + ", h=" + e.LastStepH.ToString("0.######",
                         System.Globalization.CultureInfo.InvariantCulture)
+                    + ", leakOhm=" + c.CapLeakOhm.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
                     + Diag(e) + ")", detail: () => $"{SelfTestHost.V(() => i)}");
             }
 
