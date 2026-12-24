@@ -220,6 +220,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         private sealed class ElR
         { public int A, B; public double Ohm;
           public SchematicComponent Comp;    // live ref: burn reads it
+          // Round-67: a named-ground tie (same-name gnd symbols
+          // joined by a near-zero resistance). Comp is null; the
+          // tau scan must skip it or 1 mOhm strangles the march
+          // exactly like the round-66.6 diode-Rs poisoning.
+          public bool IsGroundTie;
           // Round-30e: which throw of a multi-throw switch this
           // contact element carries (0 = common–A, 1 = common–B);
           // 0 for every ordinary resistor.
@@ -926,6 +931,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ? ambient.HumidityPercent
                 : AmbientConditions.StandardHumidityPercent;
             var gndVertices = new List<int>();   // every Ground pin's vertex
+            var gndNames = new List<string>();   // round-67: parallel net names
 
             // -- 1. vertices: every component pin cell and every free
             //    wire-end cell, keyed BY CELL so touching points are
@@ -943,7 +949,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     GridPoint cell = PowerLabGeometry.Snap(wx, wy);
                     int vi = eng.VertexFor(cell, comp.Id + "."
                         + part.Pins[p].Id);
-                    if (part.Id == "gnd") gndVertices.Add(vi);
+                    if (part.Id == "gnd")
+                    {
+                        gndVertices.Add(vi);
+                        gndNames.Add(comp.GroundNameNormalized);
+                    }
                 }
             }
             for (int w = 0; w < sheet.Wires.Count; w++)
@@ -1689,6 +1699,41 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
 
+            // -- 3b. Round-67 NAMED GROUND ties: ground symbols with
+            //    the same name are one reference net even on separate
+            //    islands (the SPICE node-0 law, without hand-wiring a
+            //    bus across the sheet). Join each name group with a
+            //    near-zero tie resistor (1 mOhm: 10 mV at 10 A, well
+            //    inside every measurement band, and the island union
+            //    below merges the group under ONE datum). Differently
+            //    named grounds stay isolated references, exactly as
+            //    the round-12 law had them. The glyphs never change;
+            //    the Ground name property carries the identity.
+            {
+                var tieByName = new Dictionary<string, int>(
+                    StringComparer.OrdinalIgnoreCase);
+                for (int g = 0; g < gndVertices.Count; g++)
+                {
+                    int first;
+                    if (!tieByName.TryGetValue(gndNames[g], out first))
+                    {
+                        tieByName[gndNames[g]] = gndVertices[g];
+                        continue;
+                    }
+                    if (first != gndVertices[g])
+                    {
+                        eng._rs.Add(new ElR
+                        {
+                            A = first,
+                            B = gndVertices[g],
+                            Ohm = 0.001,
+                            Comp = null,
+                            IsGroundTie = true
+                        });
+                    }
+                }
+            }
+
             // -- 4. ISLANDS and rows. The sheet may hold galvanically
             //    separate domains — a transformer's primary and its
             //    secondary, PGND vs SGND — and each island needs its
@@ -1759,6 +1804,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                 else if (isGroundVertex[v] && !isGroundVertex[current])
                     datumOf[root] = v;
                 if (isGroundVertex[v]) islandHasGround.Add(root);
+            }
+            // Round-67: two DIFFERENTLY named grounds wired onto one
+            // copper island are shorted by the wiring — the names
+            // promise isolation the copper does not keep. Say it.
+            {
+                var namesOfRoot = new Dictionary<int, List<string>>();
+                for (int g = 0; g < gndVertices.Count; g++)
+                {
+                    int root = IslandFind(islandParent, gndVertices[g]);
+                    List<string> list;
+                    if (!namesOfRoot.TryGetValue(root, out list))
+                    {
+                        list = new List<string>();
+                        namesOfRoot[root] = list;
+                    }
+                    bool dup = false;
+                    for (int k = 0; k < list.Count; k++)
+                        if (string.Equals(list[k], gndNames[g],
+                            StringComparison.OrdinalIgnoreCase))
+                            dup = true;
+                    if (!dup) list.Add(gndNames[g]);
+                }
+                foreach (KeyValuePair<int, List<string>> pair in namesOfRoot)
+                {
+                    if (pair.Value.Count > 1)
+                    {
+                        eng.Warnings.Add("grounds "
+                            + string.Join(", ", pair.Value.ToArray())
+                            + " are wired together on one island — "
+                            + "the copper shorts them; rename one "
+                            + "ground or break the wire path");
+                    }
+                }
             }
 
             // An unused pin (an unsupported part, a broken wire's end)
@@ -3656,6 +3734,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // LED bulk Rs ~2 ohm -> h~1e-7 -> thousands of
                 // substeps per Step; the 25 s guard fired with
                 // the cap only at 21 V).
+                if (_rs[i].IsGroundTie) continue;
                 SchematicComponent rcomp = _rs[i].Comp;
                 if (rcomp != null && (rcomp.IsDiode
                     || rcomp.IsVaristor || rcomp.IsSwitch

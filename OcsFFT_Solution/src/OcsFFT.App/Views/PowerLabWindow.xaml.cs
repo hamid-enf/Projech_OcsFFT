@@ -1469,6 +1469,15 @@ namespace Enf.OcsFFT.App.Views
             if (isBjt)
                 BetaBox.Text = component.BetaHfe.ToString("0.#",
                     CultureInfo.InvariantCulture);
+            // Round-67: the ground symbol's net name — the text
+            // property that wires isolated references (PGND/SGND).
+            bool isGnd = component.IsGround;
+            GroundNameLabel.Visibility = isGnd
+                ? Visibility.Visible : Visibility.Collapsed;
+            GroundNameBox.Visibility = isGnd
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isGnd)
+                GroundNameBox.Text = component.GroundName ?? "";
             bool isMos = component.IsMosfet || component.IsIgbt;
             MosVthLabel.Visibility = isMos
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -4233,6 +4242,25 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Round-65: live MOSFET Vth/Kp fields — the
         /// level-1 companion reads them every stamp, so a tweak
         /// lands this instant (the hFE pattern).</summary>
+        /// <summary>Round-67: the ground net name, live in the
+        /// solver — renaming a ground symbol re-ties the reference
+        /// nets on the next engine build (Stop/Play rebuilds).</summary>
+        private void OnGroundNameChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsGround) return;
+            string name = (GroundNameBox.Text ?? "").Trim();
+            string normalized = name.Length == 0 ? null : name;
+            if (string.Equals(comp.GroundName ?? "", normalized ?? "",
+                    StringComparison.Ordinal)) return;
+            comp.GroundName = normalized;
+            MarkDirty();
+            SetStatus("Ground net = '" + comp.GroundNameNormalized
+                + "' — same-named grounds are one reference net.");
+        }
+
         private void OnMosChanged(object sender,
             System.Windows.Controls.TextChangedEventArgs e)
         {

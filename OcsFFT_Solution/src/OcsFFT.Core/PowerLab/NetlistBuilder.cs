@@ -334,7 +334,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             //    (round-12: isolated grounding). Only the FIRST ground
             //    net becomes SPICE's node 0.
             var groundRoots = new List<string>();
+            var groundNameByRoot = new Dictionary<string, string>(
+                StringComparer.Ordinal);
             int groundCount = 0;
+            // Round-67 named grounds: collect (root, name) first, then
+            // union every root sharing a name into ONE reference net
+            // (mirrors the engine's 1 mOhm ties). Differently named
+            // grounds stay isolated domains.
+            var groundEntries = new List<KeyValuePair<string, string>>();
             for (int i = 0; i < sheet.Components.Count; i++)
             {
                 SchematicComponent comp = sheet.Components[i];
@@ -345,8 +352,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (part.Pins[p].Type != PinElectricalType.Ground) continue;
                     groundCount++;
                     string root = FindRoot(parent, PinKey(comp.Id, part.Pins[p].Id));
-                    if (!groundRoots.Contains(root)) groundRoots.Add(root);
+                    groundEntries.Add(new KeyValuePair<string, string>(
+                        root, comp.GroundNameNormalized));
                 }
+            }
+            {
+                var firstRootByName = new Dictionary<string, string>(
+                    StringComparer.OrdinalIgnoreCase);
+                for (int e = 0; e < groundEntries.Count; e++) {
+                    string firstRoot;
+                    if (firstRootByName.TryGetValue(groundEntries[e].Value, out firstRoot))
+                    {
+                        if (firstRoot != groundEntries[e].Key)
+                            Union(parent, firstRoot, groundEntries[e].Key);
+                    }
+                    else firstRootByName[groundEntries[e].Value] = groundEntries[e].Key;
+                }
+            }
+            for (int e = 0; e < groundEntries.Count; e++)
+            {
+                string root = FindRoot(parent, groundEntries[e].Key);
+                string existing;
+                if (!groundNameByRoot.TryGetValue(root, out existing))
+                    groundNameByRoot[root] = groundEntries[e].Value;
+                else if (!string.Equals(existing, groundEntries[e].Value,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Warnings.Add("grounds '" + existing + "' and '"
+                        + groundEntries[e].Value
+                        + "' are wired together on one net — the copper shorts them");
+                }
+                if (!groundRoots.Contains(root)) groundRoots.Add(root);
             }
 
             if (groundCount == 0 && sheet.Components.Count > 0)
@@ -409,14 +445,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (rootName[root] != null) continue;
                 if (rootIsGround.ContainsKey(root))
                 {
-                    // The FIRST ground is SPICE's node 0; every further
-                    // ground is an ISOLATED domain reference with its
-                    // own honest name (g1, g2…) — never a second "0.
-                    groundSeen++;
-                    string groundName = groundSeen == 1
-                        ? "0"
-                        : "g" + (groundSeen - 1).ToString(
-                            System.Globalization.CultureInfo.InvariantCulture);
+                    // Round-67: the default "GND" net is SPICE's node
+                    // 0; a NAMED ground keeps its sanitized name as
+                    // the deck node (PGND, AGND, SGND…); any further
+                    // unnamed distinct domain falls back to g1, g2…
+                    string gname;
+                    string groundName = null;
+                    if (groundNameByRoot.TryGetValue(root, out gname)
+                        && !string.Equals(gname, "GND",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        groundName = PowerLabGeometry.SanitizeNetName(gname);
+                    }
+                    if (groundName == null)
+                    {
+                        groundSeen++;
+                        groundName = groundSeen == 1
+                            ? "0"
+                            : "g" + (groundSeen - 1).ToString(
+                                System.Globalization.CultureInfo.InvariantCulture);
+                    }
                     while (NameTaken(rootName, groundName)) groundName += "x";
                     rootName[root] = groundName;
                     continue;

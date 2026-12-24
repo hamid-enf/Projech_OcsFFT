@@ -1797,7 +1797,24 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawText(designator, designatorAt);
                 }
 
-                if (!string.IsNullOrEmpty(comp.Value)
+                // Round-67: a named ground wears its net name under
+                // the glyph (the glyph itself never changes) so
+                // PGND/SGND isolation reads at a glance.
+                string groundLabel = null;
+                if (comp.IsGround)
+                {
+                    string gn = comp.GroundNameNormalized;
+                    if (!string.Equals(gn, "GND",
+                        StringComparison.OrdinalIgnoreCase))
+                        groundLabel = gn;
+                }
+                if (groundLabel != null)
+                {
+                    FormattedText gt = MakeText(groundLabel, 10, dim);
+                    double gx = (topLeft.X + bottomRight.X) / 2 - gt.Width / 2;
+                    dc.DrawText(gt, new Point(gx, bottomRight.Y + 3));
+                }
+                else if (!string.IsNullOrEmpty(comp.Value)
                     && comp.PartId != "voltmeter"
                     && comp.PartId != "ammeter")
                 {

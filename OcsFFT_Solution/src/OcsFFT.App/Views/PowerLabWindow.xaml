@@ -918,6 +918,20 @@
                                                      Visibility="Collapsed"
                                                      TextChanged="OnBetaChanged"
                                                      ToolTip="BJT current gain — applied live while the simulation runs" />
+                                            <!-- Round-67: ground net name —
+                                                 same-named grounds are one
+                                                 reference net, different names
+                                                 are isolated. Shown for gnd only. -->
+                                            <TextBlock x:Name="GroundNameLabel" Text="GND name"
+                                                       Margin="10,0,4,0" FontSize="11"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="Collapsed"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBox x:Name="GroundNameBox" Width="92"
+                                                     Padding="6,4" FontSize="11"
+                                                     Visibility="Collapsed"
+                                                     TextChanged="OnGroundNameChanged"
+                                                     ToolTip="Reference net name — grounds sharing a name are connected; different names are isolated (empty = GND)" />
                                             <!-- Round-65: MOSFET threshold +
                                                  transconductance — shown for
                                                  the nmos/pmos families,

@@ -194,6 +194,39 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsLampPartId(PartId); }
         }
 
+        /// <summary>Round-67 named grounds: the ground symbol's
+        /// reference-net name. Every gnd glyph looks identical on
+        /// the sheet; this text property decides the wiring —
+        /// same-named grounds are ONE reference net (SPICE node 0
+        /// semantics, tied with a near-zero resistance), differently
+        /// named grounds are galvanically isolated references
+        /// (PGND vs SGND). Empty = the default "GND" (SPICE 0).</summary>
+        public string GroundName { get; set; }
+
+        /// <summary>The comparison form of GroundName: trimmed,
+        /// empty maps to "GND". Compare OrdinalIgnoreCase.</summary>
+        [JsonIgnore]
+        public string GroundNameNormalized
+        {
+            get
+            {
+                string n = GroundName != null ? GroundName.Trim() : "";
+                return n.Length == 0 ? "GND" : n;
+            }
+        }
+
+        /// <summary>The ground-symbol gate (round-67).</summary>
+        public static bool IsGroundPartId(string partId)
+        {
+            return partId == "gnd";
+        }
+
+        [JsonIgnore]
+        public bool IsGround
+        {
+            get { return IsGroundPartId(PartId); }
+        }
+
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN
         /// mirroring asks here, never a raw id comparison.</summary>

@@ -529,7 +529,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "Ground",
                 Category = "Sources",
                 Designator = "GND",
-                Description = "Reference node. SPICE requires exactly this node to exist (node 0).",
+                Description = "Reference node — set its GND name property: same-named grounds are one net, different names are isolated references (PGND/SGND). Empty name = GND = SPICE node 0.",
                 DefaultValue = "",
                 SpiceTemplate = null,
                 EmitsNothing = true,
