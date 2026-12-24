@@ -259,6 +259,36 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => capT.Count)} | {SelfTestHost.V(() => tMax)} | {SelfTestHost.V(() => eR.LastSkipSpanSeconds)}");
             }
 
+            // ---- sticky snap (Round-63.3): a dt whose stretch
+            // grid misses every stride engages only via the
+            // sticky snap from a priming jump ----
+            {
+                double period = 1e-5;
+                var shS = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shS);
+                PowerLabSimulationEngine eS =
+                    TestCreate(shS, amb, null);
+                eS.Reset();
+                eS.Step(600.0 * period, 1024, false, 0, 0, true);
+                long prime = eS.LastStepSkippedPeriods;
+                // dt = 5000.5 periods: the 100k capAbs stretch
+                // lands h at T/19.998 -- no exact stride exists
+                // (20h - T = 1e-4 T >> the 1e-9 tolerance), so
+                // only the sticky snap (span/L within 3%) can
+                // arm the skip on this Step.
+                eS.Step(5000.5 * period, 1024, false, 0, 0, true);
+                long snapped = eS.LastStepSkippedPeriods;
+                SelfTestHost.Check(
+                    prime > 100 && snapped > 1000
+                    && Math.Abs(eS.TimeSeconds
+                        - 5600.5 * period) < period * 0.01,
+                    "cycle skip sticky snap: after a priming "
+                    + "jump, a stride-missing dt (h = T/19.998) "
+                    + "still jumps >1000 periods via the "
+                    + "snapped grid -- no skip/march flapping",
+                    detail: () => $"{SelfTestHost.V(() => prime)} | {SelfTestHost.V(() => snapped)} | {SelfTestHost.V(() => eS.LastSkipDenyReason)}");
+            }
+
             // ---- RC envelope: denied early, chunked later ----
             {
                 double period = 1e-5;

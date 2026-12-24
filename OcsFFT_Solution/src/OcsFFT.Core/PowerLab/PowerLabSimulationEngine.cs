@@ -104,14 +104,33 @@ namespace Enf.OcsFFT.Core.PowerLab
         // skip gaps with the span pattern ending at the gap --
         // the display twin of the engine's replay.
         public double LastSkipSpanSeconds { get; private set; }
-        // Round-63.1: the per-step cost the ceilings divide by.
-        // Only ticks that marched >= 1000 sub-steps may refresh
-        // it -- a cycle-skip tick marches ~50 steps and spreads
-        // its fixed overhead (snapshots, trace replay) over
-        // them, reading ~19 us/step against a true ~0.65 us
-        // (owner's 2026-12-7 log: lag pinned at 0.24 s at x1
-        // because the inflated cost strangled every budget).
-        private double _costNowCache = 1e-6;
+        // Round-63.3: marched-only wall time of the last Step
+        // (total minus probe-replay callbacks). The costNow
+        // ceilings divide by THIS: a skip tick's replay (up to
+        // 400k callbacks) otherwise reads as ~19 us/step of
+        // "march cost" against a true ~0.65 us and strangles
+        // every budget (2026-12-7 log). MarchMs == LastStepMs
+        // on every non-skip tick, so the pre-63.1 cost law --
+        // and every self-test pinned to it -- is unchanged.
+        public double LastStepMarchMs { get; private set; }
+        private double _replayMsAcc;
+        // Skip denial telemetry (SIMTICK skipWhy=): 0 jumped or
+        // not armed, 1 stride, 2 drift, 3 clip, 4 burn/melt in
+        // span, 5 eligibility, 6 too small to arm.
+        public int LastSkipDenyReason { get; private set; }
+        // Sticky skip (Round-63.3): once a bench has jumped,
+        // the engine stays in skip mode across ticks -- the
+        // planned h snaps to the verified stride grid and the
+        // drift tolerance widens x3 (jump length still
+        // drift-budgeted) -- until 3 consecutive armed Steps
+        // fail to jump or the frequency changes. Kills the
+        // tick-to-tick skip/march flapping (2026-12-9 log:
+        // stepMs alternating 1 ms / 400 ms "randomly").
+        private bool _skipSticky;
+        private bool _skipJumpedLastStep;
+        private int _skipMiss;
+        private double _skipStickySpan;
+        private double _skipStickyFreq;
 
         /// <summary>Round-59: the matrix row count — the SIMTICK
         /// rows= field that tells the cost analysis whether the
@@ -2118,6 +2137,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// back to virgin stress, waveform history cleared.</summary>
         public void Reset()
         {
+            _skipSticky = false;
+            _skipJumpedLastStep = false;
+            _skipMiss = 0;
+            _skipStickySpan = 0.0;
+            _skipStickyFreq = 0.0;
             TimeSeconds = 0;
             SolveCount = 0;
             Faulted = false;
@@ -2353,12 +2377,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // 100k; explicit 200k fits stay 200k (a fresh
                     // engine's costNow = 1e-6 puts the floor at
                     // 150k, below the fit).
-                    double costNow = _costNowCache;
-                    if (LastStepMs > 0.0 && LastStepDone >= 1000)
-                    {
-                        costNow = LastStepMs * 1e-3 / LastStepDone;
-                        _costNowCache = costNow;
-                    }
+                    // Round-63.3: the ORIGINAL Round-59/61
+                    // formula restored, on marched-only time
+                    // (see LastStepMarchMs) -- the Round-63.1
+                    // >=1000-done gate is gone: it changed
+                    // costNow for small warm-up ticks and
+                    // disturbed the pinned live-law tests.
+                    double costNow = LastStepMarchMs > 0.0
+                        && LastStepDone > 0
+                        ? LastStepMarchMs * 1e-3 / LastStepDone
+                        : 1e-6;
                     double ceilWall = 0.25 / costNow;
                     if (ceilWall < 200000.0) ceilWall = 200000.0;
                     else if (ceilWall > 4000000.0) ceilWall = 4000000.0;
@@ -2380,7 +2408,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // Round-63.1: the caller's ceiling is
                         // honoured only inside the engine's own
                         // measured wall bound (0.4 s of steps at
-                        // the cached cost, floored at today's
+                        // the marched cost, floored at today's
                         // 200k) -- a stale window EMA after a
                         // bench switch used to buy a 745 ms tick
                         // (owner's 2026-12-7 log, x1000). The
@@ -2501,8 +2529,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // refit can only ever refine, never stretch.
                 h = dtSeconds / steps;
             }
+            // Round-63.3 sticky plan snap (before the watch):
+            // when the previous Step jumped, align THIS plan to
+            // the verified stride grid (within 3% of the
+            // planned h, step count within +5%) so the stride
+            // lottery from dtReq jitter cannot flap the bench
+            // between skip and full-march ticks.
+            if (allowCycleSkip && _skipSticky
+                && _skipStickySpan > 0.0 && steps >= 1024)
+            {
+                long candL = (long)Math.Round(
+                    _skipStickySpan / h);
+                if (candL >= 8 && candL <= 8192)
+                {
+                    double hSnap = _skipStickySpan / candL;
+                    if (hSnap > 0.0
+                        && Math.Abs(hSnap - h) <= h * 0.03)
+                    {
+                        long snapped = (long)Math.Round(
+                            dtSeconds / hSnap);
+                        if (snapped >= 1
+                            && snapped <= steps * 1.05 + 1024
+                            && snapped <= int.MaxValue)
+                        {
+                            steps = (int)snapped;
+                            h = hSnap;
+                        }
+                    }
+                }
+            }
             var diagWatch = System.Diagnostics.Stopwatch.StartNew();
             LastStepSkippedPeriods = 0;
+            LastSkipDenyReason = 0;
+            _replayMsAcc = 0.0;
             LastStepH = h;
             LastStepSubsteps = steps;
             LastStepDone = 0;
@@ -2636,7 +2695,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 // Round-63: a clipped (edge-landing) sub-step
                 // breaks the stride alignment a skip span needs.
-                if (_skipArmed && hStep != h) _skipSpanInvalid = true;
+                if (_skipArmed && hStep != h)
+                {
+                    _skipSpanInvalid = true;
+                    if (LastSkipDenyReason == 0)
+                        LastSkipDenyReason = 3;
+                }
                 // Round-54b (P6): the hStep change no longer drops
                 // _matValid here — the fast path compares hStep to
                 // _matH (1e-6 relative) instead, so an edge-march
@@ -3003,6 +3067,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _wirePendingH = 0.0;
             }
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
+            LastStepMarchMs = Math.Max(0.0,
+                LastStepMs - _replayMsAcc);
             {
                 long phN = _phN > 0 ? _phN : 1;
                 double phScale = 1e6
@@ -6398,42 +6464,106 @@ namespace Enf.OcsFFT.Core.PowerLab
             _skipHasSnap = false;
             _skipSpanCount = 0;
             _skipSpanInvalid = false;
-            if (!allow || _sheet == null || _sheetHasSwitch) return;
-            if (!(hPlan > 0.0) || stepsPlan < 1024) return;
+            // Round-63.3 sticky accounting: a Step that armed
+            // but never jumped counts a miss (3 misses or a
+            // frequency change drop the sticky mode).
+            if (_skipSticky)
+            {
+                if (_skipJumpedLastStep) _skipMiss = 0;
+                else if (++_skipMiss >= 3)
+                {
+                    _skipSticky = false;
+                    _skipStickySpan = 0.0;
+                    _skipStickyFreq = 0.0;
+                    _skipMiss = 0;
+                }
+            }
+            _skipJumpedLastStep = false;
+            if (!allow || _sheet == null || _sheetHasSwitch)
+            {
+                LastSkipDenyReason = 5;
+                return;
+            }
+            if (!(hPlan > 0.0) || stepsPlan < 1024)
+            {
+                LastSkipDenyReason = 6;
+                return;
+            }
             double f0 = 0.0;
             for (int i = 0; i < _vs.Count; i++)
             {
                 ElV v = _vs[i];
                 double f = LiveFreq(v);
                 if (f <= 0.0) continue;
-                if (v.Wave < 1 || v.Wave > 4) return;
-                if (v.Comp != null && v.Comp.SourceVariable) return;
-                if (v.NoiseRms > 1e-12 || v.RippleVpp > 0.0) return;
+                if (v.Wave < 1 || v.Wave > 4
+                    || (v.Comp != null && v.Comp.SourceVariable)
+                    || v.NoiseRms > 1e-12 || v.RippleVpp > 0.0)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
                 if (f0 == 0.0) f0 = f;
-                else if (Math.Abs(f - f0) > 1e-9 * f0) return;
+                else if (Math.Abs(f - f0) > 1e-9 * f0)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
             }
             for (int i = 0; i < _is.Count; i++)
             {
                 ElI s = _is[i];
                 double f = LiveFreq(s);
                 if (f <= 0.0) continue;
-                if (s.Wave < 1 || s.Wave > 4) return;
-                if (s.Comp != null && s.Comp.SourceVariable) return;
-                if (s.NoiseRms > 1e-12 || s.RippleVpp > 0.0) return;
-                if (f0 == 0.0) f0 = f;
-                else if (Math.Abs(f - f0) > 1e-9 * f0) return;
-            }
-            if (f0 <= 0.0) return;
-            for (int i = 0; i < _rs.Count; i++)
-                if (_rs[i].Comp != null && _rs[i].Comp.IsVaristor)
+                if (s.Wave < 1 || s.Wave > 4
+                    || (s.Comp != null && s.Comp.SourceVariable)
+                    || s.NoiseRms > 1e-12 || s.RippleVpp > 0.0)
+                {
+                    LastSkipDenyReason = 5;
                     return;
+                }
+                if (f0 == 0.0) f0 = f;
+                else if (Math.Abs(f - f0) > 1e-9 * f0)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
+            }
+            if (f0 <= 0.0)
+            {
+                LastSkipDenyReason = 5;
+                return;
+            }
+            if (_skipSticky
+                && Math.Abs(f0 - _skipStickyFreq)
+                    > 1e-9 * _skipStickyFreq)
+            {
+                // The bench changed frequency -- the sticky
+                // span belongs to the old grid.
+                _skipSticky = false;
+                _skipStickySpan = 0.0;
+                _skipStickyFreq = 0.0;
+                _skipMiss = 0;
+            }
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                if (_rs[i].Comp != null && _rs[i].Comp.IsVaristor)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
+            }
             if (_sheet.Wires != null)
             {
                 for (int i = 0; i < _sheet.Wires.Count; i++)
+                {
                     if (_sheet.Wires[i] != null
                         && _sheet.Wires[i].ThermalStress
                             >= 0.5 * PowerLabWirePhysics.MeltStress)
+                    {
+                        LastSkipDenyReason = 5;
                         return;
+                    }
+                }
             }
             double period = 1.0 / f0;
             int strideL = 0, strideM = 0;
@@ -6447,9 +6577,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                     strideL = (int)cand; strideM = m; break;
                 }
             }
-            if (strideL == 0) return;
+            if (strideL == 0)
+            {
+                LastSkipDenyReason = 1;
+                return;
+            }
             double span = strideM * period;
-            if (!(dtReq > 4.0 * span)) return;
+            if (!(dtReq > 4.0 * span))
+            {
+                LastSkipDenyReason = 6;
+                return;
+            }
             _skipT = period;
             _skipTspan = span;
             _skipL = strideL;
@@ -6725,8 +6863,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             double remaining = tEndLoop - TimeSeconds;
             long spansLeft = _skipTspan > 0.0
                 ? (long)Math.Floor(remaining / _skipTspan) : 0L;
-            if (drift <= 1e-3 && !pendChanged && spansLeft >= 1
-                && !Faulted)
+            // Round-63.3: sticky mode widens the per-span
+            // drift tolerance x3 (the jump length stays
+            // budget-bound below, so total frozen drift over
+            // a jump cannot exceed the same 4e-3).
+            double driftTol = _skipSticky ? 3e-3 : 1e-3;
+            if (drift > driftTol && LastSkipDenyReason == 0)
+                LastSkipDenyReason = 2;
+            if (pendChanged && LastSkipDenyReason == 0)
+                LastSkipDenyReason = 4;
+            if (drift <= driftTol && !pendChanged
+                && spansLeft >= 1 && !Faulted)
             {
                 long maxSpans = spansLeft;
                 if (drift > 0.0)
@@ -6767,6 +6914,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             Action<double, double, double, double> trace,
             long jumpSpans, double hPlan)
         {
+            _skipJumpedLastStep = true;
+            if (!_skipSticky)
+            {
+                _skipSticky = true;
+                _skipStickySpan = _skipTspan;
+                _skipStickyFreq = _skipT > 0.0
+                    ? 1.0 / _skipT : 0.0;
+            }
             double delta = jumpSpans * _skipTspan;
             if (_sheet != null)
             {
@@ -6918,6 +7073,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? jumpSpans : budgetSpans;
                 if (replaySpans > 0)
                 {
+                    var replayWatch = System.Diagnostics
+                        .Stopwatch.StartNew();
                     long firstK = jumpSpans - replaySpans + 1;
                     for (long kk = 0; kk < replaySpans; kk++)
                     {
@@ -6928,6 +7085,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 _skipTr1[j], _skipTr2[j],
                                 _skipTr3[j]);
                     }
+                    replayWatch.Stop();
+                    _replayMsAcc += replayWatch
+                        .Elapsed.TotalMilliseconds;
                     _skipReplayLeft -= replaySpans * perSpan;
                     if (_skipReplayLeft < 0)
                         _skipReplayLeft = 0;
