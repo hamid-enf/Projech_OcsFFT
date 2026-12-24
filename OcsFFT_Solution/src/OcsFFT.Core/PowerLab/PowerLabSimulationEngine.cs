@@ -7203,6 +7203,127 @@ namespace Enf.OcsFFT.Core.PowerLab
             return sb.ToString();
         }
 
+        /// <summary>Round-66.2: the new families' committed state —
+        /// terminal voltages, the stamp decisions, the Norton pairs
+        /// and the burn flag, mirroring DiodeDebug. One string tells
+        /// whether the gate net floats, the latch never fired, or
+        /// DetectBurns executed the part.</summary>
+        public string DeviceDebug(string componentId)
+        {
+            var sb = new System.Text.StringBuilder();
+            if (_sheet == null) return "no sheet";
+            SchematicComponent c = _sheet.FindComponent(componentId);
+            if (c == null) return "no component " + componentId;
+            sb.Append("burned=").Append(c.Burned);
+            sb.Append(" T=").Append(c.ThermalTempC.ToString("G5",
+                CultureInfo.InvariantCulture));
+            sb.Append(" Prated=").Append(c.RatedPowerW.ToString("G5",
+                CultureInfo.InvariantCulture));
+            if (c.IsIgbt)
+            {
+                int n = 0;
+                for (int i = 0; i < _gs.Count; i++)
+                {
+                    ElG g = _gs[i];
+                    if (g.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElG C=").Append(g.C).Append("(")
+                      .Append(_vertices[g.C].DisplayName ?? "?").Append(")")
+                      .Append(" G=").Append(g.G).Append("(")
+                      .Append(_vertices[g.G].DisplayName ?? "?").Append(")")
+                      .Append(" E=").Append(g.E).Append("(")
+                      .Append(_vertices[g.E].DisplayName ?? "?").Append(")");
+                    sb.Append(" VC=").Append(Volts(g.C).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VG=").Append(Volts(g.G).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VE=").Append(Volts(g.E).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VgeLin=").Append(g.VgeLin.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" VceLin=").Append(g.VceLin.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" gm=").Append(g.IdGm.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" gds=").Append(g.IdGds.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" ieq=").Append(g.IdIeq.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" Ic=").Append(g.IcLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" Vth=").Append(c.IgVthV.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" Kp=").Append(c.IgKp.ToString("G4", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElG");
+            }
+            if (c.IsTriac)
+            {
+                int n = 0;
+                for (int i = 0; i < _ts.Count; i++)
+                {
+                    ElT t = _ts[i];
+                    if (t.Comp != c) continue;
+                    n++;
+                    double vak = Volts(t.A) - Volts(t.K);
+                    double vg = Volts(t.G) - Volts(t.K);
+                    double igNow, ggNow;
+                    TriacGate(c, vg, out igNow, out ggNow);
+                    sb.Append(" |ElT A=").Append(t.A).Append("(")
+                      .Append(_vertices[t.A].DisplayName ?? "?").Append(")")
+                      .Append(" G=").Append(t.G).Append("(")
+                      .Append(_vertices[t.G].DisplayName ?? "?").Append(")")
+                      .Append(" K=").Append(t.K).Append("(")
+                      .Append(_vertices[t.K].DisplayName ?? "?").Append(")");
+                    sb.Append(" VA=").Append(Volts(t.A).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VG=").Append(Volts(t.G).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VK=").Append(Volts(t.K).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" vak=").Append(vak.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" vg=").Append(vg.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" ig=").Append(igNow.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" gg=").Append(ggNow.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" On=").Append(t.On)
+                      .Append(" StampOn=").Append(t.StampOn)
+                      .Append(" Latched=").Append(t.Latched)
+                      .Append(" Dir=").Append(t.Dir);
+                    sb.Append(" GStamp=").Append(t.GStamp.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" Ieq=").Append(t.IeqStamp.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" It=").Append(t.ItLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" IGT=").Append(c.TriIgtA.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" Ih=").Append(c.TriIhA.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" leak=").Append(c.TriLeakS.ToString("G3", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElT");
+            }
+            if (c.IsDiac)
+            {
+                int n = 0;
+                for (int i = 0; i < _xs.Count; i++)
+                {
+                    ElX x = _xs[i];
+                    if (x.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElX V=").Append((Volts(x.A) - Volts(x.K)).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" On=").Append(x.On)
+                      .Append(" StampOn=").Append(x.StampOn)
+                      .Append(" Dir=").Append(x.Dir);
+                    sb.Append(" It=").Append(x.ItLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VBO=").Append(c.DiacVboV.ToString("G4", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElX");
+            }
+            if (c.IsLamp)
+            {
+                int n = 0;
+                for (int i = 0; i < _lamps.Count; i++)
+                {
+                    ElLamp l = _lamps[i];
+                    if (l.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElLamp V=").Append((Volts(l.A) - Volts(l.B)).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" R=").Append(LampResistance(c).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" I=").Append(l.ItLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" TK=").Append(c.ThermalTempC.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" glow=").Append(c.DiodeLight.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" MeltS=").Append(l.MeltS.ToString("G4", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElLamp");
+            }
+            sb.Append(" march=").Append(MarchIters)
+              .Append(" d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
         /// <summary>Round-31: the matrix row of a named pin, verbatim
         /// — every nonzero a[r,c] with the committed x[c], plus b[r]
         /// and the row's own a·x−b. If a hand KCL disagrees with the

@@ -815,7 +815,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 return;
             switch (part.Id)
             {
-                case "ig-gb20b60pd1":
+                case "ig-irgb20b60pd1":
+                case "ig-fgh40n60":
                     comp.IgVthV = 4.0; comp.IgKp = 3.54;
                     comp.IgLambda = 0.003; comp.IgTheta = 0.02;
                     comp.IgVcV = 6.0; comp.IgSubN = 1.5;
@@ -828,6 +829,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RatedPowerW = 215.0; comp.Model3D = "TO220";
                     break;
                 case "igbt":
+                    // Round-66.2: the generic part rides the field
+                    // defaults (the IRGB preset values) but MUST
+                    // still lift RatedPowerW off the 0.25 W generic
+                    // default — DetectBurns' power trip judged the
+                    // first converged point a catastrophe and
+                    // burned the part open (owner's IGB fail: Ic=0,
+                    // VCE=rail).
+                    comp.RatedPowerW = 215.0;
                     comp.Model3D = "TO220";
                     break;
             }
@@ -845,6 +854,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             switch (part.Id)
             {
                 case "tr-bta16-600b":
+                case "tr-bta24-600brg":
                     comp.TriIgtA = 0.025; comp.TriIgtQ3A = 0.035;
                     comp.TriIgtQ4A = 0.050; comp.TriIlA = 0.055;
                     comp.TriIlQ2A = 0.035;
@@ -857,6 +867,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RatedPowerW = 25.0; comp.Model3D = "TO220";
                     break;
                 case "triac":
+                    comp.RatedPowerW = 25.0;   // round-66.2 (above)
                     comp.Model3D = "TO220";
                     break;
             }

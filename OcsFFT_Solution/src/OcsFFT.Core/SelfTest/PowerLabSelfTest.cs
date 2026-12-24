@@ -1406,7 +1406,8 @@ namespace Enf.OcsFFT.Core
                     "IGB example: IRGB20B60PD1 switch (Ic="
                     + iC.ToString("0.00", ic) + " A, VCE="
                     + vCe.ToString("0.00", ic) + " V)" + Diag(e),
-                    detail: () => $"{SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)}");
+                    detail: () => $"{SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)} | "
+                        + (qb != null ? e.DeviceDebug(qb.Id) : "no-qb"));
             }
 
             // ---- TRI: BTA16-600B latch — 24 V / 24 ohm,
@@ -1446,7 +1447,8 @@ namespace Enf.OcsFFT.Core
                     + i1.ToString("0.00", ic) + " A, gate-off It="
                     + i2.ToString("0.00", ic) + " A, main-off |It|="
                     + i3.ToString("0.000", ic) + " A)" + Diag(e),
-                    detail: () => $"{SelfTestHost.V(() => i1)} | {SelfTestHost.V(() => i2)} | {SelfTestHost.V(() => i3)}");
+                    detail: () => $"{SelfTestHost.V(() => i1)} | {SelfTestHost.V(() => i2)} | {SelfTestHost.V(() => i3)} | "
+                        + (qb != null ? e.DeviceDebug(qb.Id) : "no-qb"));
             }
 
             // ---- DIA: DB3 relaxation oscillator — 48 V via
@@ -1497,7 +1499,8 @@ namespace Enf.OcsFFT.Core
                     + vpk.ToString("0.0", ic) + " V, fires="
                     + fires.ToString(ic) + ", LEDpk="
                     + ledPk.ToString("0.0", ic) + " V)" + Diag(e),
-                    detail: () => $"{SelfTestHost.V(() => vpk)} | {SelfTestHost.V(() => fires)} | {SelfTestHost.V(() => ledPk)}");
+                    detail: () => $"{SelfTestHost.V(() => vpk)} | {SelfTestHost.V(() => fires)} | {SelfTestHost.V(() => ledPk)} | "
+                        + (xb != null ? e.DeviceDebug(xb.Id) : "no-xb"));
             }
 
             // ---- LMP: 12 V/21 W lamp on 6 V — the filament
@@ -1536,7 +1539,8 @@ namespace Enf.OcsFFT.Core
                     + iL.ToString("0.00", ic) + " A, glow="
                     + glow.ToString("0.00", ic)
                     + ") then melts open at 30 V" + Diag(e),
-                    detail: () => $"{SelfTestHost.V(() => vL)} | {SelfTestHost.V(() => iL)} | {SelfTestHost.V(() => glow)} | {SelfTestHost.V(() => blown)}");
+                    detail: () => $"{SelfTestHost.V(() => vL)} | {SelfTestHost.V(() => iL)} | {SelfTestHost.V(() => glow)} | {SelfTestHost.V(() => blown)} | "
+                        + (l1 != null ? e.DeviceDebug(l1.Id) : "no-l1"));
             }
         }
 
