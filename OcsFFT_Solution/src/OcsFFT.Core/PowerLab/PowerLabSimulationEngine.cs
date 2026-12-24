@@ -2441,14 +2441,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // (SIMTICK adv/ratio show the dilation; the probe
                     // timestamps stay true). DC/stiff benches never
                     // bind (hQual = +inf or hWall finer -- the Round-44d
-                    // tau-starvation path is untouched), and the
-                    // sub-Nyquist overload regime (hNew > T) keeps its
-                    // designed 53c/54d + wall-guard contract exactly.
+                    // tau-starvation path is untouched).
+                    // Round-63.4 (owner's 2026-12-10 log): the floor
+                    // now binds across the WHOLE live band, not only
+                    // hNew <= T. Above ~500 kHz the ceiling stretch
+                    // pushed h past T on march ticks (log rows:
+                    // h=1.47e-6 at 700 kHz sine, why=1 stride-denied)
+                    // -- one sample per period aliases to a strobe
+                    // the owner watches as the signal connecting and
+                    // disconnecting, worse with frequency. A smooth
+                    // source has no edges to clip to, so nothing
+                    // rescued the sampling. Landing short at T/12.5
+                    // keeps every probe sample honest; the clock
+                    // dilation is reported (ratio), the shape is
+                    // never the payment. The 1 MHz overload contract
+                    // re-derives accordingly (adv = capAbs*2*hQual);
+                    // square-wave edge clipping still subdivides.
                     // Live timer only (wallFitSteps > 0) -- self-tests
                     // at the old march keep their exact steps; the
                     // shape-band live tests pin the new law explicitly.
                     if (wallFitSteps > 0 && fMax > 0.0
-                        && hNew > hQual * 2.0 && hNew <= 1.0 / fMax)
+                        && hNew > hQual * 2.0)
                     {
                         hNew = hQual * 2.0;
                         dtSeconds = stepsTry * hNew;

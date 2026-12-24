@@ -5636,8 +5636,28 @@ namespace Enf.OcsFFT.App.Views
                     take, sessionRate);
                 offset += take;
             }
-            _probeT.Clear(); _probeV1.Clear();
-            _probeV2.Clear(); _probeV3.Clear();
+            // Round-63.4: keep the LAST sample as the next batch's
+            // head instead of clearing it. The batches are otherwise
+            // disjoint ([t0,t1] here, next starts at t1 + first
+            // hStep): the inter-tick span (one engine step) got no
+            // grid samples and the ring silently compressed time by
+            // that h at every tick boundary -- a phase splice that
+            // scrolls through the window once per tick, worst when
+            // h is coarse beside T. With the carry, the next grid
+            // spans the boundary honestly (one interpolated segment
+            // over the gap, exactly what the draw would chord).
+            if (n > 1)
+            {
+                _probeT.RemoveRange(0, n - 1);
+                _probeV1.RemoveRange(0, n - 1);
+                _probeV2.RemoveRange(0, n - 1);
+                _probeV3.RemoveRange(0, n - 1);
+            }
+            else
+            {
+                _probeT.Clear(); _probeV1.Clear();
+                _probeV2.Clear(); _probeV3.Clear();
+            }
             _feedMs = (System.Diagnostics.Stopwatch.GetTimestamp()
                 - feedInnerA)
                 / (double)System.Diagnostics.Stopwatch.Frequency

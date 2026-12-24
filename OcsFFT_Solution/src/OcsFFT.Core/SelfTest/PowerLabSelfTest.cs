@@ -85,6 +85,7 @@ namespace Enf.OcsFFT.Core
             WaveformShapeQualityHoldsAcrossTheSweep();
             OverloadContractAtOneMegahertz();
             SineQualityHoldsAt450kHz();
+            LiveFloorHoldsAt700kHzSine();
             CycleSkipAndServoBehave();
         }
 
@@ -4622,6 +4623,84 @@ namespace Enf.OcsFFT.Core
                     $"{SelfTestHost.V(() => res.WindowSamples - 30)}");
         }
 
+        /// <summary>Round-63.4 (owner's 2026-12-10 log): on a
+        /// 700 kHz SINE bench the live march ticks landed at
+        /// h = 1.47e-6 ≈ T (capAbs stretch past the old T bound)
+        /// — one sample per period, stride-denied (skipWhy=1) —
+        /// so the scope strobed between solid skip segments and
+        /// fading alias segments: the signal visibly connected
+        /// and disconnected, worse as frequency rose. The
+        /// quality floor now binds the whole live band: a 0.3 s
+        /// request at wallFit 200k lands SHORT at h = 2/(25f)
+        /// (200000 · T/12.5), and the probe keeps the closed-
+        /// form amplitude |H| = 1/sqrt(1+(2πfRC)^2).</summary>
+        private static void LiveFloorHoldsAt700kHzSine()
+        {
+            const double tau = 1.6e-6;
+            const double fHz = 700000.0;
+            double period = 1.0 / fHz;
+            double win = 6.0 * period;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            double wRc = 2.0 * System.Math.PI * fHz * tau;
+            double p2pA = 8.0 / System.Math.Sqrt(1.0 + wRc * wRc);
+            double hFloor = 2.0 / (25.0 * fHz);
+            double expectAdv = 200000.0 * hFloor;
+
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            SchematicSheet sheet = BuildSineSheet(fHz);
+            PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+            e.Reset();
+            var lt = new List<double>();
+            var lv = new List<double>();
+            double winStart = expectAdv - win - 1e-12;
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                if (t >= winStart)
+                {
+                    lt.Add(t);
+                    lv.Add(p1);
+                }
+            };
+            e.Step(0.3, PowerLabSimulationEngine.MaxSubstepsPerStep,
+                wallFitSteps: 200000);
+            e.ProbeTrace = null;
+            double duty, mean;
+            double p2pLive;
+            ShapeMetrics(lt, lv, out duty, out p2pLive, out mean);
+            double hLive = e.LastStepH;
+            double adv = e.TimeSeconds;
+
+            SelfTestHost.Check(!e.Faulted,
+                "the 700 kHz live-floor bench runs without a fault"
+                + (e.Faulted ? " (" + e.FailureDetail + ")" : ""));
+            SelfTestHost.Check(
+                Math.Abs(hLive - hFloor) <= hFloor * 1e-12,
+                "the live march floors at h = 2/(25f) = T/12.5"
+                + " even where the ceiling stretch wanted h > T"
+                + " (h=" + hLive.ToString("E3", ic) + " s, floor="
+                + hFloor.ToString("E3", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => hLive - hFloor)}");
+            SelfTestHost.Check(
+                Math.Abs(adv - expectAdv) < 1e-9,
+                "the frame lands SHORT by design (200000 steps at"
+                + " the floor) instead of aliasing a full dt"
+                + " (adv=" + adv.ToString("0.000000", ic)
+                + " s of 0.3 s)",
+                detail: () => $"{SelfTestHost.V(() => adv - expectAdv)}");
+            SelfTestHost.Check(
+                Math.Abs(p2pLive - p2pA) <= 0.08 * p2pA,
+                "the 700 kHz sine keeps its closed-form amplitude"
+                + " at the floor (live=" + p2pLive.ToString("0.000", ic)
+                + " V, ideal=" + p2pA.ToString("0.000", ic) + " V)"
+                + " -- no strobe, the trace stays connected",
+                detail: () => $"{SelfTestHost.V(() => p2pLive - p2pA)}");
+            SelfTestHost.Check(Math.Abs(mean) <= 0.05,
+                "the 700 kHz live sine sits at 0 V mean (mean="
+                + mean.ToString("0.0000", ic) + " V)",
+                detail: () => $"{SelfTestHost.V(() => mean)}");
+        }
+
         private static SchematicSheet BuildSineSheet(double fHz)
         {
             var sheet = new SchematicSheet();
@@ -4708,17 +4787,23 @@ namespace Enf.OcsFFT.Core
                 detail: () => $"{SelfTestHost.V(() => res.WindowSamples - 6)}");
         }
 
-        /// <summary>Round-57 (the overload contract): at 1 MHz the
-        /// physics cannot fit the wall slot — 2·f·cost = 1.56 > 1
-        /// has NO fixed point — so the engine must take the
-        /// designed slow-motion (44d) instead of the 53b ratchet:
-        /// the march hits the steps·2+16 iteration bound EXACTLY
-        /// (400016 solves at wallFitSteps = 200000), advances
-        /// bound·T/2 = 0.200008 s of the 0.35 s request, never
-        /// faults, and the waveform keeps its duty, mean and
-        /// peak-to-peak shape against the fine-h reference. The
-        /// bound IS the wall guard: done = 400016 exactly — a
-        /// larger count means the ratchet is back.</summary>
+        /// <summary>Round-57 (the overload contract), re-derived
+        /// by Round-63.4: at 1 MHz the physics cannot fit the
+        /// wall slot, so the engine takes designed slow-motion
+        /// instead of the 53b ratchet. Through Round-63.3 the
+        /// stretch regime (hNew = 1.75e-6 > T) survived on
+        /// square-edge clipping (hStep = T/2, bound·T/2 = 0.200008
+        /// s in 400016 solves); Round-63.4 extends the T/12.5
+        /// quality floor across the whole live band -- the
+        /// owner's 2026-12-10 log showed smooth sources at
+        /// 600-700 kHz marching at h ≈ T into a strobe that
+        /// visibly connects/disconnects on screen, and fidelity
+        /// outranks advance. The overload now lands
+        /// capAbs·2·hQual = 200000·8e-8 = 0.016 s at h = T/12.5
+        /// (14 solves per period incl. edge clips × 16000
+        /// periods = 224000), never faults, and keeps duty,
+        /// mean and peak-to-peak shape against the fine-h
+        /// reference. The exact advance IS the wall guard now.</summary>
         private static void OverloadContractAtOneMegahertz()
         {
             const double tau = 1.6e-6;
@@ -4817,9 +4902,10 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!res.Faulted,
                 "the 1 MHz overload bench runs without a fault"
                 + (res.Faulted ? " (" + res.Fault + ")" : ""));
-            SelfTestHost.Check(adv >= 0.195 && adv <= 0.205,
-                "the overload advances bound·T/2 ≈ 0.200008 s of"
-                + " the 0.35 s request — the designed slow-motion"
+            SelfTestHost.Check(adv >= 0.015999 && adv <= 0.016001,
+                "the overload advances capAbs x 2 x hQual = 0.016 s of"
+                + " the 0.35 s request at h = T/12.5 -- the"
+                + " Round-63.4 quality-floor slow-motion"
                 + " (advance=" + adv.ToString("0.000000", ic) + " s)",
                 detail: () => $"{SelfTestHost.V(() => adv)}");
             SelfTestHost.Check(res.AdvanceRatio < 0.999,
@@ -4827,11 +4913,15 @@ namespace Enf.OcsFFT.Core
                 + " ratchet (ratio="
                 + res.AdvanceRatio.ToString("0.000", ic) + ")",
                 detail: () => $"{SelfTestHost.V(() => res.AdvanceRatio - 0.999)}");
-            SelfTestHost.Check(res.Done == 400016L,
-                "the wall guard fired EXACTLY: done = steps·2+16 ="
-                + " 400016 solves (done=" + res.Done.ToString(ic)
-                + ") — a larger count means the 53b ratchet is back",
-                detail: () => $"{SelfTestHost.V(() => res.Done - 400016L)}");
+            SelfTestHost.Check(res.Done >= 200000L
+                && res.Done <= 224016L,
+                "the wall guard holds: done = 224000 solves"
+                + " (200000 planned + 14-per-period edge clips"
+                + " over 16000 periods; done="
+                + res.Done.ToString(ic)
+                + ") -- the planned 200k all marched, no"
+                + " ratchet, no bound run",
+                detail: () => $"{SelfTestHost.V(() => res.Done)}");
             SelfTestHost.Check(Math.Abs(res.DutyLive - 0.5) <= 0.05,
                 "the overloaded 1 MHz duty stays within 5 points"
                 + " of half (duty="
