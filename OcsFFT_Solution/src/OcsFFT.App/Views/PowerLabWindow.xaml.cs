@@ -1617,6 +1617,30 @@ namespace Enf.OcsFFT.App.Views
                 }
                 SyncSwitchStateText(component);
             }
+            // Round-67: the op-amp datasheet row (live fields).
+            bool isOpamp = component.IsOpamp;
+            OpampRow.Visibility = isOpamp
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isOpamp)
+            {
+                OpampKindText.Text = part != null
+                    ? part.Name : component.PartId;
+                OpGainBox.Text = component.OpGainAol.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                OpGbxBox.Text = (component.OpGbxHz / 1e6).ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                OpSlewBox.Text = component.OpSlewVUs.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                OpRoBox.Text = component.OpRoOhm.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+                OpSatHiBox.Text = component.OpSatHiDropV.ToString(
+                    "0.##", CultureInfo.InvariantCulture);
+                OpSatLoBox.Text = component.OpSatLoDropV.ToString(
+                    "0.##", CultureInfo.InvariantCulture);
+                OpRinBox.Text = (component.OpRinOhm / 1e6).ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                SyncOpampStateText(component);
+            }
             bool isDiode = component.IsDiode;
             DiodeRow.Visibility = isDiode
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -2374,6 +2398,35 @@ namespace Enf.OcsFFT.App.Views
                     0.4, 3.2, 0.4, tin));
         }
 
+        /// <summary>Round-67: the DIP-8 package every discrete
+        /// op-amp ships in (real proportions: 9.5 x 6.35 mm body,
+        /// 2.54 mm pitch, pin-1 notch + dot). Procedural until its
+        /// ChilaBoard STEP bakes — same fallback law as TO-220.</summary>
+        private static void AddDipProcedural(Model3DGroup body)
+        {
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            body.Children.Add(BoxModel(0, 2.2, 0,
+                9.5, 3.3, 6.35, epoxy));
+            // pin-1 end bevel + dot
+            body.Children.Add(BoxModel(-4.76, 2.2, 0,
+                0.3, 3.3, 5.0, epoxy));
+            body.Children.Add(BoxModel(-3.4, 3.9, -1.8,
+                1.1, 0.2, 1.1, tin));
+            for (int i = 0; i < 4; i++)
+            {
+                double px = -3.81 + i * 2.54;
+                body.Children.Add(BoxModel(px, 0.75, 3.9,
+                    0.55, 2.6, 1.7, tin));
+                body.Children.Add(BoxModel(px, 0.75, -3.9,
+                    0.55, 2.6, 1.7, tin));
+                body.Children.Add(BoxModel(px, 2.0, 3.35,
+                    0.55, 0.5, 0.8, tin));
+                body.Children.Add(BoxModel(px, 2.0, -3.35,
+                    0.55, 0.5, 0.8, tin));
+            }
+        }
+
         private static GeometryModel3D BoxModel(double cx, double cy,
             double cz, double sx, double sy, double sz, Brush color)
         {
@@ -2707,6 +2760,13 @@ namespace Enf.OcsFFT.App.Views
                 // (TO-220/TO-126/SOT-23 until their STEPs bake).
                 AddTransistorProcedural(body,
                     meshKey ?? ((comp.IsMosfet || comp.IsIgbt || comp.IsTriac) ? "TO220" : "TO92"));
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsOpamp)
+            {
+                // Round-67: DIP-8 procedural package (the baked
+                // STEP joins the manifest when ChilaBoard ships it).
+                AddDipProcedural(body);
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -4259,6 +4319,65 @@ namespace Enf.OcsFFT.App.Views
             MarkDirty();
             SetStatus("Ground net = '" + comp.GroundNameNormalized
                 + "' — same-named grounds are one reference net.");
+        }
+
+        /// <summary>Round-67: op-amp datasheet fields, live in the
+        /// stamp (the hFE pattern). Sender identifies the box.</summary>
+        private void OnOpampFieldChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsOpamp) return;
+            var box = sender as System.Windows.Controls.TextBox;
+            if (box == null) return;
+            double d;
+            if (!double.TryParse(box.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out d)) return;
+            if (box == OpGainBox && d > 0.0) comp.OpGainAol = d;
+            else if (box == OpGbxBox && d > 0.0) comp.OpGbxHz = d * 1e6;
+            else if (box == OpSlewBox && d > 0.0) comp.OpSlewVUs = d;
+            else if (box == OpRoBox && d > 0.0) comp.OpRoOhm = d;
+            else if (box == OpSatHiBox && d >= 0.0) comp.OpSatHiDropV = d;
+            else if (box == OpSatLoBox && d >= 0.0) comp.OpSatLoDropV = d;
+            else if (box == OpRinBox && d > 0.0) comp.OpRinOhm = d * 1e6;
+            else return;
+            MarkDirty();
+        }
+
+        /// <summary>Round-67: rails + output + supply verdict for the
+        /// selected op-amp, read from the last solve (DeviceDebug
+        /// carries the full state).</summary>
+        private void SyncOpampStateText(SchematicComponent comp)
+        {
+            if (comp == null || OpampStateText == null) return;
+            if (_simEngine == null)
+            {
+                OpampStateText.Text = "rails: run the sim — the supply pins must be powered";
+                return;
+            }
+            string dbg = _simEngine.DeviceDebug(comp.Id);
+            string rails = "—";
+            int k = dbg.IndexOf("|ElOp ", StringComparison.Ordinal);
+            if (k >= 0)
+            {
+                string tail = dbg.Substring(k);
+                int a = tail.IndexOf("vp=", StringComparison.Ordinal);
+                int b2 = tail.IndexOf(" vn=", StringComparison.Ordinal);
+                int cc = tail.IndexOf(" state=", StringComparison.Ordinal);
+                int dd = tail.IndexOf(" powered=", StringComparison.Ordinal);
+                if (a >= 0 && b2 > a && cc > b2 && dd > cc)
+                {
+                    rails = "vp " + tail.Substring(a + 3, b2 - a - 3)
+                        + " vn " + tail.Substring(b2 + 4, cc - b2 - 4)
+                        + " drive " + tail.Substring(cc + 7, dd - cc - 7)
+                        + " powered " + tail.Substring(dd + 9,
+                            Math.Min(5, tail.Length - dd - 9));
+                }
+            }
+            OpampStateText.Text = "rails: " + rails
+                + (comp.Burned ? " · BURNED (supply over abs-max)" : "");
         }
 
         private void OnMosChanged(object sender,
@@ -6685,6 +6804,9 @@ namespace Enf.OcsFFT.App.Views
                 // the solve too (Vd / I / light / breakdown).
                 if (sel != null && sel.IsDiode)
                     SyncDiodeStateText(sel);
+                // Round-67: the op-amp rail line follows the solve.
+                if (sel != null && sel.IsOpamp)
+                    SyncOpampStateText(sel);
             }
             if (faulted)
             {

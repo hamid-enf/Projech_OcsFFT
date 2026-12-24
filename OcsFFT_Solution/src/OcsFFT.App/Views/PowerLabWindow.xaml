@@ -1260,6 +1260,85 @@
                                             </StackPanel>
                                         </StackPanel>
 
+                                        <!-- Round-67: op-amp datasheet fields —
+                                                 gain, GBW, slew, saturation drops,
+                                                 output resistance. Applied live. -->
+                                        <StackPanel x:Name="OpampRow"
+                                                    Visibility="Collapsed"
+                                                    Margin="0,5,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="OP-AMP"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <TextBlock x:Name="OpampKindText"
+                                                           FontSize="10.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Aol" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpGainBox" Width="62"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Open-loop DC gain (V/V) — 741: 200000" />
+                                                <TextBlock Text="GBW MHz" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpGbxBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Gain-bandwidth product (MHz) — the dominant pole" />
+                                                <TextBlock Text="SR V/us" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpSlewBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Slew rate (V/us)" />
+                                                <TextBlock Text="Ro Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpRoBox" Width="46"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Closed-loop output resistance (ohm)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="SatHi V" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpSatHiBox" Width="46"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Headroom below the + rail at saturation (V)" />
+                                                <TextBlock Text="SatLo V" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpSatLoBox" Width="46"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Headroom above the - rail at saturation (V)" />
+                                                <TextBlock Text="Rin MΩ" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="OpRinBox" Width="52"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnOpampFieldChanged"
+                                                         ToolTip="Differential input resistance (Mohm)" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="OpampStateText"
+                                                       FontSize="10.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="rails: —" />
+                                        </StackPanel>
+
                                         <StackPanel x:Name="DiodeRow"
                                                     Visibility="Collapsed"
                                                     Margin="0,5,0,0">

@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             BjtSwitchesAndBurns();
             BjtTemperatureSignIsPhysical();
             TransistorLawsRound65();
+            OpampModelWorks();
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
@@ -92,6 +93,170 @@ namespace Enf.OcsFFT.Core
             CycleSkipAndServoBehave();
         }
 
+
+        /// <summary>Round-67: the op-amp is a REAL 5-pin model —
+        /// datasheet gain/GBW/slew/saturation behind Ro, live rails
+        /// on real v+/v- pins, common-mode window, abs-max burn.
+        /// An unpowered part MUST NOT amplify (the owner's demand):
+        /// starved rails collapse the output to the negative rail.
+        /// Bands come from the python mirror of the implicit stamp
+        /// (follower settles in 2-5 sub-steps at any h).</summary>
+        private static void OpampModelWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // ---- A: 741 follower on +-15, in = 3 V -> out = 3 V ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vn = sheet.AddComponent("vsource", 0, 12);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "15"; vn.Value = "-15"; vin.Value = "3";
+                r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("OUT", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("VN", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 5; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(r.Id);
+                SelfTestHost.Check(vr > 2.95 && vr < 3.05,
+                    "OP-A: 741 follower on +-15 V tracks 3 V in (Vload "
+                    + vr.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)
+                    + ")", detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- B: starved rails (0 V sources) -> output dies ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vn = sheet.AddComponent("vsource", 0, 12);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "0"; vn.Value = "0"; vin.Value = "3";
+                r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("OUT", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("VN", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 5; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(r.Id);
+                SelfTestHost.Check(Math.Abs(vr) < 0.05,
+                    "OP-B: unpowered 741 gives NO ideal gain (Vload "
+                    + vr.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)
+                    + " with 3 V on in+)", detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- C: saturation — non-inverting x11, in 2 V ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vn = sheet.AddComponent("vsource", 0, 12);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
+                SchematicComponent rf = sheet.AddComponent("resistor", 36, 0);
+                SchematicComponent rg = sheet.AddComponent("resistor", 36, 10);
+                SchematicComponent r = sheet.AddComponent("resistor", 48, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "15"; vn.Value = "-15"; vin.Value = "2";
+                rf.Value = "10k"; rg.Value = "1k"; r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("FB", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("VN", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("FB", 39, 0);
+                sheet.AddLabel("FB", 33, 10); sheet.AddLabel("GND", 39, 10);
+                sheet.AddLabel("OUT", 45, 0); sheet.AddLabel("GND", 51, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 8; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(r.Id);
+                SelfTestHost.Check(vr > 12.0 && vr < 13.0,
+                    "OP-C: x11 amp saturates at the 741 swing limit "
+                    + "(Vload " + vr.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)
+                    + ", hi rail 12.5 V)", detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- D/E: LM358 single-supply CM window ----
+            for (int variant = 0; variant < 2; variant++)
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent("lm358", 24, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "5";
+                vin.Value = variant == 0 ? "-0.5" : "2";
+                r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("OUT", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("GND", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 6; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(r.Id);
+                if (variant == 0)
+                {
+                    SelfTestHost.Check(vr > -0.1 && vr < 0.2,
+                        "OP-D: LM358 with -0.5 V input phase-fails to the "
+                        + "low rail (Vload " + vr.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) + ")",
+                        detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+                }
+                else
+                {
+                    SelfTestHost.Check(vr > 1.9 && vr < 2.1,
+                        "OP-E: LM358 follower at +2 V on a 5 V rail works "
+                        + "(Vload " + vr.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) + ")",
+                        detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+                }
+            }
+
+            // ---- F: abs-max supply burns (40 V on a 36 V part) ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vn = sheet.AddComponent("vsource", 0, 12);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "20"; vn.Value = "-20"; vin.Value = "3";
+                r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("OUT", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("VN", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 5; i++) e.Step(0.01);
+                SelfTestHost.Check(u.Burned,
+                    "OP-F: 40 V total supply burns the 741 (abs max 36 V)",
+                    detail: () => $"{SelfTestHost.V(() => u.Burned)} {e.DeviceDebug(u.Id)}");
+            }
+        }
 
         /// <summary>Round-63: the speed-compensation pair -- the
         /// window servo's pure law (PowerLabSimServo, mirrored
@@ -2220,8 +2385,11 @@ namespace Enf.OcsFFT.Core
                 "the transformer's missing model surfaces as a warning", detail: () => $"{SelfTestHost.V(() => transformerWarned)}");
             SelfTestHost.Check(skipLine,
                 "and as a comment line in the deck itself", detail: () => $"{SelfTestHost.V(() => skipLine)}");
-            SelfTestHost.Check(opampWarned,
-                "the op-amp's placeholder model is called out by name", detail: () => $"{SelfTestHost.V(() => opampWarned)}");
+            // Round-67: the op-amp grew a real 5-pin engine model —
+            // the placeholder warning is GONE and the X-line carries
+            // all five nodes (in+ in- out v+ v-) behind the model name.
+            SelfTestHost.Check(opampLine && !opampWarned,
+                "round-67: the op-amp is a real model now (X-line, no placeholder warning)", detail: () => $"{SelfTestHost.V(() => opampLine)}/{SelfTestHost.V(() => opampWarned)}");
             SelfTestHost.Check(switchWarned,
                 "the switch's note describes its real contact model", detail: () => $"{SelfTestHost.V(() => switchWarned)}");
         }

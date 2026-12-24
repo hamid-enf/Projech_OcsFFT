@@ -664,6 +664,26 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double MeltS;    // seconds at/above the melt temp
         }
 
+        /// <summary>Round-67: the op-amp branch — five terminals
+        /// (in+, in-, out, v+, v-), the dominant-pole output state
+        /// (State, the unclamped drive voltage integrated per
+        /// sub-step by AdvanceOpamps), and readback memory. The
+        /// stamp is a Thevenin source: State clamped to the live
+        /// rails behind Ro. Unpowered (rails below OpMinSupplyV)
+        /// the drive collapses to the negative rail — there is NO
+        /// ideal-gain path around the supply pins.</summary>
+        private sealed class ElOp
+        {
+            public int Ip, In, Out, Vp, Vn;
+            public SchematicComponent Comp;
+            public double State;    // internal drive voltage (V)
+            public double StampHist; // last stamp's history term
+            public double StampG;    // last stamp's effective gain
+            public double ItLast;   // output current (A, out of OUT)
+            public double PLast;    // supply dissipation (W)
+            public bool Powered;    // last advance: rails alive
+        }
+
         /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
         /// cathode K, plus the series-bulk node when DiodeRsOhm
         /// stamps a real ElR beside it. IfLast is the junction
@@ -786,6 +806,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElT> _ts = new List<ElT>();
         private readonly List<ElX> _xs = new List<ElX>();
         private readonly List<ElLamp> _lamps = new List<ElLamp>();
+        private readonly List<ElOp> _ops = new List<ElOp>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -1050,6 +1071,48 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                     }
                     continue; // gnd: datum only
+                }
+                if (comp.IsOpamp)
+                {
+                    // Round-67: the op-amp intercepts BEFORE the
+                    // template-letter dispatch (its deck line is an
+                    // X subckt call; the engine law is StampOpamp).
+                    // Five real pins resolved by id — order-free.
+                    string[] pinIds = { "in+", "in-", "out", "v+", "v-" };
+                    int[] pvOp = new int[5];
+                    bool opFail = false;
+                    for (int pi = 0; pi < pinIds.Length; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, pinIds[pi],
+                                out px, out py))
+                        {
+                            opFail = true;
+                            break;
+                        }
+                        pvOp[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + pinIds[pi]);
+                        eng._vertices[pvOp[pi]].Used = true;
+                    }
+                    if (opFail) continue;
+                    for (int pi = 1; pi < pvOp.Length; pi++)
+                    {
+                        if (pvOp[pi] == pvOp[0])
+                        {
+                            eng.Warnings.Add(comp.Id + ": two pins land"
+                                + " on the same cell — skipped");
+                            opFail = true;
+                        }
+                    }
+                    if (opFail) continue;
+                    eng._ops.Add(new ElOp
+                    {
+                        Ip = pvOp[0], In = pvOp[1], Out = pvOp[2],
+                        Vp = pvOp[3], Vn = pvOp[4],
+                        Comp = comp
+                    });
+                    continue;
                 }
                 if (string.IsNullOrEmpty(part.SpiceTemplate))
                 {
@@ -1786,6 +1849,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 IslandUnion(islandParent, eng._xs[i].A, eng._xs[i].K);
             for (int i = 0; i < eng._lamps.Count; i++)
                 IslandUnion(islandParent, eng._lamps[i].A, eng._lamps[i].B);
+            for (int i = 0; i < eng._ops.Count; i++)
+            {
+                IslandUnion(islandParent, eng._ops[i].Ip, eng._ops[i].In);
+                IslandUnion(islandParent, eng._ops[i].Out, eng._ops[i].Vp);
+                IslandUnion(islandParent, eng._ops[i].Vp, eng._ops[i].Vn);
+            }
 
             // The datum of each island, among its USED vertices: a
             // Ground symbol wins over the first-seen node.
@@ -2689,6 +2758,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _lamps[i].Comp.DiodeLightSmooth = 0;
                 }
             }
+            for (int i = 0; i < _ops.Count; i++)
+            {
+                _ops[i].State = 0.0;
+                _ops[i].ItLast = 0.0;
+                _ops[i].PLast = 0.0;
+                _ops[i].Powered = false;
+            }
             // Round-27: burn state restarts clean — a stale average
             // or a stale flip record from the previous run must not
             // misjudge a fresh circuit's first sub-steps.
@@ -3522,6 +3598,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 CommitHistory(x, hStep);
                 AdvanceThermal(hStep);
                 AdvanceComponentThermals(hStep);
+                CommitOpamps(hStep);
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
@@ -4210,6 +4287,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampDiac(a, b, _xs[i], h);
             for (int i = 0; i < _lamps.Count; i++)
                 StampLamp(a, b, _lamps[i], h);
+            for (int i = 0; i < _ops.Count; i++)
+                StampOpamp(a, b, _ops[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -6070,6 +6149,165 @@ namespace Enf.OcsFFT.Core.PowerLab
             l.ItLast = (Volts(l.A) - Volts(l.B)) / r;
         }
 
+        /// <summary>Round-67: the op-amp stamp — differential input
+        /// resistance, bias currents into the inputs (returning via
+        /// the v- pin), quiescent draw v+ to v-, and the output as a
+        /// Thevenin source: the committed State clamped between the
+        /// LIVE rails (minus the part's saturation drops) behind Ro.
+        /// Starved rails (below OpMinSupplyV) collapse the drive to
+        /// the negative rail — an unpowered op-amp has no gain path,
+        /// exactly like the silicon.</summary>
+        private void StampOpamp(double[,] a, double[] b, ElOp op, double h)
+        {
+            SchematicComponent c = op.Comp;
+            if (c == null) return;
+            double rin = c.OpRinOhm;
+            if (rin > 0.0) StampG(a, op.Ip, op.In, 1.0 / rin);
+            if (c.Burned) { op.ItLast = 0.0; op.Powered = false; return; }
+            double vp = Volts(op.Vp), vn = Volts(op.Vn);
+            double supply = vp - vn;
+            bool powered = c.OpMinSupplyV > 0.0
+                ? supply >= c.OpMinSupplyV : supply > 0.0;
+            op.Powered = powered;
+            double ro = c.OpRoOhm > 0.0 ? c.OpRoOhm : 1e9;
+            double go = 1.0 / ro;
+            if (!powered)
+            {
+                // Starved: the drive collapses to the negative rail
+                // through Ro — no gain path around the supply pins.
+                op.StampHist = vn;
+                op.StampG = 0.0;
+                StampG(a, op.Out, op.Out, go);
+                AddRhs(b, op.Out, go * vn);
+                op.ItLast = (Volts(op.Out) - vn) * go;
+                return;
+            }
+            double lo = vn + c.OpSatLoDropV;
+            double hi = vp - c.OpSatHiDropV;
+            if (hi < lo) { double mid = 0.5 * (hi + lo); hi = mid; lo = mid; }
+            double aol = c.OpGainAol > 0.0 ? c.OpGainAol : 1e5;
+            double wb = c.OpGbxHz > 0.0
+                ? 2.0 * Math.PI * c.OpGbxHz / aol : 0.0;
+            double wh = wb * h;
+            double geff = wb > 0.0 ? aol * wh / (1.0 + wh) : aol;
+            double hist = wb > 0.0 ? op.State / (1.0 + wh) : 0.0;
+            // Common-mode window from the previous solution: outside
+            // it the part phase-fails to the low rail (LM358 on a
+            // below-ground input is the textbook case).
+            double vcm = 0.5 * (Volts(op.Ip) + Volts(op.In));
+            bool cmOk = vcm <= vp - c.OpCmHiDropV
+                && vcm >= vn + c.OpCmLoDropV;
+            double g = geff;
+            if (!cmOk)
+            {
+                g = 0.0;
+                hist = lo;
+            }
+            else
+            {
+                // Secant saturation limiting (the diode-liner
+                // precedent): if the linear drive would rail, cut
+                // the gain so this stamp's drive lands ON the rail
+                // at the previous operating point. The matrix still
+                // solves the feedback consistently — stable at any
+                // sub-step size (python mirror, round-67).
+                double diffPrev = Volts(op.Ip) - Volts(op.In);
+                double drive = hist + geff * diffPrev;
+                if (drive > hi && diffPrev > 1e-12)
+                    g = (hi - hist) / diffPrev;
+                else if (drive < lo && diffPrev < -1e-12)
+                    g = (lo - hist) / diffPrev;
+                if (g < 0.0) g = 0.0;
+            }
+            op.StampHist = hist;
+            op.StampG = g;
+            // Thevenin dependent source behind Ro:
+            //   go*(Vo - hist - g*(Vip - Vin)) = 0  (KCL at OUT)
+            StampG(a, op.Out, op.Out, go);
+            AddRhs(b, op.Out, go * hist);
+            if (g > 0.0)
+            {
+                int rOut = RowOf(op.Out);
+                int rIp = RowOf(op.Ip);
+                int rIn = RowOf(op.In);
+                if (rOut >= 0 && rIp >= 0) a[rOut, rIp] -= go * g;
+                if (rOut >= 0 && rIn >= 0) a[rOut, rIn] += go * g;
+            }
+            double ib = c.OpIbiasA;
+            if (ib != 0.0)
+            {
+                AddRhs(b, op.Ip, -ib);
+                AddRhs(b, op.In, -ib);
+                AddRhs(b, op.Vn, 2.0 * ib);
+            }
+            double iq = c.OpIqA;
+            if (iq != 0.0)
+            {
+                AddRhs(b, op.Vp, -iq);
+                AddRhs(b, op.Vn, iq);
+            }
+            op.ItLast = (Volts(op.Out)
+                - (hist + g * (Volts(op.Ip) - Volts(op.In)))) * go;
+        }
+
+        /// <summary>Round-67: commit the op-amp state from the
+        /// SOLVED differential input (the stamp's hist + effective
+        /// gain, secant-limited), slew-capped against the previous
+        /// state and band-clamped around the rails. Abs-max supply
+        /// burns the part. Runs on the committed solve like the
+        /// lamp filament slice.</summary>
+        private void CommitOpamps(double h)
+        {
+            for (int i = 0; i < _ops.Count; i++)
+            {
+                ElOp op = _ops[i];
+                SchematicComponent c = op.Comp;
+                if (c == null) continue;
+                double vp = Volts(op.Vp), vn = Volts(op.Vn);
+                double supply = vp - vn;
+                bool powered = c.OpMinSupplyV > 0.0
+                    ? supply >= c.OpMinSupplyV : supply > 0.0;
+                if (!c.Burned && c.OpMaxSupplyV > 0.0
+                    && (supply > c.OpMaxSupplyV
+                        || supply < -c.OpMaxSupplyV))
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    op.State = vn;
+                    op.PLast = 0.0;
+                    op.Powered = false;
+                    continue;
+                }
+                if (c.Burned || !powered)
+                {
+                    op.State = vn;
+                    op.PLast = 0.0;
+                    op.Powered = false;
+                    continue;
+                }
+                double diff = Volts(op.Ip) - Volts(op.In);
+                double ns = op.StampHist + op.StampG * diff;
+                double sr = c.OpSlewVUs > 0.0 ? c.OpSlewVUs * 1e6 : 0.0;
+                if (sr > 0.0)
+                {
+                    double mx = sr * h;
+                    double d = ns - op.State;
+                    if (d > mx) ns = op.State + mx;
+                    else if (d < -mx) ns = op.State - mx;
+                }
+                double lo = vn + c.OpSatLoDropV;
+                double hi = vp - c.OpSatHiDropV;
+                double bandLo = lo - 0.25 * supply - 1.0;
+                double bandHi = hi + 0.25 * supply + 1.0;
+                if (ns < bandLo) ns = bandLo;
+                else if (ns > bandHi) ns = bandHi;
+                op.State = ns;
+                op.Powered = true;
+                op.PLast = Math.Max(0.0, supply) * c.OpIqA
+                    + Math.Abs(Volts(op.Out) * op.ItLast);
+            }
+        }
+
         /// <summary>Round-30f (run-3): the Shockley diode, stamped
         /// exactly like StampBjt — linearized from the previous
         /// solution with junction limiting, as a Norton equivalent.
@@ -7351,6 +7589,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 if (n == 0) sb.Append(" |NO-ElG");
             }
+            if (c.IsOpamp)
+            {
+                int n = 0;
+                for (int i = 0; i < _ops.Count; i++)
+                {
+                    ElOp op = _ops[i];
+                    if (op.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElOp ip=").Append(Volts(op.Ip).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" in=").Append(Volts(op.In).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" out=").Append(Volts(op.Out).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" vp=").Append(Volts(op.Vp).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" vn=").Append(Volts(op.Vn).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" state=").Append(op.State.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" powered=").Append(op.Powered);
+                    sb.Append(" It=").Append(op.ItLast.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" P=").Append(op.PLast.ToString("G5", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElOp");
+            }
             if (c.IsTriac)
             {
                 int n = 0;
@@ -7627,6 +7885,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                             return Volts(_lamps[i].A) - Volts(_lamps[i].B);
                     return double.NaN;
                 }
+                if (qc != null && qc.IsOpamp)
+                {
+                    // Round-67: the op-amp reads Vout measured from
+                    // its negative rail — the swing the rails allow.
+                    for (int i = 0; i < _ops.Count; i++)
+                        if (_ops[i].Comp == qc)
+                            return Volts(_ops[i].Out) - Volts(_ops[i].Vn);
+                    return double.NaN;
+                }
             }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
@@ -7732,6 +7999,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     for (int i = 0; i < _lamps.Count; i++)
                         if (_lamps[i].Comp == qc) return _lamps[i].ItLast;
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsOpamp)
+                {
+                    // Round-67: output current out of OUT.
+                    for (int i = 0; i < _ops.Count; i++)
+                        if (_ops[i].Comp == qc) return _ops[i].ItLast;
                     return double.NaN;
                 }
                 // Round-30e: a switch's COMMON lead carries whichever
@@ -7944,6 +8218,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // Round-64: same hot scaled DCR as the solve.
                     double dcr = IndDcrHot(_ls[i]);
                     return _ls[i].Iprev * _ls[i].Iprev * dcr;
+                }
+                return double.NaN;
+            }
+            if (comp.IsOpamp)
+            {
+                for (int i = 0; i < _ops.Count; i++)
+                {
+                    if (_ops[i].Comp != comp) continue;
+                    if (comp.Burned) return 0.0;
+                    return _ops[i].PLast;
                 }
                 return double.NaN;
             }

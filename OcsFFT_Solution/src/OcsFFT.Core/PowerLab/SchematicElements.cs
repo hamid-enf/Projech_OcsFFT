@@ -227,6 +227,58 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsGroundPartId(PartId); }
         }
 
+        /// <summary>The op-amp gate (round-67): the generic part and
+        /// the exact-number families (ua741, lm358, ne5532, tl072).
+        /// One engine law (StampOpamp) reads the per-part fields
+        /// below — datasheet typ values set by
+        /// SchematicSheet.ApplyOpampDefaults at placement.</summary>
+        public static bool IsOpampPartId(string partId)
+        {
+            return partId == "opamp" || partId == "ua741"
+                || partId == "lm358" || partId == "ne5532"
+                || partId == "tl072";
+        }
+
+        [JsonIgnore]
+        public bool IsOpamp
+        {
+            get { return IsOpampPartId(PartId); }
+        }
+
+        // ---- Op-amp datasheet fields (round-67) -------------------
+        /// <summary>Open-loop DC gain (V/V) — 741: 2e5 (106 dB).</summary>
+        public double OpGainAol { get; set; } = 200000.0;
+        /// <summary>Gain-bandwidth product (Hz) — dominant pole at
+        /// GBW/Aol; the march integrates it per sub-step.</summary>
+        public double OpGbxHz { get; set; } = 1.0e6;
+        /// <summary>Slew rate (V/us) — the output state's speed cap.</summary>
+        public double OpSlewVUs { get; set; } = 0.5;
+        /// <summary>High saturation headroom (V below the + rail).</summary>
+        public double OpSatHiDropV { get; set; } = 2.5;
+        /// <summary>Low saturation headroom (V above the - rail).</summary>
+        public double OpSatLoDropV { get; set; } = 2.5;
+        /// <summary>Closed-loop output resistance (ohm).</summary>
+        public double OpRoOhm { get; set; } = 75.0;
+        /// <summary>Differential input resistance (ohm).</summary>
+        public double OpRinOhm { get; set; } = 2.0e6;
+        /// <summary>Input bias current per input (A) — drawn from
+        /// the + rail through each input stage when powered.</summary>
+        public double OpIbiasA { get; set; } = 80e-9;
+        /// <summary>Quiescent supply current of ONE amplifier (A).</summary>
+        public double OpIqA { get; set; } = 1.7e-3;
+        /// <summary>Minimum total supply (V, V+ minus V-) for the
+        /// part to live at all — below it the output collapses to
+        /// the negative rail. The rails are REAL pins: an unpowered
+        /// op-amp does nothing (owner's round-67 demand).</summary>
+        public double OpMinSupplyV { get; set; } = 10.0;
+        /// <summary>Absolute maximum total supply (V) — beyond it
+        /// the part burns (741: 36 V total).</summary>
+        public double OpMaxSupplyV { get; set; } = 36.0;
+        /// <summary>Input common-mode high limit: V+ minus this.</summary>
+        public double OpCmHiDropV { get; set; } = 3.0;
+        /// <summary>Input common-mode low limit: V- plus this.</summary>
+        public double OpCmLoDropV { get; set; } = 3.0;
+
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN
         /// mirroring asks here, never a raw id comparison.</summary>

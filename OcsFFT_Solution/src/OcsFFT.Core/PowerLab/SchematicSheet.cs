@@ -278,6 +278,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplyTriacDefaults(comp, part);
             ApplyDiacDefaults(comp, part);
             ApplyLampDefaults(comp, part);
+            ApplyOpampDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
             ApplyVariableDefaults(comp, part);
             Components.Add(comp);
@@ -808,6 +809,58 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// Qg 68 nC, Coes 95 pF, |VGE| ±20 V). kp is fitted on
         /// the curve point (the engine's channel law); the generic
         /// "igbt" keeps the same law with no exact part.</summary>
+        /// <summary>Round-67 op-amp datasheet defaults (typ values
+        /// at 25 C, RL=2k-10k): gain, GBW, slew, saturation drops,
+        /// output/input resistance, bias + quiescent currents,
+        /// common-mode drops and the supply window. The supply
+        /// pins are real — the engine collapses an unpowered part.</summary>
+        private static void ApplyOpampDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsOpamp)
+                return;
+            switch (part.Id)
+            {
+                case "ua741":
+                case "opamp":
+                    comp.OpGainAol = 200000.0; comp.OpGbxHz = 1.0e6;
+                    comp.OpSlewVUs = 0.5;
+                    comp.OpSatHiDropV = 2.5; comp.OpSatLoDropV = 2.5;
+                    comp.OpRoOhm = 75.0; comp.OpRinOhm = 2.0e6;
+                    comp.OpIbiasA = 80e-9; comp.OpIqA = 1.7e-3;
+                    comp.OpMinSupplyV = 10.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    break;
+                case "lm358":
+                    comp.OpGainAol = 100000.0; comp.OpGbxHz = 1.0e6;
+                    comp.OpSlewVUs = 0.3;
+                    comp.OpSatHiDropV = 1.5; comp.OpSatLoDropV = 0.02;
+                    comp.OpRoOhm = 75.0; comp.OpRinOhm = 1.0e6;
+                    comp.OpIbiasA = 45e-9; comp.OpIqA = 0.5e-3;
+                    comp.OpMinSupplyV = 3.0; comp.OpMaxSupplyV = 32.0;
+                    comp.OpCmHiDropV = 1.5; comp.OpCmLoDropV = 0.0;
+                    break;
+                case "ne5532":
+                    comp.OpGainAol = 100000.0; comp.OpGbxHz = 10.0e6;
+                    comp.OpSlewVUs = 9.0;
+                    comp.OpSatHiDropV = 2.0; comp.OpSatLoDropV = 2.0;
+                    comp.OpRoOhm = 50.0; comp.OpRinOhm = 15.0e6;
+                    comp.OpIbiasA = 200e-9; comp.OpIqA = 4.0e-3;
+                    comp.OpMinSupplyV = 10.0; comp.OpMaxSupplyV = 44.0;
+                    comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    break;
+                case "tl072":
+                    comp.OpGainAol = 100000.0; comp.OpGbxHz = 3.0e6;
+                    comp.OpSlewVUs = 13.0;
+                    comp.OpSatHiDropV = 1.5; comp.OpSatLoDropV = 1.5;
+                    comp.OpRoOhm = 75.0; comp.OpRinOhm = 1.0e10;
+                    comp.OpIbiasA = 65e-12; comp.OpIqA = 1.4e-3;
+                    comp.OpMinSupplyV = 7.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    break;
+            }
+        }
+
         private static void ApplyIgbtDefaults(
             SchematicComponent comp, LibraryPart part)
         {

@@ -55,7 +55,7 @@
             "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCE",
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
-            "IGB", "TRI", "DIA", "LMP" };
+            "IGB", "TRI", "DIA", "LMP", "OPA", "OPB" };
 
         public static string TitleOf(string id)
         {
@@ -94,6 +94,8 @@
             if (id == "TRI") return "Example — BTA16-600B TRIAC latch (DC)";
             if (id == "DIA") return "Example — DB3 DIAC relaxation oscillator";
             if (id == "LMP") return "Example — incandescent lamp 12 V/21 W";
+            if (id == "OPA") return "Example — uA741 voltage follower (AC)";
+            if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
 
@@ -362,6 +364,20 @@
                     + "cap through the LED + 330 ohm ballast, "
                     + "repeat. CH1 across the cap (the sawtooth), "
                     + "CH2 across the LED (the flash)";
+            if (id == "OPA")
+                return "uA741 VOLTAGE FOLLOWER on +-15 V rails: the "
+                    + "2 V + 1 Vpk input at the non-inverting pin comes "
+                    + "straight out (gain ~1.0000, GBW 1 MHz). CH1 across "
+                    + "the input source, CH2 across the output. The v+ / "
+                    + "v- pins are REAL — short the rails and the output "
+                    + "collapses to the negative rail. (Round-67: named "
+                    + "grounds — every return ends at its own GND symbol.)";
+            if (id == "OPB")
+                return "LM358 NON-INVERTING AMPLIFIER x11 on a single "
+                    + "+12 V rail: 100 mVpk in, ~1.1 Vpk out, the v- pin "
+                    + "tied to GND (inputs swing to ground on this part). "
+                    + "CH1 across the input, CH2 across the output. "
+                    + "Output saturates ~1.5 V below the +12 V rail";
             if (id == "LMP")
                 return "Incandescent 12 V/21 W lamp on 6 V: a "
                     + "~14x switch-on surge settling to ~1.2 A / "
@@ -412,6 +428,8 @@
             if (id == "TRI") { BuildTri(sheet); return; }
             if (id == "DIA") { BuildDia(sheet); return; }
             if (id == "LMP") { BuildLmp(sheet); return; }
+            if (id == "OPA") { BuildOpa(sheet); return; }
+            if (id == "OPB") { BuildOpb(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -1881,6 +1899,92 @@
         /// settling to ~1.2 A / ~7.2 W with a warm glow
         /// (DiodeLight ~0.34). Overdrive it (try 30 V) and the
         /// filament melts open. CH1 across the lamp. 5 parts.</summary>
+        /// <summary>OPA (round-67): uA741 voltage follower on
+        /// +-15 V rails — the first op-amp example, and the first
+        /// built in the named-ground style: every return ends at
+        /// its OWN ground symbol (same default name "GND", tied by
+        /// the engine) instead of one long bottom bus. Input
+        /// 2 V + 1 Vpk at 1 kHz; CH1 across the source, CH2 across
+        /// the output into a 10k load.</summary>
+        private static void BuildOpa(SchematicSheet sheet)
+        {
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent u1 = sheet.AddComponent("ua741", 30, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
+            r1.Rotation = 90;   // vertical load: "1" up, "2" down
+            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;   // turned to face the input source
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
+            ch2.Rotation = 90;   // turned to face the output pin
+            Dc(vp1, "15");
+            Dc(vn1, "-15");
+            vin.Value = "SINE(2 1 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            r1.Value = "10k";
+
+            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "neg", g1, "g");
+            Wire(sheet, vn1, "pos", g1, "g");
+            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
+            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "neg", g2, "g");
+            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, r1, "2", g3, "g");
+            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            StubP(sheet, ch1, "1", vin, "pos");
+            StubP(sheet, ch1, "2", vin, "neg");
+            StubP(sheet, ch2, "1", u1, "out");
+            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+        }
+
+        /// <summary>OPB (round-67): LM358 non-inverting amplifier
+        /// x11 on a single +12 V rail — v- tied straight to its own
+        /// GND symbol (the 358's inputs swing to ground). 100 mVpk
+        /// in at 1 kHz; CH1 across the input, CH2 across the output.</summary>
+        private static void BuildOpb(SchematicSheet sheet)
+        {
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent u1 = sheet.AddComponent("lm358", 30, 0);
+            SchematicComponent rf = sheet.AddComponent("resistor", 34, -7);
+            SchematicComponent rg = sheet.AddComponent("resistor", 27, 10);
+            rg.Rotation = 90;   // vertical divider leg: "1" up, "2" down
+            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 30, 8);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 27, 16);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, 0);
+            ch2.Rotation = 90;
+            Dc(vp1, "12");
+            vin.Value = "SINE(0 0.1 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            rf.Value = "10k";
+            rg.Value = "1k";
+
+            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "neg", g1, "g");
+            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "neg", g2, "g");
+            Wire(sheet, u1, "v-", g3, "g");
+            WireM(sheet, u1, "out", rf, "2", 37, 0, 37, -7);
+            WireM(sheet, rf, "1", u1, "in-", 31, 2);
+            Wire(sheet, u1, "in-", rg, "1");
+            Wire(sheet, rg, "2", g4, "g");
+            StubP(sheet, ch1, "1", vin, "pos");
+            StubP(sheet, ch1, "2", vin, "neg");
+            WireM(sheet, ch2, "1", u1, "out", 40, 0);
+            WireM(sheet, ch2, "2", g3, "g", 40, 8);
+        }
+
         private static void BuildLmp(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);

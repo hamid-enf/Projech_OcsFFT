@@ -1696,17 +1696,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "Operational amplifier",
                 Category = "Amplifiers",
                 Designator = "U",
-                Description = "Idealised op-amp (3-pin). Pins: + − out (node order).",
-                UnsupportedReason = "the op-amp model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a gain (accuracy clause 1)",
-                DefaultValue = "OPAMP_IDEAL",
-                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
-                ModelNote = "OPAMP_IDEAL is a placeholder subcircuit name — attach a real "
-                    + "model before trusting any number (accuracy clause 1)",
+                Description = "General-purpose op-amp (741 class). Pins: in+ in- out v+ v- — power it or it does nothing.",
+                DefaultValue = "OPAMP_GENERIC",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-67 datasheet model in the engine: Aol 200k, GBW 1 MHz, SR 0.5 V/us, sat +-2.5 V, Ro 75, Rin 2M, Ib 80 nA, Iq 1.7 mA, CM +-12 V on +-15 V, supply 10..36 V. Pins: in+ in- out v+ v-. The supply pins are REAL — unpowered, the output collapses to the negative rail.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
                     new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
-                    new PartPin("out", "out", 4, 0, PinElectricalType.Output)
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
                 },
                 Symbol = new SymbolPrimitive[]
                 {
@@ -1714,11 +1714,152 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(-3, -2, -2, -2),
                     SymbolPrimitive.Line(-3, 2, -2, 2),
                     SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
                     SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
                     SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
                     SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
                 }
             });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ua741",
+                Name = "uA741 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "The classic 741: +-5..+-18 V supplies, 1 MHz GBW, 0.5 V/us slew. Pins: in+ in- out v+ v-.",
+                DefaultValue = "UA741",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-67 datasheet model in the engine: Aol 200k (106 dB), GBW 1 MHz, SR 0.5 V/us, sat 2.5/2.5 V, Ro 75, Rin 2M, Ib 80 nA, Iq 1.7 mA, CM drops 3/3 V, supply 10..36 V. Pins: in+ in- out v+ v-. The supply pins are REAL — unpowered, the output collapses to the negative rail.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm358",
+                Name = "LM358 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Dual low-power op-amp: single 3..32 V supply, inputs swing to ground, output swings to ~0 V. Pins: in+ in- out v+ v-.",
+                DefaultValue = "LM358",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-67 datasheet model in the engine: Aol 100k (100 dB), GBW 1 MHz, SR 0.3 V/us, sat hi 1.5 V / lo 0.02 V, Ro 75, Rin 1M, Ib 45 nA, Iq 0.5 mA, CM 0..V+-1.5, supply 3..32 V. Pins: in+ in- out v+ v-. The supply pins are REAL — unpowered, the output collapses to the negative rail.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ne5532",
+                Name = "NE5532 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Low-noise dual: 10 MHz GBW, 9 V/us slew, +-22 V supplies. Pins: in+ in- out v+ v-.",
+                DefaultValue = "NE5532",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-67 datasheet model in the engine: Aol 100k (100 dB), GBW 10 MHz, SR 9 V/us, sat 2/2 V, Ro 50, Rin 15M, Ib 200 nA, Iq 4 mA, CM drops 3/3 V, supply 10..44 V. Pins: in+ in- out v+ v-. The supply pins are REAL — unpowered, the output collapses to the negative rail.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tl072",
+                Name = "TL072 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "JFET-input dual: 3 MHz, 13 V/us, 65 pA bias, +-18 V. Pins: in+ in- out v+ v-.",
+                DefaultValue = "TL072",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-67 datasheet model in the engine: Aol 100k (100 dB), GBW 3 MHz, SR 13 V/us, sat 1.5/1.5 V, Ro 75, Rin 1e10, Ib 65 pA, Iq 1.4 mA, CM drops 3/3 V, supply 7..36 V. Pins: in+ in- out v+ v-. The supply pins are REAL — unpowered, the output collapses to the negative rail.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
 
             // ------------------------------------------------------------- power
             parts.Add(new LibraryPart
