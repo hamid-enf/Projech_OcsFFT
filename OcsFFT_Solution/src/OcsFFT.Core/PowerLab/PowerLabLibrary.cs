@@ -137,7 +137,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id.StartsWith("d-")) return "Standard diodes";
             if (id == "diode") return "Standard diodes";
             if (id == "led") return "LEDs";
-            if (id == "opamp") return "Op-amps";
+            if (id == "opamp" || id == "ua741" || id == "lm358"
+                || id == "ne5532" || id == "tl072") return "Op-amps";
             if (id == "transformer") return "Transformers";
             if (id == "resistor") return "Resistors";
             if (id == "potentiometer") return "Potentiometers";

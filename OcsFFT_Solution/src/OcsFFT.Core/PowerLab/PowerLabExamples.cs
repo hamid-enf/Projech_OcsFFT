@@ -5,11 +5,14 @@
     /// only — no visible wire ever connected the parts, so the
     /// sheet read as floating symbols with text). The standard
     /// test set stays (1 kΩ / 470 Ω, 100 nF, 100 mH, 1.6 kHz
-    /// sine ≈ every corner / resonance of the trio), wired with
-    /// OSCILLOSCOPE PROBES instead of meters: each probe feeds
-    /// its Scope channel live, the reactive part gets its own
-    /// channel, and the series resistor's channel IS the branch
-    /// current (V_R / R, the ammeter's job without the ammeter).
+    /// sine ≈ every corner / resonance of the trio). Round-67
+    /// instrumentation law: AC examples keep OSCILLOSCOPE
+    /// PROBES (each feeds its Scope channel live; the reactive
+    /// part gets its own channel and the series resistor's
+    /// channel IS the branch current, V_R / R), while DC
+    /// examples carry VOLTMETERS across the key parts plus an
+    /// AMMETER in the main rail — a scope channel on a steady
+    /// DC point only ever showed peak-to-peak noise.
     ///
     /// Layout law (clean, readable, Route45-legal; the round-66.3
     /// rewrite after the owner's «همه چیز تو هم» verdict — every
@@ -18,8 +21,15 @@
     /// series path runs along the TOP rail (y = -14, part pitch
     /// 16 so every junction is a short horizontal wire), shunt
     /// branches drop VERTICALLY (part rotated 90/270) on their own
-    /// lanes to the BOTTOM rail (y = +14) and home along it into
-    /// the single ground pin; drive/bias sources live on the
+    /// lanes to their OWN ground symbol on the bottom row
+    /// (y = +14) — round-67 named-ground style: every return
+    /// ends at its nearest GND symbol instead of travelling
+    /// home along one long bottom bus. All example grounds
+    /// keep the default name "GND", so the engine ties them
+    /// to the single reference net exactly as before; a
+    /// differently-named ground stays an isolated reference
+    /// (the property the owner asked for). Drive/bias sources
+    /// live on the
     /// middle/bottom-left, never inside the main loop; every
     /// probe sits turned to face the part it reads — over it for
     /// a horizontal part, beside it (rotated) for a vertical one —
@@ -38,9 +48,12 @@
     /// rectifiers, ZNR regulator, LED, TVS clamp, BJT/SPST
     /// switch demos, POT dimmer, VCAP tank, NOISE/PULSE
     /// generators, INDX package contrast, MTR meters — every
-    /// sheet wired, probed and analytic-band checked in the
-    /// self-test (ExamplesCoverTheCatalogue). MOSFET/op-amp/
-    /// transformer stay example-less while unmodelled.
+    /// sheet wired, instrumented and analytic-band checked in
+    /// the self-test (ExamplesCoverTheCatalogue). Round-67
+    /// adds the op-amp circle (OPA uA741 follower, OPB LM358
+    /// x11) now that the 5-pin datasheet op-amps are modelled
+    /// in the engine with real supply pins; the transformer
+    /// stays example-less (unmodelled).
     ///
     /// Round-62 adds "SP": the owner's own bench test as an
     /// example — ONE sine source straight into CH1 (1 Vpk,
@@ -137,6 +150,8 @@
             if (id == "TRI") return "BTA16-600B TRIAC — latch switch";
             if (id == "DIA") return "DB3 DIAC — relaxation flasher";
             if (id == "LMP") return "Lamp 12 V/21 W — filament glow";
+            if (id == "OPA") return "uA741 follower — real supply pins";
+            if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
 
@@ -170,15 +185,16 @@
                     + "CH2 across the AC input";
             if (id == "ZNR")
                 return "12 V through 470 ohm into a 5.1 V zener "
-                    + "// 1 kOhm load: CH1 sits on the breakdown "
-                    + "plateau (~5.15 V), CH2 across the dropper "
-                    + "carries the excess — raise the input and "
-                    + "watch who eats the difference";
+                    + "// 1 kOhm load: VM1 sits on the breakdown "
+                    + "plateau (~5.15 V), VM2 across the dropper "
+                    + "carries the excess, ammeter in the main "
+                    + "rail — raise the input and watch who eats "
+                    + "the difference";
             if (id == "LED")
-                return "5 V through 220 ohm into a red LED: CH1 "
+                return "5 V through 220 ohm into a red LED: VM1 "
                     + "across the LED (~2 V class drop, it "
-                    + "glows), CH2 across the resistor (proportional "
-                    + "to the diode current)";
+                    + "glows), VM2 across the resistor, ammeter "
+                    + "in the main rail reads the diode current";
             if (id == "TVS")
                 return "60 V Poisson spikes (25/s) through "
                     + "1 kOhm into a TVS to ground: CH1 catches "
@@ -188,23 +204,25 @@
                     + "spike amplitude and watch CH1 barely move";
             if (id == "BJT")
                 return "5 V base drive through 10 kOhm saturates "
-                    + "the BC547-class NPN: CH1 across the 1 kOhm "
+                    + "the BC547-class NPN: VM1 across the 1 kOhm "
                     + "collector resistor reads ~11.8 V (the "
                     + "collector sits near ground, Vce ~0.2 V), "
-                    + "CH2 across the base resistor — drop the "
-                    + "5 V source and the switch opens";
+                    + "VM2 across the base resistor, ammeter in "
+                    + "the collector rail — drop the 5 V source "
+                    + "and the switch opens";
             if (id == "SW")
                 return "The switch ships CLOSED: 10 V charges "
-                    + "the 100 nF cap through 1 kOhm (CH1). Flip "
-                    + "the switch live — the cap holds its "
-                    + "charge while CH2 across the open switch "
-                    + "jumps to the full 10 V rail";
+                    + "the 100 nF cap through 1 kOhm (VM1 across "
+                    + "the cap). Flip the switch live — the cap "
+                    + "holds its charge while VM2 across the "
+                    + "open switch jumps to the full 10 V rail";
             if (id == "POT")
                 return "10 V through the 10 kOhm potentiometer "
                     + "(rheostat) into a red LED: drag the pot "
                     + "slider (or its shortcut) and the LED "
-                    + "current follows — CH1 across the LED, "
-                    + "CH2 across the pot";
+                    + "current follows — VM1 across the LED, "
+                    + "VM2 across the pot, ammeter in the main "
+                    + "rail";
             if (id == "VCAP")
                 return "Parallel LC tank (100 mH + variable "
                     + "100 nF, f0 ~ 1.59 kHz) driven at 1.6 kHz "
@@ -226,7 +244,7 @@
             if (id == "INDX")
                 return "The same 100 mH in two packages in "
                     + "series on a 100 ohm ballast (10 V DC): "
-                    + "THT L6-8-3 (CH1) vs SMD XAL7070 (CH2) — "
+                    + "THT L6-8-3 (VM1) vs SMD XAL7070 (VM2) — "
                     + "identical inductance, but the "
                     + "turn-scaled winding resistance splits "
                     + "the DC drop ~8:1";
@@ -241,8 +259,9 @@
                 return "BC547 common-emitter DC BIAS point: 10k/10k "
                     + "divider, 1k emitter resistor to the −5 V rail, "
                     + "470 ohm collector load — Vb 5.81 / Ve 5.11 / "
-                    + "Vc 7.27 V at Ic 10.1 mA. CH1 across Rc, CH2 "
-                    + "across Re. (Small-signal AC twin: BCE.)";
+                    + "Vc 7.27 V at Ic 10.1 mA. VM1 across Rc, VM2 "
+                    + "across Re, ammeter in the +12 V rail. "
+                    + "(Small-signal AC twin: BCE.)";
             if (id == "BCE")
                 return "BC547 CE small-signal AMPLIFIER: divider bias "
                     + "(Ic 0.60 mA) with 47 ohm emitter degeneration "
@@ -253,8 +272,9 @@
             if (id == "BCC")
                 return "BC337 emitter follower DC point: 22k/10k "
                     + "divider, 1k emitter load, collector on +12 V "
-                    + "— Vb 3.68 / Ve 2.99 V at Ic ~3 mA. CH1 across "
-                    + "Re, CH2 across the top divider. (AC twin: BCF.)";
+                    + "— Vb 3.68 / Ve 2.99 V at Ic ~3 mA. VM1 across "
+                    + "Re, VM2 across the top divider, ammeter in "
+                    + "the main rail. (AC twin: BCF.)";
             if (id == "BCF")
                 return "BC337 emitter follower with AC: same bias "
                     + "family as BCC (Ic 3.04 mA), 20 mVpk in at "
@@ -281,15 +301,17 @@
                 return "PNP switch: emitter on the +12 V rail, "
                     + "collector load to ground, base driven from "
                     + "5 V through 10k — hard saturation (Vec ~0.1 V, "
-                    + "Ic ≈ −22 mA in into-C convention). CH1 across "
-                    + "Rc, CH2 across the transistor. Drop the 5 V "
-                    + "source and the switch opens";
+                    + "Ic ≈ −22 mA in into-C convention). VM1 across "
+                    + "Rc, VM2 across the transistor, ammeter in "
+                    + "the emitter rail. Drop the 5 V source and "
+                    + "the switch opens";
             if (id == "MCS")
                 return "2N7000 common-source DC point: gate at 4 V "
                     + "through 1k, 100 ohm drain load to +10 V, "
                     + "source grounded — Id ≈ 47 mA, Vd ≈ 5.3 V "
-                    + "mid-swing. CH1 across Rd, CH2 across Rg. "
-                    + "(Small-signal AC twin: MCSA.)";
+                    + "mid-swing. VM1 across Rd, VM2 across Rg, "
+                    + "ammeter in the drain rail. (Small-signal "
+                    + "AC twin: MCSA.)";
             if (id == "MCSA")
                 return "2N7000 CS small-signal AMPLIFIER: 33k/10k "
                     + "gate divider (Id 3.63 mA, Vd 6.37 V), 1k "
@@ -302,9 +324,9 @@
                 return "IRFZ44N common-drain DC point: drain on "
                     + "+12 V, gate at 8 V through 10k, 470 ohm "
                     + "source load — Vs ≈ 5.0 V, Id ≈ 10.5 mA "
-                    + "(quietly just above threshold). CH1 across "
-                    + "Rs, CH2 across the transistor. (AC twin: "
-                    + "MCDA.)";
+                    + "(quietly just above threshold). VM1 across "
+                    + "Rs, VM2 across the transistor, ammeter in "
+                    + "the drain rail. (AC twin: MCDA.)";
             if (id == "MCDA")
                 return "IRFZ44N source follower with AC: gate "
                     + "divider at 8.03 V (Id 10.8 mA, Vs 5.09 V — "
@@ -316,9 +338,10 @@
                 return "2N7000 common-gate DC point: gate grounded, "
                     + "source fed from −5 V through 10k (Vgs ≈ "
                     + "Vth), drain load 1k to +10 V — Id ≈ 0.28 mA, "
-                    + "Vs ≈ −2.2 V, Vd ≈ 9.7 V. CH1 across Rd, CH2 "
-                    + "across Rs. (AC twin below biases the gate "
-                    + "up and drives the source: MCGA.)";
+                    + "Vs ≈ −2.2 V, Vd ≈ 9.7 V. VM1 across Rd, VM2 "
+                    + "across Rs, ammeter in the drain rail. "
+                    + "(AC twin below biases the gate up and "
+                    + "drives the source: MCGA.)";
             if (id == "MCGA")
                 return "2N7000 common-gate AMPLIFIER: gate pinned "
                     + "at ~3.1 V by a 22k/10k divider, signal at "
@@ -332,8 +355,9 @@
                     + "source on +12 V, 47 ohm drain load, gate "
                     + "biased at 10.9 V by a 10k/100k divider — "
                     + "V(Rd) 8.50 V, Id −181 mA in saturation "
-                    + "(Vsd 3.46 V). CH1 across Rd, CH2 across the "
-                    + "top divider. (AC twin: PMOSA.)";
+                    + "(Vsd 3.46 V). VM1 across Rd, VM2 across the "
+                    + "top divider, ammeter in the +12 V rail. "
+                    + "(AC twin: PMOSA.)";
             if (id == "PMOSA")
                 return "AO3401 PMOS small-signal AMPLIFIER: the "
                     + "PMOS bias network (Id −171 mA saturated) "
@@ -346,17 +370,19 @@
                 return "IRGB20B60PD1 IGBT switch: 24 V through "
                     + "1.8 ohm, gate at 15 V through 100 ohm — the "
                     + "datasheet VCE(on) point (Ic ~12.2 A, "
-                    + "VCE ~2.06 V). CH1 across the load, CH2 "
-                    + "across C-E. Drop the gate source under "
-                    + "~4 V and the channel pinches off";
+                    + "VCE ~2.06 V). VM1 across the load, VM2 "
+                    + "across C-E, ammeter in the collector "
+                    + "rail. Drop the gate source under ~4 V "
+                    + "and the channel pinches off";
             if (id == "TRI")
                 return "BTA16-600B TRIAC latch: 24 V / 24 ohm "
                     + "(~1 A), gate at -5 V through 100 ohm "
                     + "(quadrant I, |Ig| ~36 mA). It fires and "
                     + "LATCHES — set the -5 V source to 0 and it "
                     + "keeps conducting; only dropping the main "
-                    + "current turns it off. CH1 across the load, "
-                    + "CH2 across MT2-MT1";
+                    + "current turns it off. VM1 across the "
+                    + "load, VM2 across MT2-MT1, ammeter in the "
+                    + "main rail";
             if (id == "DIA")
                 return "DB3 DIAC relaxation oscillator: 48 V "
                     + "charges 1 uF through 220k to the ~32 V "
@@ -381,9 +407,10 @@
             if (id == "LMP")
                 return "Incandescent 12 V/21 W lamp on 6 V: a "
                     + "~14x switch-on surge settling to ~1.2 A / "
-                    + "~7.2 W with glow ~0.34. CH1 across the "
-                    + "filament. Set the source to 30 V and watch "
-                    + "it melt open";
+                    + "~7.2 W with glow ~0.34. VM1 across the "
+                    + "filament, ammeter in the main rail (watch "
+                    + "the ~14x cold surge). Set the source to "
+                    + "30 V and watch it melt open";
             return "1 kΩ + 100 nF at 1.6 kHz (f_c ≈ 1.59 kHz) — the "
                 + "classic RC low-pass; CH1 across the cap, CH2 "
                 + "across the resistor (∝ branch current)";
@@ -435,13 +462,14 @@
 
         /// <summary>RC: V1 → R1 → C1 → GND along the rails. CH1
         /// across the cap (the low-pass output), CH2 across the
-        /// resistor (branch current). 6 parts, 8 wires.</summary>
+        /// resistor (branch current). 7 parts, 8 wires.</summary>
         private static void BuildRc(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent c1 = sheet.AddComponent("cap", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
             Source(v1, "1600");
@@ -450,7 +478,7 @@
 
             Wire(sheet, v1, "pos", r1, "1", 0, -14);   // top rail out
             Wire(sheet, r1, "2", c1, "1");            // chain
-            Wire(sheet, c1, "2", g1, "g", 35, 14);    // right drop + bottom rail
+            Wire(sheet, c1, "2", g2, "g");            // right drop to its own GND (round-67)
             Wire(sheet, v1, "neg", g1, "g");          // return leg
             StubP(sheet, ch1, "1", c1, "1");          // CH1 across the cap
             StubP(sheet, ch1, "2", c1, "2");
@@ -460,13 +488,14 @@
 
         /// <summary>RL: the same rails with L1 in the capacitor's
         /// place — CH1 across the inductor, CH2 across the
-        /// resistor. 6 parts, 8 wires.</summary>
+        /// resistor. 7 parts, 8 wires.</summary>
         private static void BuildRl(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent l1 = sheet.AddComponent("ind", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
             Source(v1, "1600");
@@ -475,7 +504,7 @@
 
             Wire(sheet, v1, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", l1, "1");
-            Wire(sheet, l1, "2", g1, "g", 35, 14);
+            Wire(sheet, l1, "2", g2, "g");            // own GND (round-67)
             Wire(sheet, v1, "neg", g1, "g");
             StubP(sheet, ch1, "1", l1, "1");
             StubP(sheet, ch1, "2", l1, "2");
@@ -487,7 +516,7 @@
         /// the top rail (each part its own cell, each junction a
         /// short horizontal wire). CH1 across the capacitor, CH2
         /// across the inductor, CH3 across the resistor (the
-        /// branch current). 8 parts, 11 wires.</summary>
+        /// branch current). 9 parts, 11 wires.</summary>
         private static void BuildRcl(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -495,6 +524,7 @@
             SchematicComponent c1 = sheet.AddComponent("cap", 32, -14);
             SchematicComponent l1 = sheet.AddComponent("ind", 48, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 51, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 48, -24);
             SchematicComponent ch3 = sheet.AddComponent("ch3", 16, -24);
@@ -506,7 +536,7 @@
             Wire(sheet, v1, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", c1, "1");
             Wire(sheet, c1, "2", l1, "1");
-            Wire(sheet, l1, "2", g1, "g", 51, 14);
+            Wire(sheet, l1, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
             StubP(sheet, ch1, "1", c1, "1");
             StubP(sheet, ch1, "2", c1, "2");
@@ -523,11 +553,12 @@
         /// reads the terminals. The frequency slider window opens
         /// at the example's own 100 kHz so the sweep the owner
         /// runs (100 kHz → 800 kHz+) starts where the sheet
-        /// starts. 3 parts, 3 wires.</summary>
+        /// starts. 4 parts, 3 wires.</summary>
         private static void BuildSp(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 23, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 20, -14);
             v1.Value = "SINE(0 1 100000)";
             v1.SourceNoise = 0.0;
@@ -537,7 +568,7 @@
             v1.SourceVarFreqHz = 100000.0;
 
             Wire(sheet, v1, "pos", ch1, "1", 0, -14);  // top rail to the tip
-            Wire(sheet, ch1, "2", g1, "g", 23, 14);    // clip home along the bottom rail
+            Wire(sheet, ch1, "2", g2, "g");            // clip to its own GND (round-67)
             Wire(sheet, v1, "neg", g1, "g");           // source return
         }
 
@@ -554,7 +585,7 @@
         /// into a 100 uF electrolytic reservoir with a 1 kOhm
         /// load. CH1 across the reservoir (the DC rail), CH2
         /// across the diode (forward drops vs ~19 Vpk reverse).
-        /// 8 parts.</summary>
+        /// 10 parts.</summary>
         private static void BuildDrec(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -565,6 +596,8 @@
             SchematicComponent rl = sheet.AddComponent("resistor", 64, -6);
             rl.Rotation = 90;    // vertical shunt beside it
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 64, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 36, -6);
             ch1.Rotation = 90;   // turned to face the vertical reservoir
             SchematicComponent ch2 = sheet.AddComponent("ch2", 32, -24);
@@ -578,10 +611,10 @@
             Wire(sheet, v1, "pos", rin, "1", 0, -14);
             Wire(sheet, rin, "2", d1, "a");
             Wire(sheet, d1, "k", c1, "1", 48, -14);
-            Wire(sheet, c1, "2", g1, "g", 48, 14);
+            Wire(sheet, c1, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
             Wire(sheet, rl, "1", c1, "1");
-            Wire(sheet, rl, "2", g1, "g", 64, 14);
+            Wire(sheet, rl, "2", g3, "g");
             StubP(sheet, ch1, "1", c1, "1");   // CH1 across the reservoir
             StubP(sheet, ch1, "2", c1, "2");
             StubP(sheet, ch2, "1", d1, "a");   // CH2 across the diode
@@ -591,7 +624,7 @@
         /// <summary>BRG (round-64): bridge rectifier — AC into
         /// AC1/AC2, DC out of P/N into the same reservoir/load.
         /// CH1 across the reservoir, CH2 across the AC input.
-        /// 7 parts.</summary>
+        /// 9 parts.</summary>
         private static void BuildBrg(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -601,6 +634,8 @@
             SchematicComponent rl = sheet.AddComponent("resistor", 64, -6);
             rl.Rotation = 270;   // vertical shunt beside it ("1" down)
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 19, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 36, -6);
             ch1.Rotation = 270;  // tip ("1") down onto the P net
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -20);
@@ -610,7 +645,7 @@
             rl.RatedPowerW = 2.0;
 
             WireM(sheet, v1, "pos", brg, "AC1", 0, -14, 29, -14);
-            Wire(sheet, brg, "AC2", g1, "g", 35, 14);
+            Wire(sheet, brg, "AC2", g2, "g");
             Wire(sheet, brg, "P", c1, "1");
             Wire(sheet, brg, "N", c1, "2");
             Wire(sheet, c1, "1", rl, "1");
@@ -619,72 +654,81 @@
             StubP(sheet, ch1, "1", c1, "1");
             StubP(sheet, ch1, "2", c1, "2");
             WireM(sheet, ch2, "1", brg, "AC1", 13, -14, 29, -14);
-            Wire(sheet, ch2, "2", g1, "g", 19, 14);
+            Wire(sheet, ch2, "2", g3, "g");
         }
 
         /// <summary>ZNR (round-64): zener regulator — 12 V
         /// through 470 ohm into the 5.1 V zener (breakdown,
-        /// cathode up) paralleled by a 1 kOhm load. CH1 across
-        /// the zener, CH2 across the dropper. 7 parts.</summary>
+        /// cathode up) paralleled by a 1 kOhm load. VM1 across
+        /// the zener, VM2 across the dropper. Ammeter in the main rail. 10 parts.</summary>
         private static void BuildZnr(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent dz = sheet.AddComponent("d-zener", 32, 0);
             dz.Rotation = 270;   // cathode up, anode down (vertical shunt)
             SchematicComponent rl = sheet.AddComponent("resistor", 48, 0);
             rl.Rotation = 90;    // vertical shunt beside the zener
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 44, 0);
-            ch1.Rotation = 270;   // probe turned to face the vertical zener
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 0);
+            vm1.Rotation = 270;   // probe turned to face the vertical zener
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "12");
             r1.Value = "470";
             r1.RatedPowerW = 2.0;
             rl.Value = "1k";
             rl.RatedPowerW = 1.0;
 
-            Wire(sheet, v1, "pos", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", r1, "1", 0, -14);
             Wire(sheet, r1, "2", dz, "K", 32, -14);
-            Wire(sheet, dz, "A", g1, "g", 32, 14);
+            Wire(sheet, dz, "A", g2, "g");
             WireM(sheet, rl, "1", dz, "K", 48, -14, 32, -14);
-            Wire(sheet, rl, "2", g1, "g", 48, 14);
+            Wire(sheet, rl, "2", g3, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "2", dz, "K");
-            StubP(sheet, ch1, "1", dz, "A");
-            StubP(sheet, ch2, "1", r1, "1");
-            StubP(sheet, ch2, "2", r1, "2");
+            StubP(sheet, vm1, "2", dz, "K");
+            StubP(sheet, vm1, "1", dz, "A");
+            StubP(sheet, vm2, "1", r1, "1");
+            StubP(sheet, vm2, "2", r1, "2");
         }
 
         /// <summary>LED (round-64): 5 V through 220 ohm into a
-        /// red LED. CH1 across the LED, CH2 across the resistor.
-        /// 6 parts.</summary>
+        /// red LED. VM1 across the LED, VM2 across the resistor. Ammeter in the main rail.
+        /// 8 parts.</summary>
         private static void BuildLed(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent d1 = sheet.AddComponent("d-led-red", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 32, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "5");
             r1.Value = "220";
             r1.RatedPowerW = 1.0;
 
-            Wire(sheet, v1, "pos", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", r1, "1", 0, -14);
             Wire(sheet, r1, "2", d1, "A");
-            Wire(sheet, d1, "K", g1, "g", 35, 14);
+            Wire(sheet, d1, "K", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", d1, "A");
-            StubP(sheet, ch1, "2", d1, "K");
-            StubP(sheet, ch2, "1", r1, "1");
-            StubP(sheet, ch2, "2", r1, "2");
+            StubP(sheet, vm1, "1", d1, "A");
+            StubP(sheet, vm1, "2", d1, "K");
+            StubP(sheet, vm2, "1", r1, "1");
+            StubP(sheet, vm2, "2", r1, "2");
         }
 
         /// <summary>TVS (round-64): 60 V Poisson spikes through
         /// 1 kOhm into a TVS clamp to ground. CH1 across the
         /// TVS (the clamp plateau), CH2 across the series
-        /// resistor (the spike current). 6 parts.</summary>
+        /// resistor (the spike current). 7 parts.</summary>
         private static void BuildTvs(SchematicSheet sheet)
         {
             SchematicComponent pg = sheet.AddComponent("pulse", 0, 0);
@@ -692,6 +736,7 @@
             SchematicComponent tv = sheet.AddComponent("d-tvs", 32, 0);
             tv.Rotation = 270;   // cathode up, anode down (vertical shunt)
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 44, 0);
             ch1.Rotation = 270;
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
@@ -703,7 +748,7 @@
 
             Wire(sheet, pg, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", tv, "K", 32, -14);
-            Wire(sheet, tv, "A", g1, "g", 32, 14);
+            Wire(sheet, tv, "A", g2, "g");
             Wire(sheet, pg, "neg", g1, "g");
             StubP(sheet, ch1, "2", tv, "K");
             StubP(sheet, ch1, "1", tv, "A");
@@ -713,18 +758,22 @@
 
         /// <summary>BJT (round-64): NPN saturated switch — 12 V
         /// collector rail through 1 kOhm, 5 V base drive through
-        /// 10 kOhm, emitter grounded. CH1 across the collector
-        /// resistor, CH2 across the base resistor. 8 parts.</summary>
+        /// 10 kOhm, emitter grounded. VM1 across the collector
+        /// resistor, VM2 across the base resistor. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildBjt(SchematicSheet sheet)
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vbb = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rc = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent rb = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent q1 = sheet.AddComponent("npn", 32, -8);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 10);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, 10);
             Dc(vcc, "12");
             Dc(vbb, "5");
             rc.Value = "1k";
@@ -732,27 +781,30 @@
             rb.Value = "10k";
             rb.RatedPowerW = 1.0;
 
-            Wire(sheet, vcc, "pos", rc, "1", 0, -14);
+            Wire(sheet, vcc, "pos", am1, "2");
+            Wire(sheet, am1, "1", rc, "1", 0, -14);
             Wire(sheet, rc, "2", q1, "c", 35, -14);
-            Wire(sheet, q1, "e", g1, "g", 35, 14);
+            Wire(sheet, q1, "e", g2, "g");
             Wire(sheet, rb, "2", q1, "b", 29, 0);
             Wire(sheet, vbb, "pos", rb, "1", 8, 0);
-            Wire(sheet, vbb, "neg", g1, "g", 8, 14);
+            Wire(sheet, vbb, "neg", g3, "g");
             Wire(sheet, vcc, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rc, "1");
-            StubP(sheet, ch1, "2", rc, "2");
-            StubP(sheet, ch2, "1", rb, "1");
-            StubP(sheet, ch2, "2", rb, "2");
+            StubP(sheet, vm1, "1", rc, "1");
+            StubP(sheet, vm1, "2", rc, "2");
+            StubP(sheet, vm2, "1", rb, "1");
+            StubP(sheet, vm2, "2", rb, "2");
         }
 
         /// <summary>BCB (round-65): BC547 common-emitter stage —
         /// 10k/10k divider bias, 1k emitter resistor to the −5 V
         /// rail, 470 collector load. The analytic point (engine
-        /// laws): Vb 5.81, Ve 5.11, Vc 7.27, Ic 10.1 mA. CH1
-        /// across Rc, CH2 across Re. 10 parts.</summary>
+        /// laws): Vb 5.81, Ve 5.11, Vc 7.27, Ic 10.1 mA. VM1
+        /// across Rc, VM2 across Re. Ammeter in the main rail. 13 parts.</summary>
         private static void BuildBcb(SchematicSheet sheet)
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vee = sheet.AddComponent("vsource", 32, 20);
             SchematicComponent rc = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
@@ -763,9 +815,11 @@
             SchematicComponent re = sheet.AddComponent("resistor", 35, 6);
             re.Rotation = 270;    // emitter drop, vertical
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 47, 6);
-            ch2.Rotation = 270;
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 47, 6);
+            vm2.Rotation = 270;
             Dc(vcc, "12");
             Dc(vee, "-5");
             rc.Value = "470";
@@ -777,32 +831,35 @@
             re.Value = "1k";
             re.RatedPowerW = 0.5;
 
-            Wire(sheet, vcc, "pos", rc, "1", 0, -14);
-            WireM(sheet, vcc, "pos", r1, "1", 0, -14, 16, -14);
+            Wire(sheet, vcc, "pos", am1, "2");
+            Wire(sheet, am1, "1", rc, "1", 0, -14);
+            WireM(sheet, am1, "1", r1, "1", 0, -14, 16, -14);
             Wire(sheet, rc, "2", q1, "c", 35, -14);
             Wire(sheet, r1, "2", r2, "2");
             WireM(sheet, r1, "2", q1, "b", 29, -3);
-            Wire(sheet, r2, "1", g1, "g", 16, 14);
+            Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
             Wire(sheet, re, "1", vee, "pos", 35, 17);
             // Round-66.3: the vee return detours EAST of the vent
             // pos pin lane so it never taps the -5 V node.
-            WireM(sheet, vee, "neg", g1, "g", 38, 23, 38, 14);
+            WireM(sheet, vee, "neg", g3, "g", 38, 23);
             Wire(sheet, vcc, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rc, "1");
-            StubP(sheet, ch1, "2", rc, "2");
-            StubP(sheet, ch2, "2", re, "2");
-            StubP(sheet, ch2, "1", re, "1");
+            StubP(sheet, vm1, "1", rc, "1");
+            StubP(sheet, vm1, "2", rc, "2");
+            StubP(sheet, vm2, "2", re, "2");
+            StubP(sheet, vm2, "1", re, "1");
         }
 
         /// <summary>BCC (round-65): BC337 emitter follower —
         /// 22k/10k divider, 1k emitter load, collector on the
         /// +12 rail. Analytic: Vb 3.68, Ve 2.99, Ic 2.98 mA.
-        /// CH1 across Re, CH2 across the top divider (R1).
-        /// 9 parts.</summary>
+        /// VM1 across Re, VM2 across the top divider (R1). Ammeter in the main rail.
+        /// 11 parts.</summary>
         private static void BuildBcc(SchematicSheet sheet)
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
             r1.Rotation = 90;    // divider column, vertical
             SchematicComponent r2 = sheet.AddComponent("resistor", 16, 2);
@@ -811,10 +868,12 @@
             SchematicComponent re = sheet.AddComponent("resistor", 39, 6);
             re.Rotation = 270;    // emitter drop, vertical
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 51, 6);
-            ch1.Rotation = 270;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 28, -6);
-            ch2.Rotation = 90;   // turned to face the vertical divider
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 51, 6);
+            vm1.Rotation = 270;
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 28, -6);
+            vm2.Rotation = 90;   // turned to face the vertical divider
             Dc(vcc, "12");
             r1.Value = "22k";
             r1.RatedPowerW = 0.5;
@@ -823,28 +882,31 @@
             re.Value = "1k";
             re.RatedPowerW = 0.5;
 
-            WireM(sheet, vcc, "pos", r1, "1", 0, -14, 16, -14);
-            WireM(sheet, vcc, "pos", q1, "c", 0, -14, 39, -14);
+            Wire(sheet, vcc, "pos", am1, "2");
+            WireM(sheet, am1, "1", r1, "1", 0, -14, 16, -14);
+            WireM(sheet, am1, "1", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
             WireM(sheet, r1, "2", q1, "b", 33, -3);
-            Wire(sheet, r2, "1", g1, "g", 16, 14);
+            Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
-            Wire(sheet, re, "1", g1, "g", 39, 14);
+            Wire(sheet, re, "1", g3, "g");
             Wire(sheet, vcc, "neg", g1, "g");
-            StubP(sheet, ch1, "2", re, "2");
-            StubP(sheet, ch1, "1", re, "1");
-            StubP(sheet, ch2, "1", r1, "1");
-            StubP(sheet, ch2, "2", r1, "2");
+            StubP(sheet, vm1, "2", re, "2");
+            StubP(sheet, vm1, "1", re, "1");
+            StubP(sheet, vm2, "1", r1, "1");
+            StubP(sheet, vm2, "2", r1, "2");
         }
 
         /// <summary>PNP (round-65): the PNP switch — emitter on
         /// the +12 rail, collector load to ground, base driven
         /// from 5 V through 10k (hard saturation: Vec ~0.1 V,
         /// |Ic| ~22 mA; Ic reads negative — into-C convention).
-        /// CH1 across Rc, CH2 across the transistor. 9 parts.</summary>
+        /// VM1 across Rc, VM2 across the transistor. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildPnp(SchematicSheet sheet)
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vbb = sheet.AddComponent("vsource", 16, 10);
             SchematicComponent rb = sheet.AddComponent("resistor", 48, -14);
             rb.Rotation = 180;   // 66.3: pin polarity as drawn before
@@ -853,10 +915,12 @@
             SchematicComponent q1 = sheet.AddComponent("pnp", 32, -8);
             q1.Rotation = 180;   // emitter up-left to the rail, collector down
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 20, 2);
-            ch1.Rotation = 270;  // tip to the grounded end, clip to the collector
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 20, -8);
-            ch2.Rotation = 270;  // tip to the collector, clip to the emitter
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 20, 2);
+            vm1.Rotation = 270;  // tip to the grounded end, clip to the collector
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 20, -8);
+            vm2.Rotation = 270;  // tip to the collector, clip to the emitter
             Dc(vcc, "12");
             Dc(vbb, "5");
             rb.Value = "10k";
@@ -864,34 +928,39 @@
             rc.Value = "1k";
             rc.RatedPowerW = 2.0;
 
-            WireM(sheet, vcc, "pos", q1, "e", 0, -14, 29, -14);
+            Wire(sheet, vcc, "pos", am1, "2");
+            WireM(sheet, am1, "1", q1, "e", 0, -14, 29, -14);
             Wire(sheet, rc, "2", q1, "c", 32, -6);
-            Wire(sheet, rc, "1", g1, "g", 32, 14);
+            Wire(sheet, rc, "1", g2, "g");
             Wire(sheet, q1, "b", rb, "2", 35, -14);
             WireM(sheet, rb, "1", vbb, "pos", 51, 13, 51, 7);
-            Wire(sheet, vbb, "neg", g1, "g", 16, 14);
+            Wire(sheet, vbb, "neg", g3, "g");
             Wire(sheet, vcc, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rc, "1");
-            StubP(sheet, ch1, "2", rc, "2");
-            Wire(sheet, ch2, "1", q1, "c", 20, -6);
-            Wire(sheet, ch2, "2", q1, "e", 20, -10);
+            StubP(sheet, vm1, "1", rc, "1");
+            StubP(sheet, vm1, "2", rc, "2");
+            Wire(sheet, vm2, "1", q1, "c", 20, -6);
+            Wire(sheet, vm2, "2", q1, "e", 20, -10);
         }
 
         /// <summary>MCS (round-65): 2N7000 common-source stage —
         /// 100 ohm drain load to +10 V, gate biased at 4 V
         /// through 1k, source/bulk grounded. Analytic: Id
-        /// 46.9 mA, Vd 5.31 V (saturated square-law). CH1 across
-        /// Rd, CH2 across Rg. 9 parts.</summary>
+        /// 46.9 mA, Vd 5.31 V (saturated square-law). VM1 across
+        /// Rd, VM2 across Rg. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildMcs(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rd = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent m1 = sheet.AddComponent("m-2n7000", 32, -8);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 10);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, 10);
             Dc(vdd, "10");
             Dc(vg, "4");
             rd.Value = "100";
@@ -899,38 +968,43 @@
             rg.Value = "1k";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, vdd, "pos", rd, "1", 0, -14);
+            Wire(sheet, vdd, "pos", am1, "2");
+            Wire(sheet, am1, "1", rd, "1", 0, -14);
             Wire(sheet, rd, "2", m1, "d", 32, -14);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
-            Wire(sheet, m1, "s", g1, "g", 32, 14);
+            Wire(sheet, m1, "s", g2, "g");
             Wire(sheet, rg, "2", m1, "g", 29, 0);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
-            Wire(sheet, vg, "neg", g1, "g", 8, 14);
+            Wire(sheet, vg, "neg", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rd, "1");
-            StubP(sheet, ch1, "2", rd, "2");
-            StubP(sheet, ch2, "1", rg, "1");
-            StubP(sheet, ch2, "2", rg, "2");
+            StubP(sheet, vm1, "1", rd, "1");
+            StubP(sheet, vm1, "2", rd, "2");
+            StubP(sheet, vm2, "1", rg, "1");
+            StubP(sheet, vm2, "2", rg, "2");
         }
 
         /// <summary>MCD (round-65): IRFZ44N common-drain
         /// (source-follower) stage — drain on +12 V, gate at 8 V
         /// through 10k, 470 ohm source load. Analytic: Vs 4.95 V,
-        /// Id 10.5 mA (Vgs rides one threshold above Vs). CH1
-        /// across Rs, CH2 across the transistor. 9 parts.</summary>
+        /// Id 10.5 mA (Vgs rides one threshold above Vs). VM1
+        /// across Rs, VM2 across the transistor. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildMcd(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent m1 = sheet.AddComponent("m-irfz44n", 32, -8);
             SchematicComponent rs = sheet.AddComponent("resistor", 32, 6);
             rs.Rotation = 270;   // source drop, vertical ("2" up)
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 44, 6);
-            ch1.Rotation = 270;  // tip to the grounded end, clip to the source
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -8);
-            ch2.Rotation = 270;
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 6);
+            vm1.Rotation = 270;  // tip to the grounded end, clip to the source
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 44, -8);
+            vm2.Rotation = 270;
             Dc(vdd, "12");
             Dc(vg, "8");
             rg.Value = "10k";
@@ -938,37 +1012,42 @@
             rs.Value = "470";
             rs.RatedPowerW = 1.0;
 
-            WireM(sheet, vdd, "pos", m1, "d", 0, -14, 32, -14);
+            Wire(sheet, vdd, "pos", am1, "2");
+            WireM(sheet, am1, "1", m1, "d", 0, -14, 32, -14);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", m1, "g", 29, 0);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
             Wire(sheet, m1, "s", rs, "2");
-            Wire(sheet, rs, "1", g1, "g", 32, 14);
-            Wire(sheet, vg, "neg", g1, "g", 8, 14);
+            Wire(sheet, rs, "1", g2, "g");
+            Wire(sheet, vg, "neg", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rs, "1");
-            StubP(sheet, ch1, "2", rs, "2");
-            StubP(sheet, ch2, "2", m1, "d");
-            StubP(sheet, ch2, "1", m1, "s");
+            StubP(sheet, vm1, "1", rs, "1");
+            StubP(sheet, vm1, "2", rs, "2");
+            StubP(sheet, vm2, "2", m1, "d");
+            StubP(sheet, vm2, "1", m1, "s");
         }
 
         /// <summary>MCG (round-65): 2N7000 common-gate stage —
         /// gate grounded, source fed from −5 V through 10k (sets
         /// Vgs ≈ Vth), drain load 1k to +10 V. Analytic: Id
-        /// 0.28 mA, Vs −2.24 V, Vd 9.72 V. CH1 across Rd, CH2
-        /// across Rs. 9 parts.</summary>
+        /// 0.28 mA, Vs −2.24 V, Vd 9.72 V. VM1 across Rd, VM2
+        /// across Rs. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildMcg(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent vee = sheet.AddComponent("vsource", 32, 20);
             SchematicComponent rd = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent m1 = sheet.AddComponent("m-2n7000", 32, -8);
             SchematicComponent rs = sheet.AddComponent("resistor", 32, 6);
             rs.Rotation = 270;   // source drop, vertical ("2" up)
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, 6);
-            ch2.Rotation = 270;
+            SchematicComponent g2 = sheet.AddComponent("gnd", 29, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 44, 6);
+            vm2.Rotation = 270;
             Dc(vdd, "10");
             Dc(vee, "-5");
             rd.Value = "1k";
@@ -976,18 +1055,19 @@
             rs.Value = "10k";
             rs.RatedPowerW = 0.5;
 
-            Wire(sheet, vdd, "pos", rd, "1", 0, -14);
+            Wire(sheet, vdd, "pos", am1, "2");
+            Wire(sheet, am1, "1", rd, "1", 0, -14);
             Wire(sheet, rd, "2", m1, "d", 32, -14);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
             Wire(sheet, m1, "s", rs, "2");
             Wire(sheet, rs, "1", vee, "pos", 32, 17);
-            Wire(sheet, m1, "g", g1, "g", 29, 14);
-            WireM(sheet, vee, "neg", g1, "g", 38, 23, 38, 14);
+            Wire(sheet, m1, "g", g2, "g");
+            WireM(sheet, vee, "neg", g3, "g", 38, 23);
             Wire(sheet, vdd, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rd, "1");
-            StubP(sheet, ch1, "2", rd, "2");
-            StubP(sheet, ch2, "1", rs, "1");
-            StubP(sheet, ch2, "2", rs, "2");
+            StubP(sheet, vm1, "1", rd, "1");
+            StubP(sheet, vm1, "2", rd, "2");
+            StubP(sheet, vm2, "1", rs, "1");
+            StubP(sheet, vm2, "2", rs, "2");
         }
 
         /// <summary>PMOS (round-65): AO3401 P-channel common-
@@ -1000,10 +1080,12 @@
         /// the routed +12 V leg's wire resistance (~0.09 ohm)
         /// is part of the operating point (a stiff-rail knee
         /// would read 233 mA at Vsd 1.06 V).
-        /// CH1 across Rd, CH2 across the top divider. 10 parts.</summary>
+        /// VM1 across Rd, VM2 across the top divider. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildPmos(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent rup = sheet.AddComponent("resistor", 16, -6);
             rup.Rotation = 90;   // divider column, vertical
             SchematicComponent rdn = sheet.AddComponent("resistor", 16, 2);
@@ -1014,10 +1096,12 @@
             m1.Rotation = 180;
             m1.Mirrored = true;  // s up to the rail, d down to rd, g left
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 48, 6);
-            ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 28, -6);
-            ch2.Rotation = 90;   // turned to face the vertical divider
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 36, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 48, 6);
+            vm1.Rotation = 90;
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 28, -6);
+            vm2.Rotation = 90;   // turned to face the vertical divider
             Dc(vdd, "12");
             rup.Value = "10k";
             rup.RatedPowerW = 0.5;
@@ -1031,24 +1115,25 @@
             // mirror; the wired point dissipates 1.54 W.)
             rd.RatedPowerW = 5.0;
 
-            WireM(sheet, vdd, "pos", rup, "1", 0, -14, 16, -14);
+            Wire(sheet, vdd, "pos", am1, "2");
+            WireM(sheet, am1, "1", rup, "1", 0, -14, 16, -14);
             // Round-66.6: the source lead is a 44-cell lane, not
             // the 62-cell y=-20 jog — at Id ~ -180 mA its wire
             // resistance (~0.0033 ohm/cell) degenerates Vsg enough
             // to miss the pinned Vsd band (owner: -160.8 mA /
             // Vsd -4.39 vs band -4.2; HEAD's routed leg ~27 cells).
-            WireM(sheet, vdd, "pos", m1, "s", 0, -11);
+            WireM(sheet, am1, "1", m1, "s", 0, -11);
             Wire(sheet, rup, "2", rdn, "2");
             WireM(sheet, rup, "2", m1, "g", 33, -3);
-            Wire(sheet, rdn, "1", g1, "g", 16, 14);
+            Wire(sheet, rdn, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 42, -8, 42, -14, 36, -14);
             Wire(sheet, m1, "d", rd, "1");
-            Wire(sheet, rd, "2", g1, "g", 36, 14);
+            Wire(sheet, rd, "2", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rd, "1");
-            StubP(sheet, ch1, "2", rd, "2");
-            StubP(sheet, ch2, "1", rup, "1");
-            StubP(sheet, ch2, "2", rup, "2");
+            StubP(sheet, vm1, "1", rd, "1");
+            StubP(sheet, vm1, "2", rd, "2");
+            StubP(sheet, vm2, "1", rup, "1");
+            StubP(sheet, vm2, "2", rup, "2");
         }
 
         /// <summary>BCE (round-65.7): BC547 common-emitter small-signal
@@ -1058,12 +1143,16 @@
         /// out through 1 uF at 1 kHz (20 mVpk in). Wire-R-inclusive
         /// transient mirror: gain −35× (20 mVpk → 0.65 Vpk at the
         /// 10k load). CH1 across the top divider (the input), CH2
-        /// across the output load. 13 parts.
+        /// across the output load. 17 parts.
         /// </summary>
         private static void BuildBce(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
@@ -1102,16 +1191,16 @@
             Wire(sheet, rc, "2", q1, "c", 39, -14);
             Wire(sheet, r1, "2", r2, "2");
             WireM(sheet, r1, "2", q1, "b", 33, -3);
-            Wire(sheet, r2, "1", g1, "g", 16, 14);
+            Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
-            Wire(sheet, re, "1", g1, "g", 39, 14);
+            Wire(sheet, re, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             Wire(sheet, cin, "2", q1, "b", 33, 10);
             WireM(sheet, q1, "c", cout, "1", 39, -14, 45, -14);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 67, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", r1, "1");
             StubP(sheet, ch1, "2", r1, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1124,12 +1213,16 @@
         /// 20 mVpk at 1 kHz through 1 uF. Mirror gain +0.99×: the
         /// output follows the base (no inversion, no voltage gain —
         /// the current gain is the point). CH1 across the top
-        /// divider, CH2 across the 10k output load. 12 parts.
+        /// divider, CH2 across the 10k output load. 16 parts.
         /// </summary>
         private static void BuildBcf(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 74, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
@@ -1164,16 +1257,16 @@
             WireM(sheet, vdd, "pos", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
             WireM(sheet, r1, "2", q1, "b", 33, -3);
-            Wire(sheet, r2, "1", g1, "g", 16, 14);
+            Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
-            Wire(sheet, re, "1", g1, "g", 39, 14);
+            Wire(sheet, re, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", q1, "b", 33, 10);
             WireM(sheet, q1, "e", cout, "1", 52, -2);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 74, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", r1, "1");
             StubP(sheet, ch1, "2", r1, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1187,12 +1280,16 @@
         /// 1.13 mA, Ve 5.31 V, gain +63× NON-inverting — and the
         /// ~50 ohm emitter input impedance droops a weak source
         /// (CH1 across Re is the emitter signal). CH2 across the
-        /// 10k output load. 13 parts.
+        /// 10k output load. 17 parts.
         /// </summary>
         private static void BuildBjcb(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 41, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent rb1 = sheet.AddComponent("resistor", 16, -12);
@@ -1237,16 +1334,16 @@
             Wire(sheet, rc, "2", q1, "c", 35, -20);
             Wire(sheet, rb1, "2", rb2, "2");
             WireM(sheet, rb1, "2", q1, "b", 29, -9);
-            Wire(sheet, rb2, "1", g1, "g", 16, 14);
+            Wire(sheet, rb2, "1", g2, "g");
             WireM(sheet, q1, "e", re, "2", 41, -8);
-            Wire(sheet, re, "1", g1, "g", 41, 14);
+            Wire(sheet, re, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", re, "2", 38, 10, 38, -1);
             WireM(sheet, q1, "c", cout, "1", 35, -20, 45, -20);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 67, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", re, "1");
             StubP(sheet, ch1, "2", re, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1259,12 +1356,16 @@
         /// 20 mVpk in at 1 kHz, mirror gain +0.99× like the single
         /// BC337 — except the base draws ~1000× less current, so
         /// the divider (CH1) barely sags. CH1 across the top
-        /// divider, CH2 across the 10k output load. 12 parts.
+        /// divider, CH2 across the 10k output load. 16 parts.
         /// </summary>
         private static void BuildBdar(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 74, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
@@ -1299,16 +1400,16 @@
             WireM(sheet, vdd, "pos", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
             WireM(sheet, r1, "2", q1, "b", 33, -3);
-            Wire(sheet, r2, "1", g1, "g", 16, 14);
+            Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
-            Wire(sheet, re, "1", g1, "g", 39, 14);
+            Wire(sheet, re, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", q1, "b", 33, 10);
             WireM(sheet, q1, "e", cout, "1", 52, -2);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 74, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", r1, "1");
             StubP(sheet, ch1, "2", r1, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1320,12 +1421,16 @@
         /// Vd 6.37 V into the 1k drain load to +10 V), 10 mVpk in
         /// at 1 kHz through 1 uF. Mirror gain −21× (10 mVpk →
         /// 0.21 Vpk). CH1 across the top gate divider (the input),
-        /// CH2 across the 10k output load. 12 parts.
+        /// CH2 across the 10k output load. 16 parts.
         /// </summary>
         private static void BuildMcsa(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -6);
@@ -1360,16 +1465,16 @@
             Wire(sheet, rd, "2", m1, "d", 32, -14);
             Wire(sheet, rg1, "2", rg2, "2");
             WireM(sheet, rg1, "2", m1, "g", 29, -3);
-            Wire(sheet, rg2, "1", g1, "g", 16, 14);
+            Wire(sheet, rg2, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
-            Wire(sheet, m1, "s", g1, "g", 32, 14);
+            Wire(sheet, m1, "s", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", m1, "g", 29, 10);
             WireM(sheet, m1, "d", cout, "1", 32, -14, 45, -14);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 67, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", rg1, "1");
             StubP(sheet, ch1, "2", rg1, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1382,12 +1487,16 @@
         /// load), 20 mVpk in at 1 kHz. Mirror gain +0.99×: the
         /// source follows the gate without inverting it, and the
         /// gate draws nothing. CH1 across the top divider, CH2
-        /// across the 10k output load. 12 parts.
+        /// across the 10k output load. 16 parts.
         /// </summary>
         private static void BuildMcda(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -6);
@@ -1422,15 +1531,15 @@
             WireM(sheet, vdd, "pos", m1, "d", 0, -14, 32, -14);
             Wire(sheet, rg1, "2", rg2, "2");
             WireM(sheet, rg1, "2", m1, "g", 29, -3);
-            Wire(sheet, rg2, "1", g1, "g", 16, 14);
+            Wire(sheet, rg2, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
             WireM(sheet, m1, "s", cout, "1", 45, -5);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 67, 14);
+            Wire(sheet, rl, "2", g5, "g");
             Wire(sheet, m1, "s", rs, "2");
-            Wire(sheet, rs, "1", g1, "g", 32, 14);
+            Wire(sheet, rs, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", m1, "g", 29, 10);
             StubP(sheet, ch1, "1", rg1, "1");
@@ -1446,12 +1555,16 @@
         /// Vs 0.75 V, gain +20× NON-inverting; the source input
         /// impedance is a few tens of ohms (CH1 across Rs is the
         /// source signal). CH2 across the 10k output load.
-        /// 13 parts.
+        /// 17 parts.
         /// </summary>
         private static void BuildMcga(SchematicSheet sheet)
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
             SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -12);
@@ -1490,17 +1603,17 @@
             WireM(sheet, rd, "2", m1, "d", 32, -20);
             Wire(sheet, rg1, "2", rg2, "2");
             WireM(sheet, rg1, "2", m1, "g", 29, -9);
-            Wire(sheet, rg2, "1", g1, "g", 16, 14);
+            Wire(sheet, rg2, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 38, -10, 38, -7);
             Wire(sheet, m1, "s", rs, "2");
-            Wire(sheet, rs, "1", g1, "g", 32, 14);
+            Wire(sheet, rs, "1", g3, "g");
             Wire(sheet, vdd, "neg", g1, "g");
-            Wire(sheet, vin, "neg", g1, "g", 8, 14);
+            Wire(sheet, vin, "neg", g4, "g");
             Wire(sheet, vin, "pos", cin, "1", 8, 10);
             WireM(sheet, cin, "2", rs, "2", 26, 10, 26, -1);
             WireM(sheet, m1, "d", cout, "1", 32, -20, 45, -20);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 67, 14);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", rs, "1");
             StubP(sheet, ch1, "2", rs, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1513,7 +1626,7 @@
         /// coupled into the gate (5 mVpk at 1 kHz through 1 uF)
         /// and out of the drain through 1 uF into 1k. Mirror gain
         /// −67× (5 mVpk → 0.33 Vpk). CH1 across the top divider
-        /// (the input), CH2 across the 1k output load. 12 parts.
+        /// (the input), CH2 across the 1k output load. 15 parts.
         /// </summary>
         private static void BuildPmosa(SchematicSheet sheet)
         {
@@ -1528,6 +1641,9 @@
             m1.Rotation = 180;
             m1.Mirrored = true;  // s up to the rail, d down to rd, g left
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 26);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 26);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 48, 26);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 80, 26);
             SchematicComponent vin = sheet.AddComponent("vsource", 0, 20);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 20);
             SchematicComponent cout = sheet.AddComponent("cap-pol", 64, -14);
@@ -1555,17 +1671,17 @@
             WireM(sheet, vdd, "pos", m1, "s", 0, -20, 32, -20);
             Wire(sheet, rup, "2", rdn, "2");
             WireM(sheet, rup, "2", m1, "g", 29, -3);
-            Wire(sheet, rdn, "1", g1, "g", 16, 26);
+            Wire(sheet, rdn, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -14, 32, -14);
             WireM(sheet, m1, "d", rd, "1", 48, -5);
-            Wire(sheet, rd, "2", g1, "g", 48, 26);
+            Wire(sheet, rd, "2", g3, "g");
             WireM(sheet, vdd, "neg", g1, "g", -6, 3, -6, 26);
             Wire(sheet, vin, "neg", g1, "g", 0, 26);
             Wire(sheet, vin, "pos", cin, "1", 0, 20);
             WireM(sheet, cin, "2", m1, "g", 19, -8);
             WireM(sheet, m1, "d", cout, "1", 58, -5, 58, -14, 61, -14);
             Wire(sheet, cout, "2", rl, "1");
-            Wire(sheet, rl, "2", g1, "g", 80, 26);
+            Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", rup, "1");
             StubP(sheet, ch1, "2", rup, "2");
             StubP(sheet, ch2, "1", rl, "1");
@@ -1573,65 +1689,73 @@
         }
         /// <summary>SW (round-64): SPST switch + RC — the switch
         /// ships CLOSED so the cap charges to the rail; flip it
-        /// live to watch the cap hold its charge. CH1 across the
-        /// cap, CH2 across the switch. 7 parts.</summary>
+        /// live to watch the cap hold its charge. VM1 across the
+        /// cap, VM2 across the switch. Ammeter in the main rail. 9 parts.</summary>
         private static void BuildSw(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent sw = sheet.AddComponent("switch", 16, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 32, -14);
             SchematicComponent c1 = sheet.AddComponent("cap", 48, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 48, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 51, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 48, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "10");
             sw.SwitchClosed = true;
             r1.Value = "1k";
             r1.RatedPowerW = 2.0;
             c1.Value = "100n";
 
-            Wire(sheet, v1, "pos", sw, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", sw, "1", 0, -14);
             Wire(sheet, sw, "2", r1, "1");
             Wire(sheet, r1, "2", c1, "1");
-            Wire(sheet, c1, "2", g1, "g", 51, 14);
+            Wire(sheet, c1, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", c1, "1");
-            StubP(sheet, ch1, "2", c1, "2");
-            StubP(sheet, ch2, "1", sw, "1");
-            StubP(sheet, ch2, "2", sw, "2");
+            StubP(sheet, vm1, "1", c1, "1");
+            StubP(sheet, vm1, "2", c1, "2");
+            StubP(sheet, vm2, "1", sw, "1");
+            StubP(sheet, vm2, "2", sw, "2");
         }
 
         /// <summary>POT (round-64): potentiometer (rheostat)
-        /// dimming a red LED from 10 V. CH1 across the LED,
-        /// CH2 across the pot. 6 parts.</summary>
+        /// dimming a red LED from 10 V. VM1 across the LED,
+        /// VM2 across the pot. Ammeter in the main rail. 8 parts.</summary>
         private static void BuildPot(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent pot = sheet.AddComponent("potentiometer", 16, -14);
             SchematicComponent d1 = sheet.AddComponent("d-led-red", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 32, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "10");
             pot.Value = "10k";
             pot.ResVariable = true;
             pot.ResVarValue = 10000.0;
 
-            Wire(sheet, v1, "pos", pot, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", pot, "1", 0, -14);
             Wire(sheet, pot, "2", d1, "A");
-            Wire(sheet, d1, "K", g1, "g", 35, 14);
+            Wire(sheet, d1, "K", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", d1, "A");
-            StubP(sheet, ch1, "2", d1, "K");
-            StubP(sheet, ch2, "1", pot, "1");
-            StubP(sheet, ch2, "2", pot, "2");
+            StubP(sheet, vm1, "1", d1, "A");
+            StubP(sheet, vm1, "2", d1, "K");
+            StubP(sheet, vm2, "1", pot, "1");
+            StubP(sheet, vm2, "2", pot, "2");
         }
 
         /// <summary>VCAP (round-64): parallel LC tank — the
         /// variable capacitor bridges the inductor. The coil
         /// runs lossy (DCR 5 ohm) so the tank rings up quickly
         /// on the example timescale. CH1 across the tank, CH2
-        /// across the 100 ohm feeder. 7 parts.</summary>
+        /// across the 100 ohm feeder. 8 parts.</summary>
         private static void BuildVcap(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -1640,6 +1764,7 @@
             SchematicComponent l1 = sheet.AddComponent("ind", 32, 0);
             l1.Rotation = 90;    // vertical tank partner under the cap
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
             Source(v1, "1600");
@@ -1653,7 +1778,7 @@
 
             Wire(sheet, v1, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", cv, "1");
-            Wire(sheet, cv, "2", g1, "g", 35, 14);
+            Wire(sheet, cv, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
             WireM(sheet, l1, "1", cv, "1", 29, -3);
             WireM(sheet, l1, "2", cv, "2", 35, 3);
@@ -1665,7 +1790,7 @@
 
         /// <summary>NOISE (round-64): WHITE noise source into
         /// the standard 1 kOhm + 100 nF low-pass. CH1 across the
-        /// cap (smoothed), CH2 across the resistor (raw). 6
+        /// cap (smoothed), CH2 across the resistor (raw). 7
         /// parts.</summary>
         private static void BuildNoise(SchematicSheet sheet)
         {
@@ -1673,6 +1798,7 @@
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent c1 = sheet.AddComponent("cap", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
             ns.Value = "WHITE(0.3 10k)";
@@ -1684,7 +1810,7 @@
 
             Wire(sheet, ns, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", c1, "1");
-            Wire(sheet, c1, "2", g1, "g", 35, 14);
+            Wire(sheet, c1, "2", g2, "g");
             Wire(sheet, ns, "neg", g1, "g");
             StubP(sheet, ch1, "1", c1, "1");
             StubP(sheet, ch1, "2", c1, "2");
@@ -1694,13 +1820,14 @@
 
         /// <summary>PULSE (round-64): pulse-train source into
         /// an RC integrator (tau = 1 ms at 1 kHz). CH1 across
-        /// the cap, CH2 across the resistor. 6 parts.</summary>
+        /// the cap, CH2 across the resistor. 7 parts.</summary>
         private static void BuildPulse(SchematicSheet sheet)
         {
             SchematicComponent pg = sheet.AddComponent("pulse", 0, 0);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent c1 = sheet.AddComponent("cap", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
             SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -24);
             pg.Value = "SQUARE(0 5 1k 50)";
@@ -1712,7 +1839,7 @@
 
             Wire(sheet, pg, "pos", r1, "1", 0, -14);
             Wire(sheet, r1, "2", c1, "1");
-            Wire(sheet, c1, "2", g1, "g", 35, 14);
+            Wire(sheet, c1, "2", g2, "g");
             Wire(sheet, pg, "neg", g1, "g");
             StubP(sheet, ch1, "1", c1, "1");
             StubP(sheet, ch1, "2", c1, "2");
@@ -1723,17 +1850,20 @@
         /// <summary>INDX (round-64): the same 100 mH in two
         /// packages (THT L6-8-3 vs SMD XAL7070) in series on a
         /// 100 ohm ballast from 10 V DC — the turn-scaled
-        /// winding resistance splits the drop. CH1 across the
-        /// THT coil, CH2 across the XAL. 7 parts.</summary>
+        /// winding resistance splits the drop. VM1 across the
+        /// THT coil, VM2 across the XAL. Ammeter in the main rail. 9 parts.</summary>
         private static void BuildIndx(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent l1 = sheet.AddComponent("ind", 32, -14);
             SchematicComponent l2 = sheet.AddComponent("ind", 48, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 48, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 51, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 32, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 48, -24);
             Dc(v1, "10");
             r1.Value = "100";
             r1.RatedPowerW = 5.0;
@@ -1742,20 +1872,21 @@
             l2.Model3D = "XAL7070";
             PowerLabInductorModels.Apply(l2);
 
-            Wire(sheet, v1, "pos", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", r1, "1", 0, -14);
             Wire(sheet, r1, "2", l1, "1");
             Wire(sheet, l1, "2", l2, "1");
-            Wire(sheet, l2, "2", g1, "g", 51, 14);
+            Wire(sheet, l2, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", l1, "1");
-            StubP(sheet, ch1, "2", l1, "2");
-            StubP(sheet, ch2, "1", l2, "1");
-            StubP(sheet, ch2, "2", l2, "2");
+            StubP(sheet, vm1, "1", l1, "1");
+            StubP(sheet, vm1, "2", l1, "2");
+            StubP(sheet, vm2, "1", l2, "1");
+            StubP(sheet, vm2, "2", l2, "2");
         }
 
         /// <summary>MTR (round-64): the meter pair in a 10 kOhm
         /// + 10 kOhm divider on 10 V — voltmeter across the
-        /// lower half, ammeter in series. 6 parts.</summary>
+        /// lower half, ammeter in series. 7 parts.</summary>
         private static void BuildMtr(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -1764,6 +1895,7 @@
             SchematicComponent r2 = sheet.AddComponent("resistor", 48, -14);
             SchematicComponent vm = sheet.AddComponent("voltmeter", 48, -24);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 51, 14);
             Dc(v1, "10");
             r1.Value = "10k";
             r1.RatedPowerW = 1.0;
@@ -1773,7 +1905,7 @@
             Wire(sheet, v1, "pos", am, "1", 0, -14);
             Wire(sheet, am, "2", r1, "1");
             Wire(sheet, r1, "2", r2, "1");
-            Wire(sheet, r2, "2", g1, "g", 51, 14);
+            Wire(sheet, r2, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
             StubP(sheet, vm, "1", r2, "1");
             StubP(sheet, vm, "2", r2, "2");
@@ -1783,19 +1915,23 @@
         /// through 1.8 ohm into the collector, gate driven at
         /// 15 V through 100 ohm (the datasheet VCE(on) point:
         /// 2.05 V typ at 15 V/13 A; the mirror lands at Ic
-        /// 12.19 A, VCE 2.06 V). CH1 across the load, CH2
-        /// across C-E. 8 parts.</summary>
+        /// 12.19 A, VCE 2.06 V). VM1 across the load, VM2
+        /// across C-E. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildIgb(SchematicSheet sheet)
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent rl = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent q1 = sheet.AddComponent("ig-irgb20b60pd1", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -16);
-            ch2.Rotation = 90;   // turned to face the C/E pins
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 44, -16);
+            vm2.Rotation = 90;   // turned to face the C/E pins
             Dc(vcc, "24");
             Dc(vg, "15");
             rl.Value = "1.8";
@@ -1803,17 +1939,18 @@
             rg.Value = "100";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, vcc, "pos", rl, "1", 0, -14);
+            Wire(sheet, vcc, "pos", am1, "2");
+            Wire(sheet, am1, "1", rl, "1", 0, -14);
             WireM(sheet, rl, "2", q1, "c", 19, -17, 35, -17);   // jogs over the gate pin cell
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
-            Wire(sheet, q1, "e", g1, "g", 35, 14);
-            Wire(sheet, vg, "neg", g1, "g", 8, 14);
+            Wire(sheet, q1, "e", g2, "g");
+            Wire(sheet, vg, "neg", g3, "g");
             Wire(sheet, vcc, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rl, "1");
-            StubP(sheet, ch1, "2", rl, "2");
-            Wire(sheet, ch2, "1", q1, "c", 44, -16);
-            WireM(sheet, ch2, "2", q1, "e", 44, -10, 35, -10);
+            StubP(sheet, vm1, "1", rl, "1");
+            StubP(sheet, vm1, "2", rl, "2");
+            Wire(sheet, vm2, "1", q1, "c", 44, -16);
+            WireM(sheet, vm2, "2", q1, "e", 44, -10, 35, -10);
         }
 
         /// <summary>TRI (round-66): BTA16-600B latch switch —
@@ -1822,18 +1959,22 @@
         /// over the 25 mA class IGT): the TRIAC fires, then
         /// LATCHES — zero the gate source and it keeps
         /// conducting; zero the main source and it drops out.
-        /// CH1 across the load, CH2 across MT2-MT1. 8 parts.</summary>
+        /// VM1 across the load, VM2 across MT2-MT1. Ammeter in the main rail. 11 parts.</summary>
         private static void BuildTri(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent rl = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent q1 = sheet.AddComponent("tr-bta16-600b", 32, -12);
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -12);
-            ch2.Rotation = 90;   // turned to face MT2/MT1
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 8, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 44, -12);
+            vm2.Rotation = 90;   // turned to face MT2/MT1
             Dc(v1, "24");
             Dc(vg, "-5");
             rl.Value = "24";
@@ -1841,17 +1982,18 @@
             rg.Value = "100";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, v1, "pos", rl, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", rl, "1", 0, -14);
             Wire(sheet, rl, "2", q1, "mt2", 32, -14);
-            Wire(sheet, q1, "mt1", g1, "g", 32, 14);
+            Wire(sheet, q1, "mt1", g2, "g");
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
-            Wire(sheet, vg, "neg", g1, "g", 8, 14);
+            Wire(sheet, vg, "neg", g3, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", rl, "1");
-            StubP(sheet, ch1, "2", rl, "2");
-            StubP(sheet, ch2, "1", q1, "mt2");
-            StubP(sheet, ch2, "2", q1, "mt1");
+            StubP(sheet, vm1, "1", rl, "1");
+            StubP(sheet, vm1, "2", rl, "2");
+            StubP(sheet, vm2, "1", q1, "mt2");
+            StubP(sheet, vm2, "2", q1, "mt1");
         }
 
         /// <summary>DIA (round-66): DB3 relaxation oscillator —
@@ -1859,7 +2001,7 @@
         /// over at ~32 V and dumps the cap through the LED +
         /// 330 ohm ballast (mirror: 32.0 V peak, 17 fires in
         /// 1.5 s). CH1 across the cap, CH2 across the LED.
-        /// 9 parts.</summary>
+        /// 11 parts.</summary>
         private static void BuildDia(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -1870,6 +2012,8 @@
             SchematicComponent d1 = sheet.AddComponent("d-led-red", 64, -14);
             SchematicComponent rbal = sheet.AddComponent("resistor", 80, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 83, 14);
             SchematicComponent ch1 = sheet.AddComponent("ch1", 44, 0);
             ch1.Rotation = 90;   // turned to face the vertical cap
             SchematicComponent ch2 = sheet.AddComponent("ch2", 64, -24);
@@ -1883,10 +2027,10 @@
             Wire(sheet, v1, "pos", rchg, "1", 0, -14);
             Wire(sheet, rchg, "2", c1, "1", 32, -14);
             WireM(sheet, rchg, "2", x1, "a", 32, -14);
-            Wire(sheet, c1, "2", g1, "g", 32, 14);
+            Wire(sheet, c1, "2", g2, "g");
             Wire(sheet, x1, "k", d1, "A");
             Wire(sheet, d1, "K", rbal, "1");
-            Wire(sheet, rbal, "2", g1, "g", 83, 14);
+            Wire(sheet, rbal, "2", g3, "g");
             Wire(sheet, v1, "neg", g1, "g");
             StubP(sheet, ch1, "1", c1, "1");
             StubP(sheet, ch1, "2", c1, "2");
@@ -1894,11 +2038,6 @@
             StubP(sheet, ch2, "2", d1, "K");
         }
 
-        /// <summary>LMP (round-66): 12 V/21 W incandescent lamp
-        /// on 6 V — cold surge ~14x rated current on switch-on,
-        /// settling to ~1.2 A / ~7.2 W with a warm glow
-        /// (DiodeLight ~0.34). Overdrive it (try 30 V) and the
-        /// filament melts open. CH1 across the lamp. 5 parts.</summary>
         /// <summary>OPA (round-67): uA741 voltage follower on
         /// +-15 V rails — the first op-amp example, and the first
         /// built in the named-ground style: every return ends at
@@ -1922,7 +2061,7 @@
             SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
             ch2.Rotation = 90;   // turned to face the output pin
             Dc(vp1, "15");
-            Dc(vn1, "-15");
+            Dc(vn1, "15");   // pos grounded: the neg terminal sits at -15 V
             vin.Value = "SINE(2 1 1000)";
             vin.SourceNoise = 0.0;
             vin.SourceRipple = 0.0;
@@ -1985,19 +2124,30 @@
             WireM(sheet, ch2, "2", g3, "g", 40, 8);
         }
 
+        /// <summary>LMP (round-66): 12 V/21 W incandescent lamp
+        /// on 6 V — cold surge ~14x rated current on switch-on,
+        /// settling to ~1.2 A / ~7.2 W with a warm glow
+        /// (DiodeLight ~0.34). Overdrive it (try 30 V) and the
+        /// filament melts open. VM1 across the filament,
+        /// ammeter in the main rail (round-67 DC meters).
+        /// 6 parts.</summary>
         private static void BuildLmp(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
             SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 16, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -24);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 19, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "6");
 
-            Wire(sheet, v1, "pos", l1, "1", 0, -14);
-            Wire(sheet, l1, "2", g1, "g", 19, 14);
+            Wire(sheet, v1, "pos", am1, "2");
+            Wire(sheet, am1, "1", l1, "1", 0, -14);
+            Wire(sheet, l1, "2", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
-            StubP(sheet, ch1, "1", l1, "1");
-            StubP(sheet, ch1, "2", l1, "2");
+            StubP(sheet, vm1, "1", l1, "1");
+            StubP(sheet, vm1, "2", l1, "2");
         }
 
         /// <summary>Clean deterministic source: no ripple, no noise —

@@ -114,7 +114,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
                 SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
                 sheet.AddComponent("gnd", 0, 24);
-                vp.Value = "15"; vn.Value = "-15"; vin.Value = "3";
+                vp.Value = "15"; vn.Value = "15"; vin.Value = "3";
                 r.Value = "10k";
                 sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
                 sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
@@ -172,7 +172,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent rg = sheet.AddComponent("resistor", 36, 10);
                 SchematicComponent r = sheet.AddComponent("resistor", 48, 0);
                 sheet.AddComponent("gnd", 0, 24);
-                vp.Value = "15"; vn.Value = "-15"; vin.Value = "2";
+                vp.Value = "15"; vn.Value = "15"; vin.Value = "2";
                 rf.Value = "10k"; rg.Value = "1k"; r.Value = "10k";
                 sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
                 sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
@@ -240,7 +240,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent u = sheet.AddComponent("ua741", 24, 0);
                 SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
                 sheet.AddComponent("gnd", 0, 24);
-                vp.Value = "20"; vn.Value = "-20"; vin.Value = "3";
+                vp.Value = "20"; vn.Value = "20"; vin.Value = "3";
                 r.Value = "10k";
                 sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
                 sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
@@ -697,7 +697,10 @@ namespace Enf.OcsFFT.Core
         private static void ExamplesAreWellFormed()
         {
             string[] ids = { "RC", "RL", "RCL", "SP" };
-            int[] partCounts = { 6, 6, 8, 3 };
+            // Round-67: each sheet's return now ends at its OWN
+            // ground symbol (named-ground style), so the counts
+            // grew by one ground apiece (6/6/8/3 -> 7/7/9/4).
+            int[] partCounts = { 7, 7, 9, 4 };
             int[] channelCounts = { 2, 2, 3, 1 };
             int[] wireCounts = { 8, 8, 11, 3 };
             // Analytic peaks (10 Vpk drive at 1.6 kHz): RC Vc =
@@ -888,10 +891,14 @@ namespace Enf.OcsFFT.Core
         /// circle: BC547 CE, BC337 follower, PNP switch and the
         /// MOSFET common-source/-drain/-gate plus PMOS stages
         /// (round-65.7 adds their small-signal AC twins: CE/CC/
-        /// CB/Darlington and CS/CD/CG/PMOS amplifiers) —
-        /// op-amp/transformer still have no examples: the engine
-        /// does not simulate them yet, and honest parts get no
-        /// fake demos.)</summary>
+        /// CB/Darlington and CS/CD/CG/PMOS amplifiers). Round-67:
+        /// the DC examples carry voltmeters + a main-rail
+        /// ammeter instead of scope probes (DIA keeps its
+        /// probes — a relaxation oscillator IS a waveform),
+        /// returns end at local GND symbols, and the op-amp
+        /// circle (OPA/OPB) joins now that the 5-pin datasheet
+        /// op-amps are modelled; the transformer has no
+        /// example (unmodelled).</summary>
         private static void ExamplesCoverTheCatalogue()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -968,6 +975,43 @@ namespace Enf.OcsFFT.Core
                     + (fault ?? peak.ToString("0.00", ic) + " V")
                     + " on " + peakParts[k] + ")",
                     detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}" + (fault == null ? "" : " | " + fault));
+            }
+
+            // Round-67 (the owner's DC-instrumentation law): a
+            // steady-DC example reads on voltmeters + a
+            // main-rail ammeter, never on scope channels (the
+            // scope's peak-to-peak DC reading was the bug farm).
+            // DIA is deliberately absent: its relaxation
+            // oscillation is a waveform, so its probes stay.
+            string[] dcIds = { "ZNR", "LED", "BJT", "BCB", "BCC",
+                "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
+                "INDX", "IGB", "TRI", "LMP" };
+            for (int dci = 0; dci < dcIds.Length; dci++)
+            {
+                bool dcOk = false;
+                string dcFault = null;
+                try
+                {
+                    var dcSheet = new SchematicSheet();
+                    PowerLabExamples.Populate(dcIds[dci], dcSheet);
+                    int dcProbes = 0, dcVolts = 0, dcAmps = 0;
+                    for (int ci = 0; ci < dcSheet.Components.Count; ci++)
+                    {
+                        string pid = dcSheet.Components[ci].PartId;
+                        if (pid == "ch1" || pid == "ch2" || pid == "ch3")
+                            dcProbes++;
+                        else if (pid == "voltmeter") dcVolts++;
+                        else if (pid == "ammeter") dcAmps++;
+                    }
+                    dcOk = dcProbes == 0 && dcVolts > 0 && dcAmps > 0;
+                }
+                catch (Exception ex)
+                {
+                    dcFault = ex.GetType().Name + ": " + ex.Message;
+                }
+                SelfTestHost.Check(dcFault == null && dcOk,
+                    dcIds[dci] + " DC example carries meters, no scope probes",
+                    detail: () => $"{SelfTestHost.V(() => dcOk)}" + (dcFault == null ? "" : " | " + dcFault));
             }
 
             // Round-64.3: the detail blocks below share the peak
@@ -2068,14 +2112,15 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(137, PowerLabLibrary.All.Length,
-                "the Power Lab ships 137 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(141, PowerLabLibrary.All.Length,
+                "the Power Lab ships 141 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
                 + " round-65 added 23 exact transistor rows;"
                 + " round-66 added 12 power rows (IGBT x3, TRIAC x3,"
-                + " DIAC x2, lamps x4))");
+                + " DIAC x2, lamps x4); round-67 added 4 op-amp rows"
+                + " (ua741, lm358, ne5532, tl072))");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 
@@ -2100,8 +2145,19 @@ namespace Enf.OcsFFT.Core
                     StringComparison.Ordinal),
                 "the ammeter is a finite series shunt in Meters", detail: () => $"{SelfTestHost.V(() => amPart)} | {SelfTestHost.V(() => amPart.Pins.Length)} | {SelfTestHost.V(() => amPart.SpiceTemplate)}");
 
-            SelfTestHost.CheckEqual(3, PowerLabLibrary.Find("opamp").Pins.Length,
-                "the op-amp has three pins");
+            SelfTestHost.CheckEqual(5, PowerLabLibrary.Find("opamp").Pins.Length,
+                "the op-amp has five pins (round-67: in+ in- out v+ v-)");
+            SelfTestHost.Check(
+                PowerLabLibrary.Find("ua741") != null
+                && PowerLabLibrary.Find("ua741").Family == "Op-amps"
+                && PowerLabLibrary.Find("lm358") != null
+                && PowerLabLibrary.Find("lm358").Family == "Op-amps"
+                && PowerLabLibrary.Find("ne5532") != null
+                && PowerLabLibrary.Find("ne5532").Family == "Op-amps"
+                && PowerLabLibrary.Find("tl072") != null
+                && PowerLabLibrary.Find("tl072").Family == "Op-amps",
+                "the exact-number op-amps sit in the Op-amps family (round-67)",
+                detail: () => $"{SelfTestHost.V(() => PowerLabLibrary.Find("ua741").Family)} | {SelfTestHost.V(() => PowerLabLibrary.Find("lm358").Family)} | {SelfTestHost.V(() => PowerLabLibrary.Find("ne5532").Family)} | {SelfTestHost.V(() => PowerLabLibrary.Find("tl072").Family)}");
             SelfTestHost.CheckEqual(4, PowerLabLibrary.Find("transformer").Pins.Length,
                 "the transformer has four pins");
             SelfTestHost.CheckEqual(4, PowerLabLibrary.Find("nmos").Pins.Length,

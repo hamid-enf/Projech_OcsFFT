@@ -1,4 +1,4 @@
-# Power Lab — resistor & transistor field effects (round-23)
+﻿# Power Lab — resistor & transistor field effects (round-23)
 
 Exit criterion of round-23 (the owner's words): the resistor may leave
 the bench only when **graphics are real**, **performance is real**,
@@ -14,6 +14,7 @@ where it lives → how it is proven.
 | **Tolerance** | Derates the burn threshold: `limit = RatedPowerW × (1 − Tol/100)` — a 20 % part survives 20 % over-range, a 0.1 % part dies earlier | `PowerLabSimulationEngine.DetectBurns` | `ResistorsBurnOnRealRatings` (threshold contract) |
 | **Bands** (4/5 + tol band) | Encode value + multiplier + tolerance **on the 3D body**, recomputed from the live Value/Tolerance | `ResistorBandBrushes` → cube overlay rings on the STEP body | cube redraw on any change (`BuildCube`) |
 | **Power rating** (standard 1/20…5 W) | Sets `RatedPowerW` → burn threshold **and** the honest live dissipation readout | `SchematicComponent.RatedPowerW`, `DetectBurns` | `ResistorsBurnOnRealRatings` (¼ W burns at 14.4 W) |
+| **Body thermals** (round-67) | Rating-scaled heat law: `Rθ = 130/P_rated` °C/W (a part at rating rises ~130 K), `τ = 8·sqrt(P_rated/0.25)` s, sustained fail at 350 °C auto (`ResRthCW`/`ResTauS`/`ResMaxTempC`, 0 = automatic). The pre-67 fixed 60 °C/W read 1200 °C on a 20 W part at rating | `AdvanceComponentThermals` | IGB example load settles ~94 °C; see `docs/power-lab-r67.md` §1 |
 | **Model** (SMD 0201–2512 / THT 0204–0515) | (a) real STEP graphic per model, (b) **real parasitics**: series L and shunt C are computed FROM the model (table below) | cube `BuildCube` + `ElR.LsH/CpF` at `Create` | `ResistorParasiticsAreModelDriven` + cube shows the chosen package |
 | **Mount** (DIP↔SMD) | Switches model list, graphic family (axial vs chip) **and** the parasitic regime (10 nH/0.7 pF axial vs 0.5 nH/size-scaled chip) | `SyncPhysicalPanel`, `ElR` parse | same test — chip L ≪ axial L |
 
@@ -43,7 +44,7 @@ Readbacks for the panel/tests: `ComponentSeriesHenry(id)`,
 - **Burn**: dissipation `Vce·Ic` over `RatedPowerW × (1 − Tol/100)` —
   the same law as resistors; burned → open (0 A honest readback),
   scorch ring + ✕ on the sheet, live temperature in Properties.
-- **Heat**: same `Rth = 60 °C/W, τ = 8 s` body law as resistors.
+- **Heat**: per-part junction `Rθ` (`BjtRthCW`, fallback 60 °C/W) with the fixed `τ = 8 s` body law (resistors went rating-scaled in round-67; junction bodies kept their per-part law).
 - **Graphics**: real ChilaBoard **TO-92** STEP (`TO-92_line_pin_2_5mm`).
 - **Tests**: `BjtSwitchesAndBurns` (saturation, live β, burn, 0 A).
 

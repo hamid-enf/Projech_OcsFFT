@@ -8906,7 +8906,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     else if (pr > 0.0)
                     {
                         rthR = 130.0 / pr;
-                        if (rthR < 2.0) rthR = 2.0;
+                        // Round-67 final: the clamp floor is a
+                        // numeric guard only (0.1) — a 2.0 floor
+                        // broke the 130 K-at-rating law above
+                        // 65 W (the IGB example's 500 W load
+                        // resistor thermally burned at its own
+                        // datasheet point after ~2 min).
+                        if (rthR < 0.1) rthR = 0.1;
                         if (rthR > 800.0) rthR = 800.0;
                     }
                     double tauR = c.ResTauS > 0.0 ? c.ResTauS

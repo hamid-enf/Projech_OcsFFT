@@ -1025,7 +1025,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// resistance (°C/W). 0 = automatic from RatedPowerW — a
         /// part dissipating its full rating rises ~130 K (the
         /// real datasheet derating class), so Rθ = 130/P_rated,
-        /// clamped [2, 800]. The pre-67 fixed 60 °C/W made a 20 W
+        /// clamped [0.1, 800] (the floor is a numeric guard —
+        /// round-67 final: a 2.0 floor burned the IGB example's
+        /// 500 W resistor at its datasheet point). The pre-67
+        /// fixed 60 °C/W made a 20 W
         /// wirewound read 1200 °C at rating and a small film part
         /// read cold at 13x overload. Explicit value wins.</summary>
         public double ResRthCW { get; set; } = 0.0;
