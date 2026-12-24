@@ -1455,7 +1455,13 @@ namespace Enf.OcsFFT.Core
             // 220k into 1 uF; the DIAC breaks over at ~32 V and
             // dumps the cap through the LED ballast (mirror:
             // VXpk 32.0 V, LED node 4.3 V, 17 fires in 1.5 s).
-            {
+            // Round-66.5: the owner froze HERE (suite silent after
+            // TRI) — the block now carries the catalogue group's
+            // try/catch discipline (an escaping exception froze
+            // the suite in R64.3 too), a substep cap on Step, and
+            // a wall guard, so any pathology reports as a FAIL
+            // with evidence instead of a frozen suite.
+            try {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("DIA", sheet);
                 SchematicComponent c1 = null, xb = null, d1 = null;
@@ -1471,9 +1477,11 @@ namespace Enf.OcsFFT.Core
                 double vpk = 0.0, ledPk = 0.0;
                 int fires = 0;
                 bool above = false;
+                var diaWatch = System.Diagnostics.Stopwatch.StartNew();
                 for (int k = 0; k < 12000; k++)
                 {
-                    e.Step(1e-4);
+                    e.Step(1e-4, 256);
+                    if (diaWatch.Elapsed.TotalSeconds > 25.0) break;
                     if (c1 == null) continue;
                     double vc = e.ComponentVoltageV(c1.Id);
                     if (k <= 3000) continue;   // settled region
@@ -1502,12 +1510,19 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vpk)} | {SelfTestHost.V(() => fires)} | {SelfTestHost.V(() => ledPk)} | "
                         + (xb != null ? e.DeviceDebug(xb.Id) : "no-xb"));
             }
+            catch (Exception ex)
+            {
+                SelfTestHost.Check(false,
+                    "DIA example: exception " + ex.GetType().Name
+                    + ": " + ex.Message,
+                    detail: () => ex.ToString());
+            }
 
             // ---- LMP: 12 V/21 W lamp on 6 V — the filament
             // law settles at ~1.2 A / glow ~0.34 (mirror
             // EX-LAMP); then the gross-overvoltage probe:
             // 30 V melts the filament open.
-            {
+            try {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("LMP", sheet);
                 SchematicComponent l1 = null, v1 = null;
@@ -1541,6 +1556,13 @@ namespace Enf.OcsFFT.Core
                     + ") then melts open at 30 V" + Diag(e),
                     detail: () => $"{SelfTestHost.V(() => vL)} | {SelfTestHost.V(() => iL)} | {SelfTestHost.V(() => glow)} | {SelfTestHost.V(() => blown)} | "
                         + (l1 != null ? e.DeviceDebug(l1.Id) : "no-l1"));
+            }
+            catch (Exception ex)
+            {
+                SelfTestHost.Check(false,
+                    "LMP example: exception " + ex.GetType().Name
+                    + ": " + ex.Message,
+                    detail: () => ex.ToString());
             }
         }
 
