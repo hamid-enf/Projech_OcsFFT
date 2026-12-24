@@ -757,8 +757,9 @@
         /// <summary>PMOS (round-65): AO3401 P-channel common-
         /// source — source on +12 V, 47 ohm drain load to ground,
         /// gate biased at 10.9 V by a 10k/100k divider (Vsg 1.1 V
-        /// rides just over threshold). Analytic: Vd 4.03 V, Id
-        /// −85.7 mA into D (the channel current exits the drain).
+        /// rides just over threshold). Analytic (round-65.2
+        /// law): Vd 10.94 V, Id −233 mA into D (the channel
+        /// current exits the drain).
         /// CH1 across Rd, CH2 across the top divider. 10 parts.</summary>
         private static void BuildPmos(SchematicSheet sheet)
         {
@@ -784,7 +785,12 @@
             Wire(sheet, rup, "2", m1, "g");
             Wire(sheet, rdn, "1", g1, "g", 0, 2);
             Wire(sheet, m1, "b", m1, "s");
-            Wire(sheet, rd, "1", m1, "d");
+            // Round-65.3: the drain hop carries an explicit
+            // corner (28,-8) staying north — the uncornered A*
+            // route crossed the +12 V source leg's corner cell
+            // (the (30,-3) turn) and shorted the drain island
+            // to the source (Vd read ~12 V at Id ~ 0).
+            Wire(sheet, rd, "1", m1, "d", 28, -8);
             Wire(sheet, rd, "2", g1, "g", 35, 6);
             Wire(sheet, vdd, "neg", g1, "g");
             Stub(sheet, ch1, "1", 29, -6);

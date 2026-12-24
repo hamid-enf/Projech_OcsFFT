@@ -8002,8 +8002,11 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- AO3400 triode law: Vg 2.5, Vds forced 0.1 ->
-            // Id 2.35 A (round-65.2 Kp refit with the velocity
-            // term: the same Rds(on) at the datasheet point).
+            // Id 2.35 A stiff-source (round-65.2 Kp refit with
+            // the velocity term: the same Rds(on) at the
+            // datasheet point); the probe-label leads (2 x
+            // 0.0198 ohm) + source Rs sag the forced points
+            // to ~0.80 A (round-65.3 lead-inclusive band).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
@@ -8021,7 +8024,7 @@ namespace Enf.OcsFFT.Core
                 e.Reset();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 double idd = e.ComponentCurrentA(m.Id);
-                SelfTestHost.Check(!e.Faulted && idd > 2.10 && idd < 2.60,
+                SelfTestHost.Check(!e.Faulted && idd > 0.74 && idd < 0.87,
                     "AO3400 triode law: Id " + idd.ToString("0.00", icc)
                     + " A at Vgs 2.5 / Vds 0.1",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
@@ -8029,7 +8032,9 @@ namespace Enf.OcsFFT.Core
 
             // ---- AO3401 saturation law (P-channel): S 10,
             // G 8.7 (Vsg 1.3, vov 0.4), D 9.2 forced (Vsd 0.8,
-            // still saturation) -> Id into D -0.84 A. The bias
+            // still saturation) -> Id into D -0.84 A stiff-source;
+            // the label leads + source Rs sag it to ~-0.69 A
+            // (round-65.3 lead-inclusive band). The bias
             // moved down at round-65.2: at Vsg 1.5 the refitted
             // Kp (with the velocity term) draws ~1.6 A and the
             // part dissipates 1.3 W over its 0.9 W rating — the
@@ -8053,7 +8058,7 @@ namespace Enf.OcsFFT.Core
                 e.Reset();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 double idd = e.ComponentCurrentA(m.Id);
-                SelfTestHost.Check(!e.Faulted && idd > -0.90 && idd < -0.79,
+                SelfTestHost.Check(!e.Faulted && idd > -0.74 && idd < -0.64,
                     "AO3401 saturation law: Id " + idd.ToString("0.000", icc)
                     + " A into D (P-channel, Vsg 1.3 / Vsd 0.8)",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
@@ -8344,10 +8349,12 @@ namespace Enf.OcsFFT.Core
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " V)", detail: () => $"{SelfTestHost.V(() => vceLow)}");
 
-            // Burn: Vce·Ic over a hair-thin rating, same law as R.
+            // Burn: Vce·Ic over a hair-thin rating, same law as R
+            // (the saturated switch dissipates ~0.33 mW, so the
+            // rating must sit under that: 0.1 mW).
             q.BetaHfe = 100.0;
             for (int k = 0; k < 10; k++) hot.Step(0.005);
-            q.RatedPowerW = 0.0005;
+            q.RatedPowerW = 0.0001;
             for (int k = 0; k < 40; k++) hot.Step(0.005);
             SelfTestHost.Check(q.Burned,
                 "Vce·Ic over rating burns the transistor", detail: () => $"{SelfTestHost.V(() => q.Burned)}");

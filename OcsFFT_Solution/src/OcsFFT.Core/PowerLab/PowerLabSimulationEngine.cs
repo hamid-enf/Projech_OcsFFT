@@ -2296,6 +2296,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ^ (uint)(++_seedSerial * 2654435761u)
                 ^ (uint)Environment.TickCount;
             if (_noiseState == 0u) _noiseState = 0xA5A5A5A5u;
+            _noiseSnap = _noiseState;
             for (int i = 0; i < _cs.Count; i++)
             {
                 _cs[i].Vprev = 0;
@@ -2887,6 +2888,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 long phA = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ClearLimitFlags();
+                _noiseSnap = _noiseState;   // round-65.3: freeze this sub-step's noise (see _noiseSnap)
                 int limitPass = 0;
                 bool solvedStep = false;
                 while (!solvedStep && !Faulted)
@@ -3609,6 +3611,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Johnson scale (see NoiseS0) — hoisted out of the
             // per-resistor noise block.
             double invSqrtH = h > 0.0 ? 1.0 / Math.Sqrt(h) : 0.0;
+            _noiseState = _noiseSnap;   // round-65.3: one noise draw per sub-step, every stamp alike
             // Copper: wire sub-edges at their current temperature.
             for (int w = 0; w < _wires.Count; w++)
             {
@@ -4510,8 +4513,20 @@ namespace Enf.OcsFFT.Core.PowerLab
         // Deterministic per-run noise: xorshift32 + Box-Muller,
         // reseeded on Reset so every run (and every self-test) hears
         // the SAME noise — reproducible physics, not chaos.
-        private uint _noiseState;
+        private uint _noiseState = NoiseSeed;
         private const uint NoiseSeed = 0x2545F491u;
+        // Round-65.3: the noise snapshot frozen at every sub-step
+        // head. Stamp() restores it on entry, so every stamp inside
+        // one sub-step (main pass, CC retries, the whole nonlinear
+        // march) draws IDENTICAL noise — the march solves one
+        // deterministic system and its delta can reach zero. Per-
+        // stamp redraws put a ~1e-4 V jitter floor on the march
+        // delta (source EMF noise defaults to 0.1 mV RMS), so the
+        // convergence witness never set and every conv-gated law
+        // (transistor self-heating, power-trip burns) stayed dead.
+        // The stream still advances once per sub-step: white
+        // physics, deterministic iteration.
+        private uint _noiseSnap = NoiseSeed;
 
         private double NextUniform()
         {
