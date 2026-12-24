@@ -8083,13 +8083,23 @@ namespace Enf.OcsFFT.Core
                 PowerLabSimulationEngine e =
                     PowerLabSimulationEngine.Create(sheet, amb, null);
                 e.Reset();
+                var dbgB = new System.Text.StringBuilder();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 m.RatedPowerW = 0.0005;
-                for (int k = 0; k < 40; k++) e.Step(0.005);
+                for (int k = 0; k < 40; k++)
+                {
+                    e.Step(0.005);
+                    if (k < 4 || k >= 38)
+                        dbgB.Append("k").Append(k)
+                            .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
+                            .Append(" i=").Append(e.MarchIters)
+                            .Append(" I=").Append(e.ComponentCurrentA(m.Id).ToString("G4", icc))
+                            .Append(";");
+                }
                 SelfTestHost.Check(m.Burned
                     && Math.Abs(e.ComponentCurrentA(m.Id)) < 1e-12,
                     "MOSFET burns on Vds.Id over rating and reads 0 A",
-                    detail: () => $"{SelfTestHost.V(() => m.Burned)}");
+                    detail: () => $"{SelfTestHost.V(() => m.Burned)} | {dbgB}");
             }
 
             // ---- Round-65.2 subthreshold: below Vth the
@@ -8185,20 +8195,31 @@ namespace Enf.OcsFFT.Core
                 PowerLabSimulationEngine e =
                     PowerLabSimulationEngine.Create(sheet, amb, null);
                 e.Reset();
-                for (int k = 0; k < 80; k++) e.Step(0.5);
+                var dbgT = new System.Text.StringBuilder();
+                for (int k = 0; k < 80; k++)
+                {
+                    e.Step(0.5);
+                    if (k < 5 || k >= 77)
+                        dbgT.Append("k").Append(k)
+                            .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
+                            .Append(" i=").Append(e.MarchIters)
+                            .Append(" I=").Append(e.ComponentCurrentA(m.Id).ToString("G4", icc))
+                            .Append(" T=").Append(m.ThermalTempC.ToString("G5", icc))
+                            .Append(";");
+                }
                 if (variant == 0)
                 {
                     SelfTestHost.Check(!e.Faulted && !m.Burned
                         && m.ThermalTempC > 100.0 && m.ThermalTempC < 127.0,
                         "round-65.2 Tj equilibrium at amb + Rth.P (Tj="
                         + m.ThermalTempC.ToString("0.0", icc) + " C)",
-                        detail: () => $"{SelfTestHost.V(() => m.ThermalTempC)}");
+                        detail: () => $"{SelfTestHost.V(() => m.ThermalTempC)} | {dbgT}");
                 }
                 else
                 {
                     SelfTestHost.Check(!e.Faulted && m.Burned,
                         "round-65.2 TjMax trip burns the hot FET",
-                        detail: () => $"{SelfTestHost.V(() => m.Burned)} | {SelfTestHost.V(() => m.ThermalTempC)}");
+                        detail: () => $"{SelfTestHost.V(() => m.Burned)} | {SelfTestHost.V(() => m.ThermalTempC)} | {dbgT}");
                 }
             }
 
@@ -8208,6 +8229,7 @@ namespace Enf.OcsFFT.Core
             {
                 double[] vbv = new double[2];
                 double[] icv = new double[2];
+                string dbgV1 = "";
                 string[] rbVals = { "2200k", "15k" };
                 string[] rcVals = { "1k", "100" };
                 for (int t = 0; t < 2; t++)
@@ -8228,7 +8250,18 @@ namespace Enf.OcsFFT.Core
                     PowerLabSimulationEngine e =
                         PowerLabSimulationEngine.Create(sheet, amb, null);
                     e.Reset();
-                    for (int k = 0; k < 40; k++) e.Step(0.005);
+                    var dbgV = new System.Text.StringBuilder();
+                    for (int k = 0; k < 40; k++)
+                    {
+                        e.Step(0.005);
+                        if (k < 5 || k >= 37)
+                            dbgV.Append("k").Append(k)
+                                .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
+                                .Append(" i=").Append(e.MarchIters)
+                                .Append(" Ic=").Append(e.ComponentCurrentA(q.Id).ToString("G4", icc))
+                                .Append(";");
+                    }
+                    if (t == 1) dbgV1 = dbgV.ToString();
                     vbv[t] = 12.0 - e.ComponentVoltageV(rb.Id);
                     icv[t] = e.ComponentCurrentA(q.Id);
                 }
@@ -8239,7 +8272,7 @@ namespace Enf.OcsFFT.Core
                     "round-65.2 Vbe rise 1mA->100mA: "
                     + vbv[0].ToString("0.000", icc) + " -> "
                     + vbv[1].ToString("0.000", icc) + " V",
-                    detail: () => $"{SelfTestHost.V(() => icv[0])} | {SelfTestHost.V(() => icv[1])}");
+                    detail: () => $"{SelfTestHost.V(() => icv[0])} | {SelfTestHost.V(() => icv[1])} | {dbgV1}");
             }
 
             // ---- Round-65.2 storage delay: saturated 2N3904
