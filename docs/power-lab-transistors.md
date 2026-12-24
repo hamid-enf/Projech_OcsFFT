@@ -147,7 +147,7 @@ estimates, not waveforms.
 | `PMOS` | AO3401 common-source (high-side) | V(Rd) 8.50 V, Id −181 mA, Vsd 3.46 V |
 | `BCE` | BC547 CE amplifier (AC, round-65.7) | Ic 0.60 mA, gain ≈ −35× (20 mVpk → 0.65 Vpk) |
 | `BCF` | BC337 emitter follower (AC) | Ic 3.04 mA, gain ≈ +0.99× |
-| `BJCB` | 2N3904 common-base amplifier (AC) | Ic 1.13 mA, gain ≈ +63× (non-inverting) |
+| `BJCB` | 2N3904 common-base amplifier (AC; input sine offset-preset at the 5.3 V emitter bias so the cold start settles) | Ic 1.13 mA, gain ≈ +63× (non-inverting) |
 | `BDAR` | TIP120 Darlington follower (AC) | Ic 2.58 mA, gain ≈ +0.99×, β≈1000 |
 | `MCSA` | 2N7000 CS amplifier (AC) | Id 3.63 mA, gain ≈ −21× |
 | `MCDA` | IRFZ44N CD follower (AC) | Id 10.8 mA, gain ≈ +0.99× |

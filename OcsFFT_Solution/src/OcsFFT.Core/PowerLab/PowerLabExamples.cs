@@ -1102,7 +1102,13 @@
             SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -9);
 
             Dc(vdd, "12");
-            vin.Value = "SINE(0 0.005 1000)";
+            // Offset preset at the emitter bias (5.3 V): with a
+            // zero-centered sine the cold-start charge of cin
+            // slams the base node and the first Newton steps
+            // diverge (owner run: output 4e11 Vpk). Presetting
+            // the source DC at the operating bias makes the
+            // t=0 cap state consistent; mirror-verified cold.
+            vin.Value = "SINE(5.3 0.005 1000)";
             vin.SourceNoise = 0.0;
             vin.SourceRipple = 0.0;
             cin.Value = "10u";
