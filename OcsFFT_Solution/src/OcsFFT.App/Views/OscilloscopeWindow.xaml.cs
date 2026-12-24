@@ -12565,10 +12565,68 @@ namespace Enf.OcsFFT.App.Views
             // the raw grid — the R270 law).
             if (!forTriggered && Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive())
             {
+                // Slice 3 (1 MHz program): rolling bench citizenship.
+                // The owner's bench run is a ROLLING run (his log:
+                // DrainTick counts, AutoSweepPath=0), so slice 2's AUTO
+                // peek never executes there -- consumption must move
+                // where the bench is actually watched. When the feed's
+                // planar session is healthy AND all three bench channels
+                // are enabled (the session plane set is fixed at 3 and
+                // the drain's session-match law requires every plane
+                // present), the latch borrows the feed's planar bundle
+                // wholesale -- sources, session, device -- and the
+                // existing planar block pump owns the rolling drain (one
+                // synchronized cursor set, wire-G seams, planar
+                // retention). Ownership stays with the feed: scope Stop
+                // must not stop the device or dispose the session
+                // (teardown exemptions), and the tick head revalidates
+                // the session reference against the feed so a rate-change
+                // rebuild retires the run instead of draining a disposed
+                // epoch. Partial enablement keeps the proven ring latch
+                // (AUTO then reads the slice-2 planar peek).
+                Enf.OcsFFT.Core.Acquisition.PlanarLiveSession benchSession = null;
+                Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice benchDevice = null;
+                bool benchCitizen = false;
+                if (_sources.Length >= 3 && _enable.Length >= 3
+                    && _enable[0].IsChecked == true && _enable[1].IsChecked == true
+                    && _enable[2].IsChecked == true)
+                {
+                    benchSession = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession();
+                    benchDevice = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarDevice();
+                    benchCitizen = benchSession != null && benchDevice != null
+                        && benchSession.PlaneCount == 3
+                        && benchSession.IsForDevice(benchDevice)
+                        && !benchSession.Store.IsFaulted
+                        && benchSession.RejectedFrames == 0 && benchSession.FaultCount == 0
+                        && benchSession.Store.RateTransitionsRejected == 0
+                        && Math.Abs(benchSession.Store.SampleRateHz
+                            - Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz)
+                            <= Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz * 1e-9;
+                    if (benchCitizen)
+                    {
+                        for (int bp = 0; bp < benchSession.PlaneCount && benchCitizen; bp++)
+                        {
+                            int bch = benchSession.GetScopeChannelForPlane(bp);
+                            if (bch < 0 || bch >= _sources.Length
+                                || Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp) == null)
+                                benchCitizen = false;
+                        }
+                    }
+                }
                 for (int simCh = 0; simCh < _sources.Length; simCh++)
-                    _sources[simCh] = _enable[simCh].IsChecked == true
-                        ? Enf.OcsFFT.App.Services.PowerLabScopeSource.TryGet(simCh)
-                        : null;
+                {
+                    if (benchCitizen)
+                    {
+                        int plane = benchSession.GetPlaneForScopeChannel(simCh);
+                        _sources[simCh] = plane >= 0
+                            ? Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(plane)
+                            : null;
+                    }
+                    else
+                        _sources[simCh] = _enable[simCh].IsChecked == true
+                            ? Enf.OcsFFT.App.Services.PowerLabScopeSource.TryGet(simCh)
+                            : null;
+                }
                 _decimFactor = 1;
                 _activeSampleRate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
                 _runRequestedHz = _activeSampleRate;
@@ -12588,19 +12646,46 @@ namespace Enf.OcsFFT.App.Views
                 // never deliver (stall accounting on a fantasy).
                 _pointsPerTick = StreamDrain.PointsPerTick(
                     _activeSampleRate, TickIntervalMs);
-                // A stale planar state from an earlier board/sim run
-                // would route this run's pulls into the planar path
-                // (planarBlockDrain skips every plain source — the
-                // blank-chart class). This run is plain-source by
-                // construction: clear the planar ownership.
-                _runPlanarShadow = null;
-                _runPlanarLive = false;
+                // Planar ownership is set COMPLETELY or not at all (the
+                // blank-chart law: planarBlockDrain skips every plain
+                // source, and the tick head retires any half-matched
+                // bundle). Citizenship borrows the feed's bundle
+                // wholesale, device included -- the drain then runs the
+                // planar block pump, never the direct chart (WireFamily
+                // stays None here, and no direct builder is armed).
+                // Otherwise the proven ring latch clears any stale
+                // planar state from an earlier board/sim run.
                 _runPlanarSources.Clear();
-                _runPlanarSourcesFrozen = null;
                 _runFastMetrics = false;
                 _fastMetricsFeed = null;
                 _runPlanarFftTap = null;
                 _runPlanarStftTap = null;
+                _planarDirectRequested = false;
+                _planarDirectActive = _planarDirectXyActive = false;
+                _planarDirectDirtyAfterRearm = false;
+                _planarDirectBlockReason = null;
+                _planarDirectConsecutiveBlockTicks = 0;
+                _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
+                _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
+                _planarDirectComposedMaps = null;
+                _planarDirectXyX = null; _planarDirectXyY = null; _planarDirectXyCount = 0;
+                _planarM6AuditLatest = null; _planarM6AuditTicks = 0L; _planarM6AnomalyLogged = false;
+                if (benchCitizen)
+                {
+                    for (int bp = 0; bp < benchSession.PlaneCount; bp++)
+                        _runPlanarSources.Add(
+                            Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp));
+                    _runPlanarSourcesFrozen = _runPlanarSources.ToArray();
+                    _runPlanarShadow = benchSession;
+                    _runPlanarLive = true;
+                    _runDevice = benchDevice;
+                }
+                else
+                {
+                    _runPlanarShadow = null;
+                    _runPlanarLive = false;
+                    _runPlanarSourcesFrozen = null;
+                }
                 // The power-up AC coupling drains a DC source to a
                 // flat zero — the classic "run is alive, screen is
                 // dead" for his DC bench (the R235 power-up default
@@ -12628,13 +12713,17 @@ namespace Enf.OcsFFT.App.Views
                 _latchedSessionHint = " · session " + sessionLink
                     + " @ " + FormatRate(_activeSampleRate) + "S/s · "
                     + sessionBits.ToString(CultureInfo.InvariantCulture)
-                    + "-bit · Power Lab bench feed (no board)";
+                    + "-bit · Power Lab bench feed (no board"
+                    + (benchCitizen ? ", planar block drain" : ", legacy ring") + ")";
                 Log.Info("Run start (rolling): Power Lab simulation feed"
                     + " — " + _enabledCount.ToString(CultureInfo.InvariantCulture)
                     + " ch @ " + FormatRate(_activeSampleRate)
                     + " · link " + sessionLink
                     + " · " + sessionBits.ToString(CultureInfo.InvariantCulture)
-                    + "-bit (probe grid, engine-solved data; no board required)");
+                    + "-bit (probe grid, engine-solved data; no board required"
+                    + (benchCitizen
+                        ? "; planar block drain \u2014 session/device borrowed from the bench feed, never owned by the scope)"
+                        : "; legacy ring latch)"));
                 return true;
             }
 
@@ -14007,6 +14096,16 @@ namespace Enf.OcsFFT.App.Views
                                 if (device is Enf.OcsFFT.Transport.EnfDevice)
                                     tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
                                         .StopAndObserveTail(Enf.OcsFFT.Transport.EnfDevice.StopEosTimeoutMs, out deviceStopConfirmed);
+                                else if (device is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice)
+                                {
+                                    // Slice 3: borrowed bench device. The
+                                    // Power Lab planar feed owns its
+                                    // lifecycle and keeps pushing after
+                                    // this scope run ends (popup/hub);
+                                    // stopping it here would fault every
+                                    // later publish. Nothing to stop.
+                                    deviceStopConfirmed = true;
+                                }
                                 else
                                 {
                                     device.Stop();
@@ -14253,6 +14352,14 @@ namespace Enf.OcsFFT.App.Views
                         if (planarDrainStartError != null) return false;
                         try
                         {
+                            // Slice 3: a borrowed bench session is NOT
+                            // disposed by scope Stop -- the feed owns it
+                            // and keeps publishing (the stop prefix already
+                            // released the scope's references). Disposing
+                            // it here would silently freeze the feed's
+                            // store for every other consumer.
+                            if (device is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice)
+                                return true;
                             if (planarDrain == null) planarDrain = Task.Run(delegate { planarShadow.Dispose(); });
                             return planarDrain.Wait(2000);
                         }
@@ -15802,6 +15909,22 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[ch] is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
                 { anyPlanar = true; break; }
             if (!_runPlanarLive && !anyPlanar) return false;
+            // Slice 3: a borrowed bench session must still BE the feed's
+            // current epoch. A feed rate-change rebuild disposes the old
+            // session under a running drain; draining it would freeze on
+            // a dead tail or fault mid-block. Retire honestly instead --
+            // the next Run re-latches onto the new epoch (the ring
+            // rebuild law, same shape).
+            if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
+                && session != null
+                && !object.ReferenceEquals(
+                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSession(), session))
+            {
+                Log.Warn("Bench planar session epoch changed under the rolling run "
+                    + "(feed rebuilt at a new rate); stopping the run -- press Run again to latch the new session.");
+                RetireInvalidPlanarRolling(myGen, tapContext, session);
+                return true;
+            }
             if (_runPlanarLive && session != null && _runDevice != null
                 && session.IsForDevice(_runDevice) && DirectDrainSourcesMatchSession(_sources, session)) return false;
             RetireInvalidPlanarRolling(myGen, tapContext, session);

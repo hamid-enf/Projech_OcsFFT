@@ -1,23 +1,24 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Services / PowerLabPlanarFeed.cs
 // ---------------------------------------------------------------------------
-// 2026-12-24 (1 MHz program, slices 1-2): publishes the Power Lab
+// 2026-12-24 (1 MHz program, slices 1-3): publishes the Power Lab
 // bench feed into a PlanarLiveSession through PowerLabPlanarDevice
 // (Core), i.e. through the same door the physical board entrance uses
 // (R286 law). Slice 1 was producer-only (owner-proven: session open at
-// 10 MS/s, planar= counting, planarFail=0). Slice 2 adds the first
-// consumption: the main scope's AUTO sweep reads a NON-CONSUMING
-// synchronized tail peek from the planar store (TryPeekLatestBlock)
-// instead of the legacy ring's per-channel peek -- same G on every
-// plane, gap/overflow flags carried honestly into the sweep's seam
-// law. The rolling drain still consumes the legacy ring (its sole
-// consuming cursor, unchanged and proven), and the scope latch,
-// triggered mode, and the hardware path are untouched: bench planar
-// sources deliberately never enter the scope's _sources[], because
-// the drain retires any run that observes a planar source on the
-// legacy path, and the synchronized reader would consume cursors the
-// drain owns. Full planar citizenship (direct render) is a later
-// slice, decided on evidence from this one.
+// 10 MS/s, planar= counting, planarFail=0). Slice 2 added the AUTO
+// sweep's NON-CONSUMING synchronized tail peek (TryPeekLatestBlock).
+// Slice 3 (after the owner's rolling-mode log proved AutoSweep never
+// runs in his bench workflow -- DrainTick counts, AutoSweepPath=0):
+// rolling-latch CITIZENSHIP. When all three bench channels are
+// enabled and the session is healthy, the scope latch borrows this
+// feed's bundle (sources+session+device) wholesale and the existing
+// planar block pump owns the rolling drain. Ownership never moves:
+// the feed keeps publishing for popup/hub after a scope Stop (scope
+// teardown exempts the borrowed device/session), and the drain tick
+// head revalidates the session reference so a rate-change rebuild
+// retires the run honestly. Partial enablement keeps the proven ring
+// latch + slice-2 peek. Triggered mode and the hardware path remain
+// untouched; direct-chart render citizenship is a later decision.
 //
 // Failure law: this feed must never break the existing hub/ring/
 // popup path. Any planar failure is counted (Failures) and logged
@@ -97,6 +98,29 @@ namespace Enf.OcsFFT.App.Services
             {
                 return _sources == null ? null : _sources[channel];
             }
+        }
+
+        /// <summary>The current planar session, or null before the first
+        /// publish / during a rebuild. Slice-3 citizenship: the main
+        /// scope's rolling latch BORROWS this session (and the device
+        /// below) for the planar block drain; it never takes ownership
+        /// -- scope Stop must not stop the device or dispose the
+        /// session (the feed keeps publishing for the popup/hub), and
+        /// the drain revalidates this reference every tick so a feed
+        /// rate-change rebuild retires the run honestly instead of
+        /// draining a disposed epoch.</summary>
+        public static PlanarLiveSession TryGetPlanarSession()
+        {
+            lock (Gate) { return _session; }
+        }
+
+        /// <summary>The current bench planar device, or null before the
+        /// first publish / during a rebuild. Borrowed by the scope's
+        /// rolling latch under the same no-ownership law as
+        /// TryGetPlanarSession.</summary>
+        public static PowerLabPlanarDevice TryGetPlanarDevice()
+        {
+            lock (Gate) { return _device; }
         }
 
         /// <summary>One synchronized, non-consuming tail block peeked from
