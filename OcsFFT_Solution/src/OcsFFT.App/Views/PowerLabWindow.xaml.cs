@@ -5368,6 +5368,11 @@ namespace Enf.OcsFFT.App.Views
         private double _simLagS;
         private double _simBoost = 1.0;
         private double _simPrevLagTicks;
+        // Round-63.1: the dt the worker actually requested
+        // (commanded + repayment) -- LogSimTick's dt=/ratio=
+        // read the plain command before, so a repaying clock
+        // logged impossible ratios above 1.0 (up to 1209).
+        private double _simLastDtReq;
 
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
@@ -6160,7 +6165,7 @@ namespace Enf.OcsFFT.App.Views
                     // shape lives in the chart envelopes (43).
                     // Round-63: the servo's step ceiling --
                     // the legacy fit scaled by the lag boost,
-                    // hard-capped at 0.45 s of measured step
+                    // hard-capped at 0.4 s of measured step
                     // wall (the 2026-12-6 log's 620 ms ticks and
                     // 665 ms UI freezes came from fits sized by
                     // post-freeze elapsed times; the cap binds
@@ -6172,7 +6177,7 @@ namespace Enf.OcsFFT.App.Views
                         double c0 = (double)wallFit * boostSnap;
                         if (_substepCostS > 0.0)
                         {
-                            int wallCap = (int)(0.45
+                            int wallCap = (int)(0.4
                                 / _substepCostS);
                             if (wallCap < 256) wallCap = 256;
                             if (c0 > wallCap) c0 = wallCap;
@@ -6186,13 +6191,20 @@ namespace Enf.OcsFFT.App.Views
                         stepCeiling: stepCeiling,
                         allowCycleSkip: skipOk);
                     stepWatch.Stop();
-                    if (eng.LastStepDone > 0)
+                    // Round-63.1: only marched-heavy ticks may
+                    // refresh the cost EMA -- a cycle-skip tick
+                    // (tens of marched steps + replay callbacks)
+                    // otherwise reads ~19 us/step against a true
+                    // ~0.65 us and strangles every budget (the
+                    // owner's 2026-12-7 log: lag pinned at x1).
+                    if (eng.LastStepDone >= 1000)
                     {
                         double cost = stepWatch.Elapsed.TotalSeconds
                             / eng.LastStepDone;
                         _substepCostS = _substepCostS <= 0.0 ? cost
                             : _substepCostS * 0.75 + cost * 0.25;
                     }
+                    _simLastDtReq = dtReq;
                     // Round-63: measured lag for the next tick's
                     // servo + the SIMTICK lag= field.
                     _simLagS = targetSnap - eng.TimeSeconds;
@@ -6387,7 +6399,7 @@ namespace Enf.OcsFFT.App.Views
                     < System.Diagnostics.Stopwatch.Frequency)
                 return;
             _simTickLogAt = now;
-            double dt = elapsed * _simUnitSeconds * _simSpeed;
+            double dt = _simLastDtReq;
             double adv = eng.TimeSeconds - simT0;
             double rate = Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
             long feedLen = (long)Math.Round(eng.TimeSeconds * rate)

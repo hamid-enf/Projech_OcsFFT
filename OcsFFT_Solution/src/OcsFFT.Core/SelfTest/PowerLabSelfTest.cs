@@ -405,7 +405,7 @@ namespace Enf.OcsFFT.Core
             SchematicComponent r =
                 sheet.AddComponent("resistor", 6, 0);
             SchematicComponent c =
-                sheet.AddComponent("capacitor", 15, 0);
+                sheet.AddComponent("cap", 15, 0);
             v.Value = "SINE(0 10 " + freqHz + ")";
             v.SourceNoise = 0.0;
             v.SourceRipple = 0.0;

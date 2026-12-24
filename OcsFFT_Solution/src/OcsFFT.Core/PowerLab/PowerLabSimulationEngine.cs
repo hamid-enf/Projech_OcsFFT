@@ -99,6 +99,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         // skipCyc= field and the self-test oracle read these.
         public long LastStepSkippedPeriods { get; private set; }
         public bool LastStepCycleSkipArmed { get; private set; }
+        // Round-63.1: the per-step cost the ceilings divide by.
+        // Only ticks that marched >= 1000 sub-steps may refresh
+        // it -- a cycle-skip tick marches ~50 steps and spreads
+        // its fixed overhead (snapshots, trace replay) over
+        // them, reading ~19 us/step against a true ~0.65 us
+        // (owner's 2026-12-7 log: lag pinned at 0.24 s at x1
+        // because the inflated cost strangled every budget).
+        private double _costNowCache = 1e-6;
 
         /// <summary>Round-59: the matrix row count — the SIMTICK
         /// rows= field that tells the cost analysis whether the
@@ -2339,10 +2347,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // 100k; explicit 200k fits stay 200k (a fresh
                     // engine's costNow = 1e-6 puts the floor at
                     // 150k, below the fit).
-                    double costNow = LastStepMs > 0.0
-                        && LastStepDone > 0
-                        ? LastStepMs * 1e-3 / LastStepDone
-                        : 1e-6;
+                    double costNow = _costNowCache;
+                    if (LastStepMs > 0.0 && LastStepDone >= 1000)
+                    {
+                        costNow = LastStepMs * 1e-3 / LastStepDone;
+                        _costNowCache = costNow;
+                    }
                     double ceilWall = 0.25 / costNow;
                     if (ceilWall < 200000.0) ceilWall = 200000.0;
                     else if (ceilWall > 4000000.0) ceilWall = 4000000.0;
@@ -2361,7 +2371,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // can only march MORE steps at the same h.
                     if (stepCeiling > 0)
                     {
+                        // Round-63.1: the caller's ceiling is
+                        // honoured only inside the engine's own
+                        // measured wall bound (0.4 s of steps at
+                        // the cached cost, floored at today's
+                        // 200k) -- a stale window EMA after a
+                        // bench switch used to buy a 745 ms tick
+                        // (owner's 2026-12-7 log, x1000). The
+                        // servo's boost still lifts the budget
+                        // up to that bound; it cannot exceed it.
+                        double ceilServo = 0.4 / costNow;
+                        if (ceilServo < 200000.0)
+                            ceilServo = 200000.0;
                         capAbs = stepCeiling;
+                        if (capAbs > ceilServo) capAbs = ceilServo;
                         if (capAbs < 256.0) capAbs = 256.0;
                         else if (capAbs > 4000000.0) capAbs = 4000000.0;
                     }
