@@ -526,6 +526,24 @@ namespace Enf.OcsFFT.Core.PowerLab
             public SchematicComponent Comp;
             public bool Npn;
             public double IcLast;   // collector current at last stamp (A)
+            // Round-65: committed junction histories (physical
+            // terminal voltages) for the Cje/Cjc companions.
+            public double VbePrev, VbcPrev;
+        }
+
+        /// <summary>Round-65: the MOSFET branch — drain, gate,
+        /// source, bulk vertices as wired (the bulk may share the
+        /// source vertex in every discrete hookup), the live
+        /// component (Vth/Kp/lambda/caps/body diode) and the last
+        /// drain current, physical into D. The capacitance
+        /// histories are committed terminal voltages.</summary>
+        private sealed class ElM
+        {
+            public int D, G, S, B;
+            public SchematicComponent Comp;
+            public bool Nch;
+            public double IdLast;
+            public double VgsPrev, VgdPrev, VdbPrev;
         }
 
         /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
@@ -644,6 +662,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private System.Collections.Generic.List<double> _skipTr3;
         private readonly List<ElC> _cs = new List<ElC>();
         private readonly List<ElQ> _qs = new List<ElQ>();
+        private readonly List<ElM> _ms = new List<ElM>();
         private readonly List<ElD> _ds = new List<ElD>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
@@ -913,7 +932,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 char letter = part.SpiceTemplate[0];
                 if (letter != 'R' && letter != 'C' && letter != 'L'
                     && letter != 'V' && letter != 'I' && letter != 'Q'
-                    && letter != 'D')
+                    && letter != 'D' && letter != 'M')
                 {
                     eng.Warnings.Add(comp.Id + ": element type '"
                         + letter + "' is not modelled by the engine yet");
@@ -1064,7 +1083,64 @@ namespace Enf.OcsFFT.Core.PowerLab
                     eng._qs.Add(new ElQ
                     {
                         C = vqc, B = vqb, E = vqe,
-                        Comp = comp, Npn = part.Id != "pnp"
+                        Comp = comp,
+                        // Round-65: polarity is the exact part
+                        // number's (q-2n3906, q-bc557 … are PNP).
+                        Npn = !SchematicComponent
+                            .TransistorIsPnpPartId(part.Id)
+                    });
+                    continue;
+                }
+                if (letter == 'M')
+                {
+                    // Round-65: the MOSFET — pins D G S B; the bulk
+                    // may share any vertex (the discrete tie to S
+                    // is the normal hookup), so only the three
+                    // signal terminals must differ.
+                    if (part.Pins == null || part.Pins.Length != 4)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs four pins (D G S B)");
+                        continue;
+                    }
+                    double mdx, mdy, mgx, mgy, msx, msy, mbx, mby;
+                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                            out mdx, out mdy)
+                        || !comp.TryPinWorld(part, part.Pins[1].Id,
+                            out mgx, out mgy)
+                        || !comp.TryPinWorld(part, part.Pins[2].Id,
+                            out msx, out msy)
+                        || !comp.TryPinWorld(part, part.Pins[3].Id,
+                            out mbx, out mby))
+                        continue;
+                    int vmd = eng.VertexFor(
+                        PowerLabGeometry.Snap(mdx, mdy),
+                        comp.Id + "." + part.Pins[0].Id);
+                    int vmg = eng.VertexFor(
+                        PowerLabGeometry.Snap(mgx, mgy),
+                        comp.Id + "." + part.Pins[1].Id);
+                    int vms = eng.VertexFor(
+                        PowerLabGeometry.Snap(msx, msy),
+                        comp.Id + "." + part.Pins[2].Id);
+                    int vmb = eng.VertexFor(
+                        PowerLabGeometry.Snap(mbx, mby),
+                        comp.Id + "." + part.Pins[3].Id);
+                    if (vmd == vmg || vmg == vms || vmd == vms)
+                    {
+                        eng.Warnings.Add(comp.Id + ": two pins land on"
+                            + " the same cell — skipped");
+                        continue;
+                    }
+                    eng._vertices[vmd].Used = true;
+                    eng._vertices[vmg].Used = true;
+                    eng._vertices[vms].Used = true;
+                    eng._vertices[vmb].Used = true;
+                    eng._ms.Add(new ElM
+                    {
+                        D = vmd, G = vmg, S = vms, B = vmb,
+                        Comp = comp,
+                        Nch = !SchematicComponent
+                            .TransistorIsPChannelPartId(part.Id)
                     });
                     continue;
                 }
@@ -2949,7 +3025,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the first-step open (10 V) down to the knee, so a
                 // short fixture would read mid-descent; inside the
                 // loop it lands in a couple of passes.
-                if (_qs.Count > 0 || _ds.Count > 0)
+                if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0)
                 {
                     for (int n = 0; n < 14; n++)
                     {
@@ -3686,9 +3762,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
             for (int i = 0; i < _qs.Count; i++)
-                StampBjt(a, b, _qs[i]);
+                StampBjt(a, b, _qs[i], h);
             for (int i = 0; i < _ds.Count; i++)
                 StampDiode(a, b, _ds[i], h);
+            for (int i = 0; i < _ms.Count; i++)
+                StampMosfet(a, b, _ms[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -4415,13 +4493,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 * Math.Cos(2.0 * Math.PI * u2);
         }
 
-        /// <summary>Round-23: the BJT's DC companion — Ebers-Moll
-        /// with SPICE-style junction limiting. Both junctions are
-        /// stamped from the previous operating point each sub-step
-        /// (BE drive, BC reverse, transconductance gm·v), β is the
-        /// component's LIVE hFE, and the thermal voltage follows the
-        /// body temperature (a hot transistor turns on softer).</summary>
-        private void StampBjt(double[,] a, double[] b, ElQ q)
+        /// <summary>Round-65: the BJT companion, per-part. The
+        /// transport equations run in equivalent-NPN voltages
+        /// (vbe' = s·(Vb−Ve), vbc' = s·(Vb−Vc), s = +1 NPN / −1 PNP)
+        /// and the terminal currents fold back with the same s —
+        /// for a PNP that mirror is exact (into C = −ic0', into
+        /// E = +(ic0'+ib0')); the pre-65 code negated the junction
+        /// voltages themselves, so a PNP read identically zero
+        /// (transliteration-verified: VB=0, Ic=0). Per-part Is
+        /// (the datasheet Vbe(on) fit) carries the round-62 Is(T)
+        /// law; junction limiting is the diode's exponent cap
+        /// ln(1e6/Is) so a Darlington's ~1.3 V Vbe is reachable;
+        /// Early scales only the forward transfer (plus its
+        /// dIc/dVce conductance); BVceo avalanches past the knee;
+        /// Cje/Cjc join as backward-Euler companions. With the
+        /// legacy fields (Is 1e-14, VA 0, BV 0) and s = +1 this is
+        /// bit-for-bit the pre-65 stamp.</summary>
+        private void StampBjt(double[,] a, double[] b, ElQ q, double h)
         {
             if (q.Comp != null && q.Comp.Burned)
             {
@@ -4434,28 +4522,30 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vt = 1.380649e-23 * (tempC + 273.15)
                 / 1.602176634e-19;
             if (vt < 0.001) vt = 0.001;
-            // Equivalent-NPN terminals (a PNP mirrors C/E).
-            int tc = q.Npn ? q.C : q.E;
-            int te = q.Npn ? q.E : q.C;
-            double vbe = q.Npn
-                ? Volts(q.B) - Volts(te) : Volts(te) - Volts(q.B);
-            double vbc = q.Npn
-                ? Volts(q.B) - Volts(tc) : Volts(tc) - Volts(q.B);
-            // Junction limiting — the linearization point never
-            // leaves the well-behaved exponential range.
-            double vbex = vbe < -0.75 ? -0.75 : (vbe > 0.75 ? 0.75 : vbe);
-            double vbcx = vbc < -0.75 ? -0.75 : (vbc > 0.75 ? 0.75 : vbc);
-            // Round-62: Is carries the SAME temperature law as
-            // the diode junction (Eg 1.12 eV) -- with a constant
-            // Is the model's Vbe ROSE ~+2 mV/degC (Vt alone),
-            // the wrong sign against every real transistor.
-            // Factor is exactly 1 at 298.15 K.
+            double s = q.Npn ? 1.0 : -1.0;
+            double vbef = s * (Volts(q.B) - Volts(q.E));
+            double vbcf = s * (Volts(q.B) - Volts(q.C));
+            // Round-62: Is carries the diode's temperature law
+            // (Eg 1.12 eV) on the per-part base — factor exactly 1
+            // at 298.15 K.
+            double is0 = q.Comp != null && q.Comp.BjtIsA > 0.0
+                ? q.Comp.BjtIsA : 1e-14;
             double tkQ = tempC + 273.15;
-            double isat = 1e-14;
+            double isat = is0;
             if (tkQ > 1.0)
                 isat *= Math.Pow(tkQ / 298.15, 3.0)
                     * Math.Exp(-1.12 / 8.617333262e-5
                         * (1.0 / tkQ - 1.0 / 298.15));
+            // Exponent-cap limiting (the diode law): the cap
+            // scales with Is, so every part's operating point —
+            // 0.65 V small-signal to 1.3 V Darlington — sits
+            // under its own ceiling and the sub-step walk lands.
+            double xcap = Math.Log(1e6 / isat);
+            if (xcap < 40.0) xcap = 40.0;
+            else if (xcap > 90.0) xcap = 90.0;
+            double vcap = xcap * vt;
+            double vbex = vbef > vcap ? vcap : vbef;
+            double vbcx = vbcf > vcap ? vcap : vbcf;
             // Round-26: >= 1.0 (was > 1.0) — the hFE Properties field
             // is set to exactly 1 in the self-test ("hFE=1 cuts Ic"),
             // and β = 1 is a legitimate device state; the old strict
@@ -4466,33 +4556,212 @@ namespace Enf.OcsFFT.Core.PowerLab
             const double br = 1.0;
             double ef = Math.Exp(vbex / vt);
             double er = Math.Exp(vbcx / vt);
-            double gmF = isat * ef / vt;
+            double vcef = vbef - vbcf;
+            // Early (round-65): the factor rides the ACTUAL vce'
+            // (the cap bounds only the exponent); gOA = dIc/dVce'
+            // at the op point, stamped as a C–E conductance.
+            double va = q.Comp != null ? q.Comp.BjtEarlyV : 0.0;
+            double efac = 1.0, gOA = 0.0;
+            if (va > 0.0)
+            {
+                efac = 1.0 + vcef / va;
+                if (efac < 0.2) efac = 0.2;
+                else if (efac > 5.0) efac = 5.0;
+                gOA = isat * (ef - 1.0) / va;
+                if (gOA < 0.0) gOA = 0.0;
+                if (gOA > 1.0) gOA = 1.0;
+            }
+            double gmF0 = isat * ef / vt;
             double gmR = isat * er / vt;
-            double gBE = gmF / bf;
+            double gmF = gmF0 * efac;
+            double gBE = gmF0 / bf;
             double gBR = gmR / br;
-            double ic0 = isat * (ef - 1.0) - (isat / (br + 1.0)) * (er - 1.0);
+            double ic0 = isat * (ef - 1.0) * efac
+                - (isat / (br + 1.0)) * (er - 1.0);
             double ib0 = (isat / bf) * (ef - 1.0) + (isat / br) * (er - 1.0);
-            double ieqB = ib0 - gBE * vbex - gBR * vbcx;
-            double ieqC = ic0 - gmF * vbex + gmR * vbcx;
-            q.IcLast = q.Npn ? ic0 : -ic0;   // physical into C
-            StampG(a, q.B, te, gBE);
-            StampG(a, q.B, tc, gBR);
-            // gmF · vbe into the collector
+            double ieqC = s * (ic0 - gmF * vbex + gmR * vbcx
+                - gOA * vcef);
+            double ieqB = s * (ib0 - gBE * vbex - gBR * vbcx);
+            q.IcLast = s * ic0;   // physical into C
+            StampG(a, q.B, q.E, gBE);
+            StampG(a, q.B, q.C, gBR);
             if (_stampMatrix)
             {
-                a[tc, q.B] += gmF; a[tc, te] -= gmF;
-                a[te, q.B] -= gmF; a[te, te] += gmF;
+                a[q.C, q.B] += gmF - gmR;
+                a[q.C, q.E] -= gmF;
+                a[q.C, q.C] += gmR;
+                a[q.E, q.B] -= gmF;
+                a[q.E, q.B] += gmR;
+                a[q.E, q.E] += gmF;
+                a[q.E, q.C] -= gmR;
             }
-            // −gmR · vbc (reverse transfer into the collector)
-            if (_stampMatrix)
+            if (gOA > 0.0) StampG(a, q.C, q.E, gOA);
+            // BVceo avalanche (round-65): a smooth conductance
+            // past the knee in equivalent-NPN vce'.
+            double bv = q.Comp != null ? q.Comp.BjtVceoV : 0.0;
+            if (bv > 0.0 && vcef > bv)
             {
-                a[tc, q.B] -= gmR; a[tc, tc] += gmR;
-                a[te, q.B] += gmR; a[te, tc] -= gmR;
+                double t = (vcef - bv) / 4.0;
+                double sm = t > 8.0 ? 1.0
+                    : 1.0 / (1.0 + Math.Exp(-t));
+                StampG(a, q.C, q.E, 0.1 * sm);
             }
-            // constants: the leaving-node currents at the op point
             AddRhs(b, q.B, -ieqB);
-            AddRhs(b, tc, -ieqC);
-            AddRhs(b, te, ieqB + ieqC);
+            AddRhs(b, q.C, -ieqC);
+            AddRhs(b, q.E, ieqB + ieqC);
+            // Junction capacitances (round-65) on the committed
+            // physical histories — linear companions, hence the
+            // same stamps for PNP.
+            if (h > 0.0 && q.Comp != null)
+            {
+                StampCapBE(a, b, q.B, q.E, q.Comp.BjtCjeF, h,
+                    q.VbePrev);
+                StampCapBE(a, b, q.B, q.C, q.Comp.BjtCjcF, h,
+                    q.VbcPrev);
+            }
+        }
+
+        /// <summary>Round-65: one backward-Euler capacitance
+        /// companion between two nodes (the ElC law without ESR/
+        /// ESL — junction and terminal caps are small and their
+        /// history is the committed terminal voltage).</summary>
+        private void StampCapBE(double[,] a, double[] b, int x, int y,
+            double capF, double h, double vPrev)
+        {
+            if (capF <= 0.0 || h <= 0.0) return;
+            double g = capF / h;
+            StampG(a, x, y, g);
+            double inject = g * vPrev;
+            AddRhs(b, x, inject);
+            AddRhs(b, y, -inject);
+        }
+
+        /// <summary>Round-65: the MOSFET companion — Shichman–
+        /// Hodges level-1 in equivalent-drain coordinates (td/ts:
+        /// for a P-channel the eq-drain is the physical SOURCE, so
+        /// vds' = Vtd−Vts and vgs' are both positive in normal
+        /// operation and one stamp serves both polarities). Kp is
+        /// fitted to the datasheet Rds(on); the body diode stamps
+        /// on its PHYSICAL anode/cathode with the diode's exponent
+        /// cap; BVdss avalanches in eq coords (the readback does
+        /// not count the avalanche leg — abuse territory); Cgs/
+        /// Cgd/Cbd join as backward-Euler companions.</summary>
+        private void StampMosfet(double[,] a, double[] b, ElM m,
+            double h)
+        {
+            if (m.Comp != null && m.Comp.Burned)
+            {
+                m.IdLast = 0.0;
+                return;
+            }
+            SchematicComponent mc = m.Comp;
+            double tempC = mc != null ? mc.ThermalTempC
+                : AmbientTemperatureC;
+            if (double.IsNaN(tempC)) tempC = AmbientTemperatureC;
+            double vt = 1.380649e-23 * (tempC + 273.15)
+                / 1.602176634e-19;
+            if (vt < 0.001) vt = 0.001;
+            int td = m.Nch ? m.D : m.S;
+            int ts = m.Nch ? m.S : m.D;
+            double vds = Volts(td) - Volts(ts);
+            double vgs = m.Nch ? Volts(m.G) - Volts(ts)
+                : Volts(td) - Volts(m.G);
+            double vth = mc != null ? mc.MosVth : 3.5;
+            double gamma = mc != null ? mc.MosGamma : 0.0;
+            if (gamma > 0.0)
+            {
+                // Bulk effect: source-bulk reverse bias raises
+                // |Vth| by gamma·(√(phi+Vbsr) − √phi).
+                double phi = mc.MosPhi > 0.01 ? mc.MosPhi : 0.6;
+                double vbsr = m.Nch ? Volts(m.S) - Volts(m.B)
+                    : Volts(m.B) - Volts(m.S);
+                double arg = phi + vbsr;
+                if (arg < 0.001) arg = 0.001;
+                vth += gamma * (Math.Sqrt(arg) - Math.Sqrt(phi));
+                if (vth < 0.0) vth = 0.0;
+            }
+            double kp = mc != null && mc.MosKp > 0.0
+                ? mc.MosKp : 3.50;
+            double lam = mc != null ? mc.MosLambda : 0.001;
+            double vov = vgs - vth;
+            double idch, gm, gds;
+            if (vov <= 0.0)
+            {
+                idch = 0.0; gm = 0.0; gds = 1e-12;
+            }
+            else if (vds < vov)
+            {
+                // Triode (also reverse conduction when vds < 0).
+                double lf = 1.0 + lam * vds;
+                if (lf < 0.05) lf = 0.05;
+                double baseI = vov * vds - 0.5 * vds * vds;
+                idch = kp * baseI * lf;
+                gm = kp * vds * lf;
+                gds = kp * ((vov - vds) * lf + lam * baseI);
+                if (gds < 0.0) gds = 0.0;
+            }
+            else
+            {
+                double lf = 1.0 + lam * vds;
+                idch = 0.5 * kp * vov * vov * lf;
+                gm = kp * vov * lf;
+                gds = 0.5 * kp * vov * vov * lam;
+            }
+            double ieq = idch - gm * vgs - gds * vds;
+            if (_stampMatrix)
+            {
+                if (m.Nch)
+                {
+                    a[td, m.G] += gm; a[td, ts] -= gm;
+                    a[td, td] += gds; a[td, ts] -= gds;
+                    a[ts, m.G] -= gm; a[ts, ts] += gm;
+                    a[ts, td] -= gds; a[ts, ts] += gds;
+                }
+                else
+                {
+                    a[td, td] += gm; a[td, m.G] -= gm;
+                    a[td, td] += gds; a[td, ts] -= gds;
+                    a[ts, td] -= gm; a[ts, m.G] += gm;
+                    a[ts, td] -= gds; a[ts, ts] += gds;
+                }
+            }
+            AddRhs(b, td, -ieq);
+            AddRhs(b, ts, ieq);
+            double bvd = mc != null ? mc.MosBodyBv : 0.0;
+            if (bvd > 0.0 && vds > bvd)
+            {
+                double t = (vds - bvd) / 5.0;
+                double sm = t > 8.0 ? 1.0
+                    : 1.0 / (1.0 + Math.Exp(-t));
+                StampG(a, td, ts, 0.05 * sm);
+            }
+            // Body diode on its physical junction.
+            double isB = mc != null && mc.MosBodyIs > 0.0
+                ? mc.MosBodyIs : 1e-12;
+            int na = m.Nch ? m.B : m.D;
+            int nk = m.Nch ? m.D : m.B;
+            double vbd = Volts(na) - Volts(nk);
+            double xcap = Math.Log(1e6 / isB);
+            if (xcap < 40.0) xcap = 40.0;
+            else if (xcap > 90.0) xcap = 90.0;
+            double vlim = vbd > xcap * vt ? xcap * vt : vbd;
+            double ed = Math.Exp(vlim / vt);
+            double gd = isB * ed / vt;
+            double idio = isB * (ed - 1.0);
+            double ieqd = idio - gd * vlim;
+            StampG(a, na, nk, gd);
+            AddRhs(b, na, -ieqd);
+            AddRhs(b, nk, ieqd);
+            // Physical drain current (into D): channel leg plus
+            // the diode leg through the drain terminal.
+            m.IdLast = (m.Nch ? idch : -idch)
+                + (m.Nch ? -idio : idio);
+            if (h > 0.0 && mc != null)
+            {
+                StampCapBE(a, b, m.G, m.S, mc.MosCgsF, h, m.VgsPrev);
+                StampCapBE(a, b, m.G, m.D, mc.MosCgdF, h, m.VgdPrev);
+                StampCapBE(a, b, m.D, m.B, mc.MosCbdF, h, m.VdbPrev);
+            }
         }
 
         /// <summary>Round-30f (run-3): the Shockley diode, stamped
@@ -4927,6 +5196,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 d.IfLast = d.Comp != null && d.Comp.Burned
                     ? 0.0
                     : d.GStamp * d.Vprev - d.IeqStamp;
+            }
+            // Round-65: transistor junction histories for the
+            // capacitance companions (committed terminal
+            // voltages, physical sign).
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                ElQ q = _qs[i];
+                q.VbePrev = Volts(q.B) - Volts(q.E);
+                q.VbcPrev = Volts(q.B) - Volts(q.C);
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                ElM m = _ms[i];
+                m.VgsPrev = Volts(m.G) - Volts(m.S);
+                m.VgdPrev = Volts(m.G) - Volts(m.D);
+                m.VdbPrev = Volts(m.D) - Volts(m.B);
             }
         }
 
@@ -5607,12 +5892,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (_sheet != null)
             {
                 SchematicComponent qc = _sheet.FindComponent(componentId);
-                if (qc != null && (qc.PartId == "npn"
-                    || qc.PartId == "pnp"))
+                if (qc != null && qc.IsBjt)
                 {
                     for (int i = 0; i < _qs.Count; i++)
                         if (_qs[i].Comp == qc)
                             return Volts(_qs[i].C) - Volts(_qs[i].E);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsMosfet)
+                {
+                    // Round-65: the MOSFET reads Vds (signed,
+                    // physical D−S — negative in P-channel use).
+                    for (int i = 0; i < _ms.Count; i++)
+                        if (_ms[i].Comp == qc)
+                            return Volts(_ms[i].D) - Volts(_ms[i].S);
                     return double.NaN;
                 }
             }
@@ -5680,11 +5973,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (_sheet != null)
             {
                 SchematicComponent qc = _sheet.FindComponent(componentId);
-                if (qc != null && (qc.PartId == "npn"
-                    || qc.PartId == "pnp"))
+                if (qc != null && qc.IsBjt)
                 {
                     for (int i = 0; i < _qs.Count; i++)
                         if (_qs[i].Comp == qc) return _qs[i].IcLast;
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsMosfet)
+                {
+                    // Round-65: drain current, physical into D
+                    // (negative for a conducting P-channel).
+                    for (int i = 0; i < _ms.Count; i++)
+                        if (_ms[i].Comp == qc) return _ms[i].IdLast;
                     return double.NaN;
                 }
                 // Round-30e: a switch's COMMON lead carries whichever
@@ -6197,6 +6497,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                     continue;
                 double vce = Volts(q.C) - Volts(q.E);
                 double p = Math.Abs(vce * q.IcLast);
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW * (1.0 - tol / 100.0);
+                if (p > limit)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                // Round-65: the MOSFET burns on |Vds·Id| over its
+                // rating, same tolerance-derated law as Q and R.
+                ElM m = _ms[i];
+                SchematicComponent c = m.Comp;
+                if (c == null || c.Burned || c.RatedPowerW <= 0.0)
+                    continue;
+                double vds = Volts(m.D) - Volts(m.S);
+                double p = Math.Abs(vds * m.IdLast);
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);

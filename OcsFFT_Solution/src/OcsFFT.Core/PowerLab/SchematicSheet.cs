@@ -273,6 +273,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 PowerLabCapacitorModels.Apply(comp);
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
+            ApplyTransistorDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
             ApplyVariableDefaults(comp, part);
             Components.Add(comp);
@@ -519,6 +520,194 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.ResThermB = 3977.0;
                     comp.RatedPowerW = 0.5;
                     comp.Model3D = "DIODE-DO35";
+                    break;
+            }
+        }
+
+        /// <summary>Round-65: transistor family defaults — the
+        /// datasheet behaviour per exact part number. BJT: Is from
+        /// the Vbe(on) point (Is = Ic·exp(−Vbe/Vt)), BetaHfe from
+        /// the hFE table midpoint, VA/BVceo/Cje/Cjc from the
+        /// published model where one exists (onsemi 2N3904-family
+        /// SPICE census), ratings from the headline table.
+        /// MOSFET: Vth typ; Kp fitted to Rds(on) at the datasheet
+        /// Vgs (Kp ≈ 1/(Rds(on)·(Vgs−Vth)) deep-triode); Cgd ≈
+        /// Crss, Cgs ≈ Ciss−Crss, Cbd ≈ Coss−Crss; BVdss and Pd
+        /// from the headline table. Legacy npn/pnp keep the live
+        /// BetaHfe=100 panel default (only the package lands);
+        /// nmos/pmos keep the generic field defaults.</summary>
+        private static void ApplyTransistorDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsTransistor)
+                return;
+            switch (part.Id)
+            {
+                // ---------------- BJT exact parts ----------------
+                case "q-2n3904":
+                    comp.BjtIsA = 6.5e-15; comp.BetaHfe = 200.0;
+                    comp.BjtEarlyV = 74.0; comp.BjtVceoV = 40.0;
+                    comp.BjtCjeF = 4.5e-12; comp.BjtCjcF = 3.9e-12;
+                    comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
+                    break;
+                case "q-2n3906":
+                    comp.BjtIsA = 2.5e-15; comp.BetaHfe = 180.0;
+                    comp.BjtEarlyV = 40.0; comp.BjtVceoV = 40.0;
+                    comp.BjtCjeF = 5e-12; comp.BjtCjcF = 4e-12;
+                    comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
+                    break;
+                case "q-bc547":
+                    comp.BjtIsA = 1.6e-14; comp.BetaHfe = 250.0;
+                    comp.BjtEarlyV = 50.0; comp.BjtVceoV = 45.0;
+                    comp.BjtCjeF = 3e-12; comp.BjtCjcF = 2.5e-12;
+                    comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
+                    break;
+                case "q-bc557":
+                    comp.BjtIsA = 1.6e-14; comp.BetaHfe = 220.0;
+                    comp.BjtEarlyV = 50.0; comp.BjtVceoV = 45.0;
+                    comp.BjtCjeF = 3e-12; comp.BjtCjcF = 2.5e-12;
+                    comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
+                    break;
+                case "q-bc337":
+                    comp.BjtIsA = 9e-15; comp.BetaHfe = 250.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 50.0;
+                    comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
+                    break;
+                case "q-bc327":
+                    comp.BjtIsA = 9e-15; comp.BetaHfe = 250.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 50.0;
+                    comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
+                    break;
+                case "q-2n2222":
+                    comp.BjtIsA = 1.4e-15; comp.BetaHfe = 180.0;
+                    comp.BjtEarlyV = 50.0; comp.BjtVceoV = 40.0;
+                    comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
+                    break;
+                case "q-2n2907":
+                    comp.BjtIsA = 1e-14; comp.BetaHfe = 180.0;
+                    comp.BjtEarlyV = 50.0; comp.BjtVceoV = 60.0;
+                    comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
+                    break;
+                case "q-tip31c":
+                    comp.BjtIsA = 2e-17; comp.BetaHfe = 35.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 100.0;
+                    comp.BjtCjeF = 200e-12; comp.BjtCjcF = 150e-12;
+                    comp.RatedPowerW = 40.0; comp.Model3D = "TO220";
+                    break;
+                case "q-tip32c":
+                    comp.BjtIsA = 2e-17; comp.BetaHfe = 35.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 100.0;
+                    comp.BjtCjeF = 200e-12; comp.BjtCjcF = 150e-12;
+                    comp.RatedPowerW = 40.0; comp.Model3D = "TO220";
+                    break;
+                case "q-tip120":
+                    // Darlington: one Ebers-Moll junction pair with
+                    // the compound gain and an Is fitted so the
+                    // terminal Vbe reads the two-junction ~1.27 V
+                    // at 20 mA (datasheet Vbe(on) family).
+                    comp.BjtIsA = 1e-23; comp.BetaHfe = 1000.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 60.0;
+                    comp.BjtCjeF = 300e-12; comp.BjtCjcF = 200e-12;
+                    comp.RatedPowerW = 65.0; comp.Model3D = "TO220";
+                    break;
+                case "q-bd139":
+                    comp.BjtIsA = 8e-16; comp.BetaHfe = 60.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 80.0;
+                    comp.BjtCjeF = 60e-12; comp.BjtCjcF = 45e-12;
+                    comp.RatedPowerW = 12.5; comp.Model3D = "TO126";
+                    break;
+                case "q-bd140":
+                    comp.BjtIsA = 8e-16; comp.BetaHfe = 60.0;
+                    comp.BjtEarlyV = 100.0; comp.BjtVceoV = 80.0;
+                    comp.BjtCjeF = 60e-12; comp.BjtCjcF = 45e-12;
+                    comp.RatedPowerW = 12.5; comp.Model3D = "TO126";
+                    break;
+                // ---------------- MOSFET exact parts ----------------
+                case "m-2n7000":
+                    comp.MosVth = 2.1; comp.MosKp = 0.0253;
+                    comp.MosLambda = 0.005;
+                    comp.MosCgsF = 45e-12; comp.MosCgdF = 5e-12;
+                    comp.MosCbdF = 20e-12; comp.MosBodyIs = 1e-12;
+                    comp.MosBodyBv = 60.0; comp.RatedPowerW = 0.35;
+                    comp.Model3D = "TO92";
+                    break;
+                case "m-ao3400":
+                    comp.MosVth = 0.9; comp.MosKp = 10.0;
+                    comp.MosLambda = 0.002;
+                    comp.MosCgsF = 580e-12; comp.MosCgdF = 110e-12;
+                    comp.MosCbdF = 470e-12; comp.MosBodyIs = 1e-12;
+                    comp.MosBodyBv = 30.0; comp.RatedPowerW = 1.0;
+                    comp.Model3D = "SOT23";
+                    break;
+                case "m-irfz44n":
+                    comp.MosVth = 3.0; comp.MosKp = 8.16;
+                    comp.MosCgsF = 1390e-12; comp.MosCgdF = 80e-12;
+                    comp.MosCbdF = 820e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 50.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-irlz44n":
+                    comp.MosVth = 1.35; comp.MosKp = 11.0;
+                    comp.MosCgsF = 1390e-12; comp.MosCgdF = 80e-12;
+                    comp.MosCbdF = 820e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 50.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-irf540n":
+                    comp.MosVth = 3.5; comp.MosKp = 3.50;
+                    comp.MosCgsF = 1770e-12; comp.MosCgdF = 180e-12;
+                    comp.MosCbdF = 720e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 100.0; comp.RatedPowerW = 100.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-irl540n":
+                    comp.MosVth = 1.35; comp.MosKp = 6.23;
+                    comp.MosCgsF = 1770e-12; comp.MosCgdF = 180e-12;
+                    comp.MosCbdF = 720e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 100.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-irf3205":
+                    comp.MosVth = 3.0; comp.MosKp = 17.9;
+                    comp.MosCgsF = 2800e-12; comp.MosCgdF = 300e-12;
+                    comp.MosCbdF = 1100e-12; comp.MosBodyIs = 1e-10;
+                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 200.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-ao3401":
+                    comp.MosVth = 0.9; comp.MosKp = 4.63;
+                    comp.MosLambda = 0.002;
+                    comp.MosCgsF = 470e-12; comp.MosCgdF = 90e-12;
+                    comp.MosCbdF = 380e-12; comp.MosBodyIs = 1e-12;
+                    comp.MosBodyBv = 30.0; comp.RatedPowerW = 0.9;
+                    comp.Model3D = "SOT23";
+                    break;
+                case "m-irf4905":
+                    comp.MosVth = 3.0; comp.MosKp = 1.93;
+                    comp.MosCgsF = 1600e-12; comp.MosCgdF = 120e-12;
+                    comp.MosCbdF = 880e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 75.0;
+                    comp.Model3D = "TO220";
+                    break;
+                case "m-irf9530n":
+                    comp.MosVth = 3.5; comp.MosKp = 1.32;
+                    comp.MosCgsF = 1400e-12; comp.MosCgdF = 160e-12;
+                    comp.MosCbdF = 840e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 100.0; comp.RatedPowerW = 75.0;
+                    comp.Model3D = "TO220";
+                    break;
+                // ---------------- legacy generic parts ----------------
+                case "npn":
+                case "pnp":
+                    comp.Model3D = "TO92";
+                    break;
+                case "nmos":
+                case "pmos":
+                    comp.Model3D = "TO220";
                     break;
             }
         }

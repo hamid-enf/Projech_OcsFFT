@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core
             ResistorsBurnOnRealRatings();
             BjtSwitchesAndBurns();
             BjtTemperatureSignIsPhysical();
+            TransistorLawsRound65();
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
@@ -675,9 +676,12 @@ namespace Enf.OcsFFT.Core
         /// noise generator, the inductor-package contrast and
         /// the meter pair. Every sheet is wired (no labels),
         /// resolves, runs fault-free and lands its key node in
-        /// the analytic band. (MOSFET/op-amp/transformer have
-        /// no examples: the engine does not simulate them yet,
-        /// and honest parts get no fake demos.)</summary>
+        /// the analytic band. (Round-65 adds the transistor
+        /// circle: BC547 CE, BC337 follower, PNP switch and the
+        /// MOSFET common-source/-drain/-gate plus PMOS stages —
+        /// op-amp/transformer still have no examples: the engine
+        /// does not simulate them yet, and honest parts get no
+        /// fake demos.)</summary>
         private static void ExamplesCoverTheCatalogue()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -902,6 +906,221 @@ namespace Enf.OcsFFT.Core
                     + iLoop.ToString("E2", ic) + " A (10 k/10 k "
                     + "divider on 10 V)" + Diag(e),
                     detail: () => $"{SelfTestHost.V(() => vMid)} | {SelfTestHost.V(() => iLoop)}");
+            }
+
+            // ---- BCB: BC547 common-emitter — the analytic
+            // point of the divider/Re/Rc bias (engine laws):
+            // V(Rc) 4.73 V, |V(Re)| 10.11 V, Vce 2.16 V,
+            // Ic 10.1 mA.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BCB", sheet);
+                SchematicComponent rc = null, re = null, qb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "470") rc = c;
+                    if (c.PartId == "resistor" && c.Value == "1k") re = c;
+                    if (c.PartId == "q-bc547") qb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRc = rc != null ? e.ComponentVoltageV(rc.Id) : double.NaN;
+                double vRe = re != null ? e.ComponentVoltageV(re.Id) : double.NaN;
+                double vCe = qb != null ? e.ComponentVoltageV(qb.Id) : double.NaN;
+                double iC = qb != null ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                SelfTestHost.Check(rc != null && qb != null && !e.Faulted
+                    && vRc > 4.5 && vRc < 5.0
+                    && Math.Abs(vRe) > 9.8 && Math.Abs(vRe) < 10.4
+                    && vCe > 1.9 && vCe < 2.4
+                    && iC > 0.0093 && iC < 0.0109,
+                    "BCB example: BC547 CE bias point (V(Rc)="
+                    + vRc.ToString("0.00", ic) + " V, Vce="
+                    + vCe.ToString("0.00", ic) + " V, Ic="
+                    + (iC * 1000.0).ToString("0.0", ic) + " mA)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRc)} | {SelfTestHost.V(() => vRe)} | {SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)}");
+            }
+
+            // ---- BCC: BC337 emitter follower — V(R1) 8.33 V
+            // (Vb 3.68), |V(Re)| 2.99 V, Ic 2.98 mA.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BCC", sheet);
+                SchematicComponent r1 = null, re = null, qb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "22k") r1 = c;
+                    if (c.PartId == "resistor" && c.Value == "1k") re = c;
+                    if (c.PartId == "q-bc337") qb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vR1 = r1 != null ? e.ComponentVoltageV(r1.Id) : double.NaN;
+                double vRe = re != null ? e.ComponentVoltageV(re.Id) : double.NaN;
+                double iC = qb != null ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                SelfTestHost.Check(r1 != null && qb != null && !e.Faulted
+                    && vR1 > 8.0 && vR1 < 8.65
+                    && Math.Abs(vRe) > 2.85 && Math.Abs(vRe) < 3.15
+                    && iC > 0.0027 && iC < 0.0033,
+                    "BCC example: BC337 follower follows the divider (V(R1)="
+                    + vR1.ToString("0.00", ic) + " V, |V(Re)|="
+                    + Math.Abs(vRe).ToString("0.00", ic) + " V, Ic="
+                    + (iC * 1000.0).ToString("0.00", ic) + " mA)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vR1)} | {SelfTestHost.V(() => vRe)} | {SelfTestHost.V(() => iC)}");
+            }
+
+            // ---- PNP: mirror of the NPN switch — saturated,
+            // Vec ~0.1 V, Ic into C negative ~-21.8 mA.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("PNP", sheet);
+                SchematicComponent rc = null, qb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "1k") rc = c;
+                    if (c.PartId == "pnp") qb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRc = rc != null ? e.ComponentVoltageV(rc.Id) : double.NaN;
+                double vCe = qb != null ? e.ComponentVoltageV(qb.Id) : double.NaN;
+                double iC = qb != null ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                SelfTestHost.Check(rc != null && qb != null && !e.Faulted
+                    && Math.Abs(vRc) > 11.4 && Math.Abs(vRc) < 12.1
+                    && Math.Abs(vCe) < 0.7
+                    && iC < -0.018 && iC > -0.026,
+                    "PNP example: saturated PNP switch (V(Rc)="
+                    + Math.Abs(vRc).ToString("0.00", ic) + " V, Vec="
+                    + Math.Abs(vCe).ToString("0.00", ic) + " V, Ic="
+                    + (iC * 1000.0).ToString("0.0", ic) + " mA)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRc)} | {SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)}");
+            }
+
+            // ---- MCS: 2N7000 common-source — Id 46.9 mA,
+            // V(Rd) 4.69 V, Vds 5.31 V (saturated square law).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCS", sheet);
+                SchematicComponent rd = null, mb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "100") rd = c;
+                    if (c.PartId == "m-2n7000") mb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRd = rd != null ? e.ComponentVoltageV(rd.Id) : double.NaN;
+                double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
+                double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
+                SelfTestHost.Check(rd != null && mb != null && !e.Faulted
+                    && vRd > 4.4 && vRd < 5.0
+                    && vDs > 5.0 && vDs < 5.6
+                    && iD > 0.044 && iD < 0.050,
+                    "MCS example: 2N7000 common-source (Id="
+                    + (iD * 1000.0).ToString("0.0", ic) + " mA, Vd="
+                    + vDs.ToString("0.00", ic) + " V)" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
+            }
+
+            // ---- MCD: IRFZ44N common-drain — Vs 4.95 V,
+            // Id 10.5 mA, Vds 7.05 V.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCD", sheet);
+                SchematicComponent rs = null, mb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "470") rs = c;
+                    if (c.PartId == "m-irfz44n") mb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRs = rs != null ? e.ComponentVoltageV(rs.Id) : double.NaN;
+                double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
+                double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
+                SelfTestHost.Check(rs != null && mb != null && !e.Faulted
+                    && Math.Abs(vRs) > 4.7 && Math.Abs(vRs) < 5.2
+                    && vDs > 6.7 && vDs < 7.4
+                    && iD > 0.0098 && iD < 0.0113,
+                    "MCD example: IRFZ44N follower (Vs="
+                    + Math.Abs(vRs).ToString("0.00", ic) + " V, Id="
+                    + (iD * 1000.0).ToString("0.0", ic) + " mA)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRs)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
+            }
+
+            // ---- MCG: 2N7000 common-gate — Id 0.276 mA,
+            // V(Rd) 0.276 V, |V(Rs)| 2.76 V.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCG", sheet);
+                SchematicComponent rd = null, rs = null, mb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "1k") rd = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") rs = c;
+                    if (c.PartId == "m-2n7000") mb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRd = rd != null ? e.ComponentVoltageV(rd.Id) : double.NaN;
+                double vRs = rs != null ? e.ComponentVoltageV(rs.Id) : double.NaN;
+                double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
+                SelfTestHost.Check(rd != null && mb != null && !e.Faulted
+                    && vRd > 0.24 && vRd < 0.32
+                    && Math.Abs(vRs) > 2.55 && Math.Abs(vRs) < 2.95
+                    && iD > 0.00024 && iD < 0.00032,
+                    "MCG example: 2N7000 common-gate (Id="
+                    + (iD * 1000.0).ToString("0.000", ic) + " mA, V(Rs)="
+                    + Math.Abs(vRs).ToString("0.00", ic) + " V)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vRs)} | {SelfTestHost.V(() => iD)}");
+            }
+
+            // ---- PMOS: AO3401 common-source — Vd 4.03 V,
+            // Id -85.7 mA into D, V(Rtop) 1.09 V.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("PMOS", sheet);
+                SchematicComponent rd = null, rup = null, mb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "47") rd = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") rup = c;
+                    if (c.PartId == "m-ao3401") mb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vRd = rd != null ? e.ComponentVoltageV(rd.Id) : double.NaN;
+                double vRup = rup != null ? e.ComponentVoltageV(rup.Id) : double.NaN;
+                double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
+                double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
+                SelfTestHost.Check(rd != null && mb != null && !e.Faulted
+                    && vRd > 3.7 && vRd < 4.4
+                    && vRup > 0.95 && vRup < 1.25
+                    && vDs < -7.6 && vDs > -8.4
+                    && iD < -0.077 && iD > -0.095,
+                    "PMOS example: AO3401 common-source (Vd="
+                    + vRd.ToString("0.00", ic) + " V, Id="
+                    + (iD * 1000.0).ToString("0.0", ic) + " mA)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vRup)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
             }
             }
             catch (Exception ex)
@@ -7578,6 +7797,276 @@ namespace Enf.OcsFFT.Core
                 + hr.ThermalTempC.ToString("0.0",
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " C body)", detail: () => $"{SelfTestHost.V(() => hr.Burned)}");
+        }
+
+        /// <summary>Round-65: the exact-part transistor laws —
+        /// 2N3904 β·Early at its bias, BC547 Early pair at forced
+        /// Vbe, TIP120's Darlington Vbe, the fixed PNP mirror,
+        /// MOSFET triode/saturation/body-diode points and the
+        /// MOSFET burn. Every expectation is the independent
+        /// fixed-point of the shipped stamp equations (Python
+        /// transliteration), bands ~±5% for march residue.</summary>
+        public static void TransistorLawsRound65()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var icc = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- 2N3904: Ib ~47 uA through 240k off 12 V,
+            // Rc 1k. Analytic: Vb 0.724, Ic 9.69 mA, ratio 206
+            // (BF 200 x Early 1.03 at Vce 2.31).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent q = sheet.AddComponent("q-2n3904", 12, 0);
+                SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                v.Value = "12"; rb.Value = "240k"; rc.Value = "1k";
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                sheet.AddLabel("VCC", 15, -6);
+                sheet.AddLabel("BASE", 9, -6); sheet.AddLabel("BASE", 9, 0);
+                sheet.AddLabel("COL", 21, -6); sheet.AddLabel("COL", 15, -2);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 15, 2);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double vb = 12.0 - e.ComponentVoltageV(rb.Id);
+                double ib = e.ComponentVoltageV(rb.Id) / 240e3;
+                double icd = e.ComponentCurrentA(q.Id);
+                SelfTestHost.Check(!e.Faulted
+                    && vb > 0.68 && vb < 0.77
+                    && icd > 0.0092 && icd < 0.0102
+                    && icd / ib > 195.0 && icd / ib < 218.0,
+                    "2N3904 law: Vb " + vb.ToString("0.000", icc)
+                    + " V, Ic " + (icd * 1000.0).ToString("0.00", icc)
+                    + " mA, beta_eff " + (icd / ib).ToString("0", icc),
+                    detail: () => $"{SelfTestHost.V(() => vb)} | {SelfTestHost.V(() => icd)} | {SelfTestHost.V(() => ib)}");
+            }
+
+            // ---- BC547 Early pair: Vbe forced 0.65 V, Ic at
+            // Vce 2 vs 10: 1.383 vs 1.595 mA (VA 50).
+            {
+                double[] at = new double[2];
+                string[] vccVals = { "2", "10" };
+                for (int t = 0; t < 2; t++)
+                {
+                    var sheet = new SchematicSheet();
+                    SchematicComponent vb1 = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent vc1 = sheet.AddComponent("vsource", 6, 0);
+                    SchematicComponent q = sheet.AddComponent("q-bc547", 12, 0);
+                    SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                    vb1.Value = "0.65"; vc1.Value = vccVals[t];
+                    sheet.AddLabel("B65", 0, -3); sheet.AddLabel("B65", 9, 0);
+                    sheet.AddLabel("VC", 6, -3); sheet.AddLabel("VC", 15, -2);
+                    sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                    sheet.AddLabel("GND", 15, 2); sheet.AddLabel("GND", 12, 8);
+                    PowerLabSimulationEngine e =
+                        PowerLabSimulationEngine.Create(sheet, amb, null);
+                    e.Reset();
+                    for (int k = 0; k < 40; k++) e.Step(0.005);
+                    at[t] = e.ComponentCurrentA(q.Id);
+                }
+                SelfTestHost.Check(at[0] > 0.00130 && at[0] < 0.00147
+                    && at[1] > 0.00151 && at[1] < 0.00168
+                    && at[1] / at[0] > 1.10,
+                    "BC547 Early: Ic " + (at[0] * 1000.0).ToString("0.000", icc)
+                    + " mA at Vce 2 -> " + (at[1] * 1000.0).ToString("0.000", icc)
+                    + " mA at Vce 10 (VA 50)",
+                    detail: () => $"{SelfTestHost.V(() => at[0])} | {SelfTestHost.V(() => at[1])}");
+            }
+
+            // ---- TIP120 Darlington: Vbe ~1.27 V at ~22 mA
+            // (the two-junction signature via the compound Is).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent q = sheet.AddComponent("q-tip120", 12, 0);
+                SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                v.Value = "12"; rb.Value = "536k"; rc.Value = "100";
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                sheet.AddLabel("VCC", 15, -6);
+                sheet.AddLabel("BASE", 9, -6); sheet.AddLabel("BASE", 9, 0);
+                sheet.AddLabel("COL", 21, -6); sheet.AddLabel("COL", 15, -2);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 15, 2);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double vbe = 12.0 - e.ComponentVoltageV(rb.Id);
+                double icd = e.ComponentCurrentA(q.Id);
+                SelfTestHost.Check(!e.Faulted
+                    && vbe > 1.22 && vbe < 1.32
+                    && icd > 0.018 && icd < 0.026,
+                    "TIP120 law: Darlington Vbe " + vbe.ToString("0.000", icc)
+                    + " V at Ic " + (icd * 1000.0).ToString("0.0", icc) + " mA",
+                    detail: () => $"{SelfTestHost.V(() => vbe)} | {SelfTestHost.V(() => icd)}");
+            }
+
+            // ---- PNP mirror (round-65 fix): emitter on +12,
+            // |Ic| 4.71 mA into C (negative), Vec 7.29 V — the
+            // exact mirror of the legacy NPN point.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent q = sheet.AddComponent("pnp", 12, 0);
+                SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                v.Value = "12"; rb.Value = "240k"; rc.Value = "1k";
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 15, 2);
+                sheet.AddLabel("BASE", 9, -6); sheet.AddLabel("BASE", 9, 0);
+                sheet.AddLabel("COL", 21, -6); sheet.AddLabel("COL", 15, -2);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 3, -6);
+                sheet.AddLabel("GND", 15, -6); sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double vce = e.ComponentVoltageV(q.Id);
+                double icd = e.ComponentCurrentA(q.Id);
+                SelfTestHost.Check(!e.Faulted
+                    && icd < -0.0043 && icd > -0.0051
+                    && vce < -7.0 && vce > -7.6,
+                    "PNP mirror law: Ic " + (icd * 1000.0).ToString("0.00", icc)
+                    + " mA (into C), Vce " + vce.ToString("0.00", icc) + " V",
+                    detail: () => $"{SelfTestHost.V(() => icd)} | {SelfTestHost.V(() => vce)}");
+            }
+
+            // ---- 2N7000 triode law: Vg 10, Vds forced 0.5 ->
+            // Id = Kp[(Vov)Vds - Vds^2/2](1+lam Vds) = 97.0 mA.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vd = sheet.AddComponent("vsource", 6, 0);
+                SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vg.Value = "10"; vd.Value = "0.5";
+                sheet.AddLabel("G10", 0, -3); sheet.AddLabel("G10", 9, 0);
+                sheet.AddLabel("D05", 6, -3); sheet.AddLabel("D05", 12, -3);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double idd = e.ComponentCurrentA(m.Id);
+                SelfTestHost.Check(!e.Faulted && idd > 0.092 && idd < 0.102,
+                    "2N7000 triode law: Id " + (idd * 1000.0).ToString("0.0", icc)
+                    + " mA at Vgs 10 / Vds 0.5",
+                    detail: () => $"{SelfTestHost.V(() => idd)}");
+            }
+
+            // ---- 2N7000 body diode: drain pulled to -2 V
+            // through 10 ohm, gate/source grounded: the body
+            // diode carries -0.134 A (into D negative).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vd = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vd.Value = "-2"; r.Value = "10";
+                sheet.AddLabel("N2", 0, -3); sheet.AddLabel("N2", 3, -6);
+                sheet.AddLabel("DNET", 9, -6); sheet.AddLabel("DNET", 12, -3);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 9, 0);
+                sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double idd = e.ComponentCurrentA(m.Id);
+                SelfTestHost.Check(!e.Faulted && idd > -0.145 && idd < -0.123,
+                    "2N7000 body-diode law: Id " + idd.ToString("0.000", icc)
+                    + " A (reverse conduction)",
+                    detail: () => $"{SelfTestHost.V(() => idd)}");
+            }
+
+            // ---- AO3400 triode law: Vg 2.5, Vds forced 0.1 ->
+            // Id 1.55 A (Kp 10, Vth 0.9 fitted to Rds(on) 28 mOhm).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vd = sheet.AddComponent("vsource", 6, 0);
+                SchematicComponent m = sheet.AddComponent("m-ao3400", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vg.Value = "2.5"; vd.Value = "0.1";
+                sheet.AddLabel("G25", 0, -3); sheet.AddLabel("G25", 9, 0);
+                sheet.AddLabel("D01", 6, -3); sheet.AddLabel("D01", 12, -3);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double idd = e.ComponentCurrentA(m.Id);
+                SelfTestHost.Check(!e.Faulted && idd > 1.45 && idd < 1.65,
+                    "AO3400 triode law: Id " + idd.ToString("0.00", icc)
+                    + " A at Vgs 2.5 / Vds 0.1",
+                    detail: () => $"{SelfTestHost.V(() => idd)}");
+            }
+
+            // ---- AO3401 saturation law (P-channel): S 10,
+            // G 8.5, D 5 forced -> Id into D -0.842 A.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vs = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vg = sheet.AddComponent("vsource", 6, 0);
+                SchematicComponent vd = sheet.AddComponent("vsource", 18, 0);
+                SchematicComponent m = sheet.AddComponent("m-ao3401", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 24, 8);
+                vs.Value = "10"; vg.Value = "8.5"; vd.Value = "5";
+                sheet.AddLabel("S10", 0, -3); sheet.AddLabel("S10", 12, 3);
+                sheet.AddLabel("S10", 15, 0);
+                sheet.AddLabel("G85", 6, -3); sheet.AddLabel("G85", 9, 0);
+                sheet.AddLabel("D5", 18, -3); sheet.AddLabel("D5", 12, -3);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                sheet.AddLabel("GND", 18, 3); sheet.AddLabel("GND", 24, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                double idd = e.ComponentCurrentA(m.Id);
+                SelfTestHost.Check(!e.Faulted && idd > -0.90 && idd < -0.79,
+                    "AO3401 saturation law: Id " + idd.ToString("0.000", icc)
+                    + " A into D (P-channel, Vsg 1.5 / Vsd 5)",
+                    detail: () => $"{SelfTestHost.V(() => idd)}");
+            }
+
+            // ---- MOSFET burn: |Vds.Id| over a hair-thin
+            // rating, same law as Q and R; a burned FET reads 0 A.
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rd = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent vg = sheet.AddComponent("vsource", 18, 0);
+                SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vdd.Value = "10"; rd.Value = "100"; vg.Value = "4";
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                sheet.AddLabel("DNET", 9, -6); sheet.AddLabel("DNET", 12, -3);
+                sheet.AddLabel("GATE4", 18, -3); sheet.AddLabel("GATE4", 9, 0);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 18, 3);
+                sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                m.RatedPowerW = 0.0005;
+                for (int k = 0; k < 40; k++) e.Step(0.005);
+                SelfTestHost.Check(m.Burned
+                    && Math.Abs(e.ComponentCurrentA(m.Id)) < 1e-12,
+                    "MOSFET burns on Vds.Id over rating and reads 0 A",
+                    detail: () => $"{SelfTestHost.V(() => m.Burned)}");
+            }
         }
 
         /// <summary>Round-23: the transistor behaves like the

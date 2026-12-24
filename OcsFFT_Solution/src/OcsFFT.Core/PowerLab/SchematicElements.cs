@@ -87,6 +87,65 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsVaristorPartId(PartId); }
         }
 
+        /// <summary>The ONE gate the BJT physics trusts (round-65):
+        /// the base npn/pnp parts and every exact-part-number family
+        /// id (q-2n3904, q-bc547, q-tip120 …). Stamp, burn, readbacks
+        /// and panels all ask this, never a raw id — the same
+        /// contract the diode gate carries.</summary>
+        public static bool IsBjtPartId(string partId)
+        {
+            return partId == "npn" || partId == "pnp"
+                || (partId != null
+                    && partId.StartsWith("q-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsBjt
+        {
+            get { return IsBjtPartId(PartId); }
+        }
+
+        /// <summary>The MOSFET gate (round-65): the base nmos/pmos
+        /// parts and every exact family id (m-irf540n, m-2n7000,
+        /// m-ao3401 …).</summary>
+        public static bool IsMosfetPartId(string partId)
+        {
+            return partId == "nmos" || partId == "pmos"
+                || (partId != null
+                    && partId.StartsWith("m-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsMosfet
+        {
+            get { return IsMosfetPartId(PartId); }
+        }
+
+        [JsonIgnore]
+        public bool IsTransistor
+        {
+            get { return IsBjt || IsMosfet; }
+        }
+
+        /// <summary>Polarity is a property of the exact part number
+        /// (round-65): the PNP BJT ids. The engine's equivalent-NPN
+        /// mirroring asks here, never a raw id comparison.</summary>
+        public static bool TransistorIsPnpPartId(string partId)
+        {
+            return partId == "pnp"
+                || partId == "q-2n3906" || partId == "q-bc557"
+                || partId == "q-bc327" || partId == "q-2n2907"
+                || partId == "q-tip32c" || partId == "q-bd140";
+        }
+
+        /// <summary>The P-channel MOSFET ids (round-65).</summary>
+        public static bool TransistorIsPChannelPartId(string partId)
+        {
+            return partId == "pmos"
+                || partId == "m-ao3401" || partId == "m-irf4905"
+                || partId == "m-irf9530n";
+        }
+
         /// <summary>Show this instance's designator text (R1/C1) on
         /// the sheet. Per-part, persisted with the document — the
         /// Properties checkbox toggles it (round-13).</summary>
@@ -105,6 +164,49 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// reach a running simulation); default 100, the classic
         /// small-signal figure. Old documents keep the default.</summary>
         public double BetaHfe { get; set; } = 100.0;
+
+        // ---- round-65: TRANSISTOR datasheet families. Defaults =
+        // the generic BC547-class / IRF540-class behaviour so legacy
+        // npn/pnp/nmos/pmos placements keep working; exact part
+        // numbers overwrite via ApplyTransistorDefaults at placement.
+        /// <summary>BJT saturation current Is (A) at 25 °C — the
+        /// datasheet Vbe(on) point in exponential form. The defaults
+        /// ARE the legacy generic device (Is 1e-14, no Early, no
+        /// breakdown) so npn/pnp placements keep the pre-round-65
+        /// behaviour bit-for-bit; exact part numbers overwrite.</summary>
+        public double BjtIsA { get; set; } = 1e-14;
+        /// <summary>Early voltage VA (V); 0 = ideal (no Early).</summary>
+        public double BjtEarlyV { get; set; } = 0.0;
+        /// <summary>Collector-emitter breakdown BVceo (V); 0 = none.</summary>
+        public double BjtVceoV { get; set; } = 0.0;
+        /// <summary>Base-emitter depletion capacitance (F).</summary>
+        public double BjtCjeF { get; set; } = 3e-12;
+        /// <summary>Base-collector depletion capacitance (F).</summary>
+        public double BjtCjcF { get; set; } = 2.5e-12;
+
+        /// <summary>MOSFET threshold voltage magnitude (V).</summary>
+        public double MosVth { get; set; } = 3.5;
+        /// <summary>MOSFET level-1 transconductance parameter Kp
+        /// (A/V²), fitted so Rds(on) at the datasheet Vgs matches:
+        /// Kp ≈ 1/(Rds(on)·(Vgs−Vth)).</summary>
+        public double MosKp { get; set; } = 3.50;
+        /// <summary>Channel-length modulation lambda (1/V).</summary>
+        public double MosLambda { get; set; } = 0.001;
+        /// <summary>Gate-source capacitance (F, ≈ Ciss−Crss).</summary>
+        public double MosCgsF { get; set; } = 1.77e-9;
+        /// <summary>Gate-drain capacitance (F, ≈ Crss).</summary>
+        public double MosCgdF { get; set; } = 180e-12;
+        /// <summary>Body-junction capacitance (F, ≈ Coss−Crss).</summary>
+        public double MosCbdF { get; set; } = 720e-12;
+        /// <summary>Body-diode saturation current (A).</summary>
+        public double MosBodyIs { get; set; } = 1e-11;
+        /// <summary>Drain-source breakdown BVdss (V, magnitude).</summary>
+        public double MosBodyBv { get; set; } = 100.0;
+        /// <summary>Bulk-effect coefficient gamma (√V); 0 for
+        /// discrete parts whose bulk is the source terminal.</summary>
+        public double MosGamma { get; set; } = 0.0;
+        /// <summary>Surface potential phi (V) for the gamma law.</summary>
+        public double MosPhi { get; set; } = 0.6;
 
         // ---- round-24: CAPACITOR reality (defaults = common X7R
         // ceramic; the Type presets in the panel overwrite them).

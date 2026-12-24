@@ -917,6 +917,30 @@
                                                      Visibility="Collapsed"
                                                      TextChanged="OnBetaChanged"
                                                      ToolTip="BJT current gain — applied live while the simulation runs" />
+                                            <!-- Round-65: MOSFET threshold +
+                                                 transconductance — shown for
+                                                 the nmos/pmos families,
+                                                 live in the solver. -->
+                                            <TextBlock x:Name="MosVthLabel" Text="Vth"
+                                                       Margin="10,0,4,0" FontSize="11"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="Collapsed"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBox x:Name="MosVthBox" Width="52"
+                                                     Padding="6,4" FontSize="11"
+                                                     Visibility="Collapsed"
+                                                     TextChanged="OnMosChanged"
+                                                     ToolTip="MOSFET threshold voltage (V) — applied live while the simulation runs" />
+                                            <TextBlock x:Name="MosKpLabel" Text="Kp"
+                                                       Margin="10,0,4,0" FontSize="11"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="Collapsed"
+                                                       Foreground="{DynamicResource Brush.Text}" />
+                                            <TextBox x:Name="MosKpBox" Width="64"
+                                                     Padding="6,4" FontSize="11"
+                                                     Visibility="Collapsed"
+                                                     TextChanged="OnMosChanged"
+                                                     ToolTip="MOSFET level-1 transconductance parameter Kp (A/V2), fitted to the datasheet Rds(on) — applied live" />
                                             <!-- Round-39: value shortcut
                                                  (caps / resistors / pots) -
                                                  click, press a key. -->

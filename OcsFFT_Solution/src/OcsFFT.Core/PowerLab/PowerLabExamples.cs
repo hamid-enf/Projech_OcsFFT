@@ -41,7 +41,8 @@
         /// <summary>Stable ids, in tree order.</summary>
         public static readonly string[] Ids = { "RC", "RL", "RCL", "SP",
             "DREC", "BRG", "ZNR", "LED", "TVS", "BJT", "SW", "POT",
-            "VCAP", "NOISE", "PULSE", "INDX", "MTR" };
+            "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCC",
+            "PNP", "MCS", "MCD", "MCG", "PMOS" };
 
         public static string TitleOf(string id)
         {
@@ -61,6 +62,13 @@
             if (id == "PULSE") return "Example — pulse + RC";
             if (id == "INDX") return "Example — inductor packages";
             if (id == "MTR") return "Example — meters";
+            if (id == "BCB") return "Example — BC547 CE amplifier";
+            if (id == "BCC") return "Example — BC337 emitter follower";
+            if (id == "PNP") return "Example — PNP switch";
+            if (id == "MCS") return "Example — MOSFET common-source";
+            if (id == "MCD") return "Example — MOSFET common-drain";
+            if (id == "MCG") return "Example — MOSFET common-gate";
+            if (id == "PMOS") return "Example — PMOS common-source";
             return "Example RC";
         }
 
@@ -208,6 +216,13 @@
             if (id == "PULSE") { BuildPulse(sheet); return; }
             if (id == "INDX") { BuildIndx(sheet); return; }
             if (id == "MTR") { BuildMtr(sheet); return; }
+            if (id == "BCB") { BuildBcb(sheet); return; }
+            if (id == "BCC") { BuildBcc(sheet); return; }
+            if (id == "PNP") { BuildPnp(sheet); return; }
+            if (id == "MCS") { BuildMcs(sheet); return; }
+            if (id == "MCD") { BuildMcd(sheet); return; }
+            if (id == "MCG") { BuildMcg(sheet); return; }
+            if (id == "PMOS") { BuildPmos(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -513,6 +528,269 @@
             Stub(sheet, ch1, "2", 19, -6);
             Stub(sheet, ch2, "1", 13, -2);
             Stub(sheet, ch2, "2", 19, -2);
+        }
+
+        /// <summary>BCB (round-65): BC547 common-emitter stage —
+        /// 10k/10k divider bias, 1k emitter resistor to the −5 V
+        /// rail, 470 collector load. The analytic point (engine
+        /// laws): Vb 5.81, Ve 5.11, Vc 7.27, Ic 10.1 mA. CH1
+        /// across Rc, CH2 across Re. 10 parts.</summary>
+        private static void BuildBcb(SchematicSheet sheet)
+        {
+            SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vee = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent rc = sheet.AddComponent("resistor", 16, -10);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("q-bc547", 24, -6);
+            SchematicComponent re = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -15);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 7);
+            Dc(vcc, "12");
+            Dc(vee, "-5");
+            rc.Value = "470";
+            rc.RatedPowerW = 1.0;
+            r1.Value = "10k";
+            r1.RatedPowerW = 0.5;
+            r2.Value = "10k";
+            r2.RatedPowerW = 0.5;
+            re.Value = "1k";
+            re.RatedPowerW = 0.5;
+
+            Wire(sheet, vcc, "pos", rc, "1", 0, -10);
+            Wire(sheet, vcc, "pos", r1, "1", 0, -6);
+            Wire(sheet, rc, "2", q1, "c");
+            Wire(sheet, r1, "2", r2, "2");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, r2, "1", g1, "g", 0, -2);
+            Wire(sheet, q1, "e", re, "2", 27, 2);
+            Wire(sheet, re, "1", vee, "pos");
+            Wire(sheet, vee, "neg", g1, "g", 0, 13);
+            Wire(sheet, vcc, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -10);
+            Stub(sheet, ch1, "2", 19, -10);
+            Stub(sheet, ch2, "1", 13, 2);
+            Stub(sheet, ch2, "2", 19, 2);
+        }
+
+        /// <summary>BCC (round-65): BC337 emitter follower —
+        /// 22k/10k divider, 1k emitter load, collector on the
+        /// +12 rail. Analytic: Vb 3.68, Ve 2.99, Ic 2.98 mA.
+        /// CH1 across Re, CH2 across the top divider (R1).
+        /// 9 parts.</summary>
+        private static void BuildBcc(SchematicSheet sheet)
+        {
+            SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("q-bc337", 24, -2);
+            SchematicComponent re = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, 7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            Dc(vcc, "12");
+            r1.Value = "22k";
+            r1.RatedPowerW = 0.5;
+            r2.Value = "10k";
+            r2.RatedPowerW = 0.5;
+            re.Value = "1k";
+            re.RatedPowerW = 0.5;
+
+            Wire(sheet, vcc, "pos", r1, "1", 0, -6);
+            Wire(sheet, vcc, "pos", q1, "c", 27, -12);
+            Wire(sheet, r1, "2", r2, "2");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, r2, "1", g1, "g", 0, -2);
+            Wire(sheet, q1, "e", re, "2");
+            Wire(sheet, re, "1", g1, "g", 0, 2);
+            Wire(sheet, vcc, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 2);
+            Stub(sheet, ch1, "2", 19, 2);
+            Stub(sheet, ch2, "1", 13, -6);
+            Stub(sheet, ch2, "2", 19, -6);
+        }
+
+        /// <summary>PNP (round-65): the PNP switch — emitter on
+        /// the +12 rail, collector load to ground, base driven
+        /// from 5 V through 10k (hard saturation: Vec ~0.1 V,
+        /// |Ic| ~22 mA; Ic reads negative — into-C convention).
+        /// CH1 across Rc, CH2 across the transistor. 9 parts.</summary>
+        private static void BuildPnp(SchematicSheet sheet)
+        {
+            SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vbb = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rb = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent rc = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent q1 = sheet.AddComponent("pnp", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, 7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 30, -9);
+            Dc(vcc, "12");
+            Dc(vbb, "5");
+            rb.Value = "10k";
+            rb.RatedPowerW = 1.0;
+            rc.Value = "1k";
+            rc.RatedPowerW = 2.0;
+
+            Wire(sheet, vcc, "pos", q1, "e", 36, -12);
+            Wire(sheet, rc, "2", q1, "c", 24, -4);
+            Wire(sheet, rc, "1", g1, "g", 0, 2);
+            Wire(sheet, rb, "2", q1, "b");
+            Wire(sheet, vbb, "pos", rb, "1");
+            Wire(sheet, vbb, "neg", g1, "g", 0, 5);
+            Wire(sheet, vcc, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 2);
+            Stub(sheet, ch1, "2", 19, 2);
+            Stub(sheet, ch2, "1", 27, -4);
+            Stub(sheet, ch2, "2", 27, 0);
+        }
+
+        /// <summary>MCS (round-65): 2N7000 common-source stage —
+        /// 100 ohm drain load to +10 V, gate biased at 4 V
+        /// through 1k, source/bulk grounded. Analytic: Id
+        /// 46.9 mA, Vd 5.31 V (saturated square-law). CH1 across
+        /// Rd, CH2 across Rg. 9 parts.</summary>
+        private static void BuildMcs(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vg = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rd = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent rg = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent m1 = sheet.AddComponent("m-2n7000", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 3);
+            Dc(vdd, "10");
+            Dc(vg, "4");
+            rd.Value = "100";
+            rd.RatedPowerW = 1.0;
+            rg.Value = "1k";
+            rg.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rd, "1", 0, -6);
+            Wire(sheet, rd, "2", m1, "d");
+            Wire(sheet, vg, "pos", rg, "1");
+            Wire(sheet, rg, "2", m1, "g");
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", g1, "g", 24, 6);
+            Wire(sheet, vg, "neg", g1, "g", 0, 5);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 13, -2);
+            Stub(sheet, ch2, "2", 19, -2);
+        }
+
+        /// <summary>MCD (round-65): IRFZ44N common-drain
+        /// (source-follower) stage — drain on +12 V, gate at 8 V
+        /// through 10k, 470 ohm source load. Analytic: Vs 4.95 V,
+        /// Id 10.5 mA (Vgs rides one threshold above Vs). CH1
+        /// across Rs, CH2 across the transistor. 9 parts.</summary>
+        private static void BuildMcd(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vg = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rg = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent m1 = sheet.AddComponent("m-irfz44n", 24, -2);
+            SchematicComponent rs = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, 7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 33, 1);
+            Dc(vdd, "12");
+            Dc(vg, "8");
+            rg.Value = "10k";
+            rg.RatedPowerW = 0.5;
+            rs.Value = "470";
+            rs.RatedPowerW = 1.0;
+
+            Wire(sheet, vdd, "pos", m1, "d", 24, -10);
+            Wire(sheet, vg, "pos", rg, "1");
+            Wire(sheet, rg, "2", m1, "g");
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", rs, "2");
+            Wire(sheet, rs, "1", g1, "g", 0, 2);
+            Wire(sheet, vg, "neg", g1, "g", 0, 5);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 2);
+            Stub(sheet, ch1, "2", 19, 2);
+            Stub(sheet, ch2, "1", 24, 1);
+            Stub(sheet, ch2, "2", 24, -5);
+        }
+
+        /// <summary>MCG (round-65): 2N7000 common-gate stage —
+        /// gate grounded, source fed from −5 V through 10k (sets
+        /// Vgs ≈ Vth), drain load 1k to +10 V. Analytic: Id
+        /// 0.28 mA, Vs −2.24 V, Vd 9.72 V. CH1 across Rd, CH2
+        /// across Rs. 9 parts.</summary>
+        private static void BuildMcg(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vee = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent rd = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent m1 = sheet.AddComponent("m-2n7000", 24, -2);
+            SchematicComponent rs = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 7);
+            Dc(vdd, "10");
+            Dc(vee, "-5");
+            rd.Value = "1k";
+            rd.RatedPowerW = 0.5;
+            rs.Value = "10k";
+            rs.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rd, "1", 0, -6);
+            Wire(sheet, rd, "2", m1, "d");
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", rs, "2");
+            Wire(sheet, rs, "1", vee, "pos");
+            Wire(sheet, m1, "g", g1, "g", 0, -2);
+            Wire(sheet, vee, "neg", g1, "g", 0, 13);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 13, 2);
+            Stub(sheet, ch2, "2", 19, 2);
+        }
+
+        /// <summary>PMOS (round-65): AO3401 P-channel common-
+        /// source — source on +12 V, 47 ohm drain load to ground,
+        /// gate biased at 10.9 V by a 10k/100k divider (Vsg 1.1 V
+        /// rides just over threshold). Analytic: Vd 4.03 V, Id
+        /// −85.7 mA into D (the channel current exits the drain).
+        /// CH1 across Rd, CH2 across the top divider. 10 parts.</summary>
+        private static void BuildPmos(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rup = sheet.AddComponent("resistor", 12, -2);
+            SchematicComponent rdn = sheet.AddComponent("resistor", 12, 2);
+            SchematicComponent rd = sheet.AddComponent("resistor", 32, -6);
+            SchematicComponent m1 = sheet.AddComponent("m-ao3401", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 32, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 12, 1);
+            Dc(vdd, "12");
+            rup.Value = "10k";
+            rup.RatedPowerW = 0.5;
+            rdn.Value = "100k";
+            rdn.RatedPowerW = 0.5;
+            rd.Value = "47";
+            rd.RatedPowerW = 1.0;
+
+            Wire(sheet, vdd, "pos", rup, "1", 0, -2);
+            Wire(sheet, vdd, "pos", m1, "s", 30, -3);
+            Wire(sheet, rup, "2", rdn, "2");
+            Wire(sheet, rup, "2", m1, "g");
+            Wire(sheet, rdn, "1", g1, "g", 0, 2);
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, rd, "1", m1, "d");
+            Wire(sheet, rd, "2", g1, "g", 35, 6);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 29, -6);
+            Stub(sheet, ch1, "2", 35, -6);
+            Stub(sheet, ch2, "1", 9, -2);
+            Stub(sheet, ch2, "2", 15, -2);
         }
 
         /// <summary>SW (round-64): SPST switch + RC — the switch

@@ -514,9 +514,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Id = "nmos",
                 Name = "NMOS transistor",
                 Category = "Semiconductors",
-                Designator = "Q",
-                Description = "N-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
-                UnsupportedReason = "the MOSFET level-1 model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a curve (accuracy clause 1)",
+                Designator = "M",
+                Description = "N-channel MOSFET, enhancement mode (level-1 square-law model, generic IRF540-class). Pins: D G S B (node order).",
                 DefaultValue = "IRF540",
                 SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
                 Pins = new PartPin[]
@@ -550,9 +549,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Id = "pmos",
                 Name = "PMOS transistor",
                 Category = "Semiconductors",
-                Designator = "Q",
-                Description = "P-channel MOSFET, enhancement mode. Pins: D G S B (node order).",
-                UnsupportedReason = "the MOSFET level-1 model is not in the engine yet -- placed parts carry graphics only and the solver warns instead of inventing a curve (accuracy clause 1)",
+                Designator = "M",
+                Description = "P-channel MOSFET, enhancement mode (level-1 square-law model, generic). Pins: D G S B (node order).",
                 DefaultValue = "IRF9540",
                 SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
                 Pins = new PartPin[]
@@ -575,6 +573,725 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(0, 1.4, 0, 3),
                     SymbolPrimitive.Line(-0.4, 0, 3, 0),
                     // Substrate arrow pointing away from the channel (PMOS).
+                    SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)
+                }
+            });
+
+            // Round-65: exact part-number transistors —
+            // per-part datasheet behaviour (ApplyTransistorDefaults).
+            parts.Add(new LibraryPart
+            {
+                Id = "q-2n3904",
+                Name = "2N3904 NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "2N3904 - NPN 40 V / 200 mA TO-92 (PD 625 mW). Pins: C B E.",
+                DefaultValue = "2N3904",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-2n3906",
+                Name = "2N3906 PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "2N3906 - PNP -40 V / -200 mA TO-92 (PD 625 mW). Pins: C B E.",
+                DefaultValue = "2N3906",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bc547",
+                Name = "BC547 NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BC547 - NPN 45 V / 100 mA TO-92 (PD 500 mW). Pins: C B E.",
+                DefaultValue = "BC547",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bc557",
+                Name = "BC557 PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BC557 - PNP -45 V / -100 mA TO-92 (PD 500 mW). Pins: C B E.",
+                DefaultValue = "BC557",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bc337",
+                Name = "BC337 NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BC337 - NPN 50 V / 800 mA TO-92 (PD 625 mW). Pins: C B E.",
+                DefaultValue = "BC337",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bc327",
+                Name = "BC327 PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BC327 - PNP -50 V / -800 mA TO-92 (PD 625 mW). Pins: C B E.",
+                DefaultValue = "BC327",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-2n2222",
+                Name = "2N2222 NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "2N2222 - NPN 40 V / 800 mA metal can (PD 500 mW). Pins: C B E.",
+                DefaultValue = "2N2222",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-2n2907",
+                Name = "2N2907 PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "2N2907 - PNP -60 V / -600 mA metal can (PD 625 mW). Pins: C B E.",
+                DefaultValue = "2N2907",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-tip31c",
+                Name = "TIP31C NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "TIP31C - NPN 100 V / 3 A TO-220 (PD 40 W). Pins: C B E.",
+                DefaultValue = "TIP31C",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-tip32c",
+                Name = "TIP32C PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "TIP32C - PNP -100 V / -3 A TO-220 (PD 40 W). Pins: C B E.",
+                DefaultValue = "TIP32C",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-tip120",
+                Name = "TIP120 Darlington",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "TIP120 - NPN Darlington 60 V / 5 A TO-220 (PD 65 W), hFE >= 1000. Modelled as one compound-gain junction pair (Vbe ~1.3 V). Pins: C B E.",
+                DefaultValue = "TIP120",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bd139",
+                Name = "BD139 NPN",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BD139 - NPN 80 V / 1.5 A TO-126 (PD 12.5 W). Pins: C B E.",
+                DefaultValue = "BD139",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.85, 1.95),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.8, 1.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-bd140",
+                Name = "BD140 PNP",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "BD140 - PNP -80 V / -1.5 A TO-126 (PD 12.5 W). Pins: C B E.",
+                DefaultValue = "BD140",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.6, 0),
+                    SymbolPrimitive.Line(-0.6, -2, -0.6, 2),
+                    SymbolPrimitive.Line(-0.6, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.6, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
+                    SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-2n7000",
+                Name = "2N7000 NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "2N7000 - N-channel MOSFET 60 V / 200 mA TO-92. Rds(on) <= 5 ohm at VGS = 10 V. Pins: D G S B.",
+                DefaultValue = "2N7000",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-ao3400",
+                Name = "AO3400 NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "AO3400 - N-channel 30 V / 5.7 A SOT-23. Rds(on) <= 28 mohm at VGS = 4.5 V. Pins: D G S B.",
+                DefaultValue = "AO3400",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irfz44n",
+                Name = "IRFZ44N NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRFZ44N - N-channel 55 V / 49 A TO-220. Rds(on) <= 17.5 mohm at VGS = 10 V. Pins: D G S B.",
+                DefaultValue = "IRFZ44N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irlz44n",
+                Name = "IRLZ44N NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRLZ44N - logic-level N-channel 55 V / 47 A TO-220. Rds(on) <= 25 mohm at VGS = 5 V. Pins: D G S B.",
+                DefaultValue = "IRLZ44N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irf540n",
+                Name = "IRF540N NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRF540N - N-channel 100 V / 33 A TO-220. Rds(on) <= 44 mohm at VGS = 10 V. Pins: D G S B.",
+                DefaultValue = "IRF540N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irl540n",
+                Name = "IRL540N NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRL540N - logic-level N-channel 55 V / 36 A TO-220. Rds(on) <= 44 mohm at VGS = 5 V. Pins: D G S B.",
+                DefaultValue = "IRL540N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irf3205",
+                Name = "IRF3205 NMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRF3205 - N-channel 55 V / 110 A TO-220. Rds(on) <= 8 mohm at VGS = 10 V. Pins: D G S B.",
+                DefaultValue = "IRF3205",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(0.5, 0, -0.15, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, -0.28),
+                    SymbolPrimitive.Line(-0.15, 0, 0.15, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-ao3401",
+                Name = "AO3401 PMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "AO3401 - P-channel -30 V / -4 A SOT-23. Rds(on) <= 60 mohm at VGS = -4.5 V. Pins: D G S B.",
+                DefaultValue = "AO3401",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irf4905",
+                Name = "IRF4905 PMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRF4905 - P-channel -55 V / -74 A TO-220. Rds(on) <= 74 mohm at VGS = -10 V. Pins: D G S B.",
+                DefaultValue = "IRF4905",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
+                    SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
+                    SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irf9530n",
+                Name = "IRF9530N PMOS",
+                Category = "Semiconductors",
+                Designator = "M",
+                Description = "IRF9530N - P-channel -100 V / -14 A TO-220. Rds(on) <= 117 mohm at VGS = -10 V. Pins: D G S B.",
+                DefaultValue = "IRF9530N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {n4} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("d", "D", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("s", "S", 0, 3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-1.2, -2, -1.2, 2),
+                    SymbolPrimitive.Line(-0.4, -2, -0.4, -0.7),
+                    SymbolPrimitive.Line(-0.4, -0.35, -0.4, 0.35),
+                    SymbolPrimitive.Line(-0.4, 0.7, -0.4, 2),
+                    SymbolPrimitive.Line(-0.4, -1.4, 0, -1.4),
+                    SymbolPrimitive.Line(0, -1.4, 0, -3),
+                    SymbolPrimitive.Line(-0.4, 1.4, 0, 1.4),
+                    SymbolPrimitive.Line(0, 1.4, 0, 3),
+                    SymbolPrimitive.Line(-0.4, 0, 3, 0),
                     SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
                     SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
                     SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)

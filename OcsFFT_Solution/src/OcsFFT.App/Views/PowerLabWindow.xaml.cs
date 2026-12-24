@@ -1461,8 +1461,7 @@ namespace Enf.OcsFFT.App.Views
                 ? part.Name + "  (" + part.Category + ")"
                 : "unknown part: " + component.PartId;
             ValueBox.Text = component.Value ?? "";
-            bool isBjt = component.PartId == "npn"
-                || component.PartId == "pnp";
+            bool isBjt = component.IsBjt;
             BetaLabel.Visibility = isBjt
                 ? Visibility.Visible : Visibility.Collapsed;
             BetaBox.Visibility = isBjt
@@ -1470,6 +1469,22 @@ namespace Enf.OcsFFT.App.Views
             if (isBjt)
                 BetaBox.Text = component.BetaHfe.ToString("0.#",
                     CultureInfo.InvariantCulture);
+            bool isMos = component.IsMosfet;
+            MosVthLabel.Visibility = isMos
+                ? Visibility.Visible : Visibility.Collapsed;
+            MosVthBox.Visibility = isMos
+                ? Visibility.Visible : Visibility.Collapsed;
+            MosKpLabel.Visibility = isMos
+                ? Visibility.Visible : Visibility.Collapsed;
+            MosKpBox.Visibility = isMos
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isMos)
+            {
+                MosVthBox.Text = component.MosVth.ToString("0.00",
+                    CultureInfo.InvariantCulture);
+                MosKpBox.Text = component.MosKp.ToString("0.000",
+                    CultureInfo.InvariantCulture);
+            }
             bool isCap = component.PartId == "cap"
                 || component.PartId == "cap-pol"
                 || component.PartId == "cap-var";
@@ -1708,6 +1723,10 @@ namespace Enf.OcsFFT.App.Views
             PowerLabInductorModels.ThtKeys;
         private static readonly string[] IndSmdModels =
             PowerLabInductorModels.SmdKeys;
+        // Round-65: transistor packages (TO-92 baked STEP, the
+        // rest procedural in BuildCube until baked).
+        private static readonly string[] TransistorModels =
+            { "TO92", "TO220", "TO126", "SOT23" };
         private string _modelListMount;
 
         private static double StandardWatt(string model)
@@ -1727,6 +1746,7 @@ namespace Enf.OcsFFT.App.Views
                 && (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var");
             bool isInd = comp != null && comp.PartId == "ind";
+            bool isTrn = comp != null && comp.IsTransistor;
             Visibility rv = isResistor
                 ? Visibility.Visible : Visibility.Collapsed;
             BandsLabel.Visibility = rv;
@@ -1735,7 +1755,7 @@ namespace Enf.OcsFFT.App.Views
             TolBox.Visibility = rv;
             WattLabel.Visibility = rv;
             WattBox.Visibility = rv;
-            Visibility mv = isResistor || isCap || isInd
+            Visibility mv = isResistor || isCap || isInd || isTrn
                 ? Visibility.Visible : Visibility.Collapsed;
             ModelLabel.Visibility = mv;
             ModelBox.Visibility = mv;
@@ -1748,7 +1768,8 @@ namespace Enf.OcsFFT.App.Views
             // the selection is not clobbered every sync).
             string listMount = (mount == "SMD" ? "SMD"
                 : mount == "DIP" ? "DIP" : "")
-                + (isCap ? "-cap" : isInd ? "-ind" : "");
+                + (isCap ? "-cap" : isInd ? "-ind"
+                    : isTrn ? "-trn" : "");
             if (_modelListMount != listMount)
             {
                 ModelBox.Items.Clear();
@@ -1757,6 +1778,8 @@ namespace Enf.OcsFFT.App.Views
                     ? (smd ? CapSmdModels : CapThtModels)
                     : isInd
                         ? (smd ? IndSmdModels : IndThtModels)
+                    : isTrn
+                        ? TransistorModels
                     : smd ? SmdModels
                         : mount == "DIP" ? ThtModels : NoModels;
                 for (int i = 0; i < models.Length; i++)
@@ -1770,6 +1793,8 @@ namespace Enf.OcsFFT.App.Views
                     cur = mount == "SMD" ? CapSmdModels : CapThtModels;
                 else if (isInd)
                     cur = mount == "SMD" ? IndSmdModels : IndThtModels;
+                else if (isTrn)
+                    cur = TransistorModels;
                 else
                     cur = mount == "SMD" ? SmdModels : ThtModels;
                 int mi = Array.IndexOf(cur, comp.Model3D ?? "");
@@ -1780,6 +1805,13 @@ namespace Enf.OcsFFT.App.Views
                     // graphic and the parameter family agree.
                     comp.Model3D = cur.Length > 0 ? cur[0] : "";
                     PowerLabInductorModels.Apply(comp);
+                    mi = Array.IndexOf(cur, comp.Model3D ?? "");
+                }
+                if (isTrn && mi < 0)
+                {
+                    // Legacy sheet: the shared "0207" default is
+                    // not a package — adopt the polarity default.
+                    comp.Model3D = comp.IsMosfet ? "TO220" : "TO92";
                     mi = Array.IndexOf(cur, comp.Model3D ?? "");
                 }
                 ModelBox.SelectedIndex = mi >= 0 ? mi : 0;
@@ -2267,6 +2299,68 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>Round-65: procedural transistor packages for
+        /// the keys ChilaBoard has not baked (TO-220/TO-126/
+        /// SOT-23; TO-92 is a real STEP and only reaches here if
+        /// the bake ever misses). Proportions from the packages'
+        /// headline dimensions — black epoxy body, tinned-silver
+        /// tab/legs — honest stand-ins, never the placeholder.</summary>
+        private static void AddTransistorProcedural(
+            Model3DGroup body, string pkg)
+        {
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            if (pkg == "SOT23")
+            {
+                // SOT-23: flat 2.9 x 2.4 mm body, gull-wing legs.
+                body.Children.Add(BoxModel(0, 0.55, 0,
+                    2.9, 1.1, 2.4, epoxy));
+                double[] lx = { -0.95, 0.0, 0.95 };
+                for (int i = 0; i < lx.Length; i++)
+                {
+                    body.Children.Add(BoxModel(lx[i], 0.35, 1.55,
+                        0.45, 0.16, 0.9, tin));
+                    body.Children.Add(BoxModel(lx[i], 0.12, 1.95,
+                        0.45, 0.5, 0.16, tin));
+                }
+                return;
+            }
+            if (pkg == "TO126")
+            {
+                body.Children.Add(BoxModel(0, 1.5, 0,
+                    3.4, 4.4, 1.8, epoxy));
+                body.Children.Add(BoxModel(0, 3.9, 0,
+                    3.4, 0.5, 1.8, epoxy));
+                double[] lx2 = { -1.05, 0.0, 1.05 };
+                for (int i = 0; i < lx2.Length; i++)
+                    body.Children.Add(BoxModel(lx2[i], -1.6, 0,
+                        0.62, 3.4, 0.24, tin));
+                return;
+            }
+            if (pkg == "TO220")
+            {
+                // Body + shoulder + mounting tab + three legs.
+                body.Children.Add(BoxModel(0, 1.1, 0,
+                    4.4, 5.0, 1.9, epoxy));
+                body.Children.Add(BoxModel(0, -1.7, 0,
+                    4.4, 1.2, 2.2, epoxy));
+                body.Children.Add(BoxModel(0, 4.1, -0.55,
+                    4.4, 1.5, 0.55, tin));
+                double[] lx3 = { -1.45, 0.0, 1.45 };
+                for (int i = 0; i < lx3.Length; i++)
+                    body.Children.Add(BoxModel(lx3[i], -3.6, 0,
+                        0.68, 3.2, 0.26, tin));
+                return;
+            }
+            // TO92 fallback: epoxy body, three wire legs.
+            body.Children.Add(BoxModel(0, 1.5, 0,
+                3.1, 3.6, 1.9, epoxy));
+            double[] lx4 = { -0.95, 0.0, 0.95 };
+            for (int i = 0; i < lx4.Length; i++)
+                body.Children.Add(BoxModel(lx4[i], -1.7, 0,
+                    0.4, 3.2, 0.4, tin));
+        }
+
         private static GeometryModel3D BoxModel(double cx, double cy,
             double cz, double sx, double sy, double sz, Brush color)
         {
@@ -2405,9 +2499,18 @@ namespace Enf.OcsFFT.App.Views
                     ? (mount == "SMD" ? "0805" : "0207")
                     : comp.Model3D;
             }
-            else if (comp.PartId == "npn" || comp.PartId == "pnp")
+            else if (comp.IsTransistor)
             {
-                meshKey = "TO92";
+                // Round-65: the exact part's package (Model3D at
+                // placement); only a transistor package key counts
+                // (legacy sheets carry the shared "0207" default).
+                // TO-92 is a baked ChilaBoard STEP; the rest fall
+                // to the procedural builder below.
+                string tm = comp.Model3D ?? "";
+                bool trnModel = tm == "TO92" || tm == "TO220"
+                    || tm == "TO126" || tm == "SOT23";
+                meshKey = trnModel ? tm
+                    : (comp.IsMosfet ? "TO220" : "TO92");
             }
             else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var")
@@ -2581,6 +2684,16 @@ namespace Enf.OcsFFT.App.Views
                 body.Children.Add(BoxModel(
                     (bodyL + leadLen) / 2, 0, 0,
                     leadLen, 0.16, 0.16, Brushes.Silver));
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsTransistor)
+            {
+                // Round-65: every placed transistor gets its
+                // package — the baked TO-92 STEP when present,
+                // else the procedural package in real proportions
+                // (TO-220/TO-126/SOT-23 until their STEPs bake).
+                AddTransistorProcedural(body,
+                    meshKey ?? (comp.IsMosfet ? "TO220" : "TO92"));
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -4092,7 +4205,7 @@ namespace Enf.OcsFFT.App.Views
             SchematicComponent comp =
                 _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null) return;
-            if (comp.PartId != "npn" && comp.PartId != "pnp") return;
+            if (!comp.IsBjt) return;
             double d;
             if (!double.TryParse(BetaBox.Text,
                     System.Globalization.NumberStyles.Float,
@@ -4105,6 +4218,50 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("hFE = "
                 + d.ToString("0.#", CultureInfo.InvariantCulture)
                 + " — live in the solver (Ic follows it this instant).");
+        }
+
+        /// <summary>Round-65: live MOSFET Vth/Kp fields — the
+        /// level-1 companion reads them every stamp, so a tweak
+        /// lands this instant (the hFE pattern).</summary>
+        private void OnMosChanged(object sender,
+            System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsMosfet) return;
+            double vth, kp;
+            if (double.TryParse(MosVthBox.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out vth))
+            {
+                if (vth < 0.0) vth = 0.0;
+                if (vth > 20.0) vth = 20.0;
+                if (Math.Abs(vth - comp.MosVth) > 1e-12)
+                {
+                    comp.MosVth = vth;
+                    MarkDirty();
+                }
+            }
+            if (double.TryParse(MosKpBox.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out kp))
+            {
+                if (kp < 1e-6) kp = 1e-6;
+                if (kp > 1000.0) kp = 1000.0;
+                if (Math.Abs(kp - comp.MosKp) > 1e-12)
+                {
+                    comp.MosKp = kp;
+                    MarkDirty();
+                }
+            }
+            SetStatus("MOSFET Vth = "
+                + comp.MosVth.ToString("0.00",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " V, Kp = "
+                + comp.MosKp.ToString("0.000",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " A/V2 — live in the solver.");
         }
 
         // ==================== round-24: capacitor reality ===========
