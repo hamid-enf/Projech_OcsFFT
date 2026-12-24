@@ -525,7 +525,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int C, B, E;
             public SchematicComponent Comp;
             public bool Npn;
-            public double IcLast;   // collector current at last stamp (A)
+            public double IcLast;   // collector current at the COMMITTED
+                                    // operating point (round-65.1: refreshed
+                                    // in CommitHistory from the stamped
+                                    // Norton pair, the round-16 diode law —
+                                    // the stamp-time value reads ~1e6 A on
+                                    // the first-step jump and burned parts)
+            // Round-65.1: the collector Norton pair (eq-NPN coords):
+            // Ic_lin = s·(IcEqC + IcGmF·vbe' − IcGmR·vbc' + IcGoa·vce').
+            public double IcEqC, IcGmF, IcGmR, IcGoa;
+            // Round-65.1: pn-junction limited voltages (SPICE
+            // pnjlim): the linearization point each junction last
+            // stamped at.
+            public double VbeLin, VbcLin;
             // Round-65: committed junction histories (physical
             // terminal voltages) for the Cje/Cjc companions.
             public double VbePrev, VbcPrev;
@@ -542,7 +554,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int D, G, S, B;
             public SchematicComponent Comp;
             public bool Nch;
-            public double IdLast;
+            public double IdLast;   // physical into D at the COMMITTED
+                                    // point (round-65.1 refresh, as ElQ)
+            // Round-65.1: channel + body-diode Norton pairs
+            // (eq-drain coords): idch_lin = IdIeq + IdGm·vgs'
+            // + IdGds·vds'; idio_lin = DiIeq + DiGd·vbd.
+            public double IdIeq, IdGm, IdGds, DiIeq, DiGd;
+            public double VbdLin;   // body-diode pnjlim point
             public double VgsPrev, VgdPrev, VdbPrev;
         }
 
@@ -3030,6 +3048,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     for (int n = 0; n < 14; n++)
                     {
                         double delta = 0.0;
+                        _limEngaged = false;
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
                         _lastX = x;   // StampBjt linearizes from the fresh solve
@@ -3078,7 +3097,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                         Array.Copy(again, x, total);
                         MarchIters = n + 1;
                         MarchDelta = delta;
-                        if (delta < 1e-7) break;
+                        // Round-65.1b: a pass that linearized at a
+                        // limited voltage can return its input
+                        // unchanged (delta=0) before the walk
+                        // engages — never break on it.
+                        if (delta < 1e-7 && !_limEngaged) break;
                     }
                     // Round-54b: keep the old (hStep == h) gate here —
                     // the nonlinear march re-stamps `a` and factors
@@ -4509,6 +4532,35 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// Cje/Cjc join as backward-Euler companions. With the
         /// legacy fields (Is 1e-14, VA 0, BV 0) and s = +1 this is
         /// bit-for-bit the pre-65 stamp.</summary>
+        /// <summary>Round-65.1: SPICE pn-junction limiting — the
+        /// linearization voltage for a junction exponential. The
+        /// exponent cap alone lets Newton two-cycle between the
+        /// rails on a soft-driven base (240k: every march pass
+        /// lands on the opposite overshoot); pnjlim walks the
+        /// iterate down the exponential a few passes at a time
+        /// and is the identity at convergence, so the converged
+        /// point is untouched. vold is the junction's own last
+        /// limited voltage (stored per device).</summary>
+        private double PnjLimit(double vold, double vnew,
+            double vt, double isat)
+        {
+            double vcrit = vt * Math.Log(vt / (1.41421356 * isat));
+            if (vnew > vcrit && Math.Abs(vnew - vold) > 2.0 * vt)
+            {
+                // Round-65.1b: a limited stamp is never a
+                // convergence witness (see _limEngaged).
+                _limEngaged = true;
+                if (vold > 0.0)
+                {
+                    double arg = 1.0 + (vnew - vold) / vt;
+                    if (arg > 0.0) return vold + vt * Math.Log(arg);
+                    return vcrit;
+                }
+                return vt * Math.Log(vnew / vt);
+            }
+            return vnew;
+        }
+
         private void StampBjt(double[,] a, double[] b, ElQ q, double h)
         {
             if (q.Comp != null && q.Comp.Burned)
@@ -4544,8 +4596,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (xcap < 40.0) xcap = 40.0;
             else if (xcap > 90.0) xcap = 90.0;
             double vcap = xcap * vt;
-            double vbex = vbef > vcap ? vcap : vbef;
-            double vbcx = vbcf > vcap ? vcap : vbcf;
+            // Round-65.1: pnjlim walk first (see PnjLimit), the
+            // exponent cap as the final safety clamp.
+            double vbex = PnjLimit(q.VbeLin, vbef, vt, isat);
+            double vbcx = PnjLimit(q.VbcLin, vbcf, vt, isat);
+            if (vbex > vcap) { vbex = vcap; _limEngaged = true; }
+            if (vbcx > vcap) { vbcx = vcap; _limEngaged = true; }
+            // Round-65.1b: the next stamp's vold is THIS stamp's
+            // RAW voltage (SPICE semantics). Storing the limited
+            // value instead stalls the walk cold: a soft base
+            // sits at the rail, the limited tangent is ~0, the
+            // solve returns the rail, and vold crawls a
+            // vt·ln() per pass without ever engaging.
+            q.VbeLin = vbef;
+            q.VbcLin = vbcf;
             // Round-26: >= 1.0 (was > 1.0) — the hFE Properties field
             // is set to exactly 1 in the self-test ("hFE=1 cuts Ic"),
             // and β = 1 is a legitimate device state; the old strict
@@ -4582,18 +4646,40 @@ namespace Enf.OcsFFT.Core.PowerLab
             double ieqC = s * (ic0 - gmF * vbex + gmR * vbcx
                 - gOA * vcef);
             double ieqB = s * (ib0 - gBE * vbex - gBR * vbcx);
-            q.IcLast = s * ic0;   // physical into C
+            q.IcLast = s * ic0;   // physical into C (stamp-time; the
+                                  // committed-point refresh overwrites
+                                  // it in CommitHistory — round-16 law)
+            // Round-65.1: keep the collector Norton pair for that
+            // refresh (eq-NPN coords, s folded at evaluation).
+            q.IcEqC = ic0 - gmF * vbex + gmR * vbcx - gOA * vcef;
+            q.IcGmF = gmF;
+            q.IcGmR = gmR;
+            q.IcGoa = gOA;
             StampG(a, q.B, q.E, gBE);
             StampG(a, q.B, q.C, gBR);
             if (_stampMatrix)
             {
-                a[q.C, q.B] += gmF - gmR;
-                a[q.C, q.E] -= gmF;
-                a[q.C, q.C] += gmR;
-                a[q.E, q.B] -= gmF;
-                a[q.E, q.B] += gmR;
-                a[q.E, q.E] += gmF;
-                a[q.E, q.C] -= gmR;
+                // Round-65.1: ROWS, not vertices — RowOf(vertex) is
+                // the matrix row; datum and unused vertices carry
+                // −1 and their KCL is dropped, exactly as StampG
+                // treats them. Stamping raw vertex indices landed
+                // the controlled sources on other parts' rows and
+                // left every transistor dead (owner's round-65 run).
+                int rC = RowOf(q.C);
+                int rB = RowOf(q.B);
+                int rE = RowOf(q.E);
+                if (rC >= 0)
+                {
+                    if (rB >= 0) a[rC, rB] += gmF - gmR;
+                    if (rE >= 0) a[rC, rE] -= gmF;
+                    a[rC, rC] += gmR;
+                }
+                if (rE >= 0)
+                {
+                    if (rB >= 0) a[rE, rB] += gmR - gmF;
+                    a[rE, rE] += gmF;
+                    if (rC >= 0) a[rE, rC] -= gmR;
+                }
             }
             if (gOA > 0.0) StampG(a, q.C, q.E, gOA);
             // BVceo avalanche (round-65): a smooth conductance
@@ -4708,21 +4794,51 @@ namespace Enf.OcsFFT.Core.PowerLab
                 gds = 0.5 * kp * vov * vov * lam;
             }
             double ieq = idch - gm * vgs - gds * vds;
+            // Round-65.1: keep the channel Norton pair for the
+            // committed-point refresh (eq-drain coords).
+            m.IdIeq = ieq;
+            m.IdGm = gm;
+            m.IdGds = gds;
             if (_stampMatrix)
             {
+                // Round-65.1: ROWS, not vertices (see StampBjt) —
+                // datum/unused rows dropped, StampG-style.
+                int rTd = RowOf(td);
+                int rTs = RowOf(ts);
+                int rG = RowOf(m.G);
                 if (m.Nch)
                 {
-                    a[td, m.G] += gm; a[td, ts] -= gm;
-                    a[td, td] += gds; a[td, ts] -= gds;
-                    a[ts, m.G] -= gm; a[ts, ts] += gm;
-                    a[ts, td] -= gds; a[ts, ts] += gds;
+                    if (rTd >= 0)
+                    {
+                        if (rG >= 0) a[rTd, rG] += gm;
+                        if (rTs >= 0) a[rTd, rTs] -= gm;
+                        a[rTd, rTd] += gds;
+                        if (rTs >= 0) a[rTd, rTs] -= gds;
+                    }
+                    if (rTs >= 0)
+                    {
+                        if (rG >= 0) a[rTs, rG] -= gm;
+                        a[rTs, rTs] += gm;
+                        if (rTd >= 0) a[rTs, rTd] -= gds;
+                        a[rTs, rTs] += gds;
+                    }
                 }
                 else
                 {
-                    a[td, td] += gm; a[td, m.G] -= gm;
-                    a[td, td] += gds; a[td, ts] -= gds;
-                    a[ts, td] -= gm; a[ts, m.G] += gm;
-                    a[ts, td] -= gds; a[ts, ts] += gds;
+                    if (rTd >= 0)
+                    {
+                        a[rTd, rTd] += gm;
+                        if (rG >= 0) a[rTd, rG] -= gm;
+                        a[rTd, rTd] += gds;
+                        if (rTs >= 0) a[rTd, rTs] -= gds;
+                    }
+                    if (rTs >= 0)
+                    {
+                        if (rTd >= 0) a[rTs, rTd] -= gm;
+                        if (rG >= 0) a[rTs, rG] += gm;
+                        if (rTd >= 0) a[rTs, rTd] -= gds;
+                        a[rTs, rTs] += gds;
+                    }
                 }
             }
             AddRhs(b, td, -ieq);
@@ -4744,11 +4860,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             double xcap = Math.Log(1e6 / isB);
             if (xcap < 40.0) xcap = 40.0;
             else if (xcap > 90.0) xcap = 90.0;
-            double vlim = vbd > xcap * vt ? xcap * vt : vbd;
+            // Round-65.1: the pnjlim walk (StampBjt's law) under
+            // the exponent cap — vbd from a −2 V step otherwise
+            // parks on the cap boundary with a ~1e6 A tangent
+            // current and the committed point never lands.
+            double vlim = PnjLimit(m.VbdLin, vbd, vt, isB);
+            if (vlim > xcap * vt) { vlim = xcap * vt; _limEngaged = true; }
+            m.VbdLin = vbd;   // raw stamp voltage (round-65.1b)
             double ed = Math.Exp(vlim / vt);
             double gd = isB * ed / vt;
             double idio = isB * (ed - 1.0);
             double ieqd = idio - gd * vlim;
+            m.DiGd = gd;
+            m.DiIeq = ieqd;
             StampG(a, na, nk, gd);
             AddRhs(b, na, -ieqd);
             AddRhs(b, nk, ieqd);
@@ -5031,6 +5155,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             return _lastX != null ? _lastX[row] : 0.0;
         }
 
+        /// <summary>Round-65.1b: set whenever a stamp linearized
+        /// at a LIMITED voltage this pass (pnjlim or the exponent
+        /// cap). The march must not read delta≈0 as convergence
+        /// on such a pass — the stall: the solve returns the
+        /// input unchanged while the limited walk has yet to
+        /// engage (false convergence at Ic=0).</summary>
+        private bool _limEngaged;
+
         private double[] _lastX;
         /// <summary>Round-31: max |a·x − b| of the last committed
         /// solve (and its row) — DumpCircuit prints it so a KCL
@@ -5200,11 +5332,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-65: transistor junction histories for the
             // capacitance companions (committed terminal
             // voltages, physical sign).
+            // Round-65.1: the committed-point collector/drain
+            // currents (the round-16 diode law) — the stamped
+            // Norton pair evaluated at the committed voltages.
+            // DetectBurns, the pin readbacks and the thermal
+            // self-heating all judge THIS value, never the
+            // linearization-point current (which reads ~1e6 A
+            // off the first-step jump and burned good parts —
+            // owner's round-65 log: 2N3904 law dead at step 0).
             for (int i = 0; i < _qs.Count; i++)
             {
                 ElQ q = _qs[i];
                 q.VbePrev = Volts(q.B) - Volts(q.E);
                 q.VbcPrev = Volts(q.B) - Volts(q.C);
+                if (q.Comp != null && q.Comp.Burned)
+                {
+                    q.IcLast = 0.0;
+                }
+                else
+                {
+                    double sq = q.Npn ? 1.0 : -1.0;
+                    double vbeC = sq * q.VbePrev;
+                    double vbcC = sq * q.VbcPrev;
+                    q.IcLast = sq * (q.IcEqC + q.IcGmF * vbeC
+                        - q.IcGmR * vbcC + q.IcGoa * (vbeC - vbcC));
+                }
             }
             for (int i = 0; i < _ms.Count; i++)
             {
@@ -5212,6 +5364,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 m.VgsPrev = Volts(m.G) - Volts(m.S);
                 m.VgdPrev = Volts(m.G) - Volts(m.D);
                 m.VdbPrev = Volts(m.D) - Volts(m.B);
+                if (m.Comp != null && m.Comp.Burned)
+                {
+                    m.IdLast = 0.0;
+                }
+                else
+                {
+                    int td = m.Nch ? m.D : m.S;
+                    int ts = m.Nch ? m.S : m.D;
+                    double vdsC = Volts(td) - Volts(ts);
+                    double vgsC = m.Nch ? Volts(m.G) - Volts(ts)
+                        : Volts(td) - Volts(m.G);
+                    double idchLin = m.IdIeq + m.IdGm * vgsC
+                        + m.IdGds * vdsC;
+                    int na = m.Nch ? m.B : m.D;
+                    int nk = m.Nch ? m.D : m.B;
+                    double vbdC = Volts(na) - Volts(nk);
+                    double idioLin = m.DiIeq + m.DiGd * vbdC;
+                    m.IdLast = (m.Nch ? idchLin : -idchLin)
+                        + (m.Nch ? -idioLin : idioLin);
+                }
             }
         }
 

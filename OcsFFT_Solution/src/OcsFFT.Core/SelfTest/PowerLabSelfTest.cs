@@ -1462,11 +1462,12 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(102, PowerLabLibrary.All.Length,
-                "the Power Lab ships 102 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(125, PowerLabLibrary.All.Length,
+                "the Power Lab ships 125 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
-                + " round-16 removed Run-3's duplicate diode row)");
+                + " round-16 removed Run-3's duplicate diode row;"
+                + " round-65 added 23 exact transistor rows)");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 
@@ -7846,7 +7847,9 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- BC547 Early pair: Vbe forced 0.65 V, Ic at
-            // Vce 2 vs 10: 1.383 vs 1.595 mA (VA 50).
+            // Vce 2 vs 10: 1.62 vs 1.87 mA (VA 50, vt at
+            // 298.15 K — round-65.1b corrected the round-65
+            // bands, which were computed at vt(300 K)).
             {
                 double[] at = new double[2];
                 string[] vccVals = { "2", "10" };
@@ -7868,8 +7871,8 @@ namespace Enf.OcsFFT.Core
                     for (int k = 0; k < 40; k++) e.Step(0.005);
                     at[t] = e.ComponentCurrentA(q.Id);
                 }
-                SelfTestHost.Check(at[0] > 0.00130 && at[0] < 0.00147
-                    && at[1] > 0.00151 && at[1] < 0.00168
+                SelfTestHost.Check(at[0] > 0.00154 && at[0] < 0.00170
+                    && at[1] > 0.00177 && at[1] < 0.00196
                     && at[1] / at[0] > 1.10,
                     "BC547 Early: Ic " + (at[0] * 1000.0).ToString("0.000", icc)
                     + " mA at Vce 2 -> " + (at[1] * 1000.0).ToString("0.000", icc)
@@ -8014,7 +8017,12 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- AO3401 saturation law (P-channel): S 10,
-            // G 8.5, D 5 forced -> Id into D -0.842 A.
+            // G 8.5 (Vsg 1.5, vov 0.6), D 9.2 forced (Vsd 0.8,
+            // still saturation) -> Id into D -0.835 A. Vsd sits
+            // at 0.8 V, not 5 V: at 5 V the part dissipates
+            // 4.2 W over its 0.9 W rating and the burn law —
+            // correctly — kills it before the readback
+            // (round-65.1).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent vs = sheet.AddComponent("vsource", 0, 0);
@@ -8022,7 +8030,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent vd = sheet.AddComponent("vsource", 18, 0);
                 SchematicComponent m = sheet.AddComponent("m-ao3401", 12, 0);
                 SchematicComponent g = sheet.AddComponent("gnd", 24, 8);
-                vs.Value = "10"; vg.Value = "8.5"; vd.Value = "5";
+                vs.Value = "10"; vg.Value = "8.5"; vd.Value = "9.2";
                 sheet.AddLabel("S10", 0, -3); sheet.AddLabel("S10", 12, 3);
                 sheet.AddLabel("S10", 15, 0);
                 sheet.AddLabel("G85", 6, -3); sheet.AddLabel("G85", 9, 0);
@@ -8036,7 +8044,7 @@ namespace Enf.OcsFFT.Core
                 double idd = e.ComponentCurrentA(m.Id);
                 SelfTestHost.Check(!e.Faulted && idd > -0.90 && idd < -0.79,
                     "AO3401 saturation law: Id " + idd.ToString("0.000", icc)
-                    + " A into D (P-channel, Vsg 1.5 / Vsd 5)",
+                    + " A into D (P-channel, Vsg 1.5 / Vsd 0.8)",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
             }
 
@@ -9032,18 +9040,21 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- (5) catalogue honesty: parts the engine does
-            // not simulate yet say so on their face ----
+            // not simulate yet say so on their face; the MOSFETs
+            // ARE simulated since round-65, so they declare
+            // nothing and the op-amp carries the declaration ----
             LibraryPart nmos = PowerLabLibrary.Find("nmos");
             LibraryPart pmos = PowerLabLibrary.Find("pmos");
             LibraryPart opamp = PowerLabLibrary.Find("opamp");
             SelfTestHost.Check(nmos != null && pmos != null
                 && opamp != null
-                && !string.IsNullOrEmpty(nmos.UnsupportedReason)
-                && !string.IsNullOrEmpty(pmos.UnsupportedReason)
+                && string.IsNullOrEmpty(nmos.UnsupportedReason)
+                && string.IsNullOrEmpty(pmos.UnsupportedReason)
                 && !string.IsNullOrEmpty(opamp.UnsupportedReason),
-                "MOSFETs and the op-amp plainly declare "
-                + "UnsupportedReason (no invented curves)",
-                detail: () => $"{SelfTestHost.V(() => nmos == null ? "?" : nmos.UnsupportedReason)}");
+                "MOSFETs are simulated (round-65) and the op-amp "
+                + "plainly declares UnsupportedReason (no invented "
+                + "curves)",
+                detail: () => $"{SelfTestHost.V(() => opamp == null ? "?" : opamp.UnsupportedReason)}");
         }
 
         /// <summary>Round-29 (physics audit): the two tempco laws
