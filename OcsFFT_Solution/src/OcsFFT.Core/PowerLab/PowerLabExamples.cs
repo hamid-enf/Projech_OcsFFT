@@ -777,10 +777,23 @@
             rdn.Value = "100k";
             rdn.RatedPowerW = 0.5;
             rd.Value = "47";
-            rd.RatedPowerW = 1.0;
+            // Round-65.5: Id -233 mA makes rd a 2.55 W load —
+            // the old 1.0 W rating cooked it open in live use
+            // (EMA + 10 ms hold) long before a demo settles.
+            rd.RatedPowerW = 5.0;
 
             Wire(sheet, vdd, "pos", rup, "1", 0, -2);
-            Wire(sheet, vdd, "pos", m1, "s", 30, -3);
+            // Round-65.5: the turn sits at (18,-3). The old
+            // (30,-3) corner forced the obstacle detour around
+            // rup (box x 8..16, y -4..0) onto the y=-5 lane,
+            // and that lane runs straight through the drain
+            // pin cell (24,-5): SplitWire's junction law taps
+            // it there, shorting drain to the +12 V rail
+            // (Vd ~ 0.06 V across rd at Id ~ 0 — the owner's
+            // signature). Turning at x=18 ends the y=-5 run
+            // at x=16, west of the drain pin; replica-verified
+            // (the leg now attaches only its own two pins).
+            Wire(sheet, vdd, "pos", m1, "s", 18, -3);
             Wire(sheet, rup, "2", rdn, "2");
             Wire(sheet, rup, "2", m1, "g");
             Wire(sheet, rdn, "1", g1, "g", 0, 2);

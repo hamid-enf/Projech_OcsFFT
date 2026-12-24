@@ -8074,6 +8074,12 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
                 SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
                 vdd.Value = "10"; rd.Value = "100"; vg.Value = "4";
+                // Round-65.5: the operating point dissipates
+                // ~0.5 W in rd — over the 0.25 W default rating.
+                // The engine (correctly) burned rd open at step 0
+                // and the FET's drain floated to ground via gmin;
+                // the load must be rated for the point under test.
+                rd.RatedPowerW = 2.0;
                 sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
                 sheet.AddLabel("DNET", 9, -6); sheet.AddLabel("DNET", 12, -3);
                 sheet.AddLabel("GATE4", 18, -3); sheet.AddLabel("GATE4", 9, 0);
@@ -8083,23 +8089,13 @@ namespace Enf.OcsFFT.Core
                 PowerLabSimulationEngine e =
                     PowerLabSimulationEngine.Create(sheet, amb, null);
                 e.Reset();
-                var dbgB = new System.Text.StringBuilder();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 m.RatedPowerW = 0.0005;
-                for (int k = 0; k < 40; k++)
-                {
-                    e.Step(0.005);
-                    if (k < 4 || k >= 38)
-                        dbgB.Append("k").Append(k)
-                            .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
-                            .Append(" i=").Append(e.MarchIters)
-                            .Append(" I=").Append(e.ComponentCurrentA(m.Id).ToString("G4", icc))
-                            .Append(";");
-                }
+                for (int k = 0; k < 40; k++) e.Step(0.005);
                 SelfTestHost.Check(m.Burned
                     && Math.Abs(e.ComponentCurrentA(m.Id)) < 1e-12,
                     "MOSFET burns on Vds.Id over rating and reads 0 A",
-                    detail: () => $"{SelfTestHost.V(() => m.Burned)} | {dbgB}");
+                    detail: () => $"{SelfTestHost.V(() => m.Burned)}");
             }
 
             // ---- Round-65.2 subthreshold: below Vth the
@@ -8185,6 +8181,12 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
                 SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
                 vdd.Value = "10"; rd.Value = "100"; vg.Value = "4";
+                // Round-65.5: the operating point dissipates
+                // ~0.5 W in rd — over the 0.25 W default rating.
+                // The engine (correctly) burned rd open at step 0
+                // and the FET's drain floated to ground via gmin;
+                // the load must be rated for the point under test.
+                rd.RatedPowerW = 2.0;
                 if (variant == 1) m.MosTjMaxC = 90.0;
                 sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
                 sheet.AddLabel("DNET", 9, -6); sheet.AddLabel("DNET", 12, -3);
@@ -8195,31 +8197,20 @@ namespace Enf.OcsFFT.Core
                 PowerLabSimulationEngine e =
                     PowerLabSimulationEngine.Create(sheet, amb, null);
                 e.Reset();
-                var dbgT = new System.Text.StringBuilder();
-                for (int k = 0; k < 80; k++)
-                {
-                    e.Step(0.5);
-                    if (k < 5 || k >= 77)
-                        dbgT.Append("k").Append(k)
-                            .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
-                            .Append(" i=").Append(e.MarchIters)
-                            .Append(" I=").Append(e.ComponentCurrentA(m.Id).ToString("G4", icc))
-                            .Append(" T=").Append(m.ThermalTempC.ToString("G5", icc))
-                            .Append(";");
-                }
+                for (int k = 0; k < 80; k++) e.Step(0.5);
                 if (variant == 0)
                 {
                     SelfTestHost.Check(!e.Faulted && !m.Burned
                         && m.ThermalTempC > 100.0 && m.ThermalTempC < 127.0,
                         "round-65.2 Tj equilibrium at amb + Rth.P (Tj="
                         + m.ThermalTempC.ToString("0.0", icc) + " C)",
-                        detail: () => $"{SelfTestHost.V(() => m.ThermalTempC)} | {dbgT}");
+                        detail: () => $"{SelfTestHost.V(() => m.ThermalTempC)}");
                 }
                 else
                 {
                     SelfTestHost.Check(!e.Faulted && m.Burned,
                         "round-65.2 TjMax trip burns the hot FET",
-                        detail: () => $"{SelfTestHost.V(() => m.Burned)} | {SelfTestHost.V(() => m.ThermalTempC)} | {dbgT}");
+                        detail: () => $"{SelfTestHost.V(() => m.Burned)} | {SelfTestHost.V(() => m.ThermalTempC)}");
                 }
             }
 
@@ -8229,7 +8220,6 @@ namespace Enf.OcsFFT.Core
             {
                 double[] vbv = new double[2];
                 double[] icv = new double[2];
-                string dbgV1 = "";
                 string[] rbVals = { "2200k", "15k" };
                 string[] rcVals = { "1k", "100" };
                 for (int t = 0; t < 2; t++)
@@ -8241,6 +8231,11 @@ namespace Enf.OcsFFT.Core
                     SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
                     SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
                     v.Value = "12"; rb.Value = rbVals[t]; rc.Value = rcVals[t];
+                    // Round-65.5: rc dissipates ~0.89 W at the
+                    // 100 mA point — over the 0.25 W default. It
+                    // burned open at step 1 (10 ms hold at
+                    // h=0.005) and the collector floated.
+                    rc.RatedPowerW = 2.0;
                     sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
                     sheet.AddLabel("VCC", 15, -6);
                     sheet.AddLabel("BASE", 9, -6); sheet.AddLabel("BASE", 9, 0);
@@ -8250,18 +8245,7 @@ namespace Enf.OcsFFT.Core
                     PowerLabSimulationEngine e =
                         PowerLabSimulationEngine.Create(sheet, amb, null);
                     e.Reset();
-                    var dbgV = new System.Text.StringBuilder();
-                    for (int k = 0; k < 40; k++)
-                    {
-                        e.Step(0.005);
-                        if (k < 5 || k >= 37)
-                            dbgV.Append("k").Append(k)
-                                .Append(" d=").Append(e.MarchDelta.ToString("G3", icc))
-                                .Append(" i=").Append(e.MarchIters)
-                                .Append(" Ic=").Append(e.ComponentCurrentA(q.Id).ToString("G4", icc))
-                                .Append(";");
-                    }
-                    if (t == 1) dbgV1 = dbgV.ToString();
+                    for (int k = 0; k < 40; k++) e.Step(0.005);
                     vbv[t] = 12.0 - e.ComponentVoltageV(rb.Id);
                     icv[t] = e.ComponentCurrentA(q.Id);
                 }
@@ -8272,7 +8256,7 @@ namespace Enf.OcsFFT.Core
                     "round-65.2 Vbe rise 1mA->100mA: "
                     + vbv[0].ToString("0.000", icc) + " -> "
                     + vbv[1].ToString("0.000", icc) + " V",
-                    detail: () => $"{SelfTestHost.V(() => icv[0])} | {SelfTestHost.V(() => icv[1])} | {dbgV1}");
+                    detail: () => $"{SelfTestHost.V(() => icv[0])} | {SelfTestHost.V(() => icv[1])}");
             }
 
             // ---- Round-65.2 storage delay: saturated 2N3904
