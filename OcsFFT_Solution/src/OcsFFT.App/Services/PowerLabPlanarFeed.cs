@@ -123,6 +123,27 @@ namespace Enf.OcsFFT.App.Services
             lock (Gate) { return _device; }
         }
 
+        // Slice 4: true while a scope rolling run has taken citizenship
+        // (it drains this store directly). The bench feed then SKIPS
+        // the legacy ring write: the ring has no consumer in that mode
+        // (the AUTO peek reads the store too; the popup reads the hub
+        // clone), and writing it only burned memcpy while inflating
+        // SIMTICK drop= with overwrite counts that are not loss on the
+        // live path (owner log: drop=127M during a healthy citizen run).
+        // Set/cleared by the scope latch and stop prefix; volatile --
+        // written on the UI thread, read on the bench worker.
+        private static volatile bool _scopeCitizenActive;
+
+        public static bool ScopeCitizenActive
+        {
+            get { return _scopeCitizenActive; }
+        }
+
+        public static void SetScopeCitizenActive(bool active)
+        {
+            _scopeCitizenActive = active;
+        }
+
         /// <summary>One synchronized, non-consuming tail block peeked from
         /// the planar store: every plane covers the SAME G range, with the
         /// store's own gap/overflow accounting attached (never sewn over).</summary>
@@ -411,7 +432,7 @@ namespace Enf.OcsFFT.App.Services
                 + " retention=" + _retentionSamples
                 + " limitedByBudget=" + (_retentionLimitedByBudget ? "1" : "0")
                 + " payloadBytes=" + plan.EstimatedPayloadBytes
-                + " (producer only in this slice; scope still reads the legacy ring).");
+                + " (rolling latch may borrow this session in citizen mode).");
         }
 
         // Caller holds Gate.

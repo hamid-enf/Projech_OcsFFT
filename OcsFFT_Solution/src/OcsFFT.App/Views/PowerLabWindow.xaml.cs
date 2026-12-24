@@ -5609,7 +5609,14 @@ namespace Enf.OcsFFT.App.Views
             }
             cursor = j;
             Enf.OcsFFT.App.Services.ScopeTapHub.FeedChunk(ch, chunk, _feedFrontEnd);
-            Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
+            // Slice 4: in rolling citizen mode the main scope drains
+            // the planar store directly and nothing consumes the ring
+            // (AUTO's peek reads the store; the popup below clones the
+            // hub chunk) -- skip the write so SIMTICK drop= stays a
+            // truthful "ring consumer fell behind" number instead of
+            // counting unconsumed-by-design overwrites.
+            if (!Enf.OcsFFT.App.Services.PowerLabPlanarFeed.ScopeCitizenActive)
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.Write(ch, chunk);
             // Round-29: the floating scope popup mirrors the SAME
             // chunk the ring just took — one writer, two readers, no
             // coupling to the scope window. Round-37: the feed runs

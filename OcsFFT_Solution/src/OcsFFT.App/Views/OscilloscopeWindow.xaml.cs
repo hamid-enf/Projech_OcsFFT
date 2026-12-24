@@ -12679,12 +12679,16 @@ namespace Enf.OcsFFT.App.Views
                     _runPlanarShadow = benchSession;
                     _runPlanarLive = true;
                     _runDevice = benchDevice;
+                    // Slice 4: the feed stops writing the legacy ring
+                    // for the duration of this run (no consumer).
+                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.SetScopeCitizenActive(true);
                 }
                 else
                 {
                     _runPlanarShadow = null;
                     _runPlanarLive = false;
                     _runPlanarSourcesFrozen = null;
+                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.SetScopeCitizenActive(false);
                 }
                 // The power-up AC coupling drains a DC source to a
                 // flat zero — the classic "run is alive, screen is
@@ -13891,6 +13895,11 @@ namespace Enf.OcsFFT.App.Views
             if (_runPlanarShadow != null && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))
                 _stoppedAfterPlanarIngressStall = _planarIngressStalled;
             _runDevice = null;
+            // Slice 4: release the citizen flag with the run -- the
+            // bench feed resumes the legacy ring write (its other
+            // consumers, and the next latch, keep their proven path).
+            if (device is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice)
+                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.SetScopeCitizenActive(false);
             CaptureStoppedFastMetrics();
             var retiringFeed = _fastMetricsFeed;
             if (retiringFeed != null)
@@ -15788,6 +15797,19 @@ namespace Enf.OcsFFT.App.Views
                 double inputBoxFraction;
                 PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,
                     elapsedMs, inputBacklog, out slice, out inputBudget, out inputBoxFraction);
+                // Slice 4 (bench citizen only): the shared plan slices at
+                // 4096, tuned for board rates (<=3ch x 3 MS/s). At bench
+                // session rates (10 MS/s and up, 3 planes) the per-block
+                // synchronized-copy + processor overhead at 4096/block
+                // starved the pump inside its time box -- the owner's
+                // citizen log shows ~112M samples evicted ahead of the
+                // cursor in 30 s (accounted seams, live tail, but most
+                // samples never processed). Larger blocks amortize that
+                // fixed cost; the pump's budget and time-box laws are
+                // unchanged, and hardware runs keep the shared values.
+                if (_runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice
+                    && slice < 32768)
+                    slice = 32768;
                 // RunDrainTick initially charged the legacy 4096-quantized
                 // output-grid budget. This pump may also serve a short tail,
                 // so replace it with the input-grid budget, not a rounded
