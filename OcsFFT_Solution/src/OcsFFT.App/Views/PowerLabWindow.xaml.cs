@@ -5516,29 +5516,47 @@ namespace Enf.OcsFFT.App.Views
             // pieces — the old single-call cap silently dropped
             // everything past the first6.5 ms of a real-time tick
             // at 10 MS/s (starvation dressed as a buffer limit).
+            // 2026-12-24 (planar slice 1): piece-OUTER loop so one
+            // lockstep planar group can be published per <=65536
+            // piece. Per-channel content and order are unchanged --
+            // FeedProbeChannel still writes hub, ring and popup per
+            // channel in the same sequence; only the interleaving
+            // across channels changed (each channel's stream is
+            // independent). Round-54e laws preserved: a channel with
+            // no probe skips its legacy feed (zeros are staged for
+            // the planar group instead), and each channel's search
+            // cursor survives the 65536 chunking.
+            bool[] hasProbe = new bool[3];
             for (int ch = 0; ch < 3; ch++)
+                hasProbe[ch] = _simEngine == null || _simEngine.ChannelHasProbe(ch);
+            int[] cursors = new int[3];
+            int offset = 0;
+            while (offset < len)
             {
-                // Round-54e (P6): no probe on this channel means
-                // constant zeros — skip the feed (the lists still
-                // clear below; assigning a probe resumes next tick).
-                if (_simEngine != null
-                    && !_simEngine.ChannelHasProbe(ch))
-                    continue;
-                System.Collections.Generic.List<double> vals =
-                    ch == 0 ? _probeV1 : ch == 1 ? _probeV2 : _probeV3;
-                int offset = 0;
-                // Round-54e: the search cursor survives the 65536
-                // chunking — restarting it per chunk re-walked the
-                // whole probe list ~16 times per channel.
-                int cursor = 0;
-                while (offset < len)
+                int take = len - offset;
+                if (take > 65536) take = 65536;
+                for (int ch = 0; ch < 3; ch++)
                 {
-                    int take = len - offset;
-                    if (take > 65536) take = 65536;
-                    FeedProbeChannel(ch, vals, t0 + offset * step,
-                        step, take, ref cursor);
-                    offset += take;
+                    if (!hasProbe[ch])
+                    {
+                        // Lockstep: a probe-less channel stages zeros.
+                        Enf.OcsFFT.App.Services.PowerLabPlanarFeed.StageChannel(
+                            ch, null, take);
+                        continue;
+                    }
+                    System.Collections.Generic.List<double> vals =
+                        ch == 0 ? _probeV1 : ch == 1 ? _probeV2 : _probeV3;
+                    // The returned chunk is pooled storage reused by
+                    // the next channel call -- stage (copy) it NOW,
+                    // inside this piece, never after the loop.
+                    double[] chunk = FeedProbeChannel(ch, vals,
+                        t0 + offset * step, step, take, ref cursors[ch]);
+                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.StageChannel(
+                        ch, chunk, take);
                 }
+                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PublishStaged(
+                    take, sessionRate);
+                offset += take;
             }
             _probeT.Clear(); _probeV1.Clear();
             _probeV2.Clear(); _probeV3.Clear();
@@ -5548,7 +5566,10 @@ namespace Enf.OcsFFT.App.Views
                 * 1000.0;
         }
 
-        private void FeedProbeChannel(int ch,
+        // Returns the populated chunk (pooled storage -- valid until
+        // the next FeedProbeChannel call; the planar publish copies
+        // it immediately, inside the same piece).
+        private double[] FeedProbeChannel(int ch,
             System.Collections.Generic.List<double> vals,
             double t0, double step, int len, ref int cursor)
         {
@@ -5608,6 +5629,7 @@ namespace Enf.OcsFFT.App.Views
                             Enf.OcsFFT.App.Services.PowerLabScopeSource.ChannelCouplingOf(popupCh));
                 }));
             }
+            return chunk;
         }
 
         // ============ round-29: the floating scope popup ============
@@ -6200,7 +6222,7 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -6210,7 +6232,9 @@ namespace Enf.OcsFFT.App.Views
                 wr, eng.LastStepFactorSkips,
                 eng.PhMainUs, eng.PhMarchUs, eng.PhStateUs,
                 eng.PhBurnUs, eng.PhProbeUs,
-                _feedMs, _uiMs, _waitMs, eng.MatrixRows));
+                _feedMs, _uiMs, _waitMs, eng.MatrixRows,
+                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PublishedSamplesPerChannel,
+                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.Failures));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
