@@ -1673,7 +1673,66 @@ namespace Enf.OcsFFT.Core
                 "the zener knee FALLS with heat (−1 mV/°C class,"
                 + " ≈60 mV over 60 °C)", detail: () => $"{SelfTestHost.V(() => kneeShift)}");
 
-            // (6) The colour families carry their fitted Is and hue.
+            // (7) Round-61 self-heating: a conducting junction
+            // warms its OWN body — 10 V / 12 Ω pushes ~0.78 A
+            // (~0.55 W); with Rθ = 125/PD ≈ 83 K/W the 8 s lump
+            // reaches ≈36 °C after 2 s. Before Round-61 the diode
+            // temperature was read by StampDiode but never written,
+            // so this stayed at ambient forever.
+            {
+                var sheetH = new SchematicSheet();
+                SchematicComponent vH =
+                    sheetH.AddComponent("vsource", 0, 0);
+                SchematicComponent dH =
+                    sheetH.AddComponent("diode", 6, 0);
+                SchematicComponent rH =
+                    sheetH.AddComponent("resistor", 14, 0);
+                vH.Value = "10";
+                rH.Value = "12";
+                vH.SourceNoise = 0.0;
+                vH.SourceRipple = 0.0;
+                sheetH.AddLabel("VCC", 0, -3);
+                sheetH.AddLabel("GND", 0, 3);
+                sheetH.AddLabel("VCC", 3, 0);
+                sheetH.AddLabel("MID", 9, 0);
+                sheetH.AddLabel("MID", 11, 0);
+                sheetH.AddLabel("GND", 17, 0);
+                PowerLabSimulationEngine eH =
+                    TestCreate(sheetH, amb, null);
+                eH.Reset();
+                for (int i = 0; i < 4; i++) eH.Step(0.5);
+                SelfTestHost.Check(dH.ThermalTempC > 33.0
+                    && dH.ThermalTempC < 48.0 && !dH.Burned,
+                    "a conducting diode heats itself (~0.55 W into"
+                    + " its 83 K/W package — T="
+                    + dH.ThermalTempC.ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " °C after 2 s)",
+                    detail: () => $"{SelfTestHost.V(() => dH.ThermalTempC)}");
+            }
+
+            // (8) Round-61 hot leakage: the datasheet IR is a
+            // 25 °C number — generation leakage follows n_i(T)
+            // (half-gap exponent), so the 1N4742's 5 µA @ VR
+            // becomes ~0.2 mA at 85 °C through the gleak companion.
+            {
+                double[] irCold = SolveZenerPart(
+                    "d-1n4742", 9.1, 10000.0, 25.0);
+                double[] irHot = SolveZenerPart(
+                    "d-1n4742", 9.1, 10000.0, 85.0);
+                SelfTestHost.Check(irHot[1] > irCold[1] * 10.0
+                    && irHot[1] < 1e-3,
+                    "reverse leakage grows with heat (25 °C "
+                    + irCold[1].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A -> 85 °C "
+                    + irHot[1].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A)",
+                    detail: () => $"{SelfTestHost.V(() => irCold[1])} | {SelfTestHost.V(() => irHot[1])}");
+            }
+
+            // (9) The colour families carry their fitted Is and hue.
             var sheetF = new SchematicSheet();
             SchematicComponent red =
                 sheetF.AddComponent("d-led-red", 0, 0);
@@ -6851,6 +6910,23 @@ namespace Enf.OcsFFT.Core
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
 
+            // ---- 0) placement preset: a fresh polarised cap is
+            // the electrolytic family (Round-61), not the shared
+            // ceramic defaults.
+            {
+                var presetSheet = new SchematicSheet();
+                SchematicComponent pol =
+                    presetSheet.AddComponent("cap-pol", 0, 0);
+                SelfTestHost.Check(pol.CapType == "Electrolytic"
+                    && Math.Abs(pol.CapEsrOhm - 0.15) < 1e-12
+                    && Math.Abs(pol.CapLeakOhm - 1e6) < 1.0
+                    && Math.Abs(pol.RatedVoltageV - 25.0) < 1e-9
+                    && Math.Abs(pol.CapTanDelta - 0.10) < 1e-12,
+                    "a fresh polarised capacitor ships with the"
+                    + " electrolytic preset (ESR/leak/tanδ/rating)",
+                    detail: () => $"{SelfTestHost.V(() => pol.CapType)} | {SelfTestHost.V(() => pol.CapEsrOhm)} | {SelfTestHost.V(() => pol.CapTanDelta)}");
+            }
+
             // ---- 1) ESR: 10 V through 5 Ω into a cap with ESR 5 Ω
             // draws ~1 A at t=0+; an ideal cap would draw 2 A.
             // Round-25: labels (not wires — routing is geometry risk)
@@ -7021,6 +7097,53 @@ namespace Enf.OcsFFT.Core
                 c.FailedShort = false; // this too — flags must clear)
                 SelfTestHost.Check(!c.Burned && !c.FailedShort,
                     "repair reseals the capacitor — flags clear", detail: () => $"{SelfTestHost.V(() => c.Burned)} | {SelfTestHost.V(() => c.FailedShort)}");
+            }
+
+            // ---- 5) humidity (Round-61): the SAME terminal
+            // leakage law the source insulation carries now
+            // reaches the capacitor — at 100 %RH the leak
+            // conductance grows 10 % and the divider current
+            // follows (dry 5.00 µA -> wet ~5.24 µA here).
+            {
+                double[] hums = { 50.0, 100.0 };
+                double[] iq = new double[2];
+                for (int hi = 0; hi < 2; hi++)
+                {
+                    var sheet = new SchematicSheet();
+                    SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+                    SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+                    SchematicComponent g = sheet.AddComponent("gnd", 0, 6);
+                    v.Value = "10";
+                    v.SourceNoise = 0.0;
+                    v.SourceRipple = 0.0;
+                    v.SourceTempcoPpm = 0.0;
+                    r.Value = "1meg";
+                    c.Value = "1u";
+                    c.CapLeakOhm = 1e6;
+                    sheet.AddLabel("VCC", 0, -3);
+                    sheet.AddLabel("VCC", 3, -4);
+                    sheet.AddLabel("MID", 9, -4);
+                    sheet.AddLabel("MID", 9, 0);
+                    sheet.AddLabel("GND", 15, 0);
+                    sheet.AddLabel("GND", 0, 3);
+                    sheet.AddLabel("GND", 0, 6);
+                    var ambH = AmbientConditions.CreateStandard();
+                    ambH.HumidityPercent = hums[hi];
+                    PowerLabSimulationEngine e =
+                        TestCreate(sheet, ambH, null);
+                    e.Step(6.0);
+                    iq[hi] = e.ComponentCurrentA(c.Id);
+                }
+                SelfTestHost.Check(iq[1] > iq[0] * 1.02
+                    && iq[0] > 3e-6 && iq[0] < 8e-6,
+                    "100 %RH grows the capacitor terminal leakage"
+                    + " (dry=" + iq[0].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A, wet=" + iq[1].ToString("0.00E+00",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A)",
+                    detail: () => $"{SelfTestHost.V(() => iq[0])} | {SelfTestHost.V(() => iq[1])}");
             }
         }
 
@@ -7344,6 +7467,54 @@ namespace Enf.OcsFFT.Core
                 + iHot.ToString("0.0000", ic) + " A, expected "
                 + iExpected.ToString("0.0000", ic) + " A"
                 + Diag(lhot) + ")", detail: () => $"{SelfTestHost.V(() => iHot - iExpected)}");
+
+            // (3) Round-61: the burn law judges the HOT value.
+            // A 10k NTC (B=3977) at 85 °C is 1070 Ω: 30 V across
+            // it dissipates 0.84 W hot but only 0.09 W on the cold
+            // nameplate. With a 0.5 W rating the hot part must
+            // burn and the cold twin must not — dv²/R25 judged
+            // both safe before this fix.
+            {
+                double[] temps = { 25.0, 85.0 };
+                bool[] burned = new bool[2];
+                for (int ti = 0; ti < 2; ti++)
+                {
+                    var ns = new SchematicSheet();
+                    SchematicComponent nv =
+                        ns.AddComponent("vsource", 0, 0);
+                    SchematicComponent nr =
+                        ns.AddComponent("resistor", 10, 0);
+                    SchematicComponent ng =
+                        ns.AddComponent("gnd", 0, 6);
+                    nv.Value = "30";
+                    nv.SourceNoise = 0.0;
+                    nv.SourceRipple = 0.0;
+                    nv.SourceTempcoPpm = 0.0;
+                    nr.Value = "10k";
+                    nr.ResThermMode = 1;
+                    nr.ResThermB = 3977.0;
+                    nr.RatedPowerW = 0.5;
+                    ns.AddWire(WireEndpoint.OnPin(nv.Id, "pos"),
+                        WireEndpoint.OnPin(nr.Id, "1"));
+                    ns.AddWire(WireEndpoint.OnPin(nr.Id, "2"),
+                        WireEndpoint.OnPin(nv.Id, "neg"));
+                    ns.AddWire(WireEndpoint.OnPin(nv.Id, "neg"),
+                        WireEndpoint.OnPin(ng.Id, "g"));
+                    PowerLabSimulationEngine ne =
+                        TestCreate(ns, amb, null);
+                    ne.Reset();
+                    nr.RatedPowerW = 0.5;   // TestCreate raised it
+                    nr.ThermalTempC = temps[ti];
+                    ne.Step(0.01);
+                    ne.Step(0.01);
+                    burned[ti] = nr.Burned;
+                }
+                SelfTestHost.Check(!burned[0] && burned[1],
+                    "the burn law sees the hot NTC — 30 V is safe"
+                    + " at 25 °C (0.09 W) and fatal at 85 °C"
+                    + " (0.84 W into a 0.5 W part)",
+                    detail: () => $"{SelfTestHost.V(() => burned[0])} | {SelfTestHost.V(() => burned[1])}");
+            }
         }
 
         private static SchematicSheet BuildRcDivider()

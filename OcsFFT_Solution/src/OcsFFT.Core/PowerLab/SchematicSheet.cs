@@ -235,6 +235,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? 0.025
                     : 0.0
             };
+            // Round-61: a fresh POLARISED part ships as the
+            // electrolytic family it is — the shared Ceramic
+            // defaults (50 mΩ / 1 nH / 1 GΩ / tanδ 0.025) made
+            // every cap-pol a ceramic in disguise until the user
+            // opened Properties and picked the type by hand. Same
+            // preset numbers the Properties handler applies.
+            if (part.Id == "cap-pol")
+            {
+                comp.CapType = "Electrolytic";
+                comp.CapEsrOhm = 0.15;
+                comp.CapEslH = 20e-9;
+                comp.CapLeakOhm = 1e6;
+                comp.RatedVoltageV = 25.0;
+                comp.CapTempcoPpm = -2000.0;
+                comp.CapMaxTempC = 105.0;
+                comp.CapTanDelta = 0.10;
+            }
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);

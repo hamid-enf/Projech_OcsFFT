@@ -150,6 +150,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             // melt law's own tolerance).
             public double RCached;
             public double RCachedTempC = double.NaN;
+            // Round-61: the wire's RLC parasitics are geometry-only
+            // constants (1 nH/mm, 0.1 pF/mm) — cache them per
+            // sub-edge at build instead of two multiplies on every
+            // sub-step (bit-identical values, exact same products).
+            public double LwH;
+            public double CwF;
         }
 
         private sealed class WireEdge
@@ -1480,7 +1486,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     A = attach[i].Value,
                     B = attach[i + 1].Value,
-                    LengthMm = lenMm
+                    LengthMm = lenMm,
+                    LwH = PowerLabWirePhysics.InductanceHPerMm * lenMm,
+                    CwF = PowerLabWirePhysics.CapacitanceFPerMm * lenMm
                 });
                 _vertices[attach[i].Value].Used = true;
                 _vertices[attach[i + 1].Value].Used = true;
@@ -2263,6 +2271,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the floor keeps explicit wallFitSteps self-
                     // tests deterministic (200k stays 200k, 0
                     // still reduces to exactly 100k).
+                    // Round-61 (owner log ocsfft-2026-12-5): at
+                    // 500-800 kHz the live fit ratcheted DOWN to
+                    // the 100k floor (fewer steps -> shorter
+                    // elapsed -> smaller fit -> floor), pinning
+                    // ratio at ~0.10-0.15 even though a 200k-step
+                    // frame costs ~150 ms at the measured step
+                    // cost -- less wall than the 100 kHz frame
+                    // already pays (~210 ms). The live floor is
+                    // now cost-scaled (~0.15 s of steps at the
+                    // measured cost, 100k..500k clamp): expensive
+                    // circuits keep the old 100k protection, cheap
+                    // fast benches buy the steps the wall slot
+                    // already affords. Self-test default
+                    // (wallFitSteps = 0) still reduces to exactly
+                    // 100k; explicit 200k fits stay 200k (a fresh
+                    // engine's costNow = 1e-6 puts the floor at
+                    // 150k, below the fit).
                     double costNow = LastStepMs > 0.0
                         && LastStepDone > 0
                         ? LastStepMs * 1e-3 / LastStepDone
@@ -2270,8 +2295,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double ceilWall = 0.25 / costNow;
                     if (ceilWall < 200000.0) ceilWall = 200000.0;
                     else if (ceilWall > 4000000.0) ceilWall = 4000000.0;
+                    double liveFloor = wallFitSteps > 0
+                        ? Math.Min(500000.0,
+                            Math.Max(100000.0, 0.15 / costNow))
+                        : 100000.0;
                     double capAbs = Math.Min(
-                        Math.Max((double)wallFitSteps, 100000.0),
+                        Math.Max((double)wallFitSteps, liveFloor),
                         ceilWall);
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
@@ -3237,8 +3266,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // steady-state meter bar is untouched by
                     // construction; at HF the wire stops being an
                     // ideal short, which is the point.
-                    double lw = PowerLabWirePhysics.InductanceHPerMm
-                        * sub.LengthMm;
+                    double lw = sub.LwH;
                     double lOverH = lw > 0.0 ? lw / h : 0.0;
                     double gW = 1.0 / (r + lOverH);
                     StampG(a, sub.A, sub.B, gW);
@@ -3248,8 +3276,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         AddRhs(b, sub.A, -hist);
                         AddRhs(b, sub.B, hist);
                     }
-                    double cw = PowerLabWirePhysics.CapacitanceFPerMm
-                        * sub.LengthMm;
+                    double cw = sub.CwF;
                     if (cw > 0.0)
                     {
                         double gcW = cw / h;
@@ -3415,7 +3442,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
                 double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
                 double leak = cc != null && cc.CapLeakOhm > 0.0
-                    ? 1.0 / cc.CapLeakOhm : 0.0;
+                    ? HumidityLeakFactor() / cc.CapLeakOhm : 0.0;
                 double capF = c.Farad;
                 if (cc != null && cc.CapTempcoPpm != 0.0)
                 {
@@ -3467,9 +3494,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // it behaves like a capacitor). Same companion law as
                 // the resistor's body C, history injected from the last
                 // solve.
-                if (l.CpF > 0.0)
+                // Round-61: live IndCpF (model Apply mid-run
+                // reaches the solve like DCR/Isat already do);
+                // the ElL snapshot is only the no-component path.
+                double cpLive = l.Comp != null
+                    ? Math.Max(0.0, l.Comp.IndCpF) : l.CpF;
+                if (cpLive > 0.0)
                 {
-                    double gcL = l.CpF / h;
+                    double gcL = cpLive / h;
                     StampG(a, l.A, l.B, gcL);
                     double dPrevL = Volts(l.A) - Volts(l.B);
                     double cinj = gcL * dPrevL;
@@ -3992,6 +4024,22 @@ namespace Enf.OcsFFT.Core.PowerLab
             return 1.0 + tempcoPpm * 1e-6 * (AmbientTemperatureC - 20.0);
         }
 
+        /// <summary>Round-61: ONE humidity law for every exposed
+        /// insulation path (source terminals, capacitor terminal
+        /// leakage): conductance ×(1 + (RH−50)/500) about the 50 %RH
+        /// reference atmosphere — +10 % at saturation, −10 % dry.
+        /// The same documented approximation the source shunt always
+        /// carried; the capacitor's parallel leak now follows it too
+        /// instead of ignoring the weather entirely.</summary>
+        private double HumidityLeakFactor()
+        {
+            double f = 1.0
+                + (AmbientHumidityPercent - 50.0) / 500.0;
+            if (f < 0.5) f = 0.5;
+            else if (f > 1.5) f = 1.5;
+            return f;
+        }
+
         /// <summary>Humidity-scaled insulation leakage plus the
         /// differential output capacitor, stamped across a source's
         /// two terminals (no new nodes).</summary>
@@ -4000,9 +4048,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (leakOhm > 0.0 && _stampMatrix)
             {
-                double hum = 1.0
-                    + (AmbientHumidityPercent - 50.0) / 500.0;
-                StampG(a, va, vb, hum / leakOhm);
+                StampG(a, va, vb, HumidityLeakFactor() / leakOhm);
             }
             if (capF > 0.0)
             {
@@ -4214,7 +4260,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             double gleak = 0.0;
             if (dc != null && dc.DiodeLeakA > 0.0
                 && dc.DiodeMaxReverseV > 1e-9)
+            {
                 gleak = dc.DiodeLeakA / dc.DiodeMaxReverseV;
+                // Round-61: the datasheet IR is a 25 °C number —
+                // generation leakage follows n_i(T), i.e. HALF the
+                // bandgap exponent of the diffusion Is law above
+                // (the classic "doubles every ~10 K" of a real
+                // junction). Factor is exactly 1 at 298.15 K, so
+                // every 25 °C leakage bar is untouched.
+                if (tk > 1.0)
+                {
+                    double egGen = dc.DiodeEgEv > 0.1
+                        ? dc.DiodeEgEv : 1.12;
+                    gleak *= Math.Pow(tk / 298.15, 1.5)
+                        * Math.Exp(-0.5 * egGen / 8.617333262e-5
+                            * (1.0 / tk - 1.0 / 298.15));
+                }
+            }
             g += gleak;
             // Round-31: the ohmic companion's OWN DC current joins
             // the device current BEFORE the Norton constant is
@@ -4831,8 +4893,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     WireSub sub = edge.Subs[s];
                     double r = sub.RCached;
                     if (r <= 0) r = 1e-12;
-                    double lwP = PowerLabWirePhysics.InductanceHPerMm
-                        * sub.LengthMm;
+                    double lwP = sub.LwH;
                     double lOverHp = lwP > 0.0 ? lwP / h : 0.0;
                     sub.IPrev = (Volts(sub.A) - Volts(sub.B))
                         / (r + lOverHp);
@@ -5401,7 +5462,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         return _cs[i].Iprev;       // short current
                     double vs = va - vb;
                     double leak = comp.CapLeakOhm > 0.0
-                        ? 1.0 / comp.CapLeakOhm : 0.0;
+                        ? HumidityLeakFactor() / comp.CapLeakOhm : 0.0;
                     return _cs[i].Iprev + vs * leak;
                 }
                 return double.NaN;
@@ -5584,7 +5645,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _pendingBurned.Add(dc.Id);
                     continue;
                 }
-                double pInst = Math.Abs(dd.IfLast * vd);
+                // Round-61: terminal dissipation = junction i·v
+                // PLUS the bulk-Rs i²R the junction law leaves to
+                // its series element (bridge Rs = 0 by convention).
+                double pInst = Math.Abs(dd.IfLast * vd)
+                    + dd.IfLast * dd.IfLast
+                    * Math.Abs(dc.DiodeRsOhm);
                 double limit = dc.DiodePowerW;
                 if (limit > 0.0)
                 {
@@ -5660,6 +5726,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // default 0.25 W rating applied to the shunt).
                 if (c.PartId == "ammeter" || c.PartId == "voltmeter")
                     continue;
+                // Round-61: a diode's bulk-Rs element shares the
+                // diode component — its heat/burn verdict belongs
+                // to the diode law above (junction + Rs power
+                // together), never to this resistor loop.
+                if (c.IsDiode) continue;
                 if (r.Ohm <= 0.0) continue;
                 double dv = Volts(r.A) - Volts(r.B);
                 // Round-27: fuse-style burn power. The raw crest is
@@ -5684,7 +5755,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 else
                 {
-                    pInst = dv * dv / r.Ohm;
+                    // Round-61: the HOT resistance — the same
+                    // ResEffectiveOhm the stamp and the thermal
+                    // state use. A hot NTC (R collapsed) really
+                    // dissipates dv²/R_hot; a PTC/TCR-positive film
+                    // really dissipates less. Judging burns on the
+                    // cold nameplate misjudged both ways.
+                    pInst = dv * dv / ResEffectiveOhm(r);
                 }
                 // Round-28 spike/sustained law (the owner's brief):
                 // every part has an INSTANTANEOUS catastrophic
@@ -5808,6 +5885,35 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
         }
 
+        /// <summary>Round-61: one junction's dissipated watts —
+        /// junction i·v plus the bulk-Rs i²R (the same total the
+        /// DetectBurns diode law judges). vd is the JUNCTION
+        /// voltage (A→bulk node) when Rs rides a series element.</summary>
+        private double DiodeDissipatedW(ElD d)
+        {
+            if (d == null || d.Comp == null || d.Comp.Burned)
+                return 0.0;
+            double vd = Volts(d.A) - Volts(d.K);
+            return Math.Abs(d.IfLast * vd)
+                + d.IfLast * d.IfLast
+                * Math.Abs(d.Comp.DiodeRsOhm);
+        }
+
+        /// <summary>Round-61: package thermal resistance inferred
+        /// from the part's own power rating — the defaults derive
+        /// PD = (Tj,max − 25 °C)/RθJA, so Rθ ≈ 125/PD, clamped to
+        /// the discrete-package range (15 K/W power bodies …
+        /// 300 K/W signal/LED). Rating 0 (unrated) keeps the
+        /// generic 60 K/W body law.</summary>
+        private static double DiodeThermalRTh(SchematicComponent c)
+        {
+            if (c == null || c.DiodePowerW <= 0.0) return 60.0;
+            double r = 125.0 / c.DiodePowerW;
+            if (r < 15.0) r = 15.0;
+            else if (r > 300.0) r = 300.0;
+            return r;
+        }
+
         /// <summary>Round-21 component body heat with MEMORY: first-
         /// order rise toward ambient + P·Rth (60 °C/W small body,
         /// 8 s time constant), cooling back when idle. It survives
@@ -5848,7 +5954,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double esr = cc != null ? Math.Abs(cc.CapEsrOhm) : 0.0;
                 double esl = cc != null ? Math.Max(0.0, cc.CapEslH) : 0.0;
                 double leak = cc != null && cc.CapLeakOhm > 0.0
-                    ? 1.0 / cc.CapLeakOhm : 0.0;
+                    ? HumidityLeakFactor() / cc.CapLeakOhm : 0.0;
                 double capF = c.Farad;
                 if (cc != null && cc.CapTempcoPpm != 0.0)
                 {
@@ -5898,6 +6004,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElR er = _rs[i];
                 SchematicComponent c = er.Comp;
                 if (c == null || er.Ohm <= 0.0) continue;
+                // Round-61: a diode's bulk-Rs element shares the
+                // diode component — the diode thermal loop below
+                // owns that body temperature (junction + Rs heat
+                // together). Heating here on dv²/Rs alone pinned
+                // every conducting diode at ambient.
+                if (c.IsDiode) continue;
                 // Round-33 (the owner's2300 °C open-switch runaway):
                 // an OPEN switch contact carries no current — but
                 // the old law heated it on dv²/R with the FULL
@@ -5948,6 +6060,44 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 double target = AmbientTemperatureC + p * rth;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            // Round-61: the diode's OWN body heat. StampDiode has
+            // always READ ThermalTempC (Is(T), Vf tempco, knee
+            // tempco, leakage law) but nothing ever wrote it — a
+            // conducting diode stayed at ambient forever, so the
+            // electrothermal loop never closed. Same first-order
+            // τ = 8 s lump as every other body; Rθ comes from the
+            // part's own rating (PD = (Tj,max−25)/RθJA is how the
+            // defaults were derived — 125/PD clamped to the
+            // discrete-package range), and a bridge aggregates its
+            // four junctions into ONE package temperature (two legs
+            // share the case, hence the /2 on Rθ).
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                SchematicComponent c = d.Comp;
+                if (c == null) continue;
+                if (string.Equals(c.DiodeKind, "bridge",
+                        StringComparison.Ordinal))
+                {
+                    bool seen = false;
+                    for (int j = 0; j < i; j++)
+                        if (_ds[j].Comp == c) { seen = true; break; }
+                    if (seen) continue;
+                    double pTot = 0.0;
+                    for (int j = 0; j < _ds.Count; j++)
+                        if (_ds[j].Comp == c)
+                            pTot += DiodeDissipatedW(_ds[j]);
+                    double targetB = AmbientTemperatureC
+                        + pTot * DiodeThermalRTh(c) * 0.5;
+                    c.ThermalTempC += (targetB - c.ThermalTempC)
+                        * step;
+                    continue;
+                }
+                double pD = c.Burned ? 0.0 : DiodeDissipatedW(d);
+                double targetD = AmbientTemperatureC
+                    + pD * DiodeThermalRTh(c);
+                c.ThermalTempC += (targetD - c.ThermalTempC) * step;
             }
             for (int i = 0; i < _qs.Count; i++)
             {
