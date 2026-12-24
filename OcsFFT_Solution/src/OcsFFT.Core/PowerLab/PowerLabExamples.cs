@@ -756,10 +756,14 @@
 
         /// <summary>PMOS (round-65): AO3401 P-channel common-
         /// source — source on +12 V, 47 ohm drain load to ground,
-        /// gate biased at 10.9 V by a 10k/100k divider (Vsg 1.1 V
-        /// rides just over threshold). Analytic (round-65.2
-        /// law): Vd 10.94 V, Id −233 mA into D (the channel
-        /// current exits the drain).
+        /// gate biased at 10.9 V by a 10k/100k divider (Vsg ~1.06 V
+        /// after the routed legs' wire resistance). Measured
+        /// (round-65.6, wire-R-inclusive mirror): V(Rd) 8.50 V,
+        /// Id −181 mA into D (the channel
+        /// current exits the drain), saturated at Vsd 3.46 V —
+        /// the routed +12 V leg's wire resistance (~0.09 ohm)
+        /// is part of the operating point (a stiff-rail knee
+        /// would read 233 mA at Vsd 1.06 V).
         /// CH1 across Rd, CH2 across the top divider. 10 parts.</summary>
         private static void BuildPmos(SchematicSheet sheet)
         {
@@ -777,9 +781,11 @@
             rdn.Value = "100k";
             rdn.RatedPowerW = 0.5;
             rd.Value = "47";
-            // Round-65.5: Id -233 mA makes rd a 2.55 W load —
-            // the old 1.0 W rating cooked it open in live use
-            // (EMA + 10 ms hold) long before a demo settles.
+            // Round-65.5/65.6: Id -181 mA makes rd a 1.54 W
+            // load — the old 1.0 W rating cooked it open in
+            // live use (EMA + 10 ms hold) long before a demo
+            // settles. (R65.5's 2.55 W was the stiff-rail
+            // mirror; the wired point dissipates 1.54 W.)
             rd.RatedPowerW = 5.0;
 
             Wire(sheet, vdd, "pos", rup, "1", 0, -2);

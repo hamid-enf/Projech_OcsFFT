@@ -144,7 +144,7 @@ estimates, not waveforms.
 | `MCS` | 2N7000 common-source | Id 70.5 mA, Vd 2.95 V |
 | `MCD` | IRFZ44N common-drain follower | Vs 5.06 V, Id 10.8 mA |
 | `MCG` | 2N7000 common-gate | Id 0.28 mA, Vs −2.17 V, Vd 9.72 V |
-| `PMOS` | AO3401 common-source (high-side) | Vd 10.94 V, Id −233 mA |
+| `PMOS` | AO3401 common-source (high-side) | V(Rd) 8.50 V, Id −181 mA, Vsd 3.46 V |
 
 ## 3-D
 

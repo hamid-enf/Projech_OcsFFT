@@ -47,16 +47,60 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 LibraryPart p = parts[i];
                 if (string.IsNullOrEmpty(p.Family))
-                    p.Family = FamilyOf(p.Id, p.Category);
+                    p.Family = FamilyOf(p);
                 if (string.IsNullOrEmpty(p.PartNumber))
                     p.PartNumber = p.Id;
             }
             return parts;
         }
 
-        private static string FamilyOf(string id, string category)
+        /// <summary>Round-65.6: the transistor branches — every
+        /// exact part number under its own kind (the owner's
+        /// library ask: transistor part numbers complete, under
+        /// their own sub-branches). Catalogued ids map explicitly;
+        /// a future q-/m- part falls back to the polarity word in
+        /// its Name, the convention every transistor part here
+        /// follows (TIP120's "Darlington" is the one explicit
+        /// NPN the word scan would miss).</summary>
+        private static string TransistorFamily(LibraryPart part)
         {
-            id = id ?? "";
+            string id = part.Id ?? "";
+            switch (id)
+            {
+                case "npn":
+                case "q-2n3904": case "q-bc547": case "q-bc337":
+                case "q-2n2222": case "q-tip31c": case "q-tip120":
+                case "q-bd139":
+                    return "NPN transistors";
+                case "pnp":
+                case "q-2n3906": case "q-bc557": case "q-bc327":
+                case "q-2n2907": case "q-tip32c": case "q-bd140":
+                    return "PNP transistors";
+                case "nmos":
+                case "m-2n7000": case "m-ao3400":
+                case "m-irfz44n": case "m-irlz44n":
+                case "m-irf540n": case "m-irl540n": case "m-irf3205":
+                    return "NMOS transistors";
+                case "pmos":
+                case "m-ao3401": case "m-irf4905": case "m-irf9530n":
+                    return "PMOS transistors";
+            }
+            string name = part.Name ?? "";
+            if (id.StartsWith("q-"))
+                return name.IndexOf("PNP", StringComparison.Ordinal) >= 0
+                    ? "PNP transistors" : "NPN transistors";
+            if (id.StartsWith("m-"))
+                return name.IndexOf("PMOS", StringComparison.Ordinal) >= 0
+                    ? "PMOS transistors" : "NMOS transistors";
+            return null;
+        }
+
+        private static string FamilyOf(LibraryPart part)
+        {
+            string id = part.Id ?? "";
+            string category = part.Category;
+            string transistorFamily = TransistorFamily(part);
+            if (transistorFamily != null) return transistorFamily;
             // Round-41: the owner's tree trim — Passives, Sources
             // and Meters stay FLAT (no sub-tree); families remain
             // only where a category really groups several kinds
@@ -83,8 +127,6 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id.StartsWith("d-")) return "Standard diodes";
             if (id == "diode") return "Standard diodes";
             if (id == "led") return "LEDs";
-            if (id == "npn" || id == "pnp") return "BJT transistors";
-            if (id == "nmos" || id == "pmos") return "MOS transistors";
             if (id == "opamp") return "Op-amps";
             if (id == "transformer") return "Transformers";
             if (id == "resistor") return "Resistors";

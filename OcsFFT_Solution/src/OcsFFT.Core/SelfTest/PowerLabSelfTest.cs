@@ -1093,10 +1093,13 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vRs)} | {SelfTestHost.V(() => iD)}");
             }
 
-            // ---- PMOS: AO3401 common-source — Vd 10.94 V,
-            // Id -233 mA into D, V(Rtop) 1.09 V, Vsd 1.06 V
-            // (the AO3401 at Vsg 1.09 is at its saturation knee
-            // under the round-65.2 law).
+            // ---- PMOS: AO3401 common-source — V(Rd) 8.50 V,
+            // Id -181 mA into D, V(Rtop) 1.08 V, Vsd 3.46 V:
+            // saturated, not at the stiff-rail knee (-233 mA /
+            // Vsd 1.06) — the routed +12 V leg's wire resistance
+            // (~0.09 ohm over 27 cells) drops the effective
+            // Vsg. Nodal mirror with wire R: Id -179 mA,
+            // V(Rd) 8.42 V, V(Rtop) 1.081 V (round-65.6).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("PMOS", sheet);
@@ -1116,10 +1119,10 @@ namespace Enf.OcsFFT.Core
                 double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
                 double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
                 SelfTestHost.Check(rd != null && mb != null && !e.Faulted
-                    && vRd > 10.2 && vRd < 11.7
+                    && vRd > 7.5 && vRd < 9.5
                     && vRup > 0.95 && vRup < 1.25
-                    && vDs < -0.7 && vDs > -1.5
-                    && iD < -0.19 && iD > -0.29,
+                    && vDs < -2.8 && vDs > -4.2
+                    && iD < -0.150 && iD > -0.215,
                     "PMOS example: AO3401 common-source (Vd="
                     + vRd.ToString("0.00", ic) + " V, Id="
                     + (iD * 1000.0).ToString("0.0", ic) + " mA)"
