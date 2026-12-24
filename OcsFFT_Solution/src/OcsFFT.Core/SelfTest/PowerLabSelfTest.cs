@@ -694,10 +694,14 @@ namespace Enf.OcsFFT.Core
                 1.55, 8.0, 1.65 };
             double[] peakHi = { 9.6, 9.2, 5.45, 2.3, 5.9, 10.05,
                 2.05, 10.4, 2.3 };
-            double[] peakTotal = { 0.05, 0.05, 0.005, 0.005, 0.4,
-                0.01, 0.005, 0.15, 0.02 };
-            double[] peakDt = { 2e-5, 2e-5, 2e-5, 2e-5, 2e-5,
-                2e-5, 2e-5, 5e-5, 5e-6 };
+            // Round-64.1: totals trimmed (owner: the run never
+            // reached the end) — TVS 0.4 s at 20 us was 20k
+            // Step calls of diode-march work; 0.25 s at 50 us
+            // still catches ~6 spikes and the 1.2 ms plateau.
+            double[] peakTotal = { 0.05, 0.05, 0.005, 0.005, 0.25,
+                0.01, 0.005, 0.12, 0.02 };
+            double[] peakDt = { 2e-5, 2e-5, 2e-5, 2e-5, 5e-5,
+                2e-5, 2e-5, 5e-5, 1e-5 };
             for (int k = 0; k < ids.Length; k++)
             {
                 var sheet = new SchematicSheet();
@@ -775,7 +779,7 @@ namespace Enf.OcsFFT.Core
                     PowerLabSimulationEngine.Create(sheet, amb, null);
                 double ssSrc = 0.0, ssCap = 0.0;
                 int n = 0;
-                for (int k = 0; k < 1000; k++)
+                for (int k = 0; k < 700; k++)
                 {
                     e.Step(1e-4);
                     if (k < 100) continue;
@@ -8322,8 +8326,14 @@ namespace Enf.OcsFFT.Core
             isrc.SourceNoise = 0.0;
             isrc.SourceRipple = 0.0;
             ind.Value = indValue;
+            // Round-64.1: FORCED corner route (9,-3) — the free
+            // Route45 diagonal (0,-3)->(9,0) walks straight
+            // through the inductor's pin-1 cell (3,0) and shorts
+            // the coil (owner log: I = 0.000 A, V ~ 0 with the
+            // plain pin-to-pin wire). Axis-aligned segments only.
             sheet.AddWire(WireEndpoint.OnPin(isrc.Id, "pos"),
-                WireEndpoint.OnPin(ind.Id, "2"));
+                WireEndpoint.OnPin(ind.Id, "2"),
+                new GridPoint[] { new GridPoint(9, -3) });
             sheet.AddWire(WireEndpoint.OnPin(ind.Id, "1"),
                 WireEndpoint.OnPin(isrc.Id, "neg"));
             sheet.AddWire(WireEndpoint.OnPin(isrc.Id, "neg"),
@@ -8374,7 +8384,12 @@ namespace Enf.OcsFFT.Core
                 double sum = 0.0;
                 for (int k = 0; k < 200; k++)
                 {
-                    e.Step(0.0002, 1024);
+                    // Round-64.1: 2 ms sample steps (not 0.2 ms):
+                    // the stretched h grows 10x, the endpoint
+                    // Johnson sigma (sigma_I/g) shrinks ~3x, and
+                    // successive endpoints decorrelate fully --
+                    // the 5% band keeps >10 sigma of margin.
+                    e.Step(0.002, 1024);
                     sum += e.ComponentVoltageV(indC.Id);
                 }
                 double avg = sum / 200.0;

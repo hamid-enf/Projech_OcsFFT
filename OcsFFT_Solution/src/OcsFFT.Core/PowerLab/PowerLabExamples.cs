@@ -384,7 +384,10 @@
             Wire(sheet, v1, "pos", brg, "AC1", 0, -6);
             Wire(sheet, brg, "AC2", g1, "g", 19, 6);
             Wire(sheet, brg, "P", c1, "1");
-            Wire(sheet, brg, "N", c1, "2", 27, -9);
+            // Round-64.1: corner (27,-12) dips BELOW ch1 — the
+            // straight run along y=-9 passed through CH1's tip
+            // pin cell (21,-9) and shorted the probe.
+            Wire(sheet, brg, "N", c1, "2", 27, -12);
             Wire(sheet, c1, "1", rl, "1");
             Wire(sheet, c1, "2", rl, "2");
             Wire(sheet, v1, "neg", g1, "g");
