@@ -8981,7 +8981,17 @@ namespace Enf.OcsFFT.App.Views
                                     int ch = currentBench.GetScopeChannelForPlane(bp);
                                     if (ch >= 0 && ch < _sources.Length)
                                     {
-                                        var src = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
+                                        // Round-64.4: fresh sources on
+                                        // the new epoch (same cursor law
+                                        // as the latch — the feed's own
+                                        // sources sit at -1 forever).
+                                        var devNow = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarDevice();
+                                        Enf.OcsFFT.Core.Acquisition.ISampleSource src = devNow != null
+                                            ? new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
+                                                currentBench, devNow, bp,
+                                                "CH" + (bp + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                                currentBench.Store.SampleRateHz)
+                                            : Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
                                         if (src != null) _sources[ch] = src;
                                     }
                                 }
@@ -9848,6 +9858,19 @@ namespace Enf.OcsFFT.App.Views
                         session.Trace.Record(ScopeTraceSite.EdgeAnomaly, searchG, estimated ? 1 : 0, overflowed ? 1 : 0);
                 }
 
+                if (overflowed
+                    && _runDevice is Enf.OcsFFT.Core.Acquisition.PowerLabPlanarDevice)
+                {
+                    // Round-64.4 belt: fresh latch sources start the
+                    // scan inside the retained window; a MID-WAIT lap
+                    // (the writer gained a whole retention during a
+                    // stall) on the borrowed bench session restarts
+                    // the search at the frontier instead of killing
+                    // the run — the bench store never stops writing.
+                    searchG = session.Store.CaptureSnapshot().FirstValidG;
+                    Log.Warn("Planar trigger scan restarted at the retained frontier (borrowed bench session lapped the scan).");
+                    continue;
+                }
                 // A result found after an eviction cannot justify a claim that
                 // the trigger search was continuous or that no event was missed.
                 RequirePlanarTriggerScanRetained(overflowed);
@@ -10843,8 +10866,17 @@ namespace Enf.OcsFFT.App.Views
                                     int ch = currentBenchSeg.GetScopeChannelForPlane(bp);
                                     if (ch >= 0 && ch < _sources.Length)
                                     {
-                                        var src = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
-                                        if (src != null) _sources[ch] = src;
+                                        // Round-64.4: fresh sources on
+                                        // the new epoch (same cursor law
+                                        // as the latch).
+                                        var devNowSeg = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarDevice();
+                                        Enf.OcsFFT.Core.Acquisition.ISampleSource srcSeg = devNowSeg != null
+                                            ? new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
+                                                currentBenchSeg, devNowSeg, bp,
+                                                "CH" + (bp + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                                currentBenchSeg.Store.SampleRateHz)
+                                            : Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(bp);
+                                        if (srcSeg != null) _sources[ch] = srcSeg;
                                     }
                                 }
                             }
@@ -12701,8 +12733,23 @@ namespace Enf.OcsFFT.App.Views
                     if (benchCitizen)
                     {
                         int plane = benchSession.GetPlaneForScopeChannel(simCh);
+                        // Round-64.4: a TRIGGERED run must not inherit
+                        // the feed's long-lived sources — their cursors
+                        // never advance (the feed pushes frames into
+                        // the store; nobody reads through them), so the
+                        // edge scan starts behind the retained window
+                        // and overflows on its first read, every run
+                        // (owner log ocsfft-2026-12-13: "the scan fell
+                        // behind retained data"). A FRESH source on the
+                        // seeded store starts at FirstValidG — inside
+                        // the window, exactly like a board run's.
                         _sources[simCh] = plane >= 0
-                            ? Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(plane)
+                            ? (forTriggered
+                                ? (Enf.OcsFFT.Core.Acquisition.ISampleSource)new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
+                                    benchSession, benchDevice, plane,
+                                    "CH" + (plane + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                    benchSession.Store.SampleRateHz)
+                                : Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarSource(plane))
                             : null;
                     }
                     else

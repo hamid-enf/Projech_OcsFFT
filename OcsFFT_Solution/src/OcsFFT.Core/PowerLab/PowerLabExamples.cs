@@ -106,7 +106,7 @@
             if (id == "DREC")
                 return "10 Vpk sine -> 10 ohm inrush -> diode -> "
                     + "100 uF reservoir // 1 kOhm load: CH1 reads "
-                    + "the ~9 V DC rail, CH2 across the diode "
+                    + "the ~8.4 V DC rail, CH2 across the diode "
                     + "shows its ~19 Vpk reverse stress";
             if (id == "BRG")
                 return "AC into the bridge pack, DC out of P/N "
