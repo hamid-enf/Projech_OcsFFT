@@ -85,6 +85,340 @@ namespace Enf.OcsFFT.Core
             WaveformShapeQualityHoldsAcrossTheSweep();
             OverloadContractAtOneMegahertz();
             SineQualityHoldsAt450kHz();
+            CycleSkipAndServoBehave();
+        }
+
+
+        /// <summary>Round-63: the speed-compensation pair -- the
+        /// window servo's pure law (PowerLabSimServo, mirrored
+        /// numbers) and the engine's periodicity-verified cycle
+        /// skip, proven against marched oracles on four benches:
+        /// the SP example (pure periodic: one jump, ~100 marched
+        /// sub-steps do the work of 15000), a settling RC
+        /// envelope (drift-denied early, budget-chunked jumps
+        /// later, endpoint on the oracle), a slow-envelope RC
+        /// (armed but drift-denied for the whole Step), a
+        /// two-tone bench (never armed, bit-identical twin), and
+        /// a thermal bench (the analytic body jump vs a fine
+        /// Euler oracle, 20 s of sim in one Step). Plus the
+        /// step-ceiling budget actuator on its own.</summary>
+        private static void CycleSkipAndServoBehave()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+
+            // ---- the servo law (mirrored arithmetic) ----
+            SelfTestHost.Check(
+                Math.Abs(PowerLabSimServo.LagTicks(0.3, 0.15)
+                    - 2.0) < 1e-12
+                && PowerLabSimServo.LagTicks(0.3, 0.0) == 0.0
+                && PowerLabSimServo.LagTicks(-1.0, 1.0) == 0.0,
+                "servo: lag reads in ticks of command (0.3 s behind "
+                + "a 0.15 s command = 2 ticks; no command = 0)");
+            SelfTestHost.Check(
+                PowerLabSimServo.RepayS(0.0, 1.0) == 0.0
+                && Math.Abs(PowerLabSimServo.RepayS(0.4, 0.1)
+                    - 0.1) < 1e-12
+                && Math.Abs(PowerLabSimServo.RepayS(10.0, 0.1)
+                    - 0.6) < 1e-12,
+                "servo: repayment = min(25% of lag, 4 ticks + 2% "
+                + "creep) -- 0.4 s over 0.1 s commands repays "
+                + "0.1; a 10 s debt over 0.1 s commands is "
+                + "capped at 0.6");
+            SelfTestHost.Check(
+                Math.Abs(PowerLabSimServo.Boost(1.0, 0.0, 0.0)
+                    - 1.0) < 1e-12
+                && Math.Abs(PowerLabSimServo.Boost(1.0, 10.0, 0.0)
+                    - 4.0) < 1e-12,
+                "servo: boost EMA -- no lag stays 1.0; 10 ticks "
+                + "behind lifts the budget to x4 in one tick");
+            double damped = PowerLabSimServo.Boost(16.0, 0.0, 100.0);
+            SelfTestHost.Check(damped > 1.0 && damped < 16.0,
+                "servo: a fast-closing lag (derivative arm) damps "
+                + "the boost back down instead of overshooting",
+                detail: () => $"{SelfTestHost.V(() => damped)}");
+            SelfTestHost.Check(
+                Math.Abs(PowerLabSimServo.MaxAheadS(0.15)
+                    - 4.5) < 1e-12
+                && PowerLabSimServo.MaxAheadS(-1.0) == 0.0,
+                "servo: debt horizon = 30 ticks of command "
+                + "(0.15 s -> 4.5 s), beyond which it is forgiven");
+
+            // ---- step ceiling actuator (SP sheet, fresh) ----
+            {
+                double tCeil = 0.2;   // 20000 periods at 100 kHz
+                var shA = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shA);
+                PowerLabSimulationEngine eA =
+                    TestCreate(shA, amb, null);
+                eA.Reset();
+                eA.Step(tCeil, 1024);
+                double hA = eA.LastStepH;
+                var shB = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shB);
+                PowerLabSimulationEngine eB =
+                    TestCreate(shB, amb, null);
+                eB.Reset();
+                eB.Step(tCeil, 1024, false, 0, 400000, false);
+                double hB = eB.LastStepH;
+                SelfTestHost.Check(
+                    Math.Abs(eA.TimeSeconds - tCeil) < 1e-9
+                    && Math.Abs(eB.TimeSeconds - tCeil) < 1e-9
+                    && hA > 1.5e-6 && hB < 1e-6 && hB < hA / 3.0,
+                    "step ceiling: legacy capAbs pins h at 2 us "
+                    + "(dt/100k); the servo ceiling 400k buys the "
+                    + "0.5 us grid -- same landing, finer march",
+                    detail: () => $"{SelfTestHost.V(() => hA)} | {SelfTestHost.V(() => hB)}");
+            }
+
+            // ---- SP: pure periodic -- one verified jump ----
+            {
+                double period = 1e-5;
+                var shSkip = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shSkip);
+                SchematicComponent chSkip = FindPart(shSkip, "ch1");
+                PowerLabSimulationEngine eSkip =
+                    TestCreate(shSkip, amb, null);
+                eSkip.Reset();
+                eSkip.Step(600.0 * period, 1024, false, 0, 0, true);
+                long skipped = eSkip.LastStepSkippedPeriods;
+                int done = eSkip.LastStepDone;
+                bool armedSkip = eSkip.LastStepCycleSkipArmed;
+                eSkip.Step(period * 0.25);
+                double vSkip = eSkip.ComponentVoltageV(chSkip.Id);
+
+                var shOr = new SchematicSheet();
+                PowerLabExamples.Populate("SP", shOr);
+                SchematicComponent chOr = FindPart(shOr, "ch1");
+                PowerLabSimulationEngine eOr =
+                    TestCreate(shOr, amb, null);
+                eOr.Reset();
+                eOr.Step(600.0 * period, 16384);
+                eOr.Step(period * 0.25);
+                double vOr = eOr.ComponentVoltageV(chOr.Id);
+
+                SelfTestHost.Check(
+                    armedSkip
+                    && skipped >= 150
+                    && Math.Abs(eSkip.TimeSeconds
+                        - 600.25 * period) < 1e-9 * 600.0 * period,
+                    "cycle skip (SP): a settled 100 kHz bench "
+                    + "jumps >=150 of 600 periods after two "
+                    + "verified spans -- the clock lands exactly",
+                    detail: () => $"{SelfTestHost.V(() => skipped)} | {SelfTestHost.V(() => eSkip.TimeSeconds)}");
+                SelfTestHost.Check(done <= 1000,
+                    "cycle skip (SP): ~100 marched sub-steps do "
+                    + "the work of the 15000-step fine march",
+                    detail: () => $"{SelfTestHost.V(() => done)}");
+                SelfTestHost.Check(
+                    Math.Abs(vSkip - vOr) < 2e-3
+                    && Math.Abs(vOr) > 0.9 && Math.Abs(vOr) < 1.1,
+                    "cycle skip (SP): at the next peak the jumped "
+                    + "state reads the oracle's ~1 Vpk within 2 mV",
+                    detail: () => $"{SelfTestHost.V(() => vSkip)} | {SelfTestHost.V(() => vOr)}");
+            }
+
+            // ---- RC envelope: denied early, chunked later ----
+            {
+                double period = 1e-5;
+                SchematicComponent capA, capB;
+                var shA = BuildLabelRcBench("100000", "1000",
+                    "100n", out capA);
+                PowerLabSimulationEngine eA =
+                    TestCreate(shA, amb, null);
+                eA.Reset();
+                eA.Step(200.0 * period, 1024, false, 0, 0, true);
+                long skippedA = eA.LastStepSkippedPeriods;
+                double vcA = eA.ComponentVoltageV(capA.Id);
+
+                var shB = BuildLabelRcBench("100000", "1000",
+                    "100n", out capB);
+                PowerLabSimulationEngine eB =
+                    TestCreate(shB, amb, null);
+                eB.Reset();
+                for (int k = 0; k < 200; k++) eB.Step(period);
+                double vcB = eB.ComponentVoltageV(capB.Id);
+
+                SelfTestHost.Check(
+                    eA.LastStepCycleSkipArmed && skippedA > 50,
+                    "cycle skip (RC envelope): denied while the "
+                    + "envelope decays (drift >> tol), then "
+                    + "budget-chunk jumps follow it -- most of "
+                    + "the 200 periods skipped",
+                    detail: () => $"{SelfTestHost.V(() => skippedA)} | {SelfTestHost.V(() => eA.LastStepDone)}");
+                SelfTestHost.Check(
+                    Math.Abs(eA.TimeSeconds - 200.0 * period) < 1e-9
+                    && Math.Abs(vcA - vcB) < 0.07,
+                    "cycle skip (RC envelope): endpoint matches "
+                    + "the fine-march oracle within the drift "
+                    + "budget (7 V steady scale, 1% band)",
+                    detail: () => $"{SelfTestHost.V(() => vcA)} | {SelfTestHost.V(() => vcB)}");
+            }
+
+            // ---- slow envelope: armed, never jumps ----
+            {
+                double period = 1e-5;
+                SchematicComponent capC;
+                var shC = BuildLabelRcBench("100000", "1000",
+                    "1u", out capC);
+                PowerLabSimulationEngine eC =
+                    TestCreate(shC, amb, null);
+                eC.Reset();
+                eC.Step(200.0 * period, 1024, false, 0, 0, true);
+                SelfTestHost.Check(
+                    eC.LastStepCycleSkipArmed
+                    && eC.LastStepSkippedPeriods == 0
+                    && Math.Abs(eC.TimeSeconds
+                        - 200.0 * period) < 1e-9,
+                    "cycle skip (slow envelope, tau = 1000 "
+                    + "periods): armed and stride-legal, but the "
+                    + "per-period drift (1%) exceeds the 0.1% "
+                    + "tolerance -- zero jumps, full march",
+                    detail: () => $"{SelfTestHost.V(() => eC.LastStepSkippedPeriods)}");
+            }
+
+            // ---- two-tone: never armed, twin-identical ----
+            {
+                double period = 1e-5;
+                SchematicComponent capD, capE;
+                var shD = BuildLabelRcBench("100000", "1000",
+                    "100n", out capD);
+                SchematicComponent v2 =
+                    shD.AddComponent("vsource", 0, 9);
+                v2.Value = "SINE(0 1 50000)";
+                v2.SourceNoise = 0.0;
+                v2.SourceRipple = 0.0;
+                shD.AddLabel("HA", 0, 6);    // v2.pos
+                shD.AddLabel("GA", 0, 12);   // v2.neg
+                PowerLabSimulationEngine eD =
+                    TestCreate(shD, amb, null);
+                eD.Reset();
+                eD.Step(200.0 * period, 1024, false, 0, 0, true);
+                double vd = eD.ComponentVoltageV(capD.Id);
+
+                var shE = BuildLabelRcBench("100000", "1000",
+                    "100n", out capE);
+                SchematicComponent v3 =
+                    shE.AddComponent("vsource", 0, 9);
+                v3.Value = "SINE(0 1 50000)";
+                v3.SourceNoise = 0.0;
+                v3.SourceRipple = 0.0;
+                shE.AddLabel("HA", 0, 6);
+                shE.AddLabel("GA", 0, 12);
+                PowerLabSimulationEngine eE =
+                    TestCreate(shE, amb, null);
+                eE.Reset();
+                eE.Step(200.0 * period, 1024, false, 0, 0, false);
+                double ve = eE.ComponentVoltageV(capE.Id);
+
+                SelfTestHost.Check(
+                    !eD.LastStepCycleSkipArmed
+                    && eD.LastStepSkippedPeriods == 0
+                    && eD.TimeSeconds == eE.TimeSeconds
+                    && Math.Abs(vd - ve) < 1e-9,
+                    "cycle skip (two-tone): mismatched source "
+                    + "frequencies never arm -- the march is "
+                    + "bit-identical to the skip-off twin",
+                    detail: () => $"{SelfTestHost.V(() => vd)} | {SelfTestHost.V(() => ve)}");
+            }
+
+            // ---- thermal: analytic body jump vs Euler oracle ----
+            {
+                // 10 Hz, 10 Vpk into 1 kOhm: Pavg 0.05 W, body
+                // target 28 C (mirror: fine Euler 27.754 C at
+                // 20 s, boundary-jump estimate 27.769 C).
+                var shT = new SchematicSheet();
+                SchematicComponent vT =
+                    shT.AddComponent("vsource", 0, 0);
+                SchematicComponent rT =
+                    shT.AddComponent("resistor", 6, 0);
+                vT.Value = "SINE(0 10 10)";
+                vT.SourceNoise = 0.0;
+                vT.SourceRipple = 0.0;
+                rT.Value = "1000";
+                shT.AddLabel("HA", 0, -3);
+                shT.AddLabel("HA", 3, 0);
+                shT.AddLabel("GA", 9, 0);
+                shT.AddLabel("GA", 0, 3);
+                PowerLabSimulationEngine eT =
+                    TestCreate(shT, amb, null);
+                eT.Reset();
+                eT.Step(20.0, 1024, false, 0, 0, true);
+                long skippedT = eT.LastStepSkippedPeriods;
+                double tempT = rT.ThermalTempC;
+
+                var shO = new SchematicSheet();
+                SchematicComponent vO =
+                    shO.AddComponent("vsource", 0, 0);
+                SchematicComponent rO =
+                    shO.AddComponent("resistor", 6, 0);
+                vO.Value = "SINE(0 10 10)";
+                vO.SourceNoise = 0.0;
+                vO.SourceRipple = 0.0;
+                rO.Value = "1000";
+                shO.AddLabel("HA", 0, -3);
+                shO.AddLabel("HA", 3, 0);
+                shO.AddLabel("GA", 9, 0);
+                shO.AddLabel("GA", 0, 3);
+                PowerLabSimulationEngine eO =
+                    TestCreate(shO, amb, null);
+                eO.Reset();
+                for (int k = 0; k < 200; k++) eO.Step(0.1);
+                double tempO = rO.ThermalTempC;
+
+                SelfTestHost.Check(
+                    skippedT >= 150
+                    && Math.Abs(eT.TimeSeconds - 20.0) < 1e-9,
+                    "cycle skip (thermal): 20 s of 10 Hz sim in "
+                    + "one Step -- >=150 of 200 periods jumped, "
+                    + "clock exact",
+                    detail: () => $"{SelfTestHost.V(() => skippedT)}");
+                SelfTestHost.Check(
+                    tempT > 27.2
+                    && Math.Abs(tempT - tempO) < 0.8,
+                    "cycle skip (thermal): the analytic body "
+                    + "jump lands on the fine Euler oracle "
+                    + "(27.75 C) within 0.8 K",
+                    detail: () => $"{SelfTestHost.V(() => tempT)} | {SelfTestHost.V(() => tempO)}");
+            }
+        }
+
+        private static SchematicComponent FindPart(
+            SchematicSheet sheet, string partId)
+        {
+            for (int i = 0; i < sheet.Components.Count; i++)
+                if (sheet.Components[i].PartId == partId)
+                    return sheet.Components[i];
+            return null;
+        }
+
+        /// <summary>Round-63 fixture bench: sine source -> R ->
+        /// C -> ground on net labels (the SolveZenerPart
+        /// geometry: source pins (0,-3)/(0,+3), passives at
+        /// +/-3). Returns the sheet; capComp is the capacitor.</summary>
+        private static SchematicSheet BuildLabelRcBench(
+            string freqHz, string rOhms, string capFarads,
+            out SchematicComponent capComp)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v =
+                sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r =
+                sheet.AddComponent("resistor", 6, 0);
+            SchematicComponent c =
+                sheet.AddComponent("capacitor", 15, 0);
+            v.Value = "SINE(0 10 " + freqHz + ")";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            r.Value = rOhms;
+            c.Value = capFarads;
+            sheet.AddLabel("HA", 0, -3);     // v.pos
+            sheet.AddLabel("HA", 3, 0);      // r.1
+            sheet.AddLabel("MA", 9, 0);      // r.2
+            sheet.AddLabel("MA", 12, 0);     // c.1
+            sheet.AddLabel("GA", 18, 0);     // c.2
+            sheet.AddLabel("GA", 0, 3);      // v.neg
+            capComp = c;
+            return sheet;
         }
 
         /// <summary>Round-62: the built-in examples are WIRED

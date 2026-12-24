@@ -19204,7 +19204,12 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (!warming && now - _planarDirectBlockLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
+            // Round-63: 5 s -> 60 s -- during bench-fed runs the
+            // direct chart is ineligible by design and this line
+            // fired every ~5 s for the whole session (65x in the
+            // owner's 2026-12-6 log); a minute cadence keeps the
+            // signal without the spam.
+            if (!warming && now - _planarDirectBlockLogTicks >= 60L * System.Diagnostics.Stopwatch.Frequency)
             {
                 _planarDirectBlockLogTicks = now;
                 Log.Warn("Direct planar chart declined: " + reason + (string.IsNullOrEmpty(detail) ? "" : " [" + detail + "]"));

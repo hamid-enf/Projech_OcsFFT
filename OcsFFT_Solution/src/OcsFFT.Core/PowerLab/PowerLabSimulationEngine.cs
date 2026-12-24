@@ -93,6 +93,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double LastStepH { get; private set; }
         public int LastStepSubsteps { get; private set; }
         public int LastStepDone { get; private set; }
+        // Round-63 (the speed-compensation round): whole source
+        // periods the march SKIPPED inside the last Step after a
+        // periodicity-verified boundary pair -- the SIMTICK
+        // skipCyc= field and the self-test oracle read these.
+        public long LastStepSkippedPeriods { get; private set; }
+        public bool LastStepCycleSkipArmed { get; private set; }
 
         /// <summary>Round-59: the matrix row count — the SIMTICK
         /// rows= field that tells the cost analysis whether the
@@ -528,6 +534,41 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the spectrum analyzer and every analyzer section see the
         /// bench. Null = nobody listening (zero cost).</summary>
         public Action<double, double, double, double> ProbeTrace;
+
+        // Round-63 cycle-skip state (armed per Step by SkipArm;
+        // zero cost while disarmed apart from the per-sub-step
+        // _skipArmed test). Snapshots hold one period-boundary's
+        // fast state; accumulators hold the span's mean/crest
+        // powers for the jump's burn/thermal laws.
+        private bool _skipArmed;
+        private bool _skipHasSnap;
+        private bool _skipSpanInvalid;
+        private int _skipSpanCount;
+        private int _skipL;
+        private int _skipM;
+        private double _skipT;
+        private double _skipTspan;
+        private int _skipAccN;
+        private int _skipSnapBurnPend;
+        private double[] _skipSnapCapV;
+        private double[] _skipSnapCapI;
+        private double[] _skipSnapIndI;
+        private double[] _skipSnapResI;
+        private double[] _skipSnapDioV;
+        private double[] _skipSnapTemp;
+        private double[] _skipSumR;
+        private double[] _skipPeakR;
+        private double[] _skipSumD;
+        private double[] _skipPeakD;
+        private double[] _skipPeakIf;
+        private double[] _skipSumQ;
+        private double[] _skipPeakQ;
+        private System.Collections.Generic.Dictionary<string, double>
+            _skipWirePeak;
+        private System.Collections.Generic.List<double> _skipTrT;
+        private System.Collections.Generic.List<double> _skipTr1;
+        private System.Collections.Generic.List<double> _skipTr2;
+        private System.Collections.Generic.List<double> _skipTr3;
         private readonly List<ElC> _cs = new List<ElC>();
         private readonly List<ElQ> _qs = new List<ElQ>();
         private readonly List<ElD> _ds = new List<ElD>();
@@ -2168,8 +2209,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// tick — the owner's SPARK report («1 ثانیه هر 2 ثانیه»).
         /// </summary>
         public void Step(double dtSeconds, int substepCap,
-            bool allowPartialAdvance = false, int wallFitSteps = 0)
+            bool allowPartialAdvance = false, int wallFitSteps = 0,
+            int stepCeiling = 0, bool allowCycleSkip = false)
         {
+            // Round-63: stepCeiling (>0) replaces the cost-derived
+            // capAbs ceiling with the caller's -- the window's
+            // compensation servo sizes it from measured cost;
+            // 0 = the legacy Round-53/59/61 law bit-for-bit.
+            // allowCycleSkip arms the periodicity-verified cycle
+            // skip in the march loop (live timer only; default
+            // off, so every self-test march is unchanged).
             if (Faulted) return;
             if (substepCap < 256) substepCap = 256;
             if (substepCap > MaxSubstepsPerStep)
@@ -2178,6 +2227,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             int total = _rows + _branches;
             if (total == 0)
             {
+                LastStepSkippedPeriods = 0;
+                LastStepCycleSkipArmed = false;
                 TimeSeconds += dtSeconds;
                 RecordSample();
                 return;
@@ -2302,6 +2353,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double capAbs = Math.Min(
                         Math.Max((double)wallFitSteps, liveFloor),
                         ceilWall);
+                    // Round-63: the servo's ceiling wins over the
+                    // cost-derived one (still absolutely bounded):
+                    // when the clock is behind, the window buys
+                    // back wall time with a bigger step budget --
+                    // the quality laws below still own h, so this
+                    // can only march MORE steps at the same h.
+                    if (stepCeiling > 0)
+                    {
+                        capAbs = stepCeiling;
+                        if (capAbs < 256.0) capAbs = 256.0;
+                        else if (capAbs > 4000000.0) capAbs = 4000000.0;
+                    }
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
                     {
@@ -2410,6 +2473,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 h = dtSeconds / steps;
             }
             var diagWatch = System.Diagnostics.Stopwatch.StartNew();
+            LastStepSkippedPeriods = 0;
             LastStepH = h;
             LastStepSubsteps = steps;
             LastStepDone = 0;
@@ -2441,6 +2505,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
             }
+
+            // Round-63: arm the cycle skip for THIS call (the
+            // eligibility law + stride live in SkipArm; disarmed
+            // costs one boolean test per sub-step).
+            SkipArm(dtSeconds, h, steps, allowCycleSkip);
 
             // Round-59: snapshot the Johnson scale sqrt(2kT/R) for
             // every resistor — the stamp then needs only the one
@@ -2516,7 +2585,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             // grid covered (clips only SUBDIVIDE it) — a final
             // clamp lands on tEnd and fp dust snaps instead of
             // stepping.
-            int step = 0;
+            // Round-63: long -- a verified cycle-skip jump adds
+            // whole periods of sub-steps to the counter (an int
+            // would wrap negative on a multi-minute skip).
+            long step = 0;
             double tEndLoop = TimeSeconds + h * steps;
             while (step < steps * 2 + 16 && TimeSeconds < tEndLoop
                 && !Faulted)
@@ -2533,6 +2605,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     TimeSeconds = tEndLoop;
                     break;
                 }
+                // Round-63: a clipped (edge-landing) sub-step
+                // breaks the stride alignment a skip span needs.
+                if (_skipArmed && hStep != h) _skipSpanInvalid = true;
                 // Round-54b (P6): the hStep change no longer drops
                 // _matValid here — the fast path compares hStep to
                 // _matH (1e-6 relative) instead, so an edge-march
@@ -2812,7 +2887,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 TimeSeconds += hStep;
                 step++;
-                LastStepDone = step;
+                LastStepDone = step > 2147483647L
+                    ? 2147483647 : (int)step;
                 Action<double, double, double, double> trace = ProbeTrace;
                 if (trace != null)
                 {
@@ -2824,6 +2900,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (_chProbes[2] != null)
                         pv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
                     trace(TimeSeconds, pv1, pv2, pv3);
+                    // Round-63: keep this span's samples for a
+                    // possible skip replay (phase-true copies).
+                    if (_skipArmed && !_skipSpanInvalid)
+                        SkipCaptureTrace(pv1, pv2, pv3);
+                }
+                // Round-63: span bookkeeping at the same point
+                // every sub-step -- powers accumulate, and each
+                // whole-period boundary either snapshots (first),
+                // verifies + jumps (second), or restarts (clip).
+                if (_skipArmed)
+                {
+                    if (_skipSpanInvalid)
+                    {
+                        _skipSpanInvalid = false;
+                        _skipHasSnap = false;
+                        _skipSpanCount = 0;
+                        SkipResetSpanAccum();
+                    }
+                    else
+                    {
+                        SkipAccumulatePowers();
+                        _skipSpanCount++;
+                        if (_skipSpanCount >= _skipL)
+                            SkipBoundary(trace, tEndLoop, h);
+                    }
                 }
                 long phD = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -4986,6 +5087,34 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// per sub-edge (quantum-gated), the peak dictionary, and
         /// the sheet's thermal ODE + melt detection. Runs at most
         /// once per ms of sim time, flushed at every Step end.</summary>
+        // Round-63: one wire's hottest sub-segment current at the
+        // CURRENT solve -- factored out of RunWireThermals so the
+        // cycle-skip span can harvest the same peaks (one law,
+        // two readers; behaviour identical).
+        private double WirePeakNow(WireEdge edge)
+        {
+            double peak = 0.0;
+            double temp = WireTemperatureC(edge);
+            for (int s = 0; s < edge.Subs.Count; s++)
+            {
+                WireSub sub = edge.Subs[s];
+                bool fresh = temp == sub.RCachedTempC
+                    || Math.Abs(temp - sub.RCachedTempC) <= 0.25;
+                if (!fresh)
+                {
+                    sub.RCached = PowerLabWirePhysics.ResistanceOhm(
+                        sub.LengthMm, edge.DiameterMils, temp,
+                        AmbientHumidityPercent);
+                    sub.RCachedTempC = temp;
+                }
+                double r = sub.RCached;
+                if (r <= 0) continue;
+                double i = (Volts(sub.A) - Volts(sub.B)) / r;
+                if (Math.Abs(i) > peak) peak = Math.Abs(i);
+            }
+            return peak;
+        }
+
         private void RunWireThermals()
         {
             if (_sheet == null || _wires.Count == 0) return;
@@ -4994,26 +5123,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 WireEdge edge = _wires[w];
                 if (EdgeBroken(edge)) continue;
-                double peak = 0.0;
-                double temp = WireTemperatureC(edge);
-                for (int s = 0; s < edge.Subs.Count; s++)
-                {
-                    WireSub sub = edge.Subs[s];
-                    bool fresh = temp == sub.RCachedTempC
-                        || Math.Abs(temp - sub.RCachedTempC) <= 0.25;
-                    if (!fresh)
-                    {
-                        sub.RCached = PowerLabWirePhysics.ResistanceOhm(
-                            sub.LengthMm, edge.DiameterMils, temp,
-                            AmbientHumidityPercent);
-                        sub.RCachedTempC = temp;
-                    }
-                    double r = sub.RCached;
-                    if (r <= 0) continue;
-                    double i = (Volts(sub.A) - Volts(sub.B)) / r;
-                    if (Math.Abs(i) > peak) peak = Math.Abs(i);
-                }
-                _wirePeakScratch[edge.WireId] = peak;
+                _wirePeakScratch[edge.WireId] = WirePeakNow(edge);
             }
             if (_wireThermFn == null)
                 _wireThermFn = delegate (SchematicWire sw)
@@ -6214,6 +6324,563 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _wires.Count; i++)
                 if (_wires[i].WireId == wireId) return _wires[i];
             return null;
+        }
+
+        // -------------------------------------------- cycle skip
+        //
+        // Round-63 (the owner's compensation brief): at 100 kHz+
+        // the honest march (h = T/12.5 at best) runs the sim clock
+        // at h/cost -- ~0.1x at 1 MHz -- and the x10/x100/x1000
+        // speed buttons only grew the wall debt: same steps per
+        // wall second, same h, so the SIM rate never moved. The
+        // lawful way out for a PERIODIC bench is the one every
+        // PSS/envelope solver takes: once the fast state repeats
+        // at the same phase (periodicity VERIFIED over a marched
+        // span, drift-budgeted), whole periods can be skipped --
+        // the fast state is unchanged by construction, the slow
+        // bodies (thermal tau 8 s, burn EMAs, wire stress) are
+        // integrated analytically over the skipped span from the
+        // span's own measured means/crests, and the probe trace
+        // replays the verified span. "What happens in 10 minutes"
+        // becomes a jump, not 60M sub-steps. Anything unverified
+        // (envelope still moving, clips breaking the stride, a
+        // burn/melt inside the span, switches, varistors, bursts,
+        // sweeps, noise, multi-tone) simply never jumps -- the
+        // legacy partial-advance law owns those benches exactly
+        // as before.
+
+        /// <summary>Round-63: decide whether THIS Step may skip
+        /// whole source periods, and find the stride: L sub-steps
+        /// spanning exactly m periods (m = 1..4) on the planned
+        /// uniform grid h. Eligibility is deliberately narrow --
+        /// every AC source a plain periodic kind (sine/square/
+        /// triangle/sawtooth) at ONE common frequency (the live
+        /// frequency, variables excluded), no switch (bounce is
+        /// stochastic), no varistor (its burn mean needs the MOV
+        /// law), no already-hot wire (melt timing belongs to the
+        /// marched cadence).</summary>
+        private void SkipArm(double dtReq, double hPlan, int stepsPlan,
+            bool allow)
+        {
+            _skipArmed = false;
+            LastStepCycleSkipArmed = false;
+            _skipHasSnap = false;
+            _skipSpanCount = 0;
+            _skipSpanInvalid = false;
+            if (!allow || _sheet == null || _sheetHasSwitch) return;
+            if (!(hPlan > 0.0) || stepsPlan < 1024) return;
+            double f0 = 0.0;
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                ElV v = _vs[i];
+                double f = LiveFreq(v);
+                if (f <= 0.0) continue;
+                if (v.Wave < 1 || v.Wave > 4) return;
+                if (v.Comp != null && v.Comp.SourceVariable) return;
+                if (v.NoiseRms > 1e-12 || v.RippleVpp > 0.0) return;
+                if (f0 == 0.0) f0 = f;
+                else if (Math.Abs(f - f0) > 1e-9 * f0) return;
+            }
+            for (int i = 0; i < _is.Count; i++)
+            {
+                ElI s = _is[i];
+                double f = LiveFreq(s);
+                if (f <= 0.0) continue;
+                if (s.Wave < 1 || s.Wave > 4) return;
+                if (s.Comp != null && s.Comp.SourceVariable) return;
+                if (s.NoiseRms > 1e-12 || s.RippleVpp > 0.0) return;
+                if (f0 == 0.0) f0 = f;
+                else if (Math.Abs(f - f0) > 1e-9 * f0) return;
+            }
+            if (f0 <= 0.0) return;
+            for (int i = 0; i < _rs.Count; i++)
+                if (_rs[i].Comp != null && _rs[i].Comp.IsVaristor)
+                    return;
+            if (_sheet.Wires != null)
+            {
+                for (int i = 0; i < _sheet.Wires.Count; i++)
+                    if (_sheet.Wires[i] != null
+                        && _sheet.Wires[i].ThermalStress
+                            >= 0.5 * PowerLabWirePhysics.MeltStress)
+                        return;
+            }
+            double period = 1.0 / f0;
+            int strideL = 0, strideM = 0;
+            for (int m = 1; m <= 4; m++)
+            {
+                long cand = (long)Math.Round(m * period / hPlan);
+                if (cand < 4 || cand > 4096) continue;
+                double err = Math.Abs(cand * hPlan - m * period);
+                if (err <= 1e-9 * m * period)
+                {
+                    strideL = (int)cand; strideM = m; break;
+                }
+            }
+            if (strideL == 0) return;
+            double span = strideM * period;
+            if (!(dtReq > 4.0 * span)) return;
+            _skipT = period;
+            _skipTspan = span;
+            _skipL = strideL;
+            _skipM = strideM;
+            _skipArmed = true;
+            LastStepCycleSkipArmed = true;
+            SkipEnsureBuffers();
+        }
+
+        private void SkipEnsureBuffers()
+        {
+            _skipSnapCapV = new double[_cs.Count];
+            _skipSnapCapI = new double[_cs.Count];
+            _skipSnapIndI = new double[_ls.Count];
+            _skipSnapResI = new double[_rs.Count];
+            _skipSnapDioV = new double[_ds.Count];
+            int nc = _sheet != null ? _sheet.Components.Count : 0;
+            _skipSnapTemp = new double[nc];
+            SkipResetSpanAccum();
+        }
+
+        // Round-63b: buffers are REUSED across spans (cleared,
+        // not reallocated) -- a denied-but-armed bench resets
+        // every L sub-steps, and per-span allocation there was
+        // pure gen0 churn on the live path.
+        private void SkipResetSpanAccum()
+        {
+            _skipSumR = SkipZeroed(_skipSumR, _rs.Count);
+            _skipPeakR = SkipZeroed(_skipPeakR, _rs.Count);
+            _skipSumD = SkipZeroed(_skipSumD, _ds.Count);
+            _skipPeakD = SkipZeroed(_skipPeakD, _ds.Count);
+            _skipPeakIf = SkipZeroed(_skipPeakIf, _ds.Count);
+            _skipSumQ = SkipZeroed(_skipSumQ, _qs.Count);
+            _skipPeakQ = SkipZeroed(_skipPeakQ, _qs.Count);
+            if (_wires.Count > 0)
+            {
+                if (_skipWirePeak == null)
+                    _skipWirePeak = new System.Collections
+                        .Generic.Dictionary<string, double>();
+                else _skipWirePeak.Clear();
+            }
+            else _skipWirePeak = null;
+            if (_skipTrT == null)
+            {
+                _skipTrT = new System.Collections.Generic
+                    .List<double>();
+                _skipTr1 = new System.Collections.Generic
+                    .List<double>();
+                _skipTr2 = new System.Collections.Generic
+                    .List<double>();
+                _skipTr3 = new System.Collections.Generic
+                    .List<double>();
+            }
+            else
+            {
+                _skipTrT.Clear(); _skipTr1.Clear();
+                _skipTr2.Clear(); _skipTr3.Clear();
+            }
+            _skipAccN = 0;
+        }
+
+        private static double[] SkipZeroed(double[] buf, int n)
+        {
+            if (buf == null || buf.Length != n)
+                return new double[n];
+            Array.Clear(buf, 0, buf.Length);
+            return buf;
+        }
+
+        private void SkipSnapshot()
+        {
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                _skipSnapCapV[i] = _cs[i].Vprev;
+                _skipSnapCapI[i] = _cs[i].Iprev;
+            }
+            for (int i = 0; i < _ls.Count; i++)
+                _skipSnapIndI[i] = _ls[i].Iprev;
+            for (int i = 0; i < _rs.Count; i++)
+                _skipSnapResI[i] = _rs[i].IPrev;
+            for (int i = 0; i < _ds.Count; i++)
+                _skipSnapDioV[i] = _ds[i].Vprev;
+            if (_sheet != null)
+            {
+                int n = Math.Min(_sheet.Components.Count,
+                    _skipSnapTemp.Length);
+                for (int i = 0; i < n; i++)
+                {
+                    SchematicComponent comp =
+                        _sheet.Components[i];
+                    _skipSnapTemp[i] = comp != null
+                        ? comp.ThermalTempC : 0.0;
+                }
+            }
+            _skipSnapBurnPend = _pendingBurned.Count
+                + _pendingBroken.Count;
+        }
+
+        /// <summary>Round-63: worst fast-state drift between the
+        /// snapshot boundary and now, relative to each quantity's
+        /// own span scale (floored so a zero-crossing state
+        /// cannot demand impossible exactness). 0 = perfectly
+        /// periodic; the envelope of a settling bench reads its
+        /// per-span fractional motion.</summary>
+        private double SkipDrift()
+        {
+            double vScale = 1e-3, cScale = 1e-9;
+            double lScale = 1e-9, rScale = 1e-9, dScale = 1e-3;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                double a = Math.Abs(_skipSnapCapV[i]);
+                double b = Math.Abs(_cs[i].Vprev);
+                if (a > vScale) vScale = a;
+                if (b > vScale) vScale = b;
+                a = Math.Abs(_skipSnapCapI[i]);
+                b = Math.Abs(_cs[i].Iprev);
+                if (a > cScale) cScale = a;
+                if (b > cScale) cScale = b;
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                double a = Math.Abs(_skipSnapIndI[i]);
+                double b = Math.Abs(_ls[i].Iprev);
+                if (a > lScale) lScale = a;
+                if (b > lScale) lScale = b;
+            }
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                double a = Math.Abs(_skipSnapResI[i]);
+                double b = Math.Abs(_rs[i].IPrev);
+                if (a > rScale) rScale = a;
+                if (b > rScale) rScale = b;
+            }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                double a = Math.Abs(_skipSnapDioV[i]);
+                double b = Math.Abs(_ds[i].Vprev);
+                if (a > dScale) dScale = a;
+                if (b > dScale) dScale = b;
+            }
+            double drift = 0.0;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                double d = Math.Abs(_cs[i].Vprev
+                    - _skipSnapCapV[i]) / vScale;
+                if (d > drift) drift = d;
+                d = Math.Abs(_cs[i].Iprev
+                    - _skipSnapCapI[i]) / cScale;
+                if (d > drift) drift = d;
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                double d = Math.Abs(_ls[i].Iprev
+                    - _skipSnapIndI[i]) / lScale;
+                if (d > drift) drift = d;
+            }
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                double d = Math.Abs(_rs[i].IPrev
+                    - _skipSnapResI[i]) / rScale;
+                if (d > drift) drift = d;
+            }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                double d = Math.Abs(_ds[i].Vprev
+                    - _skipSnapDioV[i]) / dScale;
+                if (d > drift) drift = d;
+            }
+            return drift;
+        }
+
+        private void SkipCaptureTrace(double pv1, double pv2,
+            double pv3)
+        {
+            if (_skipTrT == null)
+            {
+                _skipTrT = new System.Collections.Generic
+                    .List<double>();
+                _skipTr1 = new System.Collections.Generic
+                    .List<double>();
+                _skipTr2 = new System.Collections.Generic
+                    .List<double>();
+                _skipTr3 = new System.Collections.Generic
+                    .List<double>();
+            }
+            _skipTrT.Add(TimeSeconds);
+            _skipTr1.Add(pv1);
+            _skipTr2.Add(pv2);
+            _skipTr3.Add(pv3);
+        }
+
+        /// <summary>Round-63: one marched sub-step's contribution
+        /// to the span's burn/thermal means and crests -- the
+        /// SAME power expressions DetectBurns and
+        /// AdvanceComponentThermals judge (hot R, junction + Rs,
+        /// Vce*Ic), gathered only while a span is being verified.</summary>
+        private void SkipAccumulatePowers()
+        {
+            _skipAccN++;
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR er = _rs[i];
+                SchematicComponent c = er.Comp;
+                if (c == null || c.Burned || c.IsDiode
+                    || c.IsSwitch || er.Ohm <= 0.0) continue;
+                double dv = Volts(er.A) - Volts(er.B);
+                double rEff = ResEffectiveOhm(er);
+                if (rEff <= 0.0) continue;
+                double p = dv * dv / rEff;
+                _skipSumR[i] += p;
+                if (p > _skipPeakR[i]) _skipPeakR[i] = p;
+            }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                if (d.Comp == null || d.Comp.Burned) continue;
+                double p = DiodeDissipatedW(d);
+                _skipSumD[i] += p;
+                if (p > _skipPeakD[i]) _skipPeakD[i] = p;
+                double ai = Math.Abs(d.IfLast);
+                if (ai > _skipPeakIf[i]) _skipPeakIf[i] = ai;
+            }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                ElQ q = _qs[i];
+                if (q.Comp == null || q.Comp.Burned) continue;
+                double p = Math.Abs((Volts(q.C) - Volts(q.E))
+                    * q.IcLast);
+                _skipSumQ[i] += p;
+                if (p > _skipPeakQ[i]) _skipPeakQ[i] = p;
+            }
+            if (_skipWirePeak != null)
+            {
+                for (int w = 0; w < _wires.Count; w++)
+                {
+                    WireEdge edge = _wires[w];
+                    if (EdgeBroken(edge)) continue;
+                    double pk = WirePeakNow(edge);
+                    double old;
+                    if (!_skipWirePeak.TryGetValue(
+                            edge.WireId, out old) || pk > old)
+                        _skipWirePeak[edge.WireId] = pk;
+                }
+            }
+        }
+
+        /// <summary>Round-63: a whole-period boundary. First one
+        /// snapshots; the second VERIFIES (drift within the
+        /// per-span tolerance, no burn/melt inside the span) and
+        /// may jump -- bounded by the remaining time, by the
+        /// drift budget (total drift over the jump stays under
+        /// 4e-3 relative: a settling envelope is followed in
+        /// budget-sized chunks, never teleported), and by an
+        /// absolute span cap. Either way the boundary-state
+        /// becomes the next span's reference.</summary>
+        private void SkipBoundary(
+            Action<double, double, double, double> trace,
+            double tEndLoop, double hPlan)
+        {
+            _skipSpanCount = 0;
+            if (!_skipHasSnap)
+            {
+                SkipSnapshot();
+                _skipHasSnap = true;
+                SkipResetSpanAccum();
+                return;
+            }
+            double drift = SkipDrift();
+            int pendNow = _pendingBurned.Count
+                + _pendingBroken.Count;
+            bool pendChanged = pendNow != _skipSnapBurnPend;
+            double remaining = tEndLoop - TimeSeconds;
+            long spansLeft = _skipTspan > 0.0
+                ? (long)Math.Floor(remaining / _skipTspan) : 0L;
+            if (drift <= 1e-3 && !pendChanged && spansLeft >= 1
+                && !Faulted)
+            {
+                long maxSpans = spansLeft;
+                if (drift > 0.0)
+                {
+                    long byBudget =
+                        (long)Math.Floor(4e-3 / drift);
+                    if (byBudget < maxSpans) maxSpans = byBudget;
+                }
+                long absCap = 1000000000L / _skipM;
+                if (maxSpans > absCap) maxSpans = absCap;
+                if (maxSpans >= 1)
+                    SkipJump(trace, maxSpans, hPlan);
+            }
+            SkipSnapshot();
+            SkipResetSpanAccum();
+        }
+
+        /// <summary>Round-63: the jump itself. Fast states keep
+        /// their boundary values (periodicity makes that exact);
+        /// every slow law is integrated over the skipped span
+        /// from the verified span's own measurements:
+        ///  * body temperatures: the span's observed drift gives
+        ///    (target - T) under the same tau-8 s lump the march
+        ///    uses, advanced analytically (exponential);
+        ///  * burn EMAs (R/D): saturated to the span mean with
+        ///    the hold pre-armed by the skipped duration -- a
+        ///    part over rating for those minutes burns, exactly
+        ///    as the marched cadence would have judged it;
+        ///    crests keep the 1000x catastrophe live;
+        ///  * BJT: the instantaneous law -- over a span far
+        ///    longer than the 1 ms burn cadence a crest over
+        ///    the limit is a certain burn;
+        ///  * wire stress: integrated once over the span at the
+        ///    span's peak currents.
+        /// The probe trace replays the verified span (bounded
+        /// callbacks -- the window's feed buffer caps anyway).</summary>
+        private void SkipJump(
+            Action<double, double, double, double> trace,
+            long jumpSpans, double hPlan)
+        {
+            double delta = jumpSpans * _skipTspan;
+            if (_sheet != null)
+            {
+                double tau = 8.0;
+                double decay = Math.Exp(-delta / tau);
+                int n = Math.Min(_sheet.Components.Count,
+                    _skipSnapTemp.Length);
+                for (int ci = 0; ci < n; ci++)
+                {
+                    SchematicComponent comp =
+                        _sheet.Components[ci];
+                    if (comp == null) continue;
+                    double dT = comp.ThermalTempC
+                        - _skipSnapTemp[ci];
+                    double headroom = _skipTspan > 0.0
+                        ? dT * tau / _skipTspan : 0.0;
+                    comp.ThermalTempC += headroom
+                        * (1.0 - decay);
+                }
+            }
+            int nAcc = _skipAccN > 0 ? _skipAccN : 1;
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR er = _rs[i];
+                SchematicComponent c = er.Comp;
+                if (c == null || c.Burned
+                    || c.RatedPowerW <= 0.0 || c.IsDiode
+                    || c.IsSwitch || er.Ohm <= 0.0) continue;
+                if (c.PartId == "ammeter"
+                    || c.PartId == "voltmeter") continue;
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW
+                    * (1.0 - tol / 100.0);
+                double avg = _skipSumR[i] / nAcc;
+                er.AvgW = avg;
+                if (avg > limit)
+                {
+                    er.HoldS += delta;
+                    if (er.HoldS > 1.0) er.HoldS = 1.0;
+                }
+                if (_skipPeakR[i] > limit * 1000.0)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                SchematicComponent c = d.Comp;
+                if (c == null || c.Burned) continue;
+                d.AvgW = _skipSumD[i] / nAcc;
+                double limit = c.DiodePowerW;
+                if (limit > 0.0)
+                {
+                    if (d.AvgW > limit)
+                    {
+                        d.HoldS += delta;
+                        if (d.HoldS > 1.0) d.HoldS = 1.0;
+                    }
+                    if (_skipPeakD[i] > limit * 1000.0)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                        continue;
+                    }
+                }
+                if (c.DiodeMaxCurrentA > 0.0
+                    && _skipPeakIf[i]
+                        > c.DiodeMaxCurrentA * 50.0)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                ElQ q = _qs[i];
+                SchematicComponent c = q.Comp;
+                if (c == null || c.Burned
+                    || c.RatedPowerW <= 0.0) continue;
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW
+                    * (1.0 - tol / 100.0);
+                if (delta >= 1e-3
+                    && _skipPeakQ[i] > limit)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            // Fire the burn cadence promptly after the jump with
+            // a SMALL h: the EMAs above already carry the span
+            // means, so DetectBurns confirms (or burns on the
+            // pre-armed holds) instead of seeing one huge h.
+            _burnPendingH += delta < 1e-3 ? delta : 1e-3;
+            if (_sheet != null && _wires.Count > 0
+                && _skipWirePeak != null
+                && _skipWirePeak.Count > 0)
+            {
+                System.Collections.Generic
+                    .Dictionary<string, double> peaks =
+                    _skipWirePeak;
+                List<string> melted =
+                    _sheet.AdvanceWireThermals(delta,
+                        AmbientTemperatureC,
+                        AmbientHumidityPercent,
+                        delegate (SchematicWire sw)
+                        {
+                            double c0;
+                            return peaks.TryGetValue(
+                                sw.Id, out c0) ? c0 : 0.0;
+                        });
+                for (int i = 0; i < melted.Count; i++)
+                    _pendingBroken.Add(melted[i]);
+                if (melted.Count > 0) _matValid = false;
+            }
+            _matValid = false;
+            TimeSeconds += delta;
+            // The sub-step counter deliberately does NOT advance
+            // by delta/hPlan: skipped periods were not marched,
+            // and LastStepDone feeds the per-sub-step cost laws
+            // (window EMA + engine costNow) -- counting them
+            // would understate the true cost and blow the
+            // ceilings up. Loop exit is governed by TimeSeconds
+            // vs tEndLoop, which the jump honours exactly.
+            LastStepSkippedPeriods += jumpSpans * _skipM;
+            if (trace != null && _skipTrT != null
+                && _skipTrT.Count > 0)
+            {
+                long perSpan = _skipTrT.Count;
+                long maxReplay = 100000L
+                    / Math.Max(1L, perSpan);
+                long replay = jumpSpans < maxReplay
+                    ? jumpSpans : maxReplay;
+                for (long sIdx = 1; sIdx <= replay; sIdx++)
+                {
+                    double shift = sIdx * _skipTspan;
+                    for (int j = 0; j < _skipTrT.Count; j++)
+                        trace(_skipTrT[j] + shift,
+                            _skipTr1[j], _skipTr2[j],
+                            _skipTr3[j]);
+                }
+            }
         }
 
         // ------------------------------------------------------ samples

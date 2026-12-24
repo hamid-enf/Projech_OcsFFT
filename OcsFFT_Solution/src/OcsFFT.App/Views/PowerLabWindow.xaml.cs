@@ -5355,6 +5355,19 @@ namespace Enf.OcsFFT.App.Views
         private bool _simWrHasPrev;
         private double _simWrPrevWall;
         private double _simWrPrevSimT;
+        // Round-63 compensation servo (the law lives in
+        // PowerLabSimServo -- pure + self-tested in Core): the
+        // window integrates COMMANDED sim time into a target
+        // clock; lag = target - engine time is repaid into the
+        // next request (integral arm) and scales the step
+        // budget (proportional arm, derivative-damped), so the
+        // x10/x100/x1000 buttons move the achieved rate even
+        // when the honest march falls behind the wall -- and
+        // the SIMTICK lag=/boost= fields prove it live.
+        private double _simTargetT;
+        private double _simLagS;
+        private double _simBoost = 1.0;
+        private double _simPrevLagTicks;
 
 
         private void OnSimPlayStop(object sender, RoutedEventArgs e)
@@ -5409,6 +5422,12 @@ namespace Enf.OcsFFT.App.Views
             _simTimer.Start();
             _simLastTickTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             _simWrHasPrev = false;   // wr= restarts with each run
+            // Round-63: the servo restarts with the run (fresh
+            // engine, TimeSeconds back at 0).
+            _simTargetT = 0.0;
+            _simLagS = 0.0;
+            _simBoost = 1.0;
+            _simPrevLagTicks = 0.0;
             ScopeFeedStart();
             // Round-39: in an OPEN session the main scope follows the
             // bench Run/Stop (pause stays independent on each side;
@@ -5888,6 +5907,32 @@ namespace Enf.OcsFFT.App.Views
                 : "Resumed.");
         }
 
+        // Round-63: rate changes are LOGGED (the 2026-12-6 run
+        // changed speed mid-run with no log trace -- the SIMTICK
+        // dt jumps were unauditable), and half the accumulated
+        // wall debt is forgiven so stepping back toward x1 does
+        // not force ages of catch-up marching.
+        private void NoteSimRateChanged()
+        {
+            double forgiven = 0.0;
+            if (_simEngine != null && _simLagS > 0.0)
+            {
+                forgiven = _simLagS * 0.5;
+                _simTargetT -= forgiven;
+                if (_simTargetT < _simEngine.TimeSeconds)
+                    _simTargetT = _simEngine.TimeSeconds;
+                _simLagS -= forgiven;
+            }
+            Enf.OcsFFT.Core.Log.Info("SIM rate speed=x"
+                + _simSpeed.ToString(CultureInfo.InvariantCulture)
+                + " unit="
+                + _simUnitSeconds.ToString(
+                    CultureInfo.InvariantCulture)
+                + _simUnitLabel + " lagForgiven="
+                + forgiven.ToString("0.###",
+                    CultureInfo.InvariantCulture));
+        }
+
         private void OnSimSpeed(object sender, RoutedEventArgs e)
         {
             int index = 0;
@@ -5903,6 +5948,7 @@ namespace Enf.OcsFFT.App.Views
                 + " \u2014 simulated time advances "
                 + _simSpeed.ToString(CultureInfo.InvariantCulture)
                 + " \u00d7 the time-unit field per real second.");
+            NoteSimRateChanged();
         }
 
         // Round-39 (the owner's control law): left click steps the
@@ -5924,6 +5970,7 @@ namespace Enf.OcsFFT.App.Views
                 + " — simulated time advances "
                 + _simSpeed.ToString(CultureInfo.InvariantCulture)
                 + " × the time-unit field per real second.");
+            NoteSimRateChanged();
             e.Handled = true;
         }
 
@@ -5941,6 +5988,7 @@ namespace Enf.OcsFFT.App.Views
             // The unit combo raises SelectionChanged while the XAML is
             // still being built — the clock may not exist yet.
             if (SimClockText == null) return;
+            NoteSimRateChanged();
             if (_simEngine != null)
             {
                 SimClockText.Text = "t = " + BenchPlaybackClock.FormatTime(
@@ -6034,6 +6082,42 @@ namespace Enf.OcsFFT.App.Views
             PowerLabSimulationEngine eng = _simEngine;
             double unit = _simUnitSeconds;
             double speed = _simSpeed;
+            // Round-63 servo, UI side (the previous worker is
+            // DONE -- the CAS above passed -- so eng.TimeSeconds
+            // is stable here): integrate the command into the
+            // target clock, forgive runaway debt, derive the
+            // repayment + boost for this tick.
+            double commanded = elapsed * unit * speed;
+            _simTargetT += commanded;
+            double ahead = _simTargetT - eng.TimeSeconds;
+            double maxAhead =
+                Enf.OcsFFT.Core.PowerLab.PowerLabSimServo
+                    .MaxAheadS(commanded);
+            if (ahead > maxAhead)
+            {
+                _simTargetT -= ahead - maxAhead;
+                ahead = maxAhead;
+            }
+            if (ahead < 0.0)
+            {
+                _simTargetT = eng.TimeSeconds;
+                ahead = 0.0;
+            }
+            double lagTicks =
+                Enf.OcsFFT.Core.PowerLab.PowerLabSimServo
+                    .LagTicks(ahead, commanded);
+            double closing = lagTicks < _simPrevLagTicks
+                ? _simPrevLagTicks - lagTicks : 0.0;
+            _simPrevLagTicks = lagTicks;
+            _simBoost =
+                Enf.OcsFFT.Core.PowerLab.PowerLabSimServo
+                    .Boost(_simBoost, lagTicks, closing);
+            double dtReq = commanded
+                + Enf.OcsFFT.Core.PowerLab.PowerLabSimServo
+                    .RepayS(ahead, commanded);
+            double targetSnap = _simTargetT;
+            double boostSnap = _simBoost;
+            bool skipOk = speed > 1.0 || ahead > 0.0;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
@@ -6074,8 +6158,33 @@ namespace Enf.OcsFFT.App.Views
                     // by refit — exactly the contract Step(dt)
                     // restored for the self-tests in 44c. Sampling
                     // shape lives in the chart envelopes (43).
-                    eng.Step(elapsed * unit * speed, subCap,
-                        wallFitSteps: wallFit);
+                    // Round-63: the servo's step ceiling --
+                    // the legacy fit scaled by the lag boost,
+                    // hard-capped at 0.45 s of measured step
+                    // wall (the 2026-12-6 log's 620 ms ticks and
+                    // 665 ms UI freezes came from fits sized by
+                    // post-freeze elapsed times; the cap binds
+                    // those, the boost spends the headroom only
+                    // while the clock is actually behind).
+                    int stepCeiling = 0;
+                    if (wallFit > 0)
+                    {
+                        double c0 = (double)wallFit * boostSnap;
+                        if (_substepCostS > 0.0)
+                        {
+                            int wallCap = (int)(0.45
+                                / _substepCostS);
+                            if (wallCap < 256) wallCap = 256;
+                            if (c0 > wallCap) c0 = wallCap;
+                        }
+                        if (c0 < 256.0) c0 = 256.0;
+                        else if (c0 > 4000000.0) c0 = 4000000.0;
+                        stepCeiling = (int)c0;
+                    }
+                    eng.Step(dtReq, subCap,
+                        wallFitSteps: wallFit,
+                        stepCeiling: stepCeiling,
+                        allowCycleSkip: skipOk);
                     stepWatch.Stop();
                     if (eng.LastStepDone > 0)
                     {
@@ -6084,6 +6193,10 @@ namespace Enf.OcsFFT.App.Views
                         _substepCostS = _substepCostS <= 0.0 ? cost
                             : _substepCostS * 0.75 + cost * 0.25;
                     }
+                    // Round-63: measured lag for the next tick's
+                    // servo + the SIMTICK lag= field.
+                    _simLagS = targetSnap - eng.TimeSeconds;
+                    if (_simLagS < 0.0) _simLagS = 0.0;
                     if (ReferenceEquals(_simEngine, eng))
                     {
                         long feedA = System.Diagnostics.Stopwatch
@@ -6303,7 +6416,7 @@ namespace Enf.OcsFFT.App.Views
             _simWrPrevSimT = eng.TimeSeconds;
             Enf.OcsFFT.Core.Log.Info(string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25}",
+                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -6315,7 +6428,8 @@ namespace Enf.OcsFFT.App.Views
                 eng.PhBurnUs, eng.PhProbeUs,
                 _feedMs, _uiMs, _waitMs, eng.MatrixRows,
                 Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PublishedSamplesPerChannel,
-                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.Failures));
+                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.Failures,
+                _simLagS, _simBoost, eng.LastStepSkippedPeriods));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====
