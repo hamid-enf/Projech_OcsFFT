@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core
             InductorReality();
             InductorPackageLawAndNoise();
             ExamplesAreWellFormed();
+            ExamplesCoverTheCatalogue();
             InductorFamiliesAreReal();
             SpikesDoNotBurnButSustainedDoes();
             ProbePartsLoadAndTrace();
@@ -663,6 +664,205 @@ namespace Enf.OcsFFT.Core
                 }
             }
             return peak;
+        }
+
+        /// <summary>Round-64 (the owner's completeness brief):
+        /// the example circle covers the whole SUPPORTED
+        /// catalogue — diode families (half-wave rectifier,
+        /// bridge, zener regulator, LED, TVS clamp), the BJT
+        /// switch, the SPST switch charge demo, the live
+        /// potentiometer and varcap, the pulse generator, the
+        /// noise generator, the inductor-package contrast and
+        /// the meter pair. Every sheet is wired (no labels),
+        /// resolves, runs fault-free and lands its key node in
+        /// the analytic band. (MOSFET/op-amp/transformer have
+        /// no examples: the engine does not simulate them yet,
+        /// and honest parts get no fake demos.)</summary>
+        private static void ExamplesCoverTheCatalogue()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // Analytic-peak table (ExamplePeakV tracks max |V|
+            // past the first 10% ring-up — rectifiers included).
+            string[] ids = { "DREC", "BRG", "ZNR", "LED", "TVS",
+                "SW", "POT", "VCAP", "PULSE" };
+            string[] peakParts = { "cap-pol", "cap-pol", "d-zener",
+                "d-led-red", "d-tvs", "cap", "d-led-red",
+                "cap-var", "cap" };
+            double[] peakLo = { 8.5, 7.9, 4.85, 1.75, 4.6, 9.6,
+                1.55, 8.0, 1.65 };
+            double[] peakHi = { 9.6, 9.2, 5.45, 2.3, 5.9, 10.05,
+                2.05, 10.4, 2.3 };
+            double[] peakTotal = { 0.05, 0.05, 0.005, 0.005, 0.4,
+                0.01, 0.005, 0.15, 0.02 };
+            double[] peakDt = { 2e-5, 2e-5, 2e-5, 2e-5, 2e-5,
+                2e-5, 2e-5, 5e-5, 5e-6 };
+            for (int k = 0; k < ids.Length; k++)
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate(ids[k], sheet);
+                bool wired = sheet.Labels.Count == 0
+                    && sheet.Wires.Count > 0;
+                for (int wi = 0; wi < sheet.Wires.Count; wi++)
+                {
+                    double wx1, wy1, wx2, wy2;
+                    if (!sheet.TryResolveEndpoint(
+                            sheet.Wires[wi].Start, out wx1, out wy1)
+                        || !sheet.TryResolveEndpoint(
+                            sheet.Wires[wi].End, out wx2, out wy2))
+                        wired = false;
+                }
+                SchematicComponent peakComp = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                    if (sheet.Components[i].PartId == peakParts[k])
+                        peakComp = sheet.Components[i];
+                double peak = peakComp != null
+                    ? ExamplePeakV(sheet, peakComp.Id,
+                        peakTotal[k], peakDt[k], amb)
+                    : double.NaN;
+                SelfTestHost.Check(wired
+                    && peak > peakLo[k] && peak < peakHi[k],
+                    ids[k] + " example is wired and reaches its "
+                    + "analytic level (" + peak.ToString("0.00", ic)
+                    + " V on " + peakParts[k] + ")",
+                    detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}");
+            }
+
+            // ---- BJT: saturated switch — V(Rc) ~ 11.8 V with
+            // Vce small is the analytic signature.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BJT", sheet);
+                SchematicComponent rc = null, qb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "1k")
+                        rc = c;
+                    if (c.PartId == "npn") qb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 250; k++) e.Step(2e-5);
+                double vRc = rc != null
+                    ? e.ComponentVoltageV(rc.Id) : double.NaN;
+                double vCe = qb != null
+                    ? e.ComponentVoltageV(qb.Id) : double.NaN;
+                SelfTestHost.Check(rc != null && qb != null
+                    && !e.Faulted
+                    && vRc > 11.2 && vRc < 11.95
+                    && Math.Abs(vCe) < 0.7,
+                    "BJT example saturates: V(Rc)="
+                    + vRc.ToString("0.00", ic) + " V, Vce="
+                    + vCe.ToString("0.00", ic) + " V"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vRc)} | {SelfTestHost.V(() => vCe)}");
+            }
+
+            // ---- NOISE: the RC low-pass really smooths WHITE.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("NOISE", sheet);
+                SchematicComponent ns = null, cp = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "noise") ns = c;
+                    if (c.PartId == "cap") cp = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                double ssSrc = 0.0, ssCap = 0.0;
+                int n = 0;
+                for (int k = 0; k < 1000; k++)
+                {
+                    e.Step(1e-4);
+                    if (k < 100) continue;
+                    double vs = e.ComponentVoltageV(ns.Id);
+                    double vc = e.ComponentVoltageV(cp.Id);
+                    ssSrc += vs * vs;
+                    ssCap += vc * vc;
+                    n++;
+                }
+                double rmsSrc = Math.Sqrt(ssSrc / n);
+                double rmsCap = Math.Sqrt(ssCap / n);
+                SelfTestHost.Check(!e.Faulted && rmsSrc > 0.1
+                    && rmsCap < 0.65 * rmsSrc,
+                    "NOISE example: the 1.6 kHz RC smooths the "
+                    + "10 kHz-corner white noise (RMS src "
+                    + rmsSrc.ToString("0.000", ic) + " V -> cap "
+                    + rmsCap.ToString("0.000", ic) + " V)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => rmsCap)} | {SelfTestHost.V(() => rmsSrc)}");
+            }
+
+            // ---- INDX: same 100 mH, two packages — the DC
+            // drop splits by turn-scaled DCR (0.5 vs 0.065 ohm).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("INDX", sheet);
+                SchematicComponent l1 = null, l2 = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId != "ind") continue;
+                    if (l1 == null) l1 = c; else l2 = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 25; k++) e.Step(0.002);
+                double s1 = 0.0, s2 = 0.0;
+                for (int k = 0; k < 200; k++)
+                {
+                    e.Step(0.0002);
+                    s1 += e.ComponentVoltageV(l1.Id);
+                    s2 += e.ComponentVoltageV(l2.Id);
+                }
+                double m1 = s1 / 200.0, m2 = s2 / 200.0;
+                double ratio = Math.Abs(m2) > 1e-9
+                    ? Math.Abs(m1 / m2) : double.NaN;
+                SelfTestHost.Check(!e.Faulted
+                    && m1 > 0.04 && m1 < 0.06
+                    && ratio > 6.0 && ratio < 9.5,
+                    "INDX example: 100 mH THT drops "
+                    + m1.ToString("0.000", ic) + " V vs XAL7070 "
+                    + m2.ToString("0.000", ic) + " V (ratio "
+                    + ratio.ToString("0.0", ic) + " = DCR ratio)"
+                    + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => m1)} | {SelfTestHost.V(() => m2)}");
+            }
+
+            // ---- MTR: voltmeter reads the divider midpoint,
+            // ammeter carries the loop current.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MTR", sheet);
+                SchematicComponent vm = null, am2 = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "voltmeter") vm = c;
+                    if (c.PartId == "ammeter") am2 = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 250; k++) e.Step(2e-5);
+                double vMid = vm != null
+                    ? Math.Abs(e.ComponentVoltageV(vm.Id))
+                    : double.NaN;
+                double iLoop = am2 != null
+                    ? Math.Abs(e.ComponentCurrentA(am2.Id))
+                    : double.NaN;
+                SelfTestHost.Check(!e.Faulted
+                    && vMid > 4.9 && vMid < 5.1
+                    && iLoop > 0.45e-3 && iLoop < 0.55e-3,
+                    "MTR example: voltmeter reads "
+                    + vMid.ToString("0.00", ic) + " V, ammeter "
+                    + iLoop.ToString("E2", ic) + " A (10 k/10 k "
+                    + "divider on 10 V)" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vMid)} | {SelfTestHost.V(() => iLoop)}");
+            }
         }
 
         /// <summary>Round-28: the inductor shelf (the owner's brief) —
@@ -8100,9 +8300,14 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>Round-64 fixture bench: a DC current source
-        /// forcing the inductor (portrait of the Round-25 IR law
-        /// bench, labels zero-length so lead resistance cannot
-        /// move the answer).</summary>
+        /// forcing the inductor. WIRED loop (single island, one
+        /// honest datum) — the first cut used net labels, which
+        /// left the inductor pins on separate islands: the
+        /// voltage readback then measured datum-relative node
+        /// values (owner log: exact zeros and a flipped sign).
+        /// Polarity: the source's pos feeds ind.2's net, so
+        /// V(pin1) - V(pin2) = +I x DCR. Values travel in the
+        /// suffix dialect ("40u") the rest of the suite proves.</summary>
         private static SchematicSheet BuildIndCurrentBench(
             string indValue, string amps, out SchematicComponent indC)
         {
@@ -8117,13 +8322,12 @@ namespace Enf.OcsFFT.Core
             isrc.SourceNoise = 0.0;
             isrc.SourceRipple = 0.0;
             ind.Value = indValue;
-            sheet.AddLabel("NA", 0, -3);   // isrc.pos
-            sheet.AddLabel("NA", 3, 0);    // ind.1
-            sheet.AddLabel("GA", 9, 0);    // ind.2
-            sheet.AddLabel("GA", 0, 3);    // isrc.neg
-            sheet.AddLabel("GA", 0, 6);    // g
-            for (int li = 0; li < sheet.Labels.Count; li++)
-                sheet.Labels[li].LengthMm = 0.0;
+            sheet.AddWire(WireEndpoint.OnPin(isrc.Id, "pos"),
+                WireEndpoint.OnPin(ind.Id, "2"));
+            sheet.AddWire(WireEndpoint.OnPin(ind.Id, "1"),
+                WireEndpoint.OnPin(isrc.Id, "neg"));
+            sheet.AddWire(WireEndpoint.OnPin(isrc.Id, "neg"),
+                WireEndpoint.OnPin(g.Id, "g"));
             indC = ind;
             return sheet;
         }
@@ -8154,16 +8358,13 @@ namespace Enf.OcsFFT.Core
                 detail: () => $"{SelfTestHost.V(() => probe.IndRefH)}");
 
             // ---- (2) turn-scaled DCR: 0.1 A forced, V = I·DCR(x)
-            foreach (double[] kase in new[]
-            {
-                new[] { 2.5e-6, 1.2e-3 },
-                new[] { 10e-6, 2.4e-3 },
-                new[] { 40e-6, 4.8e-3 }
-            })
+            string[] indVals = { "2.5u", "10u", "40u" };
+            double[] indExpect = { 1.2e-3, 2.4e-3, 4.8e-3 };
+            for (int ci2 = 0; ci2 < indVals.Length; ci2++)
             {
                 SchematicComponent indC;
                 var sheet = BuildIndCurrentBench(
-                    kase[0].ToString("R", ic), "0.1", out indC);
+                    indVals[ci2], "0.1", out indC);
                 indC.Model3D = "XAL5050";
                 PowerLabInductorModels.Apply(indC);
                 PowerLabSimulationEngine e =
@@ -8177,15 +8378,18 @@ namespace Enf.OcsFFT.Core
                     sum += e.ComponentVoltageV(indC.Id);
                 }
                 double avg = sum / 200.0;
-                double expect = kase[1];
+                double expect = indExpect[ci2];
+                double iNow = e.ComponentCurrentA(indC.Id);
                 SelfTestHost.Check(Math.Abs(avg - expect)
-                    < 0.05 * expect,
-                    "turn law: L=" + kase[0].ToString("E1", ic)
+                    < 0.05 * expect
+                    && Math.Abs(Math.Abs(iNow) - 0.1) < 0.02,
+                    "turn law: L=" + indVals[ci2]
                     + " in XAL5050 reads DCR scaled by sqrt(L/RefH)"
                     + " (V=" + avg.ToString("E3", ic)
                     + " V at 0.1 A, expect " + expect.ToString("E3", ic)
-                    + " V)",
-                    detail: () => $"{SelfTestHost.V(() => avg - expect)}");
+                    + " V, I=" + iNow.ToString("0.000", ic)
+                    + " A" + Diag(e) + ")",
+                    detail: () => $"{SelfTestHost.V(() => avg - expect)} | {SelfTestHost.V(() => iNow)}");
             }
 
             // ---- (3) turn-scaled Isat: at I = Isat(x) the core
@@ -8215,6 +8419,7 @@ namespace Enf.OcsFFT.Core
             // differ only by their DCR Johnson streams ----
             {
                 double[][] runs = new double[2][];
+                double[] aliveI = new double[2];
                 for (int t = 0; t < 2; t++)
                 {
                     SchematicComponent indC;
@@ -8235,6 +8440,7 @@ namespace Enf.OcsFFT.Core
                         e.Step(0.001, 1024);
                         samples[k] = e.ComponentVoltageV(indC.Id);
                     }
+                    aliveI[t] = e.ComponentCurrentA(indC.Id);
                     runs[t] = samples;
                 }
                 double maxDiff = 0.0, sd0 = 0.0, sd1 = 0.0;
@@ -8263,6 +8469,12 @@ namespace Enf.OcsFFT.Core
                     + " V, max pair diff " + maxDiff.ToString("E1", ic)
                     + " V)",
                     detail: () => $"{SelfTestHost.V(() => sd0)} | {SelfTestHost.V(() => sd1)} | {SelfTestHost.V(() => maxDiff)}");
+                SelfTestHost.Check(Math.Abs(Math.Abs(aliveI[0]) - 0.1) < 0.02
+                    && Math.Abs(Math.Abs(aliveI[1]) - 0.1) < 0.02,
+                    "both hiss benches really carry the forced "
+                    + "0.1 A (I=" + aliveI[0].ToString("0.000", ic)
+                    + "/" + aliveI[1].ToString("0.000", ic) + " A)",
+                    detail: () => $"{SelfTestHost.V(() => aliveI[0])} | {SelfTestHost.V(() => aliveI[1])}");
                 SelfTestHost.Check(Math.Abs(m0 - 0.2) < 0.005
                     && Math.Abs(m1 - 0.2) < 0.005,
                     "the hiss averages to the honest mean: "

@@ -3260,8 +3260,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     l.RthOhm = TheveninOhm(l.A, l.B);
                 double rL = l.RthOhm > 0.0 && !double.IsInfinity(l.RthOhm)
                     ? l.RthOhm : minR;
-                double dcr = l.Comp != null
-                    ? Math.Abs(l.Comp.IndDcrOhm) : 0.0;
+                // Round-64: the tau bound sees the same hot,
+                // turn-scaled DCR as the companion (identical
+                // at IndRefH = 0 -- the pre-64 fixtures).
+                double dcr = IndDcrHot(l);
                 if (dcr > rL) rL = dcr;
                 double tau = l.Henry / rL;
                 if (tau > 0 && tau / tauDiv < h) h = tau / tauDiv;
@@ -5921,6 +5923,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 if (_ls[i].Comp != comp) continue;
                 double isat = comp.IndIsatA;
+                // Round-64 fix (owner log): the readback must
+                // scale Isat with the SAME turn law as the
+                // companion -- it returned the raw shelf knee
+                // (Leff/L = 0.80 where the solve sat at 0.50).
+                double xsRb = IndScaleX(_ls[i]);
+                if (xsRb != 1.0 && isat > 0.0) isat /= xsRb;
                 if (isat <= 0.0) return _ls[i].Henry;
                 double x = Math.Abs(_ls[i].Iprev) / isat;
                 double leff = _ls[i].Henry / (1.0 + x * x);

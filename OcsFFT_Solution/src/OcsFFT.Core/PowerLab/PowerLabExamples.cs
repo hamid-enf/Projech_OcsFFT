@@ -22,6 +22,15 @@
     /// probe tip/clip at ±3, ground at the cell, source + at
     /// (0,-3) / − at (0,+3)).
     ///
+    /// Round-64 (the owner's completeness brief) widens the
+    /// circle to the whole supported catalogue: DREC/BRG
+    /// rectifiers, ZNR regulator, LED, TVS clamp, BJT/SPST
+    /// switch demos, POT dimmer, VCAP tank, NOISE/PULSE
+    /// generators, INDX package contrast, MTR meters — every
+    /// sheet wired, probed and analytic-band checked in the
+    /// self-test (ExamplesCoverTheCatalogue). MOSFET/op-amp/
+    /// transformer stay example-less while unmodelled.
+    ///
     /// Round-62 adds "SP": the owner's own bench test as an
     /// example — ONE sine source straight into CH1 (1 Vpk,
     /// 100 kHz, 50 Ω generator impedance), the sheet he sweeps
@@ -30,13 +39,28 @@
     public static class PowerLabExamples
     {
         /// <summary>Stable ids, in tree order.</summary>
-        public static readonly string[] Ids = { "RC", "RL", "RCL", "SP" };
+        public static readonly string[] Ids = { "RC", "RL", "RCL", "SP",
+            "DREC", "BRG", "ZNR", "LED", "TVS", "BJT", "SW", "POT",
+            "VCAP", "NOISE", "PULSE", "INDX", "MTR" };
 
         public static string TitleOf(string id)
         {
             if (id == "RL") return "Example RL";
             if (id == "RCL") return "Example RCL";
             if (id == "SP") return "Example — sine source & probe";
+            if (id == "DREC") return "Example — diode rectifier";
+            if (id == "BRG") return "Example — bridge rectifier";
+            if (id == "ZNR") return "Example — zener regulator";
+            if (id == "LED") return "Example — LED + resistor";
+            if (id == "TVS") return "Example — TVS clamp";
+            if (id == "BJT") return "Example — NPN switch";
+            if (id == "SW") return "Example — switch + RC";
+            if (id == "POT") return "Example — potentiometer dimmer";
+            if (id == "VCAP") return "Example — LC tank + varcap";
+            if (id == "NOISE") return "Example — noise + RC filter";
+            if (id == "PULSE") return "Example — pulse + RC";
+            if (id == "INDX") return "Example — inductor packages";
+            if (id == "MTR") return "Example — meters";
             return "Example RC";
         }
 
@@ -46,6 +70,19 @@
             if (id == "RL") return "RL — series inductor";
             if (id == "RCL") return "RCL — series resonance";
             if (id == "SP") return "Sine + probe — source check";
+            if (id == "DREC") return "Diode rectifier — half-wave";
+            if (id == "BRG") return "Bridge rectifier — full-wave";
+            if (id == "ZNR") return "Zener regulator — 5.1 V";
+            if (id == "LED") return "LED — red, with resistor";
+            if (id == "TVS") return "TVS — spike clamp";
+            if (id == "BJT") return "NPN — saturated switch";
+            if (id == "SW") return "SPST switch — RC charge";
+            if (id == "POT") return "Potentiometer — LED dimmer";
+            if (id == "VCAP") return "Variable cap — LC tank";
+            if (id == "NOISE") return "Noise source — RC smoothing";
+            if (id == "PULSE") return "Pulse source — RC integrator";
+            if (id == "INDX") return "Inductors — package contrast";
+            if (id == "MTR") return "Voltmeter + ammeter";
             return "RC — low-pass at fc";
         }
 
@@ -66,6 +103,86 @@
                     + "sweep the frequency up toward 800 kHz+ and "
                     + "watch the probe channel (the probe loads "
                     + "the source 1 MΩ // 10 pF, like the real x1)";
+            if (id == "DREC")
+                return "10 Vpk sine -> 10 ohm inrush -> diode -> "
+                    + "100 uF reservoir // 1 kOhm load: CH1 reads "
+                    + "the ~9 V DC rail, CH2 across the diode "
+                    + "shows its ~19 Vpk reverse stress";
+            if (id == "BRG")
+                return "AC into the bridge pack, DC out of P/N "
+                    + "into the same reservoir: full-wave "
+                    + "rectification (both half-cycles charge "
+                    + "the cap) — CH1 across the reservoir, "
+                    + "CH2 across the AC input";
+            if (id == "ZNR")
+                return "12 V through 470 ohm into a 5.1 V zener "
+                    + "// 1 kOhm load: CH1 sits on the breakdown "
+                    + "plateau (~5.15 V), CH2 across the dropper "
+                    + "carries the excess — raise the input and "
+                    + "watch who eats the difference";
+            if (id == "LED")
+                return "5 V through 220 ohm into a red LED: CH1 "
+                    + "across the LED (~2 V class drop, it "
+                    + "glows), CH2 across the resistor (proportional "
+                    + "to the diode current)";
+            if (id == "TVS")
+                return "60 V Poisson spikes (25/s) through "
+                    + "1 kOhm into a TVS to ground: CH1 catches "
+                    + "the stiff ~5 V clamp plateau the spike "
+                    + "collapses to, CH2 across the resistor "
+                    + "carries the spike current — raise the "
+                    + "spike amplitude and watch CH1 barely move";
+            if (id == "BJT")
+                return "5 V base drive through 10 kOhm saturates "
+                    + "the BC547-class NPN: CH1 across the 1 kOhm "
+                    + "collector resistor reads ~11.8 V (the "
+                    + "collector sits near ground, Vce ~0.2 V), "
+                    + "CH2 across the base resistor — drop the "
+                    + "5 V source and the switch opens";
+            if (id == "SW")
+                return "The switch ships CLOSED: 10 V charges "
+                    + "the 100 nF cap through 1 kOhm (CH1). Flip "
+                    + "the switch live — the cap holds its "
+                    + "charge while CH2 across the open switch "
+                    + "jumps to the full 10 V rail";
+            if (id == "POT")
+                return "10 V through the 10 kOhm potentiometer "
+                    + "(rheostat) into a red LED: drag the pot "
+                    + "slider (or its shortcut) and the LED "
+                    + "current follows — CH1 across the LED, "
+                    + "CH2 across the pot";
+            if (id == "VCAP")
+                return "Parallel LC tank (100 mH + variable "
+                    + "100 nF, f0 ~ 1.59 kHz) driven at 1.6 kHz "
+                    + "through 100 ohm; the coil is lossy "
+                    + "(DCR 5 ohm) so it rings up fast — tune "
+                    + "the varcap until CH1 peaks near the "
+                    + "10 V drive";
+            if (id == "NOISE")
+                return "WHITE noise (0.3 Vrms, 10 kHz corner) "
+                    + "into a 1 kOhm + 100 nF low-pass (fc "
+                    + "1.6 kHz): CH2 across the resistor hears "
+                    + "the raw hiss, CH1 across the cap is "
+                    + "visibly smoothed";
+            if (id == "PULSE")
+                return "5 V square at 1 kHz into a tau = 1 ms "
+                    + "RC integrator: CH1 (cap) slews between "
+                    + "the rails without reaching them, CH2 "
+                    + "(resistor) spikes at every edge";
+            if (id == "INDX")
+                return "The same 100 mH in two packages in "
+                    + "series on a 100 ohm ballast (10 V DC): "
+                    + "THT L6-8-3 (CH1) vs SMD XAL7070 (CH2) — "
+                    + "identical inductance, but the "
+                    + "turn-scaled winding resistance splits "
+                    + "the DC drop ~8:1";
+            if (id == "MTR")
+                return "10 V across 10 kOhm + 10 kOhm: the "
+                    + "voltmeter reads the 5 V midpoint, the "
+                    + "series ammeter carries 0.5 mA — now add "
+                    + "a scope probe across the lower resistor "
+                    + "and watch BOTH readings sag (the probe "
+                    + "is a real 1 MOhm load)";
             return "1 kΩ + 100 nF at 1.6 kHz (f_c ≈ 1.59 kHz) — the "
                 + "classic RC low-pass; CH1 across the cap, CH2 "
                 + "across the resistor (∝ branch current)";
@@ -78,6 +195,19 @@
             if (id == "RL") { BuildRl(sheet); return; }
             if (id == "RCL") { BuildRcl(sheet); return; }
             if (id == "SP") { BuildSp(sheet); return; }
+            if (id == "DREC") { BuildDrec(sheet); return; }
+            if (id == "BRG") { BuildBrg(sheet); return; }
+            if (id == "ZNR") { BuildZnr(sheet); return; }
+            if (id == "LED") { BuildLed(sheet); return; }
+            if (id == "TVS") { BuildTvs(sheet); return; }
+            if (id == "BJT") { BuildBjt(sheet); return; }
+            if (id == "SW") { BuildSw(sheet); return; }
+            if (id == "POT") { BuildPot(sheet); return; }
+            if (id == "VCAP") { BuildVcap(sheet); return; }
+            if (id == "NOISE") { BuildNoise(sheet); return; }
+            if (id == "PULSE") { BuildPulse(sheet); return; }
+            if (id == "INDX") { BuildIndx(sheet); return; }
+            if (id == "MTR") { BuildMtr(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -187,6 +317,406 @@
             Wire(sheet, v1, "pos", ch1, "1", 0, -6);  // top rail to the tip
             Wire(sheet, ch1, "2", g1, "g", 11, 6);    // clip home along y=6
             Wire(sheet, v1, "neg", g1, "g");          // source return
+        }
+
+        /// <summary>Clean DC rail (no ripple, no noise).</summary>
+        private static void Dc(SchematicComponent v1, string volts)
+        {
+            v1.Value = volts;
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
+        }
+
+        /// <summary>DREC (round-64): half-wave rectifier — sine
+        /// through a 10 ohm inrush limiter and a standard diode
+        /// into a 100 uF electrolytic reservoir with a 1 kOhm
+        /// load. CH1 across the reservoir (the DC rail), CH2
+        /// across the diode (forward drops vs ~19 Vpk reverse).
+        /// 8 parts.</summary>
+        private static void BuildDrec(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rin = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent d1 = sheet.AddComponent("diode", 16, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 24, -6);
+            SchematicComponent rl = sheet.AddComponent("resistor", 24, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 24, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, -11);
+            Source(v1, "1000");
+            rin.Value = "10";
+            rin.RatedPowerW = 5.0;
+            c1.Value = "100u";
+            rl.Value = "1k";
+            rl.RatedPowerW = 2.0;
+
+            Wire(sheet, v1, "pos", rin, "1", 0, -6);
+            Wire(sheet, rin, "2", d1, "a");
+            Wire(sheet, d1, "k", c1, "1");
+            Wire(sheet, c1, "2", g1, "g", 27, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Wire(sheet, rl, "1", c1, "1");
+            Wire(sheet, rl, "2", c1, "2");
+            Stub(sheet, ch1, "1", 21, -6);   // CH1 tip -> reservoir +
+            Stub(sheet, ch1, "2", 27, -6);   // CH1 clip -> reservoir -
+            Stub(sheet, ch2, "1", 13, -6);   // CH2 tip -> diode anode
+            Stub(sheet, ch2, "2", 19, -6);   // CH2 clip -> diode cathode
+        }
+
+        /// <summary>BRG (round-64): bridge rectifier — AC into
+        /// AC1/AC2, DC out of P/N into the same reservoir/load.
+        /// CH1 across the reservoir, CH2 across the AC input.
+        /// 7 parts.</summary>
+        private static void BuildBrg(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent brg = sheet.AddComponent("d-bridge", 16, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 24, -3);
+            SchematicComponent rl = sheet.AddComponent("resistor", 24, 3);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 24, -9);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -1);
+            Source(v1, "1000");
+            c1.Value = "100u";
+            rl.Value = "1k";
+            rl.RatedPowerW = 2.0;
+
+            Wire(sheet, v1, "pos", brg, "AC1", 0, -6);
+            Wire(sheet, brg, "AC2", g1, "g", 19, 6);
+            Wire(sheet, brg, "P", c1, "1");
+            Wire(sheet, brg, "N", c1, "2", 27, -9);
+            Wire(sheet, c1, "1", rl, "1");
+            Wire(sheet, c1, "2", rl, "2");
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 21, -3);
+            Stub(sheet, ch1, "2", 27, -3);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 19, -6);
+        }
+
+        /// <summary>ZNR (round-64): zener regulator — 12 V
+        /// through 470 ohm into the 5.1 V zener (breakdown,
+        /// cathode up) paralleled by a 1 kOhm load. CH1 across
+        /// the zener, CH2 across the dropper. 7 parts.</summary>
+        private static void BuildZnr(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent dz = sheet.AddComponent("d-zener", 16, 0);
+            SchematicComponent rl = sheet.AddComponent("resistor", 24, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -3);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            Dc(v1, "12");
+            r1.Value = "470";
+            r1.RatedPowerW = 2.0;
+            rl.Value = "1k";
+            rl.RatedPowerW = 1.0;
+
+            Wire(sheet, v1, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", dz, "K");
+            Wire(sheet, dz, "A", g1, "g", 13, 6);
+            Wire(sheet, rl, "1", dz, "K");
+            Wire(sheet, rl, "2", g1, "g", 27, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 0);
+            Stub(sheet, ch1, "2", 19, 0);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>LED (round-64): 5 V through 220 ohm into a
+        /// red LED. CH1 across the LED, CH2 across the resistor.
+        /// 6 parts.</summary>
+        private static void BuildLed(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent d1 = sheet.AddComponent("d-led-red", 16, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -1);
+            Dc(v1, "5");
+            r1.Value = "220";
+            r1.RatedPowerW = 1.0;
+
+            Wire(sheet, v1, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", d1, "A");
+            Wire(sheet, d1, "K", g1, "g", 19, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>TVS (round-64): 60 V Poisson spikes through
+        /// 1 kOhm into a TVS clamp to ground. CH1 across the
+        /// TVS (the clamp plateau), CH2 across the series
+        /// resistor (the spike current). 6 parts.</summary>
+        private static void BuildTvs(SchematicSheet sheet)
+        {
+            SchematicComponent pg = sheet.AddComponent("pulse", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent tv = sheet.AddComponent("d-tvs", 16, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -3);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            pg.Value = "SPIKES(60 25 0.5m)";
+            pg.SourceNoise = 0.0;
+            pg.SourceRipple = 0.0;
+            r1.Value = "1k";
+            r1.RatedPowerW = 5.0;
+
+            Wire(sheet, pg, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", tv, "K");
+            Wire(sheet, tv, "A", g1, "g", 13, 6);
+            Wire(sheet, pg, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 0);
+            Stub(sheet, ch1, "2", 19, 0);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>BJT (round-64): NPN saturated switch — 12 V
+        /// collector rail through 1 kOhm, 5 V base drive through
+        /// 10 kOhm, emitter grounded. CH1 across the collector
+        /// resistor, CH2 across the base resistor. 8 parts.</summary>
+        private static void BuildBjt(SchematicSheet sheet)
+        {
+            SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent vbb = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rc = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent rb = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("npn", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 16, 3);
+            Dc(vcc, "12");
+            Dc(vbb, "5");
+            rc.Value = "1k";
+            rc.RatedPowerW = 2.0;
+            rb.Value = "10k";
+            rb.RatedPowerW = 1.0;
+
+            Wire(sheet, vcc, "pos", rc, "1", 0, -6);
+            Wire(sheet, rc, "2", q1, "c");
+            Wire(sheet, q1, "e", g1, "g", 27, 6);
+            Wire(sheet, rb, "2", q1, "b");
+            Wire(sheet, vbb, "pos", rb, "1");
+            Wire(sheet, vbb, "neg", g1, "g");
+            Wire(sheet, vcc, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 13, -2);
+            Stub(sheet, ch2, "2", 19, -2);
+        }
+
+        /// <summary>SW (round-64): SPST switch + RC — the switch
+        /// ships CLOSED so the cap charges to the rail; flip it
+        /// live to watch the cap hold its charge. CH1 across the
+        /// cap, CH2 across the switch. 7 parts.</summary>
+        private static void BuildSw(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent sw = sheet.AddComponent("switch", 8, -6);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap", 24, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 24, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            Dc(v1, "10");
+            sw.SwitchClosed = true;
+            r1.Value = "1k";
+            r1.RatedPowerW = 2.0;
+            c1.Value = "100n";
+
+            Wire(sheet, v1, "pos", sw, "1", 0, -6);
+            Wire(sheet, sw, "2", r1, "1");
+            Wire(sheet, r1, "2", c1, "1");
+            Wire(sheet, c1, "2", g1, "g", 27, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 21, -6);
+            Stub(sheet, ch1, "2", 27, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>POT (round-64): potentiometer (rheostat)
+        /// dimming a red LED from 10 V. CH1 across the LED,
+        /// CH2 across the pot. 6 parts.</summary>
+        private static void BuildPot(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent pot = sheet.AddComponent("potentiometer", 8, -6);
+            SchematicComponent d1 = sheet.AddComponent("d-led-red", 16, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            Dc(v1, "10");
+            pot.Value = "10k";
+            pot.ResVariable = true;
+            pot.ResVarValue = 10000.0;
+
+            Wire(sheet, v1, "pos", pot, "1", 0, -6);
+            Wire(sheet, pot, "2", d1, "A");
+            Wire(sheet, d1, "K", g1, "g", 19, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>VCAP (round-64): parallel LC tank — the
+        /// variable capacitor bridges the inductor. The coil
+        /// runs lossy (DCR 5 ohm) so the tank rings up quickly
+        /// on the example timescale. CH1 across the tank, CH2
+        /// across the 100 ohm feeder. 7 parts.</summary>
+        private static void BuildVcap(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent cv = sheet.AddComponent("cap-var", 16, -6);
+            SchematicComponent l1 = sheet.AddComponent("ind", 16, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -11);
+            Source(v1, "1600");
+            r1.Value = "100";
+            r1.RatedPowerW = 2.0;
+            cv.Value = "100n";
+            cv.CapVariable = true;
+            cv.CapVarValue = 100e-9;
+            l1.Value = "100m";
+            l1.IndDcrOhm = 5.0;
+
+            Wire(sheet, v1, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", cv, "1");
+            Wire(sheet, cv, "2", g1, "g", 19, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Wire(sheet, l1, "1", cv, "1");
+            Wire(sheet, l1, "2", cv, "2");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>NOISE (round-64): WHITE noise source into
+        /// the standard 1 kOhm + 100 nF low-pass. CH1 across the
+        /// cap (smoothed), CH2 across the resistor (raw). 6
+        /// parts.</summary>
+        private static void BuildNoise(SchematicSheet sheet)
+        {
+            SchematicComponent ns = sheet.AddComponent("noise", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap", 16, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -1);
+            ns.Value = "WHITE(0.3 10k)";
+            ns.SourceNoise = 0.0;
+            ns.SourceRipple = 0.0;
+            r1.Value = "1k";
+            r1.RatedPowerW = 1.0;
+            c1.Value = "100n";
+
+            Wire(sheet, ns, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", c1, "1");
+            Wire(sheet, c1, "2", g1, "g", 19, 6);
+            Wire(sheet, ns, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>PULSE (round-64): pulse-train source into
+        /// an RC integrator (tau = 1 ms at 1 kHz). CH1 across
+        /// the cap, CH2 across the resistor. 6 parts.</summary>
+        private static void BuildPulse(SchematicSheet sheet)
+        {
+            SchematicComponent pg = sheet.AddComponent("pulse", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap", 16, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 8, -1);
+            pg.Value = "SQUARE(0 5 1k 50)";
+            pg.SourceNoise = 0.0;
+            pg.SourceRipple = 0.0;
+            r1.Value = "1k";
+            r1.RatedPowerW = 1.0;
+            c1.Value = "1u";
+
+            Wire(sheet, pg, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", c1, "1");
+            Wire(sheet, c1, "2", g1, "g", 19, 6);
+            Wire(sheet, pg, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 5, -6);
+            Stub(sheet, ch2, "2", 11, -6);
+        }
+
+        /// <summary>INDX (round-64): the same 100 mH in two
+        /// packages (THT L6-8-3 vs SMD XAL7070) in series on a
+        /// 100 ohm ballast from 10 V DC — the turn-scaled
+        /// winding resistance splits the drop. CH1 across the
+        /// THT coil, CH2 across the XAL. 7 parts.</summary>
+        private static void BuildIndx(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent l1 = sheet.AddComponent("ind", 16, -6);
+            SchematicComponent l2 = sheet.AddComponent("ind", 24, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 24, -11);
+            Dc(v1, "10");
+            r1.Value = "100";
+            r1.RatedPowerW = 5.0;
+            l1.Value = "100m";
+            l2.Value = "100m";
+            l2.Model3D = "XAL7070";
+            PowerLabInductorModels.Apply(l2);
+
+            Wire(sheet, v1, "pos", r1, "1", 0, -6);
+            Wire(sheet, r1, "2", l1, "1");
+            Wire(sheet, l1, "2", l2, "1");
+            Wire(sheet, l2, "2", g1, "g", 27, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 21, -6);
+            Stub(sheet, ch2, "2", 27, -6);
+        }
+
+        /// <summary>MTR (round-64): the meter pair in a 10 kOhm
+        /// + 10 kOhm divider on 10 V — voltmeter across the
+        /// lower half, ammeter in series. 6 parts.</summary>
+        private static void BuildMtr(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am = sheet.AddComponent("ammeter", 8, -6);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 24, -6);
+            SchematicComponent vm = sheet.AddComponent("voltmeter", 24, -11);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            Dc(v1, "10");
+            r1.Value = "10k";
+            r1.RatedPowerW = 1.0;
+            r2.Value = "10k";
+            r2.RatedPowerW = 1.0;
+
+            Wire(sheet, v1, "pos", am, "1", 0, -6);
+            Wire(sheet, am, "2", r1, "1");
+            Wire(sheet, r1, "2", r2, "1");
+            Wire(sheet, r2, "2", g1, "g", 27, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, vm, "1", 21, -6);
+            Stub(sheet, vm, "2", 27, -6);
         }
 
         /// <summary>Clean deterministic source: no ripple, no noise —
