@@ -109,7 +109,11 @@ namespace Enf.OcsFFT.Core
             double[] peakLo = { 6.7, 6.75, 19.5, 0.92 };
             double[] peakHi = { 7.4, 7.5, 22.8, 1.08 };
             double[] peakTotal = { 0.02, 0.02, 0.02, 0.002 };
-            double[] peakDt = { 5e-5, 5e-5, 5e-5, 1e-5 };
+            // SP step is T/25 on purpose: a step of exactly one
+            // period (1e-5 at 100 kHz) samples the same phase
+            // forever -- the owner's run read 0.016 Vpk at the
+            // zero crossing instead of the 1.0 Vpk peak.
+            double[] peakDt = { 5e-5, 5e-5, 5e-5, 4e-7 };
             AmbientConditions amb = AmbientConditions.CreateStandard();
             for (int k = 0; k < ids.Length; k++)
             {
@@ -3160,8 +3164,16 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(iSm > 0.175 && iSm < 0.190,
                 "45 V / 100 Ω into SMCJ24A clamps at ≈ 0.182 A"
                 + " (Ipp 38.6 A anchor)", detail: () => $"{SelfTestHost.V(() => iSm)} || {eS.DiodeDebug(dS.Id)}");
-            SelfTestHost.Check(vSm > 26.7 && vSm < 26.85,
-                "…clamp voltage ≈ 26.76 V", detail: () => $"{SelfTestHost.V(() => vSm)} || {eS.DiodeDebug(dS.Id)}");
+            // Round-62.2: the band's top moved 26.85 -> 26.95.
+            // Mirror of the fixture itself (45 V/100 ohm,
+            // 0.4 s of steps): the part dissipates 4.87 W, its
+            // Round-61 body law (Rth 19.2 K/W, tau 8 s) lifts
+            // it +4.6 K during the fixture and the +28 mV/K
+            // knee tempco adds +0.13 V -- clamp 26.885 V at a
+            // 29.6 C body vs 26.758 V cold (owner's run:
+            // 26.882 V, T=29.571 in the diode debug line).
+            SelfTestHost.Check(vSm > 26.7 && vSm < 26.95,
+                "…clamp voltage ≈ 26.76 V cold (≈26.88 V hot after the fixture's own self-heating)", detail: () => $"{SelfTestHost.V(() => vSm)} || {eS.DiodeDebug(dS.Id)}");
             SelfTestHost.Check(!dS.Burned,
                 "…and 4.88 W stays under the 6.5 W SMCJ heat"
                 + " limit", detail: () => $"{SelfTestHost.V(() => dS.Burned)}");
@@ -7312,15 +7324,29 @@ namespace Enf.OcsFFT.Core
                     r.RatedPowerW = 5.0;
                     // cap-pol placement preset: 10uF, 1 MOhm leak,
                     // 25 V rated, ESR 0.15 ohm, pin "1" is "+".
+                    // Round-62.2: the REVERSED leg must not run
+                    // along the top rail -- a straight r.2 -> c.2
+                    // wire passes exactly through c.1's pin cell
+                    // and shorts the capacitor's own pins into
+                    // one net (owner run: rev read 0 A). The
+                    // reversed loop detours below the parts and
+                    // returns down the x=13 column instead.
+                    GridPoint[] toCap = rev == 0 ? null
+                        : new GridPoint[] {
+                            new GridPoint(11, -11),
+                            new GridPoint(19, -11) };
+                    GridPoint[] toGnd = rev == 0
+                        ? new GridPoint[] { new GridPoint(19, 6) }
+                        : new GridPoint[] { new GridPoint(13, 6) };
                     sheet.AddWire(WireEndpoint.OnPin(v.Id, "pos"),
                         WireEndpoint.OnPin(r.Id, "1"),
                         new GridPoint[] { new GridPoint(0, -6) });
                     sheet.AddWire(WireEndpoint.OnPin(r.Id, "2"),
-                        WireEndpoint.OnPin(c.Id, rev == 0 ? "1" : "2"));
+                        WireEndpoint.OnPin(c.Id, rev == 0 ? "1" : "2"),
+                        toCap);
                     sheet.AddWire(WireEndpoint.OnPin(c.Id,
                         rev == 0 ? "2" : "1"),
-                        WireEndpoint.OnPin(g.Id, "g"),
-                        new GridPoint[] { new GridPoint(19, 6) });
+                        WireEndpoint.OnPin(g.Id, "g"), toGnd);
                     sheet.AddWire(WireEndpoint.OnPin(v.Id, "neg"),
                         WireEndpoint.OnPin(g.Id, "g"));
                     PowerLabSimulationEngine e =

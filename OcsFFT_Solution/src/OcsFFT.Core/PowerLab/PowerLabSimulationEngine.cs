@@ -4342,7 +4342,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                             * (1.0 / tk - 1.0 / 298.15));
                 }
             }
-            g += gleak;
+            // Round-62.2: in BREAKDOWN (region 1) the gleak
+            // companion does NOT stamp -- the clamp line is the
+            // datasheet fit (Vz at Izt already IS the total
+            // current), and the sub-knee ohmic companion would
+            // double-count there. Evidence (owner run): at
+            // 85 C the Round-61 generation factor (x51) on
+            // 1N4728's 100 uA / 1 V anchor put 5.1 mS across
+            // the clamp and doubled its measured TC (-0.262 V
+            // vs the datasheet -0.13 V / 60 K). Below the knee
+            // the companion stands exactly as before.
+            if (region != 1) g += gleak;
             // Round-31: the ohmic companion's OWN DC current joins
             // the device current BEFORE the Norton constant is
             // taken. With ieq = i - g·vlin and g already holding
@@ -4355,7 +4365,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // ieq = i_j - g_j·vlin, so branch(vd) carries
             // i_j(vd) + gleak·vd — the physical total — while the
             // small-signal slope stays g.
-            i += gleak * vlin;
+            if (region != 1) i += gleak * vlin;
             double ieq = i - g * vlin;
             double gj = 0.0;
             double icHist = 0.0;
