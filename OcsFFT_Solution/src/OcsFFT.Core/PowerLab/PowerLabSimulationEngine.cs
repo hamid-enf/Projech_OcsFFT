@@ -93,6 +93,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double LastStepH { get; private set; }
         public int LastStepSubsteps { get; private set; }
         public int LastStepDone { get; private set; }
+
+        /// <summary>Round-59: the matrix row count — the SIMTICK
+        /// rows= field that tells the cost analysis whether the
+        /// dense solve, the stamp walk or the noise dominates.</summary>
+        public int MatrixRows { get { return _rows; } }
         public double LastStepMs { get; private set; }
         /// <summary>Round-38: sub-step factorizations the matrix-reuse
         /// compare skipped this Step (SIMTICK's skip= field).</summary>
@@ -192,7 +197,11 @@ namespace Enf.OcsFFT.Core.PowerLab
           public double HoldS;
           public double LastDvSign;
           public double LastFlipT;
-          public bool Flipped; }
+          public bool Flipped;
+          // Round-59: Johnson scale sqrt(2kT/R) snapshotted at Step
+          // start (T mirrors once per Step) — the per-sub noise is
+          // NoiseS0/sqrt(h), one shared sqrt per sub-step.
+          public double NoiseS0; }
         private sealed class ElC
         {
             public int A, B;
@@ -2243,9 +2252,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the old capAbs = 100000. P6 re-opens the
                     // bound later: at a lower per-step cost the same
                     // wall slot simply carries more steps.
+                    // Round-59 (the P6 wall law): the ceiling is
+                    // cost-scaled — 0.25 s of wall per Step at the
+                    // MEASURED cost (the pre-53 anchor), floored at
+                    // today's 200k and capped at 4M. Cheap steps
+                    // buy a bigger slot (the P6 promise), an
+                    // expensive frame keeps the old protection, and
+                    // the floor keeps explicit wallFitSteps self-
+                    // tests deterministic (200k stays 200k, 0
+                    // still reduces to exactly 100k).
+                    double costNow = LastStepMs > 0.0
+                        && LastStepDone > 0
+                        ? LastStepMs * 1e-3 / LastStepDone
+                        : 1e-6;
+                    double ceilWall = 0.25 / costNow;
+                    if (ceilWall < 200000.0) ceilWall = 200000.0;
+                    else if (ceilWall > 4000000.0) ceilWall = 4000000.0;
                     double capAbs = Math.Min(
                         Math.Max((double)wallFitSteps, 100000.0),
-                        200000.0);
+                        ceilWall);
                     double stepsTry = dtSeconds / hNew;
                     if (stepsTry > capAbs)
                     {
@@ -2364,6 +2389,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
 
+            // Round-59: snapshot the Johnson scale sqrt(2kT/R) for
+            // every resistor — the stamp then needs only the one
+            // shared 1/sqrt(h) per sub-step instead of a sqrt+divide
+            // per resistor (temperature mirrors once per Step, so
+            // the snapshot tracks it exactly at Step granularity).
+            for (int ri = 0; ri < _rs.Count; ri++)
+            {
+                ElR rr0 = _rs[ri];
+                // Mirror the stamp's r exactly (same 1e-12 floor,
+                // same draw count) so the RNG stream length never
+                // changes — only the sigma math is hoisted.
+                double r0 = ResEffectiveOhm(rr0);
+                if (r0 <= 0.0) r0 = 1e-12;
+                double tK0 = (rr0.Comp != null
+                    ? rr0.Comp.ThermalTempC : AmbientTemperatureC)
+                    + 273.15;
+                if (tK0 < 1.0) tK0 = 1.0;
+                rr0.NoiseS0 = Math.Sqrt(
+                    2.0 * 1.380649e-23 * tK0 / r0);
+            }
+
             // Round-39: live variable channels (the shortcut/slider
             // driven passives) mirror into the elements once per
             // Step — stamps then see one stable value per step.
@@ -2464,7 +2510,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // _clipLu); the second clause is the belt.
                     if (_matValid && _stampAge < 1024
                         && SwitchStampSig() == _switchSig
-                        && !_sheetHasCcLimited
                         && (hStep == h) == (_matH == h)
                         && (hStep == h || _clipLu != null)
                         && Math.Abs(hStep - _matH)
@@ -3070,7 +3115,18 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private void ClearLimitFlags()
         {
-            for (int i = 0; i < _vs.Count; i++) _vs[i].LimitNow = false;
+            // Round-59: clearing a live clamp restores the source's
+            // REAL matrix row — invalidate right here (Round-46b's
+            // fast-path hole) so every CC sheet can use the fast
+            // path while stable instead of being excluded outright.
+            bool cleared = false;
+            for (int i = 0; i < _vs.Count; i++)
+            {
+                if (!_vs[i].LimitNow) continue;
+                _vs[i].LimitNow = false;
+                cleared = true;
+            }
+            if (cleared) _matValid = false;
         }
 
         /// <summary>Round-17 CC clamp: any limited voltage source
@@ -3116,6 +3172,10 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private void Stamp(double[,] a, double[] b, double h)
         {
+            // Round-59: one shared 1/sqrt(h) for every resistor's
+            // Johnson scale (see NoiseS0) — hoisted out of the
+            // per-resistor noise block.
+            double invSqrtH = h > 0.0 ? 1.0 / Math.Sqrt(h) : 0.0;
             // Copper: wire sub-edges at their current temperature.
             for (int w = 0; w < _wires.Count; w++)
             {
@@ -3299,14 +3359,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // hisses louder): σ_i = sqrt(2 k T / (h R)) with the
                 // body temperature — physically in, harmless at lab
                 // time-steps (pA), visible at MHz sampling.
-                if (h > 0.0)
+                if (h > 0.0 && rr.NoiseS0 > 0.0)
                 {
-                    double tK = (rr.Comp != null
-                        ? rr.Comp.ThermalTempC : AmbientTemperatureC)
-                        + 273.15;
-                    if (tK < 1.0) tK = 1.0;
-                    double sigma = Math.Sqrt(2.0 * 1.380649e-23 * tK
-                        / (h * r));
+                    double sigma = rr.NoiseS0 * invSqrtH;
                     double inoise = sigma * NextGaussian();
                     AddRhs(b, rr.A, -inoise);
                     AddRhs(b, rr.B, inoise);
@@ -3345,10 +3400,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (capF < 1e-18) capF = 1e-18;
                 }
                 double lh = esl > 0.0 ? esl / h : 0.0;
-                double g = 1.0 / (esr + lh + h / capF);
-                // history term: v_cap − (L/h)·i_prev — injected the
-                // same way the ideal cap did (signs preserved).
-                double inject = g * (c.Vprev - lh * c.Iprev);
+                // Round-59: TRAPEZOIDAL on the C (SPICE's rule) —
+                // g = 1/(esr + lh + h/2C) and the history carries
+                // +i_prev·h/2C beside the unchanged BE ESL term;
+                // for esr=lh=0 this is exactly
+                // v = Vprev + (h/2C)(i + i_prev).
+                double g = 1.0 / (esr + lh + h / (2.0 * capF));
+                double inject = g * (c.Vprev
+                    + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev);
                 StampG(a, c.A, c.B, g);
                 AddRhs(b, c.A, inject);
                 AddRhs(b, c.B, -inject);
@@ -5762,8 +5821,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (capF < 1e-18) capF = 1e-18;
                 }
                 double lh = esl > 0.0 ? esl / h : 0.0;
-                double g = 1.0 / (esr + lh + h / capF);
-                double hist = c.Vprev - lh * c.Iprev;
+                // Round-59: the trapezoidal state — the same g/hist
+                // law the stamp used (h/2C, +i_prev).
+                double g = 1.0 / (esr + lh + h / (2.0 * capF));
+                double hist = c.Vprev
+                    + (h / (2.0 * capF)) * c.Iprev - lh * c.Iprev;
                 double cur = g * (vab - hist);
                 // Round-25: three honest heat sources — ohmic ESR,
                 // DC leakage, and the dielectric's tanδ AC loss
@@ -5777,7 +5839,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double target = AmbientTemperatureC + p * rth;
                     cc.ThermalTempC += (target - cc.ThermalTempC) * step;
                 }
-                c.Vprev += cur * h / capF;
+                // Round-59: the TR voltage history — the C moves by
+                // the trapezoid (i + i_prev)/2·h/C, not the BE
+                // rectangle; c.Iprev is still the OLD current here.
+                c.Vprev += (h / (2.0 * capF)) * (cur + c.Iprev);
                 c.Iprev = cur;
             }
             for (int i = 0; i < _rs.Count; i++)

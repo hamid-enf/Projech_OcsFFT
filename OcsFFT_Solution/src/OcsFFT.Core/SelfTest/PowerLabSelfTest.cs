@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.Core
             PulseTrainBehave();
             WaveformShapeQualityHoldsAcrossTheSweep();
             OverloadContractAtOneMegahertz();
+            SineQualityHoldsAt450kHz();
         }
 
         /// <summary>Round-39: the built-in example circuits (the
@@ -3914,6 +3915,151 @@ namespace Enf.OcsFFT.Core
                 + fHz.ToString(System.Globalization.CultureInfo
                     .InvariantCulture)
                 + " 50)";
+            v.SourceNoise = 0.0;
+            v.SourceRipple = 0.0;
+            r.Value = "100";
+            c.Value = "16n";
+            sheet.AddLabel("SRC", 0, -3);   // v.pos
+            sheet.AddLabel("SRC", 3, -4);   // r.1
+            sheet.AddLabel("N2", 9, -4);    // r.2
+            sheet.AddLabel("N2", 9, 0);     // c.1
+            sheet.AddLabel("N2", 3, 6);     // probe tip
+            sheet.AddLabel("GND", 15, 0);   // c.2
+            sheet.AddLabel("GND", 9, 6);    // probe clip
+            sheet.AddLabel("GND", 0, 3);    // v.neg
+            sheet.AddLabel("GND", 0, 6);    // g
+            return sheet;
+        }
+
+        /// <summary>Round-59 (the sine mandate): a 450 kHz SINE
+        /// through the 100 Ω × 16 nF low-pass must hold its
+        /// closed-form amplitude |H| = 1/sqrt(1+(2πfRC)²) in the
+        /// LIVE regime. The wall-fit law gives this self-test
+        /// exactly 200k sub-steps (deterministic), which at
+        /// dt = 13 periods is h = T/13 — trapezoidal must land it
+        /// within 8 %. The fine-h reference (h = T/65536) pins the
+        /// closed form within 1.5 %.</summary>
+        private static void SineQualityHoldsAt450kHz()
+        {
+            const double tau = 1.6e-6;
+            const double amp = 4.0;
+            const double fHz = 450000.0;
+            double period = 1.0 / fHz;
+            double win = 6.0 * period;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            double wRc = 2.0 * System.Math.PI * fHz * tau;
+            double p2pA = 2.0 * amp
+                / System.Math.Sqrt(1.0 + wRc * wRc);
+
+            // LIVE: wallFit 200k pins the ceiling (the Round-59
+            // cost-scaled bound is always >= 200k), and
+            // dt = 13 periods gives h = T/13 exactly.
+            double dt = period * 200000.0 / 13.0;
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var res = new ShapeBandResult();
+            SchematicSheet sheet = BuildSineSheet(fHz);
+            PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+            e.Reset();
+            var lt = new List<double>();
+            var lv = new List<double>();
+            double winStart = dt - win - 1e-12;
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                if (t >= winStart)
+                {
+                    lt.Add(t);
+                    lv.Add(p1);
+                }
+            };
+            e.Step(dt, PowerLabSimulationEngine.MaxSubstepsPerStep,
+                wallFitSteps: 200000);
+            e.ProbeTrace = null;
+            res.Faulted = e.Faulted;
+            res.Fault = e.FailureDetail;
+            res.AdvanceRatio = e.TimeSeconds / dt;
+            res.WindowSamples = lt.Count;
+            ShapeMetrics(lt, lv, out res.DutyLive,
+                out res.P2pLive, out res.MeanLive);
+
+            // Fine-h reference: per-period Steps at h = T/65536.
+            int nRef = (int)System.Math.Ceiling(
+                (12.0 * tau + win) / period);
+            if (nRef < 8) nRef = 8;
+            sheet = BuildSineSheet(fHz);
+            e = TestCreate(sheet, amb, null);
+            e.Reset();
+            var rt = new List<double>();
+            var rv = new List<double>();
+            e.ProbeTrace = delegate (double t, double p1,
+                double p2, double p3)
+            {
+                if (t >= nRef * period - win - 1e-12)
+                {
+                    rt.Add(t);
+                    rv.Add(p1);
+                }
+            };
+            for (int k = 0; k < nRef; k++) e.Step(period);
+            e.ProbeTrace = null;
+            if (e.Faulted && !res.Faulted)
+            {
+                res.Faulted = true;
+                res.Fault = e.FailureDetail;
+            }
+            double refDuty, refMean;
+            ShapeMetrics(rt, rv, out refDuty,
+                out res.P2pRef, out refMean);
+
+            SelfTestHost.Check(!res.Faulted,
+                "the 450 kHz sine bench runs without a fault"
+                + (res.Faulted ? " (" + res.Fault + ")" : ""));
+            SelfTestHost.Check(res.AdvanceRatio >= 0.999,
+                "the live sine frame lands the FULL dt (ratio="
+                + res.AdvanceRatio.ToString("0.000", ic) + ")",
+                detail: () =>
+                    $"{SelfTestHost.V(() => res.AdvanceRatio)}");
+            SelfTestHost.Check(
+                System.Math.Abs(res.P2pLive - p2pA) <= 0.08 * p2pA,
+                "the live 450 kHz sine holds the closed-form"
+                + " amplitude within 8 % at h = T/13 (live="
+                + res.P2pLive.ToString("0.000", ic) + " V, ideal="
+                + p2pA.ToString("0.000", ic) + " V)",
+                detail: () =>
+                    $"{SelfTestHost.V(() => res.P2pLive - p2pA)}");
+            SelfTestHost.Check(
+                System.Math.Abs(res.MeanLive) <= 0.05,
+                "the live sine sits at 0 V mean (mean="
+                + res.MeanLive.ToString("0.0000", ic) + " V)",
+                detail: () =>
+                    $"{SelfTestHost.V(() => res.MeanLive)}");
+            SelfTestHost.Check(
+                System.Math.Abs(res.P2pRef - p2pA) <= 0.015 * p2pA,
+                "the fine-h sine reference matches the closed form"
+                + " within 1.5 % (ref="
+                + res.P2pRef.ToString("0.000", ic) + " V, ideal="
+                + p2pA.ToString("0.000", ic) + " V)",
+                detail: () =>
+                    $"{SelfTestHost.V(() => res.P2pRef - p2pA)}");
+            SelfTestHost.Check(res.WindowSamples >= 30,
+                "the sine window really sampled the probe (samples="
+                + res.WindowSamples.ToString(ic) + ")",
+                detail: () =>
+                    $"{SelfTestHost.V(() => res.WindowSamples - 30)}");
+        }
+
+        private static SchematicSheet BuildSineSheet(double fHz)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent r = sheet.AddComponent("resistor", 6, -4);
+            SchematicComponent c = sheet.AddComponent("cap", 12, 0);
+            sheet.AddComponent("ch1", 6, 6);
+            sheet.AddComponent("gnd", 0, 6);
+            v.Value = "SINE(0 4 "
+                + fHz.ToString(System.Globalization.CultureInfo
+                    .InvariantCulture)
+                + ")";
             v.SourceNoise = 0.0;
             v.SourceRipple = 0.0;
             r.Value = "100";
