@@ -531,16 +531,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                                     // Norton pair, the round-16 diode law —
                                     // the stamp-time value reads ~1e6 A on
                                     // the first-step jump and burned parts)
-            // Round-65.1: the collector Norton pair (eq-NPN coords):
-            // Ic_lin = s·(IcEqC + IcGmF·vbe' − IcGmR·vbc' + IcGoa·vce').
-            public double IcEqC, IcGmF, IcGmR, IcGoa;
+            // Round-65.2: the eq-NPN Norton pair + terminal
+            // Jacobian for the committed-point refresh (the
+            // round-65.1 fields superseded):
+            //   ib_lin = Nb0 + J00·vbe' + J01·vbc'
+            //   ic_lin = Nc0 + J10·vbe' + J11·vbc'
+            // physical currents fold s at evaluation.
+            public double Nb0, Nc0, J00, J01, J10, J11;
             // Round-65.1: pn-junction limited voltages (SPICE
-            // pnjlim): the linearization point each junction last
-            // stamped at.
+            // pnjlim): the internal junction state each junction
+            // last stamped at (raw, vcap-clamped — round-65.2).
             public double VbeLin, VbcLin;
-            // Round-65: committed junction histories (physical
-            // terminal voltages) for the Cje/Cjc companions.
-            public double VbePrev, VbcPrev;
+            // Round-65.2: committed charge histories (C) for the
+            // depletion + diffusion companions.
+            public double QjeP, QjcP, QfP, QrP;
         }
 
         /// <summary>Round-65: the MOSFET branch — drain, gate,
@@ -561,7 +565,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             // + IdGds·vds'; idio_lin = DiIeq + DiGd·vbd.
             public double IdIeq, IdGm, IdGds, DiIeq, DiGd;
             public double VbdLin;   // body-diode pnjlim point
-            public double VgsPrev, VgdPrev, VdbPrev;
+            public double VgsPrev;   // Cgs linear companion history
+            // Round-65.2: channel trust-region limiter state +
+            // nonlinear charge histories (Cgd junction charge in
+            // the reversed VG−VD variable, Cbd body junction).
+            public double VgsLin, VdsLin, QgdP, QbdP;
         }
 
         /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
@@ -3043,6 +3051,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the first-step open (10 V) down to the knee, so a
                 // short fixture would read mid-descent; inside the
                 // loop it lands in a couple of passes.
+                _marchConv = true;
                 if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0)
                 {
                     for (int n = 0; n < 14; n++)
@@ -3110,6 +3119,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _matValid = hStep == h;
                     _matH = hStep;
                     _stampAge = 0;
+                    // Round-65.2: the convergence witness for the
+                    // burn/thermal gates (the loop breaks exactly
+                    // on this condition; a 14-pass exhaustion
+                    // leaves delta or the limiter engaged set).
+                    _marchConv = MarchDelta < 1e-7 && !_limEngaged;
                 }
                 long phC = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -4596,114 +4610,183 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (xcap < 40.0) xcap = 40.0;
             else if (xcap > 90.0) xcap = 90.0;
             double vcap = xcap * vt;
-            // Round-65.1: pnjlim walk first (see PnjLimit), the
-            // exponent cap as the final safety clamp.
-            double vbex = PnjLimit(q.VbeLin, vbef, vt, isat);
-            double vbcx = PnjLimit(q.VbcLin, vbcf, vt, isat);
-            if (vbex > vcap) { vbex = vcap; _limEngaged = true; }
-            if (vbcx > vcap) { vbcx = vcap; _limEngaged = true; }
-            // Round-65.1b: the next stamp's vold is THIS stamp's
-            // RAW voltage (SPICE semantics). Storing the limited
-            // value instead stalls the walk cold: a soft base
-            // sits at the rail, the limited tangent is ~0, the
-            // solve returns the rail, and vold crawls a
-            // vt·ln() per pass without ever engaging.
-            q.VbeLin = vbef;
-            q.VbcLin = vbcf;
-            // Round-26: >= 1.0 (was > 1.0) — the hFE Properties field
-            // is set to exactly 1 in the self-test ("hFE=1 cuts Ic"),
-            // and β = 1 is a legitimate device state; the old strict
-            // comparison silently fell back to 100 and the check
-            // never saw the low-gain device.
+            // Round-26: >= 1.0 (was > 1.0) — the hFE Properties
+            // field is set to exactly 1 in the self-test ("hFE=1
+            // cuts Ic"), and β = 1 is a legitimate device state.
+            // Round-65.2: β carries its per-part temperature
+            // coefficient (relative /°C, floored at 0.1).
             double bf = q.Comp != null && q.Comp.BetaHfe >= 1.0
                 ? q.Comp.BetaHfe : 100.0;
-            const double br = 1.0;
-            double ef = Math.Exp(vbex / vt);
-            double er = Math.Exp(vbcx / vt);
-            double vcef = vbef - vbcf;
-            // Early (round-65): the factor rides the ACTUAL vce'
-            // (the cap bounds only the exponent); gOA = dIc/dVce'
-            // at the op point, stamped as a C–E conductance.
+            double btc = q.Comp != null ? q.Comp.BjtBetaTcPerC : 0.0;
+            bf *= 1.0 + btc * (tempC - 25.0);
+            if (bf < 0.1) bf = 0.1;
             double va = q.Comp != null ? q.Comp.BjtEarlyV : 0.0;
-            double efac = 1.0, gOA = 0.0;
-            if (va > 0.0)
+            double ikf = q.Comp != null
+                ? Math.Max(0.0, q.Comp.BjtIkfA) : 0.0;
+            double rbQ = q.Comp != null
+                ? Math.Max(0.0, q.Comp.BjtRbOhm) : 0.0;
+            double rcQ = q.Comp != null
+                ? Math.Max(0.0, q.Comp.BjtRcOhm) : 0.0;
+            double reQ = q.Comp != null
+                ? Math.Max(0.0, q.Comp.BjtReOhm) : 0.0;
+            double ic, ib, fp00, fp01, fp10, fp11, icf, icr, gmF, gmR, vceI;
+            double j00, j01, j10, j11, vt1, vt2, vbex, vbcx;
+            double r00 = rbQ + reQ, r01 = reQ, r10 = rbQ, r11 = -rcQ;
+            if ((rbQ + rcQ + reQ) > 0.0)
             {
-                efac = 1.0 + vcef / va;
-                if (efac < 0.2) efac = 0.2;
-                else if (efac > 5.0) efac = 5.0;
-                gOA = isat * (ef - 1.0) / va;
-                if (gOA < 0.0) gOA = 0.0;
-                if (gOA > 1.0) gOA = 1.0;
+                // Round-65.2: series-resistance model — inner
+                // Newton on the INTERNAL junction voltages with
+                // the eval point pnjlim'd from the stored state
+                // (the validated prototype semantics; the outer
+                // march provides the real iteration, and at march
+                // convergence state == eval == solution). The
+                // terminal Jacobian is the exact transform
+                // Jt = (I + Fp·R)^-1 · Fp.
+                double vbeI = q.VbeLin, vbcI = q.VbcLin;
+                vbex = vbcx = 0.0;
+                ic = ib = 0.0; fp00 = fp01 = fp10 = fp11 = 0.0;
+                icf = icr = gmF = gmR = vceI = 0.0;
+                for (int inn = 0; inn < 4; inn++)
+                {
+                    vbex = PnjLimit(q.VbeLin, vbeI, vt, isat);
+                    vbcx = PnjLimit(q.VbcLin, vbcI, vt, isat);
+                    if (vbex > vcap) { vbex = vcap; _limEngaged = true; }
+                    if (vbcx > vcap) { vbcx = vcap; _limEngaged = true; }
+                    BjtPoint(vbex, vbcx, vt, isat, bf, va, ikf,
+                        out ic, out ib, out fp00, out fp01, out fp10,
+                        out fp11, out icf, out icr, out gmF, out gmR,
+                        out vceI);
+                    double g1 = vbeI + r00 * ib + r01 * ic - vbef;
+                    double g2 = vbcI + r10 * ib + r11 * ic - vbcf;
+                    if (Math.Abs(g1) < 1e-11 && Math.Abs(g2) < 1e-11) break;
+                    double m00 = 1.0 + r00 * fp00 + r01 * fp10;
+                    double m01 = r00 * fp01 + r01 * fp11;
+                    double m10 = r10 * fp00 + r11 * fp10;
+                    double m11 = 1.0 + r10 * fp01 + r11 * fp11;
+                    double det = m00 * m11 - m01 * m10;
+                    if (Math.Abs(det) < 1e-300) break;
+                    vbeI += (-g1 * m11 + g2 * m01) / det;
+                    vbcI += (g1 * m10 - g2 * m00) / det;
+                }
+                // Stored = raw inner state, vcap-clamped (the
+                // round-65.2 cold-start poison guard; identity in
+                // every warm stamp).
+                q.VbeLin = vbeI < vcap ? vbeI : vcap;
+                q.VbcLin = vbcI < vcap ? vbcI : vcap;
+                double n00 = 1.0 + fp00 * r00 + fp01 * r10;
+                double n01 = fp00 * r01 + fp01 * r11;
+                double n10 = fp10 * r00 + fp11 * r10;
+                double n11 = 1.0 + fp10 * r01 + fp11 * r11;
+                double detJ = n00 * n11 - n01 * n10;
+                if (Math.Abs(detJ) < 1e-300) detJ = 1e-300;
+                j00 = (n11 * fp00 - n01 * fp10) / detJ;
+                j01 = (n11 * fp01 - n01 * fp11) / detJ;
+                j10 = (-n10 * fp00 + n00 * fp10) / detJ;
+                j11 = (-n10 * fp01 + n00 * fp11) / detJ;
+                vt1 = vbex + r00 * ib + r01 * ic;
+                vt2 = vbcx + r10 * ib + r11 * ic;
             }
-            double gmF0 = isat * ef / vt;
-            double gmR = isat * er / vt;
-            double gmF = gmF0 * efac;
-            double gBE = gmF0 / bf;
-            double gBR = gmR / br;
-            double ic0 = isat * (ef - 1.0) * efac
-                - (isat / (br + 1.0)) * (er - 1.0);
-            double ib0 = (isat / bf) * (ef - 1.0) + (isat / br) * (er - 1.0);
-            double ieqC = s * (ic0 - gmF * vbex + gmR * vbcx
-                - gOA * vcef);
-            double ieqB = s * (ib0 - gBE * vbex - gBR * vbcx);
-            q.IcLast = s * ic0;   // physical into C (stamp-time; the
-                                  // committed-point refresh overwrites
-                                  // it in CommitHistory — round-16 law)
-            // Round-65.1: keep the collector Norton pair for that
-            // refresh (eq-NPN coords, s folded at evaluation).
-            q.IcEqC = ic0 - gmF * vbex + gmR * vbcx - gOA * vcef;
-            q.IcGmF = gmF;
-            q.IcGmR = gmR;
-            q.IcGoa = gOA;
-            StampG(a, q.B, q.E, gBE);
-            StampG(a, q.B, q.C, gBR);
+            else
+            {
+                // No series R (legacy generics): the round-65.1
+                // path — pnjlim against the stored raw terminal
+                // voltages (vcap-clamped store, round-65.2).
+                vbex = PnjLimit(q.VbeLin, vbef, vt, isat);
+                vbcx = PnjLimit(q.VbcLin, vbcf, vt, isat);
+                if (vbex > vcap) { vbex = vcap; _limEngaged = true; }
+                if (vbcx > vcap) { vbcx = vcap; _limEngaged = true; }
+                q.VbeLin = vbef < vcap ? vbef : vcap;
+                q.VbcLin = vbcf < vcap ? vbcf : vcap;
+                BjtPoint(vbex, vbcx, vt, isat, bf, va, ikf,
+                    out ic, out ib, out fp00, out fp01, out fp10,
+                    out fp11, out icf, out icr, out gmF, out gmR,
+                    out vceI);
+                j00 = fp00; j01 = fp01; j10 = fp10; j11 = fp11;
+                vt1 = vbex; vt2 = vbcx;
+            }
+            double nb0 = ib - (j00 * vt1 + j01 * vt2);
+            double nc0 = ic - (j10 * vt1 + j11 * vt2);
+            q.Nb0 = nb0; q.Nc0 = nc0;
+            q.J00 = j00; q.J01 = j01; q.J10 = j10; q.J11 = j11;
+            q.IcLast = s * ic;   // stamp-time; CommitHistory
+                                 // refreshes at the committed point
             if (_stampMatrix)
             {
-                // Round-65.1: ROWS, not vertices — RowOf(vertex) is
-                // the matrix row; datum and unused vertices carry
-                // −1 and their KCL is dropped, exactly as StampG
-                // treats them. Stamping raw vertex indices landed
-                // the controlled sources on other parts' rows and
-                // left every transistor dead (owner's round-65 run).
+                // Round-65.1: ROWS, not vertices — RowOf(vertex)
+                // is the matrix row; datum/unused carry −1 and
+                // their KCL is dropped. (The prototype stamps
+                // the identical J block in eq-NPN coords.)
                 int rC = RowOf(q.C);
                 int rB = RowOf(q.B);
                 int rE = RowOf(q.E);
+                if (rB >= 0)
+                {
+                    a[rB, rB] += j00 + j01;
+                    if (rE >= 0) a[rB, rE] -= j00;
+                    if (rC >= 0) a[rB, rC] -= j01;
+                }
                 if (rC >= 0)
                 {
-                    if (rB >= 0) a[rC, rB] += gmF - gmR;
-                    if (rE >= 0) a[rC, rE] -= gmF;
-                    a[rC, rC] += gmR;
+                    if (rB >= 0) a[rC, rB] += j10 + j11;
+                    if (rE >= 0) a[rC, rE] -= j10;
+                    a[rC, rC] -= j11;
                 }
                 if (rE >= 0)
                 {
-                    if (rB >= 0) a[rE, rB] += gmR - gmF;
-                    a[rE, rE] += gmF;
-                    if (rC >= 0) a[rE, rC] -= gmR;
+                    if (rB >= 0) a[rE, rB] -= (j00 + j01 + j10 + j11);
+                    a[rE, rE] += (j00 + j10);
+                    if (rC >= 0) a[rE, rC] += (j01 + j11);
                 }
             }
-            if (gOA > 0.0) StampG(a, q.C, q.E, gOA);
             // BVceo avalanche (round-65): a smooth conductance
             // past the knee in equivalent-NPN vce'.
             double bv = q.Comp != null ? q.Comp.BjtVceoV : 0.0;
-            if (bv > 0.0 && vcef > bv)
+            if (bv > 0.0 && vceI > bv)
             {
-                double t = (vcef - bv) / 4.0;
+                double t = (vceI - bv) / 4.0;
                 double sm = t > 8.0 ? 1.0
                     : 1.0 / (1.0 + Math.Exp(-t));
                 StampG(a, q.C, q.E, 0.1 * sm);
             }
-            AddRhs(b, q.B, -ieqB);
-            AddRhs(b, q.C, -ieqC);
-            AddRhs(b, q.E, ieqB + ieqC);
-            // Junction capacitances (round-65) on the committed
-            // physical histories — linear companions, hence the
-            // same stamps for PNP.
+            AddRhs(b, q.B, -s * nb0);
+            AddRhs(b, q.C, -s * nc0);
+            AddRhs(b, q.E, s * (nb0 + nc0));
+            // Round-65.2 charges: depletion (nonlinear junction
+            // law) + diffusion (τF·Icf, τR·Icr), stamped between
+            // the TERMINALS with the companion expanded at the
+            // lifted terminal voltage clamped ±2 V around the raw
+            // terminal voltage — expanding at the internal
+            // voltage leaves a spurious (dq/dv)/h·(v_t − v_int)
+            // current that creates a false fixed point at small
+            // h; the clamp is identity at convergence.
             if (h > 0.0 && q.Comp != null)
             {
-                StampCapBE(a, b, q.B, q.E, q.Comp.BjtCjeF, h,
-                    q.VbePrev);
-                StampCapBE(a, b, q.B, q.C, q.Comp.BjtCjcF, h,
-                    q.VbcPrev);
+                double vq1 = vt1;
+                if (vq1 > vbef + 2.0) vq1 = vbef + 2.0;
+                else if (vq1 < vbef - 2.0) vq1 = vbef - 2.0;
+                double vq2 = vt2;
+                if (vq2 > vbcf + 2.0) vq2 = vbcf + 2.0;
+                else if (vq2 < vbcf - 2.0) vq2 = vbcf - 2.0;
+                if (q.Comp.BjtCjeF > 0.0)
+                {
+                    double q0, c0;
+                    JunctionCharge(vbex, q.Comp.BjtCjeF, false,
+                        out q0, out c0);
+                    StampChargeBE(a, b, q.B, q.E, s, vq1, q0, c0, h, q.QjeP);
+                }
+                if (q.Comp.BjtCjcF > 0.0)
+                {
+                    double q0, c0;
+                    JunctionCharge(vbcx, q.Comp.BjtCjcF, false,
+                        out q0, out c0);
+                    StampChargeBE(a, b, q.B, q.C, s, vq2, q0, c0, h, q.QjcP);
+                }
+                if (q.Comp.BjtTauF > 0.0)
+                    StampChargeBE(a, b, q.B, q.E, s, vq1,
+                        q.Comp.BjtTauF * icf, q.Comp.BjtTauF * gmF, h, q.QfP);
+                if (q.Comp.BjtTauR > 0.0)
+                    StampChargeBE(a, b, q.B, q.C, s, vq2,
+                        q.Comp.BjtTauR * icr, q.Comp.BjtTauR * gmR, h, q.QrP);
             }
         }
 
@@ -4722,8 +4805,234 @@ namespace Enf.OcsFFT.Core.PowerLab
             AddRhs(b, y, -inject);
         }
 
+        /// <summary>Round-65.2: the nonlinear junction-charge law
+        /// (φ = 0.75, m = 0.5, fc = 0.95 — the SPICE depletion
+        /// charge): Q(V) and its slope dQ/dV. Past fc·φ the
+        /// charge continues quadratically (or linearly when
+        /// satExtend — the MOSFET Cgd in saturation).</summary>
+        private static void JunctionCharge(double v, double cj0,
+            bool satExtend, out double q, out double c)
+        {
+            if (cj0 <= 0.0) { q = 0.0; c = 0.0; return; }
+            const double phi = 0.75, m = 0.5, fc = 0.95;
+            if (v < fc * phi)
+            {
+                double z = 1.0 - v / phi;
+                if (z < 0.05) z = 0.05;
+                c = cj0 * Math.Pow(z, -m);
+                q = cj0 * phi / (1.0 - m) * (1.0 - Math.Pow(z, 1.0 - m));
+                return;
+            }
+            double cfc = cj0 * Math.Pow(1.0 - fc, -m);
+            double qfc = cj0 * phi / (1.0 - m)
+                * (1.0 - Math.Pow(1.0 - fc, 1.0 - m));
+            double dv = v - fc * phi;
+            if (satExtend)
+            {
+                q = qfc + cfc * dv;
+                c = cfc;
+                return;
+            }
+            double slope = cj0 * m / phi * Math.Pow(1.0 - fc, -1.0 - m);
+            q = qfc + cfc * dv + 0.5 * slope * dv * dv;
+            c = cfc + slope * dv;
+            if (c < 0.0) c = 0.0;
+        }
+
+        /// <summary>Round-65.2: one charge companion between two
+        /// nodes — conductance dq/dv/h plus the backward-Euler
+        /// history current. sg folds the eq-NPN sign (BJT);
+        /// v0eq is the expansion voltage in the SAME (terminal)
+        /// variable the conductance multiplies.</summary>
+        private void StampChargeBE(double[,] a, double[] b, int x, int y,
+            double sg, double v0eq, double q0, double dqdv, double h,
+            double qprev)
+        {
+            if (h <= 0.0 || dqdv <= 0.0) return;
+            double g = dqdv / h;
+            StampG(a, x, y, g);
+            double hist = sg * (g * v0eq - (q0 - qprev) / h);
+            AddRhs(b, x, hist);
+            AddRhs(b, y, -hist);
+        }
+
+        /// <summary>Round-65.2: the BJT transport point at the
+        /// internal junction voltages (eq-NPN): Ebers–Moll with
+        /// the Early factor on Icf, the Gummel–Poon high-injection
+        /// φ on Ib, and the full 2×2 Jacobian Fp = ∂(Ib,Ic)/
+        /// ∂(Vbe,Vbc). br = 1 (the round-65 law).</summary>
+        private static void BjtPoint(double vbex, double vbcx, double vt,
+            double isat, double bf, double va, double ikf,
+            out double ic, out double ib, out double fp00, out double fp01,
+            out double fp10, out double fp11, out double icf, out double icr,
+            out double gmF, out double gmR, out double vce)
+        {
+            double ef = Math.Exp(vbex / vt);
+            double er = Math.Exp(vbcx / vt);
+            vce = vbex - vbcx;
+            double efac = 1.0, gOA = 0.0;
+            if (va > 0.0)
+            {
+                efac = 1.0 + vce / va;
+                if (efac < 0.2) efac = 0.2;
+                else if (efac > 5.0) efac = 5.0;
+                gOA = isat * (ef - 1.0) / va;
+                if (gOA < 0.0) gOA = 0.0;
+                else if (gOA > 1.0) gOA = 1.0;
+            }
+            gmF = isat * ef * efac / vt;
+            gmR = isat * er / vt;
+            icf = isat * (ef - 1.0) * efac;
+            icr = isat * (er - 1.0);
+            ic = icf - 0.5 * isat * (er - 1.0);
+            double phi = 1.0, dphi = 0.0;
+            if (ikf > 0.0)
+            {
+                double picf = icf < 50.0 * ikf ? icf : 50.0 * ikf;
+                phi = 1.0 + picf / ikf;
+                if (phi < 0.05) phi = 0.05;
+                dphi = icf < 50.0 * ikf ? gmF / ikf : 0.0;
+            }
+            ib = (isat / bf) * (ef - 1.0) * phi + isat * (er - 1.0);
+            double gBE = (isat / bf)
+                * ((ef / vt) * phi + (ef - 1.0) * dphi);
+            fp00 = gBE;
+            fp01 = isat * er / vt;
+            fp10 = gmF + gOA;
+            fp11 = -(0.5 * gmR + gOA);
+        }
+
+        private static double Softplus(double x)
+        {
+            if (x > 40.0) return x;
+            if (x < -40.0) return Math.Exp(x);
+            return Math.Log(1.0 + Math.Exp(x));
+        }
+
+        private static double Sigmoid(double x)
+        {
+            if (x > 40.0) return 1.0;
+            if (x < -40.0) return 0.0;
+            return 1.0 / (1.0 + Math.Exp(-x));
+        }
+
+        /// <summary>Round-65.2: the MOSFET channel law at internal
+        /// voltages — level-1 with the softplus-smoothed overdrive
+        /// (weak inversion becomes the additive windowed
+        /// subthreshold term), the velocity-saturation effective
+        /// overdrive a(vov), mobility degradation (1+θ·a), and the
+        /// Vth/Kp temperature coefficients. Returns Id and the
+        /// internal derivatives ∂Id/∂Vgs, ∂Id/∂Vds.</summary>
+        private static void MosEval(SchematicComponent mc, double tempC,
+            double vt, double vthBase, double vgsI, double vdsI,
+            out double id, out double fg, out double fd)
+        {
+            double vth = vthBase
+                + (mc != null ? mc.MosVthTcPerC : -0.002) * (tempC - 25.0);
+            if (vth < 0.0) vth = 0.0;
+            double kp0 = mc != null && mc.MosKp > 0.0 ? mc.MosKp : 3.50;
+            double kp = kp0 * (1.0
+                + (mc != null ? mc.MosKpTcPerC : -0.0045) * (tempC - 25.0));
+            if (kp < 0.0) kp = 0.0;
+            double lam = mc != null ? mc.MosLambda : 0.001;
+            double theta = mc != null ? Math.Max(0.0, mc.MosTheta) : 0.0;
+            double vc = mc != null ? Math.Max(0.0, mc.MosVcV) : 0.0;
+            double vov = vgsI - vth;
+            double vovE = vt * Softplus(vov / vt);
+            double sfac = Sigmoid(vov / vt);
+            double effA, ap;
+            if (vc > 0.0)
+            {
+                double den = 1.0 + vovE / vc;
+                effA = vovE / den;
+                ap = 1.0 / (den * den);
+            }
+            else { effA = vovE; ap = 1.0; }
+            double dth = 1.0 + theta * effA;
+            if (dth < 0.05) dth = 0.05;
+            double fVal, fA, fd0;
+            if (vdsI < effA)
+            {
+                double lf = 1.0 + lam * vdsI;
+                if (lf < 0.05) lf = 0.05;
+                double baseI = effA * vdsI - 0.5 * vdsI * vdsI;
+                fVal = kp * baseI * lf;
+                fA = kp * vdsI * lf;
+                fd0 = kp * ((effA - vdsI) * lf + lam * baseI);
+            }
+            else
+            {
+                double lf = 1.0 + lam * vdsI;
+                fVal = 0.5 * kp * effA * effA * lf;
+                fA = kp * effA * lf;
+                fd0 = 0.5 * kp * effA * effA * lam;
+            }
+            double idSq = fVal / dth;
+            double fgI = sfac * ap * (fA * dth - theta * fVal)
+                / (dth * dth);
+            double fdI = fd0 / dth;
+            // Additive windowed subthreshold: peaks at Vth, dies
+            // 20·n·Vt either side, swings with sign(Vds).
+            double subN = mc != null ? mc.MosSubN : 1.5;
+            if (subN < 0.05) subN = 0.05;
+            double nvt = subN * vt;
+            double u = vov / nvt;
+            double gu, dgu;
+            if (u > 20.0) { double e = Math.Exp(-u); gu = e; dgu = -e; }
+            else if (u < -20.0) { double e = Math.Exp(u); gu = e; dgu = e; }
+            else
+            {
+                double eu = Math.Exp(u);
+                double den2 = 1.0 + eu * eu;
+                gu = eu / den2;
+                dgu = gu * (1.0 - 2.0 * eu * eu / den2);
+            }
+            double av = Math.Abs(vdsI);
+            double sgn = vdsI == 0.0 ? 0.0
+                : (1.0 - Math.Exp(-av / vt)) * (vdsI > 0.0 ? 1.0 : -1.0);
+            double is0 = kp * nvt * nvt;
+            double idSub = is0 * gu * sgn;
+            double dsubG = is0 * sgn * dgu / nvt;
+            double dsubD = is0 * gu * Math.Exp(-av / vt) / vt;
+            id = idSq + idSub;
+            fg = fgI + dsubG;
+            fd = fdI + dsubD;
+        }
+
+        /// <summary>Round-65.2: the gate-drain charge in the
+        /// reversed variable w = VG−VD (NMOS: the Cgd junction
+        /// forward is w; PMOS mirrors). Saturation extends
+        /// linearly so the charge keeps growing with w.</summary>
+        private static void MosQgdCharge(ElM m, double w, double cgd,
+            out double q, out double cq)
+        {
+            double u2 = m.Nch ? w : -w;
+            double qj, cj;
+            JunctionCharge(u2, cgd, true, out qj, out cj);
+            q = m.Nch ? qj : -qj;
+            cq = cj;
+        }
+
+        /// <summary>Round-65.2: the channel trust-region limiter
+        /// (the MOSFET analogue of PnjLimit): the eval voltage
+        /// walks from the last LIMITED point toward the raw
+        /// terminal voltage in ≤0.75 V tanh-smoothed steps.
+        /// Identity at convergence; the stored point is the
+        /// limited one (round-65.1b's march guard reads the
+        /// engagement flag).</summary>
+        private double MosLimit(double vold, double vnew)
+        {
+            double d = vnew - vold;
+            if (Math.Abs(d) <= 0.75) return vnew;
+            _limEngaged = true;
+            return vold + (d > 0.0 ? 0.75 : -0.75)
+                * Math.Tanh(Math.Abs(d) / 0.75);
+        }
+
         /// <summary>Round-65: the MOSFET companion — Shichman–
-        /// Hodges level-1 in equivalent-drain coordinates (td/ts:
+        /// Hodges level-1 (round-65.2: velocity saturation,
+        /// mobility degradation, subthreshold, rd/rs, nonlinear
+        /// junction charges) in equivalent-drain coordinates (td/ts:
         /// for a P-channel the eq-drain is the physical SOURCE, so
         /// vds' = Vtd−Vts and vgs' are both positive in normal
         /// operation and one stamp serves both polarities). Kp is
@@ -4766,34 +5075,36 @@ namespace Enf.OcsFFT.Core.PowerLab
                 vth += gamma * (Math.Sqrt(arg) - Math.Sqrt(phi));
                 if (vth < 0.0) vth = 0.0;
             }
-            double kp = mc != null && mc.MosKp > 0.0
-                ? mc.MosKp : 3.50;
-            double lam = mc != null ? mc.MosLambda : 0.001;
-            double vov = vgs - vth;
-            double idch, gm, gds;
-            if (vov <= 0.0)
+            // Round-65.2: trust-region limited eval voltages
+            // (MosLimit), the level-1 law with velocity
+            // saturation / mobility degradation / subthreshold
+            // (MosEval), and the rd/rs series iteration. The
+            // Norton pair expands at the LIMITED voltages;
+            // identity at convergence.
+            double vgsL = MosLimit(m.VgsLin, vgs);
+            double vdsL = MosLimit(m.VdsLin, vds);
+            m.VgsLin = vgsL;
+            m.VdsLin = vdsL;
+            double rdM = mc != null ? Math.Max(0.0, mc.MosRdOhm) : 0.0;
+            double rsM = mc != null ? Math.Max(0.0, mc.MosRsOhm) : 0.0;
+            bool seriesM = (rdM + rsM) > 0.0;
+            double vgsI = vgsL, vdsI = vdsL;
+            double idch = 0.0, fgM = 0.0, fdM = 0.0;
+            int itersM = seriesM ? 3 : 1;
+            for (int itM = 0; itM < itersM; itM++)
             {
-                idch = 0.0; gm = 0.0; gds = 1e-12;
+                MosEval(mc, tempC, vt, vth, vgsI, vdsI,
+                    out idch, out fgM, out fdM);
+                if (seriesM)
+                {
+                    vgsI = vgsL - idch * rsM;
+                    vdsI = vdsL - idch * (rsM + rdM);
+                }
             }
-            else if (vds < vov)
-            {
-                // Triode (also reverse conduction when vds < 0).
-                double lf = 1.0 + lam * vds;
-                if (lf < 0.05) lf = 0.05;
-                double baseI = vov * vds - 0.5 * vds * vds;
-                idch = kp * baseI * lf;
-                gm = kp * vds * lf;
-                gds = kp * ((vov - vds) * lf + lam * baseI);
-                if (gds < 0.0) gds = 0.0;
-            }
-            else
-            {
-                double lf = 1.0 + lam * vds;
-                idch = 0.5 * kp * vov * vov * lf;
-                gm = kp * vov * lf;
-                gds = 0.5 * kp * vov * vov * lam;
-            }
-            double ieq = idch - gm * vgs - gds * vds;
+            double denM = 1.0 + fgM * rsM + fdM * (rsM + rdM);
+            double gm = fgM / denM;
+            double gds = fdM / denM;
+            double ieq = idch - gm * vgsL - gds * vdsL;
             // Round-65.1: keep the channel Norton pair for the
             // committed-point refresh (eq-drain coords).
             m.IdIeq = ieq;
@@ -4882,9 +5193,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                 + (m.Nch ? -idio : idio);
             if (h > 0.0 && mc != null)
             {
+                // Round-65.2: Cgs stays the linear companion on
+                // the committed terminal history; Cgd (reversed
+                // variable w = VG−VD) and Cbd are nonlinear
+                // junction charges.
                 StampCapBE(a, b, m.G, m.S, mc.MosCgsF, h, m.VgsPrev);
-                StampCapBE(a, b, m.G, m.D, mc.MosCgdF, h, m.VgdPrev);
-                StampCapBE(a, b, m.D, m.B, mc.MosCbdF, h, m.VdbPrev);
+                if (mc.MosCgdF > 0.0)
+                {
+                    double w = Volts(m.G) - Volts(m.D);
+                    double q0, cg;
+                    MosQgdCharge(m, w, mc.MosCgdF, out q0, out cg);
+                    StampChargeBE(a, b, m.G, m.D, 1.0, w, q0, cg, h, m.QgdP);
+                }
+                if (mc.MosCbdF > 0.0)
+                {
+                    double vbdq = Volts(na) - Volts(nk);
+                    double q0, cq;
+                    JunctionCharge(vbdq, mc.MosCbdF, false, out q0, out cq);
+                    StampChargeBE(a, b, na, nk, 1.0, vbdq, q0, cq, h, m.QbdP);
+                }
             }
         }
 
@@ -5162,6 +5489,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// input unchanged while the limited walk has yet to
         /// engage (false convergence at Ic=0).</summary>
         private bool _limEngaged;
+        // Round-65.2: did the last sub-step's nonlinear march
+        // converge (delta < 1e-7 on an unlimited pass)? The
+        // transistor burn/thermal laws judge only converged
+        // operating points (the prototype gate); a march that
+        // exhausted its passes carries transient stamps, not
+        // physics.
+        private bool _marchConv = true;
 
         private double[] _lastX;
         /// <summary>Round-31: max |a·x − b| of the last committed
@@ -5343,27 +5677,79 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _qs.Count; i++)
             {
                 ElQ q = _qs[i];
-                q.VbePrev = Volts(q.B) - Volts(q.E);
-                q.VbcPrev = Volts(q.B) - Volts(q.C);
                 if (q.Comp != null && q.Comp.Burned)
                 {
                     q.IcLast = 0.0;
+                    continue;
                 }
-                else
+                double sq = q.Npn ? 1.0 : -1.0;
+                double vbeC = sq * (Volts(q.B) - Volts(q.E));
+                double vbcC = sq * (Volts(q.B) - Volts(q.C));
+                // Round-65.2: the full eq-NPN Norton pair at the
+                // committed terminal voltages.
+                double icE = q.Nc0 + q.J10 * vbeC + q.J11 * vbcC;
+                double ibE = q.Nb0 + q.J00 * vbeC + q.J01 * vbcC;
+                q.IcLast = sq * icE;
+                // Round-65.2: charge histories at the committed
+                // INTERNAL junction voltages (terminal minus the
+                // series drops at the committed currents).
+                SchematicComponent qc = q.Comp;
+                if (qc == null) continue;
+                double rbQ = Math.Max(0.0, qc.BjtRbOhm);
+                double rcQ = Math.Max(0.0, qc.BjtRcOhm);
+                double reQ = Math.Max(0.0, qc.BjtReOhm);
+                double vbeI = vbeC - rbQ * ibE - reQ * (ibE + icE);
+                double vbcI = vbcC - rbQ * ibE + rcQ * icE;
+                if (qc.BjtCjeF > 0.0)
                 {
-                    double sq = q.Npn ? 1.0 : -1.0;
-                    double vbeC = sq * q.VbePrev;
-                    double vbcC = sq * q.VbcPrev;
-                    q.IcLast = sq * (q.IcEqC + q.IcGmF * vbeC
-                        - q.IcGmR * vbcC + q.IcGoa * (vbeC - vbcC));
+                    double qq, cq;
+                    JunctionCharge(vbeI, qc.BjtCjeF, false, out qq, out cq);
+                    q.QjeP = qq;
+                }
+                if (qc.BjtCjcF > 0.0)
+                {
+                    double qq, cq;
+                    JunctionCharge(vbcI, qc.BjtCjcF, false, out qq, out cq);
+                    q.QjcP = qq;
+                }
+                if (qc.BjtTauF > 0.0 || qc.BjtTauR > 0.0)
+                {
+                    double tempC = qc.ThermalTempC;
+                    if (double.IsNaN(tempC)) tempC = AmbientTemperatureC;
+                    double vt = 1.380649e-23 * (tempC + 273.15)
+                        / 1.602176634e-19;
+                    if (vt < 0.001) vt = 0.001;
+                    double is0 = qc.BjtIsA > 0.0 ? qc.BjtIsA : 1e-14;
+                    double tkQ = tempC + 273.15;
+                    double isat = is0;
+                    if (tkQ > 1.0)
+                        isat *= Math.Pow(tkQ / 298.15, 3.0)
+                            * Math.Exp(-1.12 / 8.617333262e-5
+                                * (1.0 / tkQ - 1.0 / 298.15));
+                    double xcap = Math.Log(1e6 / isat);
+                    if (xcap < 40.0) xcap = 40.0;
+                    else if (xcap > 90.0) xcap = 90.0;
+                    double efv = Math.Min(vbeI, xcap * vt);
+                    double erv = Math.Min(vbcI, xcap * vt);
+                    double efac = 1.0;
+                    if (qc.BjtEarlyV > 0.0)
+                    {
+                        efac = 1.0 + (vbeI - vbcI) / qc.BjtEarlyV;
+                        if (efac < 0.2) efac = 0.2;
+                        else if (efac > 5.0) efac = 5.0;
+                    }
+                    if (qc.BjtTauF > 0.0)
+                        q.QfP = qc.BjtTauF * isat
+                            * (Math.Exp(efv / vt) - 1.0) * efac;
+                    if (qc.BjtTauR > 0.0)
+                        q.QrP = qc.BjtTauR * isat
+                            * (Math.Exp(erv / vt) - 1.0);
                 }
             }
             for (int i = 0; i < _ms.Count; i++)
             {
                 ElM m = _ms[i];
                 m.VgsPrev = Volts(m.G) - Volts(m.S);
-                m.VgdPrev = Volts(m.G) - Volts(m.D);
-                m.VdbPrev = Volts(m.D) - Volts(m.B);
                 if (m.Comp != null && m.Comp.Burned)
                 {
                     m.IdLast = 0.0;
@@ -5383,6 +5769,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double idioLin = m.DiIeq + m.DiGd * vbdC;
                     m.IdLast = (m.Nch ? idchLin : -idchLin)
                         + (m.Nch ? -idioLin : idioLin);
+                    // Round-65.2: nonlinear charge histories at
+                    // the committed terminal voltages.
+                    SchematicComponent mc = m.Comp;
+                    if (mc != null)
+                    {
+                        if (mc.MosCgdF > 0.0)
+                        {
+                            double qq, cq;
+                            MosQgdCharge(m, Volts(m.G) - Volts(m.D),
+                                mc.MosCgdF, out qq, out cq);
+                            m.QgdP = qq;
+                        }
+                        if (mc.MosCbdF > 0.0)
+                        {
+                            double qq, cq;
+                            JunctionCharge(vbdC, mc.MosCbdF, false,
+                                out qq, out cq);
+                            m.QbdP = qq;
+                        }
+                    }
                 }
             }
         }
@@ -6672,7 +7078,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
-                if (p > limit)
+                // Round-65.2: the junction-temperature trip reads
+                // the body state; the power trip judges only a
+                // converged operating point.
+                if ((c.BjtTjMaxC > 0.0
+                        && c.ThermalTempC > c.BjtTjMaxC)
+                    || (_marchConv && p > limit))
                 {
                     c.Burned = true;
                     _pendingBurned.Add(c.Id);
@@ -6691,7 +7102,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
-                if (p > limit)
+                // Round-65.2: junction-temperature trip (above),
+                // power trip on converged points only.
+                if ((c.MosTjMaxC > 0.0
+                        && c.ThermalTempC > c.MosTjMaxC)
+                    || (_marchConv && p > limit))
                 {
                     c.Burned = true;
                     _pendingBurned.Add(c.Id);
@@ -6967,12 +7382,30 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 // Round-23: a transistor dissipates Vce·Ic — the same
                 // Rth/τ body-heat law the resistors use.
+                // Round-65.2: per-part junction Rth, and only a
+                // converged march heats the part (a non-converged
+                // stamp carries transient currents, not physics).
                 ElQ q = _qs[i];
                 SchematicComponent c = q.Comp;
                 if (c == null) continue;
-                double p = c.Burned ? 0.0
+                double p = (c.Burned || !_marchConv) ? 0.0
                     : Math.Abs((Volts(q.C) - Volts(q.E)) * q.IcLast);
-                double target = AmbientTemperatureC + p * rth;
+                double rthQ = c.BjtRthCW > 0.0 ? c.BjtRthCW : rth;
+                double target = AmbientTemperatureC + p * rthQ;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                // Round-65.2: the MOSFET dissipates |Vds·Id| into
+                // its own junction thermal law (per-part Rth),
+                // the mirror of the BJT branch above.
+                ElM m = _ms[i];
+                SchematicComponent c = m.Comp;
+                if (c == null) continue;
+                double p = (c.Burned || !_marchConv) ? 0.0
+                    : Math.Abs((Volts(m.D) - Volts(m.S)) * m.IdLast);
+                double rthM = c.MosRthCW > 0.0 ? c.MosRthCW : rth;
+                double target = AmbientTemperatureC + p * rthM;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
             }
             for (int i = 0; i < _ls.Count; i++)

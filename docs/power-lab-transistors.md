@@ -1,4 +1,4 @@
-# Power Lab — Transistors (round-65)
+﻿# Power Lab — Transistors (rounds 65 / 65.2)
 
 BJT and MOSFET support completed in round-65: an exact-part-number
 catalogue (23 parts), per-part datasheet behaviour in the engine,
@@ -37,7 +37,14 @@ The four generic parts (`npn`, `pnp`, `nmos`, `pmos`) stay as the
 editable defaults; the exact ids carry their datasheet behaviour.
 Behaviour lives in `ApplyTransistorDefaults`
 (`SchematicSheet.cs`), applied at placement; the engine reads the
-live component fields every stamp.
+live component fields every stamp. Round-65.2 added the
+full-physics layer (series resistances, transit-time charges,
+high-injection rolloff, velocity saturation, subthreshold,
+temperature laws, per-part junction thermals) — the four
+headline parts (2N3904, BC547/BC337, TIP120, 2N7000, AO3400/
+AO3401, IRFZ44N) carry fitted values; the rest carry
+family-typical ones. The new fields are not yet in the
+Properties panel (engine/docs first, panel follows).
 
 ## BJT model (StampBjt)
 
@@ -59,11 +66,29 @@ Per part:
 - **Early** — forward transfer scaled by `(1 + Vce/VA)` plus its
   dIc/dVce conductance, VA per part.
 - **BVceo** — smooth avalanche conductance past the knee.
-- **Cje/Cjc** — constant junction capacitances as backward-Euler
-  companions on committed junction histories (no voltage
-  dependence — honest simplification).
+- **Series resistances rb/rc/re** — the internal junction
+  voltages are solved from the terminal voltages by an inner
+  Newton iteration (the eval point pnjlim'd from the stored
+  state); the terminal Jacobian is the exact transform
+  `(I + Fp·R)⁻¹·Fp`. Terminal Vbe therefore rises ~0.16 V
+  between 1 mA and 100 mA on a 2N3904 (log pair + drops).
+- **High injection (Ikf)** — β collapses as `1/(1+Ic/Ikf)`
+  past the knee (the Gummel–Poon qb factor, with its
+  derivative in the Jacobian).
+- **β temperature coefficient** — `β(T) = β·(1 + tc·(T−25))`
+  with tc ≈ +0.5 %/°C per part.
+- **Cje/Cjc** — the nonlinear SPICE depletion-charge law
+  (φ 0.75, m 0.5, fc 0.95) as charge companions on committed
+  internal junction voltages.
+- **Diffusion charge** — `Qf = τF·Icf`, `Qr = τR·Icr` with the
+  per-part transit times (from fT): saturation storage delay
+  is modelled (2N3904 ≈ 20 ns at Ic 48 mA / Ib 0.9 mA).
 - Burn: `|Vce·Ic|` over the derated rating → failed open,
-  reads 0 A (round-23 law, now per-part ratings).
+  reads 0 A (round-23 law, now per-part ratings) — judged
+  only on converged march points; plus the junction trip:
+  body temperature over **TjMax** (per part, 150 °C) burns
+  the part. Self-heating follows the per-part **Rth**
+  (`Tj = Tamb + P·Rth`, τ = 8 s body constant).
 - TIP120 Darlington: one compound-gain junction pair
   (Is 1e-23, β 1000) so the terminal Vbe reads the two-junction
   ~1.27 V at 20 mA.
@@ -73,9 +98,22 @@ Per part:
 Shichman–Hodges square law in equivalent-drain coordinates (one
 stamp serves both polarities):
 
-- Triode: `Id = Kp·[(Vgs−Vth)Vds − Vds²/2]·(1+λVds)`
-- Saturation: `Id = ½·Kp·(Vgs−Vth)²·(1+λVds)`
-- Cutoff below Vth (no subthreshold — honest level-1 limit).
+- Triode: `Id = Kp·[a·Vds − Vds²/2]·(1+λVds) / (1+θ·a)`
+- Saturation: `Id = ½·Kp·a²·(1+λVds) / (1+θ·a)`
+- The overdrive `a` is the softplus-smoothed `Vgs−Vth`,
+  compressed by velocity saturation to `a = vov/(1+vov/vc)`
+  (vc per part; the fitted Kp values absorb it at the
+  datasheet Rds(on) point).
+- Below Vth an additive windowed subthreshold term carries
+  the leakage (2N7000: ≈ 0.9 µA at Vgs 1.9 V, pA at 1.3 V).
+- **θ** mobility degradation, **rd/rs** series resistances
+  (3 fixed-point iterations inside the stamp), and the
+  temperature laws `Vth(T)` (−2 mV/°C) and `Kp(T)`
+  (−0.45 %/°C) — a hot AO3400 triode point reads ~0.78× its
+  cold current.
+- The eval voltages walk from the last limited point in
+  ≤0.75 V trust-region steps (the limiter that keeps the
+  common-drain follower's Newton from two-cycling).
 
 Per part: **Vth** typical; **Kp fitted to the datasheet
 Rds(on) maximum** (`Kp ≈ 1/(Rds(on)·(Vgs−Vth))` deep-triode);
@@ -84,25 +122,29 @@ Rds(on) maximum** (`Kp ≈ 1/(Rds(on)·(Vgs−Vth))` deep-triode);
 **body diode** Is per die size with the diode exponent cap;
 **BVdss** avalanche past the knee; bulk effect available
 (`MosGamma`, 0 for discrete parts whose bulk is the source
-terminal). Burn: `|Vds·Id|` over the derated rating.
+terminal). **Cgd/Cbd** are nonlinear junction charges (Cgs
+stays a linear companion). Burn: `|Vds·Id|` over the derated
+rating on converged points, plus the **TjMax** junction trip
+with per-part **Rth** self-heating (the BJT laws).
 
-Level-1 honesty: no velocity saturation, no subthreshold slope,
-no gate voltage dependence of the capacitances. Square-law
-points match hand analysis exactly (the self-test pins them);
-large-signal switching edges are estimates, not waveforms.
+Remaining level-1 honesty: the capacitances carry no bias
+dependence beyond the junction-charge law, and the channel
+has no short-channel DIBL. Square-law operating points are
+pinned by the self-test; large-signal switching edges are
+estimates, not waveforms.
 
 ## Examples (wired, ready to test)
 
 | Id | Circuit | Analytic point |
 |---|---|---|
 | `BJT` | NPN switch (round-23) | saturated, Vce ≈ 0.11 V |
-| `PNP` | PNP switch, emitter rail | Vec ≈ 0.10 V, Ic −21.8 mA |
+| `PNP` | PNP switch, emitter rail | Vec ≈ 0.08 V, Ic −11.9 mA |
 | `BCB` | BC547 CE, divider + Re to −5 V | Vb 5.81 / Ve 5.11 / Vc 7.27, Ic 10.1 mA |
 | `BCC` | BC337 emitter follower | Vb 3.68 / Ve 2.99, Ic 2.98 mA |
-| `MCS` | 2N7000 common-source | Id 46.9 mA, Vd 5.31 V |
-| `MCD` | IRFZ44N common-drain follower | Vs 4.95 V, Id 10.5 mA |
-| `MCG` | 2N7000 common-gate | Id 0.28 mA, Vs −2.24 V, Vd 9.72 V |
-| `PMOS` | AO3401 common-source (high-side) | Vd 4.03 V, Id −85.7 mA |
+| `MCS` | 2N7000 common-source | Id 70.5 mA, Vd 2.95 V |
+| `MCD` | IRFZ44N common-drain follower | Vs 5.06 V, Id 10.8 mA |
+| `MCG` | 2N7000 common-gate | Id 0.28 mA, Vs −2.17 V, Vd 9.72 V |
+| `PMOS` | AO3401 common-source (high-side) | Vd 10.94 V, Id −233 mA |
 
 ## 3-D
 

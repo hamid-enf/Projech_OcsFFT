@@ -183,6 +183,34 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double BjtCjeF { get; set; } = 3e-12;
         /// <summary>Base-collector depletion capacitance (F).</summary>
         public double BjtCjcF { get; set; } = 2.5e-12;
+        /// <summary>Round-65.2: forward transit time τF (s) — the
+        /// diffusion-charge storage (fT ≈ 1/(2πτF)). 0 = none
+        /// (legacy generics).</summary>
+        public double BjtTauF { get; set; } = 0.0;
+        /// <summary>Reverse transit time τR (s), the reverse
+        /// diffusion charge. 0 = none.</summary>
+        public double BjtTauR { get; set; } = 0.0;
+        /// <summary>Base series resistance rb (Ω).</summary>
+        public double BjtRbOhm { get; set; } = 0.0;
+        /// <summary>Collector series resistance rc (Ω).</summary>
+        public double BjtRcOhm { get; set; } = 0.0;
+        /// <summary>Emitter series resistance re (Ω).</summary>
+        public double BjtReOhm { get; set; } = 0.0;
+        /// <summary>High-injection knee Ikf (A): β rolls off as
+        /// 1/(1+Ic/Ikf) past it (the Gummel–Poon qb factor).
+        /// 0 = ideal.</summary>
+        public double BjtIkfA { get; set; } = 0.0;
+        /// <summary>β temperature coefficient (relative /°C):
+        /// β(T) = β·(1+tc·(T−25)). Datasheets run ≈ +0.5 %/°C.</summary>
+        public double BjtBetaTcPerC { get; set; } = 0.0;
+        /// <summary>Junction thermal resistance (°C/W) for the
+        /// self-heating law (Tj = Tamb + P·Rth) and the TjMax
+        /// trip. τ stays the shared 8 s body constant.</summary>
+        public double BjtRthCW { get; set; } = 60.0;
+        /// <summary>Junction temperature ceiling (°C); the part
+        /// burns when its body temperature crosses it.
+        /// 0 = no thermal trip.</summary>
+        public double BjtTjMaxC { get; set; } = 0.0;
 
         /// <summary>MOSFET threshold voltage magnitude (V).</summary>
         public double MosVth { get; set; } = 3.5;
@@ -207,6 +235,32 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double MosGamma { get; set; } = 0.0;
         /// <summary>Surface potential phi (V) for the gamma law.</summary>
         public double MosPhi { get; set; } = 0.6;
+        /// <summary>Round-65.2: mobility-degradation θ (1/V):
+        /// Id divides by (1+θ·a).</summary>
+        public double MosTheta { get; set; } = 0.0;
+        /// <summary>Drain series resistance rd (Ω).</summary>
+        public double MosRdOhm { get; set; } = 0.0;
+        /// <summary>Source series resistance rs (Ω).</summary>
+        public double MosRsOhm { get; set; } = 0.0;
+        /// <summary>Velocity-saturation critical overdrive vc (V):
+        /// the effective overdrive compresses to a = vov/(1+vov/vc).
+        /// 0 = off (pure level-1 square law).</summary>
+        public double MosVcV { get; set; } = 0.0;
+        /// <summary>Threshold temperature coefficient (V/°C,
+        /// negative: Vth falls ≈ −2 mV/°C).</summary>
+        public double MosVthTcPerC { get; set; } = -0.002;
+        /// <summary>Transconductance temperature coefficient
+        /// (relative /°C, negative ≈ −0.45 %/°C).</summary>
+        public double MosKpTcPerC { get; set; } = -0.0045;
+        /// <summary>Subthreshold swing factor n (the additive
+        /// windowed leakage below Vth).</summary>
+        public double MosSubN { get; set; } = 1.5;
+        /// <summary>Junction thermal resistance (°C/W), the
+        /// MOSFET twin of BjtRthCW.</summary>
+        public double MosRthCW { get; set; } = 60.0;
+        /// <summary>Junction temperature ceiling (°C);
+        /// 0 = no thermal trip.</summary>
+        public double MosTjMaxC { get; set; } = 0.0;
 
         // ---- round-24: CAPACITOR reality (defaults = common X7R
         // ceramic; the Type presets in the panel overwrite them).

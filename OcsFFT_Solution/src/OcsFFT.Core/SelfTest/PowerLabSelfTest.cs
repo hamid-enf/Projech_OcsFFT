@@ -910,8 +910,8 @@ namespace Enf.OcsFFT.Core
 
             // ---- BCB: BC547 common-emitter — the analytic
             // point of the divider/Re/Rc bias (engine laws):
-            // V(Rc) 4.73 V, |V(Re)| 10.11 V, Vce 2.16 V,
-            // Ic 10.1 mA.
+            // V(Rc) 4.71 V, |V(Re)| 10.07 V, Vce 2.22 V,
+            // Ic 10.0 mA (round-65.2 values).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("BCB", sheet);
@@ -975,7 +975,8 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- PNP: mirror of the NPN switch — saturated,
-            // Vec ~0.1 V, Ic into C negative ~-21.8 mA.
+            // Vec ~0.08 V, Ic into C negative ~-11.9 mA (the
+            // base drive saturates it onto the 1k load).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("PNP", sheet);
@@ -995,7 +996,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(rc != null && qb != null && !e.Faulted
                     && Math.Abs(vRc) > 11.4 && Math.Abs(vRc) < 12.1
                     && Math.Abs(vCe) < 0.7
-                    && iC < -0.018 && iC > -0.026,
+                    && iC < -0.010 && iC > -0.014,
                     "PNP example: saturated PNP switch (V(Rc)="
                     + Math.Abs(vRc).ToString("0.00", ic) + " V, Vec="
                     + Math.Abs(vCe).ToString("0.00", ic) + " V, Ic="
@@ -1004,8 +1005,9 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vRc)} | {SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)}");
             }
 
-            // ---- MCS: 2N7000 common-source — Id 46.9 mA,
-            // V(Rd) 4.69 V, Vds 5.31 V (saturated square law).
+            // ---- MCS: 2N7000 common-source — Id 70.5 mA,
+            // V(Rd) 7.05 V, Vds 2.95 V (round-65.2 law:
+            // velocity saturation pulls it toward triode).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("MCS", sheet);
@@ -1023,17 +1025,17 @@ namespace Enf.OcsFFT.Core
                 double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
                 double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
                 SelfTestHost.Check(rd != null && mb != null && !e.Faulted
-                    && vRd > 4.4 && vRd < 5.0
-                    && vDs > 5.0 && vDs < 5.6
-                    && iD > 0.044 && iD < 0.050,
+                    && vRd > 6.4 && vRd < 7.7
+                    && vDs > 2.4 && vDs < 3.5
+                    && iD > 0.062 && iD < 0.080,
                     "MCS example: 2N7000 common-source (Id="
                     + (iD * 1000.0).ToString("0.0", ic) + " mA, Vd="
                     + vDs.ToString("0.00", ic) + " V)" + Diag(e),
                     detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
             }
 
-            // ---- MCD: IRFZ44N common-drain — Vs 4.95 V,
-            // Id 10.5 mA, Vds 7.05 V.
+            // ---- MCD: IRFZ44N common-drain — Vs 5.06 V,
+            // Id 10.8 mA, Vds 6.94 V (round-65.2 values).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("MCD", sheet);
@@ -1061,8 +1063,8 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vRs)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
             }
 
-            // ---- MCG: 2N7000 common-gate — Id 0.276 mA,
-            // V(Rd) 0.276 V, |V(Rs)| 2.76 V.
+            // ---- MCG: 2N7000 common-gate — Id 0.283 mA,
+            // V(Rd) 0.283 V, |V(Rs)| 2.83 V (round-65.2).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("MCG", sheet);
@@ -1091,8 +1093,10 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vRs)} | {SelfTestHost.V(() => iD)}");
             }
 
-            // ---- PMOS: AO3401 common-source — Vd 4.03 V,
-            // Id -85.7 mA into D, V(Rtop) 1.09 V.
+            // ---- PMOS: AO3401 common-source — Vd 10.94 V,
+            // Id -233 mA into D, V(Rtop) 1.09 V, Vsd 1.06 V
+            // (the AO3401 at Vsg 1.09 is at its saturation knee
+            // under the round-65.2 law).
             {
                 var sheet = new SchematicSheet();
                 PowerLabExamples.Populate("PMOS", sheet);
@@ -1112,10 +1116,10 @@ namespace Enf.OcsFFT.Core
                 double vDs = mb != null ? e.ComponentVoltageV(mb.Id) : double.NaN;
                 double iD = mb != null ? e.ComponentCurrentA(mb.Id) : double.NaN;
                 SelfTestHost.Check(rd != null && mb != null && !e.Faulted
-                    && vRd > 3.7 && vRd < 4.4
+                    && vRd > 10.2 && vRd < 11.7
                     && vRup > 0.95 && vRup < 1.25
-                    && vDs < -7.6 && vDs > -8.4
-                    && iD < -0.077 && iD > -0.095,
+                    && vDs < -0.7 && vDs > -1.5
+                    && iD < -0.19 && iD > -0.29,
                     "PMOS example: AO3401 common-source (Vd="
                     + vRd.ToString("0.00", ic) + " V, Id="
                     + (iD * 1000.0).ToString("0.0", ic) + " mA)"
@@ -7806,15 +7810,20 @@ namespace Enf.OcsFFT.Core
         /// MOSFET triode/saturation/body-diode points and the
         /// MOSFET burn. Every expectation is the independent
         /// fixed-point of the shipped stamp equations (Python
-        /// transliteration), bands ~±5% for march residue.</summary>
+        /// transliteration), bands ~±5% for march residue.
+        /// Round-65.2 appends the full-physics points: series-R
+        /// drops, high-injection β rolloff, velocity saturation,
+        /// subthreshold leakage, temperature laws, junction
+        /// self-heating + TjMax trips, diffusion-charge storage.</summary>
         public static void TransistorLawsRound65()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
             var icc = System.Globalization.CultureInfo.InvariantCulture;
 
             // ---- 2N3904: Ib ~47 uA through 240k off 12 V,
-            // Rc 1k. Analytic: Vb 0.724, Ic 9.69 mA, ratio 206
-            // (BF 200 x Early 1.03 at Vce 2.31).
+            // Rc 1k. Round-65.2 point: Vb 0.721, Ic 9.20 mA,
+            // beta_eff 196 (BF 200 x Early 1.04 / Ikf phi 1.06,
+            // minus the rb/re drops inside Vbe).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
@@ -7838,8 +7847,8 @@ namespace Enf.OcsFFT.Core
                 double icd = e.ComponentCurrentA(q.Id);
                 SelfTestHost.Check(!e.Faulted
                     && vb > 0.68 && vb < 0.77
-                    && icd > 0.0092 && icd < 0.0102
-                    && icd / ib > 195.0 && icd / ib < 218.0,
+                    && icd > 0.0088 && icd < 0.0102
+                    && icd / ib > 185.0 && icd / ib < 215.0,
                     "2N3904 law: Vb " + vb.ToString("0.000", icc)
                     + " V, Ic " + (icd * 1000.0).ToString("0.00", icc)
                     + " mA, beta_eff " + (icd / ib).ToString("0", icc),
@@ -7941,7 +7950,8 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- 2N7000 triode law: Vg 10, Vds forced 0.5 ->
-            // Id = Kp[(Vov)Vds - Vds^2/2](1+lam Vds) = 97.0 mA.
+            // Id 90.7 mA (round-65.2: velocity-compressed
+            // overdrive, theta, rd/rs drops on the 0.5 V).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
@@ -7959,7 +7969,7 @@ namespace Enf.OcsFFT.Core
                 e.Reset();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 double idd = e.ComponentCurrentA(m.Id);
-                SelfTestHost.Check(!e.Faulted && idd > 0.092 && idd < 0.102,
+                SelfTestHost.Check(!e.Faulted && idd > 0.085 && idd < 0.097,
                     "2N7000 triode law: Id " + (idd * 1000.0).ToString("0.0", icc)
                     + " mA at Vgs 10 / Vds 0.5",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
@@ -7992,7 +8002,8 @@ namespace Enf.OcsFFT.Core
             }
 
             // ---- AO3400 triode law: Vg 2.5, Vds forced 0.1 ->
-            // Id 1.55 A (Kp 10, Vth 0.9 fitted to Rds(on) 28 mOhm).
+            // Id 2.35 A (round-65.2 Kp refit with the velocity
+            // term: the same Rds(on) at the datasheet point).
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
@@ -8010,19 +8021,19 @@ namespace Enf.OcsFFT.Core
                 e.Reset();
                 for (int k = 0; k < 40; k++) e.Step(0.005);
                 double idd = e.ComponentCurrentA(m.Id);
-                SelfTestHost.Check(!e.Faulted && idd > 1.45 && idd < 1.65,
+                SelfTestHost.Check(!e.Faulted && idd > 2.10 && idd < 2.60,
                     "AO3400 triode law: Id " + idd.ToString("0.00", icc)
                     + " A at Vgs 2.5 / Vds 0.1",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
             }
 
             // ---- AO3401 saturation law (P-channel): S 10,
-            // G 8.5 (Vsg 1.5, vov 0.6), D 9.2 forced (Vsd 0.8,
-            // still saturation) -> Id into D -0.835 A. Vsd sits
-            // at 0.8 V, not 5 V: at 5 V the part dissipates
-            // 4.2 W over its 0.9 W rating and the burn law —
-            // correctly — kills it before the readback
-            // (round-65.1).
+            // G 8.7 (Vsg 1.3, vov 0.4), D 9.2 forced (Vsd 0.8,
+            // still saturation) -> Id into D -0.84 A. The bias
+            // moved down at round-65.2: at Vsg 1.5 the refitted
+            // Kp (with the velocity term) draws ~1.6 A and the
+            // part dissipates 1.3 W over its 0.9 W rating — the
+            // burn law correctly kills it before the readback.
             {
                 var sheet = new SchematicSheet();
                 SchematicComponent vs = sheet.AddComponent("vsource", 0, 0);
@@ -8030,7 +8041,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent vd = sheet.AddComponent("vsource", 18, 0);
                 SchematicComponent m = sheet.AddComponent("m-ao3401", 12, 0);
                 SchematicComponent g = sheet.AddComponent("gnd", 24, 8);
-                vs.Value = "10"; vg.Value = "8.5"; vd.Value = "9.2";
+                vs.Value = "10"; vg.Value = "8.7"; vd.Value = "9.2";
                 sheet.AddLabel("S10", 0, -3); sheet.AddLabel("S10", 12, 3);
                 sheet.AddLabel("S10", 15, 0);
                 sheet.AddLabel("G85", 6, -3); sheet.AddLabel("G85", 9, 0);
@@ -8044,7 +8055,7 @@ namespace Enf.OcsFFT.Core
                 double idd = e.ComponentCurrentA(m.Id);
                 SelfTestHost.Check(!e.Faulted && idd > -0.90 && idd < -0.79,
                     "AO3401 saturation law: Id " + idd.ToString("0.000", icc)
-                    + " A into D (P-channel, Vsg 1.5 / Vsd 0.8)",
+                    + " A into D (P-channel, Vsg 1.3 / Vsd 0.8)",
                     detail: () => $"{SelfTestHost.V(() => idd)}");
             }
 
@@ -8074,6 +8085,202 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(e.ComponentCurrentA(m.Id)) < 1e-12,
                     "MOSFET burns on Vds.Id over rating and reads 0 A",
                     detail: () => $"{SelfTestHost.V(() => m.Burned)}");
+            }
+
+            // ---- Round-65.2 subthreshold: below Vth the
+            // channel leaks through the windowed exponential —
+            // Id(1.9 V) ≈ 0.88 uA against Id(1.3 V) ≈ 1e-12 A
+            // for the 2N7000 (level-1 read a hard zero).
+            {
+                double[] at = new double[2];
+                string[] vgVals = { "1.9", "1.3" };
+                for (int t = 0; t < 2; t++)
+                {
+                    var sheet = new SchematicSheet();
+                    SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent vd = sheet.AddComponent("vsource", 6, 0);
+                    SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
+                    SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                    vg.Value = vgVals[t]; vd.Value = "5";
+                    sheet.AddLabel("GATE", 0, -3); sheet.AddLabel("GATE", 9, 0);
+                    sheet.AddLabel("DRAIN5", 6, -3); sheet.AddLabel("DRAIN5", 12, -3);
+                    sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                    sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                    sheet.AddLabel("GND", 12, 8);
+                    PowerLabSimulationEngine e =
+                        PowerLabSimulationEngine.Create(sheet, amb, null);
+                    e.Reset();
+                    for (int k = 0; k < 40; k++) e.Step(0.005);
+                    at[t] = e.ComponentCurrentA(m.Id);
+                }
+                SelfTestHost.Check(at[0] > 2e-7 && at[0] < 3e-6
+                    && at[1] < 1e-8,
+                    "round-65.2 subthreshold leakage: Id(1.9 V) = "
+                    + (at[0] * 1e6).ToString("0.00", icc)
+                    + " uA vs Id(1.3 V) = "
+                    + (at[1] * 1e6).ToString("0.0000", icc) + " uA",
+                    detail: () => $"{SelfTestHost.V(() => at[0])} | {SelfTestHost.V(() => at[1])}");
+            }
+
+            // ---- Round-65.2 temperature: the AO3400 triode
+            // point at 85 C ambient sits ~0.78x its 25 C current
+            // (Vth falls, but Kp's mobility term wins).
+            {
+                double[] at = new double[2];
+                double[] temps = { 25.0, 85.0 };
+                for (int t = 0; t < 2; t++)
+                {
+                    AmbientConditions ambT =
+                        AmbientConditions.CreateStandard();
+                    ambT.TemperatureC = temps[t];
+                    var sheet = new SchematicSheet();
+                    SchematicComponent vg = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent vd = sheet.AddComponent("vsource", 6, 0);
+                    SchematicComponent m = sheet.AddComponent("m-ao3400", 12, 0);
+                    SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                    vg.Value = "2.5"; vd.Value = "0.1";
+                    sheet.AddLabel("G25", 0, -3); sheet.AddLabel("G25", 9, 0);
+                    sheet.AddLabel("D01", 6, -3); sheet.AddLabel("D01", 12, -3);
+                    sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 6, 3);
+                    sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                    sheet.AddLabel("GND", 12, 8);
+                    PowerLabSimulationEngine e =
+                        TestCreate(sheet, ambT, null);
+                    e.Reset();
+                    for (int k = 0; k < 40; k++) e.Step(0.005);
+                    at[t] = e.ComponentCurrentA(m.Id);
+                }
+                double ratio = at[0] > 0.0 ? at[1] / at[0] : double.NaN;
+                SelfTestHost.Check(ratio > 0.70 && ratio < 0.86,
+                    "round-65.2 hot/cold ratio: Id(85C)/Id(25C) = "
+                    + ratio.ToString("0.000", icc),
+                    detail: () => $"{SelfTestHost.V(() => at[0])} | {SelfTestHost.V(() => at[1])}");
+            }
+
+            // ---- Round-65.2 junction self-heating: the MCS
+            // point (P ~ 0.25 W) settles the 2N7000 body at
+            // amb + Rth*P ~ 114 C (Rth 357); a lowered TjMax
+            // trips the burn law on the way up.
+            for (int variant = 0; variant < 2; variant++)
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rd = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent vg = sheet.AddComponent("vsource", 18, 0);
+                SchematicComponent m = sheet.AddComponent("m-2n7000", 12, 0);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vdd.Value = "10"; rd.Value = "100"; vg.Value = "4";
+                if (variant == 1) m.MosTjMaxC = 90.0;
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                sheet.AddLabel("DNET", 9, -6); sheet.AddLabel("DNET", 12, -3);
+                sheet.AddLabel("GATE4", 18, -3); sheet.AddLabel("GATE4", 9, 0);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 18, 3);
+                sheet.AddLabel("GND", 12, 3); sheet.AddLabel("GND", 15, 0);
+                sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 80; k++) e.Step(0.5);
+                if (variant == 0)
+                {
+                    SelfTestHost.Check(!e.Faulted && !m.Burned
+                        && m.ThermalTempC > 100.0 && m.ThermalTempC < 127.0,
+                        "round-65.2 Tj equilibrium at amb + Rth.P (Tj="
+                        + m.ThermalTempC.ToString("0.0", icc) + " C)",
+                        detail: () => $"{SelfTestHost.V(() => m.ThermalTempC)}");
+                }
+                else
+                {
+                    SelfTestHost.Check(!e.Faulted && m.Burned,
+                        "round-65.2 TjMax trip burns the hot FET",
+                        detail: () => $"{SelfTestHost.V(() => m.Burned)} | {SelfTestHost.V(() => m.ThermalTempC)}");
+                }
+            }
+
+            // ---- Round-65.2 Vbe rise: two decades of Ic lift
+            // Vbe by ~0.16 V (the 118 mV log pair plus the
+            // rb/re/rc drops the series model adds).
+            {
+                double[] vbv = new double[2];
+                double[] icv = new double[2];
+                string[] rbVals = { "2200k", "15k" };
+                string[] rcVals = { "1k", "100" };
+                for (int t = 0; t < 2; t++)
+                {
+                    var sheet = new SchematicSheet();
+                    SchematicComponent v = sheet.AddComponent("vsource", 0, 0);
+                    SchematicComponent rb = sheet.AddComponent("resistor", 6, -6);
+                    SchematicComponent q = sheet.AddComponent("q-2n3904", 12, 0);
+                    SchematicComponent rc = sheet.AddComponent("resistor", 18, -6);
+                    SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                    v.Value = "12"; rb.Value = rbVals[t]; rc.Value = rcVals[t];
+                    sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                    sheet.AddLabel("VCC", 15, -6);
+                    sheet.AddLabel("BASE", 9, -6); sheet.AddLabel("BASE", 9, 0);
+                    sheet.AddLabel("COL", 21, -6); sheet.AddLabel("COL", 15, -2);
+                    sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 15, 2);
+                    sheet.AddLabel("GND", 12, 8);
+                    PowerLabSimulationEngine e =
+                        PowerLabSimulationEngine.Create(sheet, amb, null);
+                    e.Reset();
+                    for (int k = 0; k < 40; k++) e.Step(0.005);
+                    vbv[t] = 12.0 - e.ComponentVoltageV(rb.Id);
+                    icv[t] = e.ComponentCurrentA(q.Id);
+                }
+                double rise = vbv[1] - vbv[0];
+                SelfTestHost.Check(rise > 0.11 && rise < 0.20
+                    && icv[0] > 0.0008 && icv[0] < 0.0016
+                    && icv[1] > 0.075 && icv[1] < 0.115,
+                    "round-65.2 Vbe rise 1mA->100mA: "
+                    + vbv[0].ToString("0.000", icc) + " -> "
+                    + vbv[1].ToString("0.000", icc) + " V",
+                    detail: () => $"{SelfTestHost.V(() => icv[0])} | {SelfTestHost.V(() => icv[1])}");
+            }
+
+            // ---- Round-65.2 storage delay: saturated 2N3904
+            // (Ic ~ 48 mA, Ib ~ 0.9 mA) — reverse drive clears
+            // the diffusion charge; Ic falls through 10% of its
+            // on-value in ~20 ns at 1 ns steps (the datasheet's
+            // ~200 ns is at 5 mA drives).
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rc = sheet.AddComponent("resistor", 6, -6);
+                SchematicComponent q = sheet.AddComponent("q-2n3904", 12, 0);
+                SchematicComponent vr = sheet.AddComponent("vsource", 18, 0);
+                SchematicComponent rb = sheet.AddComponent("resistor", 18, -6);
+                SchematicComponent g = sheet.AddComponent("gnd", 12, 8);
+                vcc.Value = "5"; rc.Value = "100"; rb.Value = "4.7k";
+                vr.Value = "5";
+                sheet.AddLabel("VCC", 0, -3); sheet.AddLabel("VCC", 3, -6);
+                sheet.AddLabel("COL", 9, -6); sheet.AddLabel("COL", 15, -2);
+                sheet.AddLabel("BASE", 9, 0); sheet.AddLabel("BASE", 15, -6);
+                sheet.AddLabel("BRAIL", 21, -6); sheet.AddLabel("BRAIL", 18, -3);
+                sheet.AddLabel("GND", 0, 3); sheet.AddLabel("GND", 18, 3);
+                sheet.AddLabel("GND", 15, 2); sheet.AddLabel("GND", 12, 8);
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                e.Reset();
+                for (int k = 0; k < 1000; k++) e.Step(1e-9);
+                double icOn = e.ComponentCurrentA(q.Id);
+                vr.Value = "-5";
+                double t10 = -1.0;
+                for (int k = 0; k < 3000; k++)
+                {
+                    e.Step(1e-9);
+                    if (e.ComponentCurrentA(q.Id) < 0.1 * icOn)
+                    {
+                        t10 = (k + 1) * 1e-9;
+                        break;
+                    }
+                }
+                SelfTestHost.Check(!e.Faulted
+                    && icOn > 0.040 && icOn < 0.055
+                    && t10 > 0.0 && t10 < 6e-7,
+                    "round-65.2 storage delay: Ic_on "
+                    + (icOn * 1000.0).ToString("0.0", icc)
+                    + " mA, t10 = " + (t10 * 1e9).ToString("0", icc) + " ns",
+                    detail: () => $"{SelfTestHost.V(() => icOn)} | {SelfTestHost.V(() => t10)}");
             }
         }
 

@@ -548,60 +548,110 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.BjtIsA = 6.5e-15; comp.BetaHfe = 200.0;
                     comp.BjtEarlyV = 74.0; comp.BjtVceoV = 40.0;
                     comp.BjtCjeF = 4.5e-12; comp.BjtCjcF = 3.9e-12;
+                    comp.BjtTauF = 3e-10; comp.BjtTauR = 6e-10;
+                    comp.BjtRbOhm = 40.0; comp.BjtRcOhm = 0.7;
+                    comp.BjtReOhm = 0.15; comp.BjtIkfA = 0.15;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
                     break;
                 case "q-2n3906":
                     comp.BjtIsA = 2.5e-15; comp.BetaHfe = 180.0;
                     comp.BjtEarlyV = 40.0; comp.BjtVceoV = 40.0;
                     comp.BjtCjeF = 5e-12; comp.BjtCjcF = 4e-12;
+                    comp.BjtTauF = 3e-10; comp.BjtTauR = 6e-10;
+                    comp.BjtRbOhm = 40.0; comp.BjtRcOhm = 0.7;
+                    comp.BjtReOhm = 0.15; comp.BjtIkfA = 0.15;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
                     break;
                 case "q-bc547":
                     comp.BjtIsA = 1.6e-14; comp.BetaHfe = 250.0;
                     comp.BjtEarlyV = 50.0; comp.BjtVceoV = 45.0;
                     comp.BjtCjeF = 3e-12; comp.BjtCjcF = 2.5e-12;
+                    comp.BjtTauF = 4.5e-10; comp.BjtTauR = 9e-10;
+                    comp.BjtRbOhm = 25.0; comp.BjtRcOhm = 0.5;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.05;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
                     break;
                 case "q-bc557":
                     comp.BjtIsA = 1.6e-14; comp.BetaHfe = 220.0;
                     comp.BjtEarlyV = 50.0; comp.BjtVceoV = 45.0;
                     comp.BjtCjeF = 3e-12; comp.BjtCjcF = 2.5e-12;
+                    comp.BjtTauF = 4.5e-10; comp.BjtTauR = 9e-10;
+                    comp.BjtRbOhm = 25.0; comp.BjtRcOhm = 0.5;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.05;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
                     break;
                 case "q-bc337":
                     comp.BjtIsA = 9e-15; comp.BetaHfe = 250.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 50.0;
                     comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.BjtTauF = 6e-10; comp.BjtTauR = 1.2e-9;
+                    comp.BjtRbOhm = 20.0; comp.BjtRcOhm = 0.3;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.1;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
                     break;
                 case "q-bc327":
                     comp.BjtIsA = 9e-15; comp.BetaHfe = 250.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 50.0;
                     comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.BjtTauF = 6e-10; comp.BjtTauR = 1.2e-9;
+                    comp.BjtRbOhm = 20.0; comp.BjtRcOhm = 0.3;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.1;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
                     break;
                 case "q-2n2222":
                     comp.BjtIsA = 1.4e-15; comp.BetaHfe = 180.0;
                     comp.BjtEarlyV = 50.0; comp.BjtVceoV = 40.0;
                     comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.BjtTauF = 4e-10; comp.BjtTauR = 8e-10;
+                    comp.BjtRbOhm = 30.0; comp.BjtRcOhm = 0.5;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.2;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.5; comp.Model3D = "TO92";
                     break;
                 case "q-2n2907":
                     comp.BjtIsA = 1e-14; comp.BetaHfe = 180.0;
                     comp.BjtEarlyV = 50.0; comp.BjtVceoV = 60.0;
                     comp.BjtCjeF = 8e-12; comp.BjtCjcF = 6e-12;
+                    comp.BjtTauF = 6e-10; comp.BjtTauR = 1.2e-9;
+                    comp.BjtRbOhm = 20.0; comp.BjtRcOhm = 0.3;
+                    comp.BjtReOhm = 0.1; comp.BjtIkfA = 0.1;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 200.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 0.625; comp.Model3D = "TO92";
                     break;
                 case "q-tip31c":
                     comp.BjtIsA = 2e-17; comp.BetaHfe = 35.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 100.0;
                     comp.BjtCjeF = 200e-12; comp.BjtCjcF = 150e-12;
+                    comp.BjtTauF = 5e-8; comp.BjtTauR = 1e-7;
+                    comp.BjtRbOhm = 3.0; comp.BjtRcOhm = 0.1;
+                    comp.BjtReOhm = 0.05; comp.BjtIkfA = 3.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 3.125; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 40.0; comp.Model3D = "TO220";
                     break;
                 case "q-tip32c":
                     comp.BjtIsA = 2e-17; comp.BetaHfe = 35.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 100.0;
                     comp.BjtCjeF = 200e-12; comp.BjtCjcF = 150e-12;
+                    comp.BjtTauF = 5e-8; comp.BjtTauR = 1e-7;
+                    comp.BjtRbOhm = 3.0; comp.BjtRcOhm = 0.1;
+                    comp.BjtReOhm = 0.05; comp.BjtIkfA = 3.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 3.125; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 40.0; comp.Model3D = "TO220";
                     break;
                 case "q-tip120":
@@ -612,92 +662,129 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.BjtIsA = 1e-23; comp.BetaHfe = 1000.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 60.0;
                     comp.BjtCjeF = 300e-12; comp.BjtCjcF = 200e-12;
+                    comp.BjtTauF = 4e-8; comp.BjtTauR = 8e-8;
+                    comp.BjtRbOhm = 5.0; comp.BjtRcOhm = 0.05;
+                    comp.BjtReOhm = 0.02; comp.BjtIkfA = 2.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 62.5; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 65.0; comp.Model3D = "TO220";
                     break;
                 case "q-bd139":
                     comp.BjtIsA = 8e-16; comp.BetaHfe = 60.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 80.0;
                     comp.BjtCjeF = 60e-12; comp.BjtCjcF = 45e-12;
+                    comp.BjtTauF = 2e-8; comp.BjtTauR = 4e-8;
+                    comp.BjtRbOhm = 5.0; comp.BjtRcOhm = 0.2;
+                    comp.BjtReOhm = 0.05; comp.BjtIkfA = 1.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 10.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 12.5; comp.Model3D = "TO126";
                     break;
                 case "q-bd140":
                     comp.BjtIsA = 8e-16; comp.BetaHfe = 60.0;
                     comp.BjtEarlyV = 100.0; comp.BjtVceoV = 80.0;
                     comp.BjtCjeF = 60e-12; comp.BjtCjcF = 45e-12;
+                    comp.BjtTauF = 2e-8; comp.BjtTauR = 4e-8;
+                    comp.BjtRbOhm = 5.0; comp.BjtRcOhm = 0.2;
+                    comp.BjtReOhm = 0.05; comp.BjtIkfA = 1.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 10.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 12.5; comp.Model3D = "TO126";
                     break;
                 // ---------------- MOSFET exact parts ----------------
                 case "m-2n7000":
-                    comp.MosVth = 2.1; comp.MosKp = 0.0253;
+                    comp.MosVth = 2.1; comp.MosKp = 0.10576;
                     comp.MosLambda = 0.005;
                     comp.MosCgsF = 45e-12; comp.MosCgdF = 5e-12;
                     comp.MosCbdF = 20e-12; comp.MosBodyIs = 1e-12;
-                    comp.MosBodyBv = 60.0; comp.RatedPowerW = 0.35;
+                    comp.MosBodyBv = 60.0;
+                    comp.MosTheta = 0.015; comp.MosRdOhm = 0.25;
+                    comp.MosRsOhm = 0.25; comp.MosVcV = 3.0;
+                    comp.MosRthCW = 357.0; comp.MosTjMaxC = 150.0;
+                    comp.RatedPowerW = 0.35;
                     comp.Model3D = "TO92";
                     break;
                 case "m-ao3400":
-                    comp.MosVth = 0.9; comp.MosKp = 10.0;
+                    comp.MosVth = 0.9; comp.MosKp = 33.66;
                     comp.MosLambda = 0.002;
                     comp.MosCgsF = 580e-12; comp.MosCgdF = 110e-12;
                     comp.MosCbdF = 470e-12; comp.MosBodyIs = 1e-12;
-                    comp.MosBodyBv = 30.0; comp.RatedPowerW = 1.0;
+                    comp.MosBodyBv = 30.0;
+                    comp.MosTheta = 0.03; comp.MosRdOhm = 0.0028;
+                    comp.MosRsOhm = 0.0028; comp.MosVcV = 1.9;
+                    comp.MosRthCW = 125.0; comp.MosTjMaxC = 150.0;
+                    comp.RatedPowerW = 1.0;
                     comp.Model3D = "SOT23";
                     break;
                 case "m-irfz44n":
-                    comp.MosVth = 3.0; comp.MosKp = 8.16;
+                    comp.MosVth = 3.0; comp.MosKp = 38.57;
                     comp.MosCgsF = 1390e-12; comp.MosCgdF = 80e-12;
                     comp.MosCbdF = 820e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 50.0;
+                    comp.MosBodyBv = 55.0;
+                    comp.MosTheta = 0.04; comp.MosRdOhm = 0.00175;
+                    comp.MosRsOhm = 0.00175; comp.MosVcV = 2.8;
+                    comp.MosRthCW = 62.5; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 50.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-irlz44n":
                     comp.MosVth = 1.35; comp.MosKp = 11.0;
                     comp.MosCgsF = 1390e-12; comp.MosCgdF = 80e-12;
                     comp.MosCbdF = 820e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 50.0;
+                    comp.MosBodyBv = 55.0; comp.MosRthCW = 2.5; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 50.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-irf540n":
                     comp.MosVth = 3.5; comp.MosKp = 3.50;
                     comp.MosCgsF = 1770e-12; comp.MosCgdF = 180e-12;
                     comp.MosCbdF = 720e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 100.0; comp.RatedPowerW = 100.0;
+                    comp.MosBodyBv = 100.0; comp.MosRthCW = 1.25; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 100.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-irl540n":
                     comp.MosVth = 1.35; comp.MosKp = 6.23;
                     comp.MosCgsF = 1770e-12; comp.MosCgdF = 180e-12;
                     comp.MosCbdF = 720e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 100.0;
+                    comp.MosBodyBv = 55.0; comp.MosRthCW = 1.25; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 100.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-irf3205":
                     comp.MosVth = 3.0; comp.MosKp = 17.9;
                     comp.MosCgsF = 2800e-12; comp.MosCgdF = 300e-12;
                     comp.MosCbdF = 1100e-12; comp.MosBodyIs = 1e-10;
-                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 200.0;
+                    comp.MosBodyBv = 55.0; comp.MosRthCW = 0.625; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 200.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-ao3401":
-                    comp.MosVth = 0.9; comp.MosKp = 4.63;
+                    comp.MosVth = 0.9; comp.MosKp = 15.71;
                     comp.MosLambda = 0.002;
                     comp.MosCgsF = 470e-12; comp.MosCgdF = 90e-12;
                     comp.MosCbdF = 380e-12; comp.MosBodyIs = 1e-12;
-                    comp.MosBodyBv = 30.0; comp.RatedPowerW = 0.9;
+                    comp.MosBodyBv = 30.0;
+                    comp.MosTheta = 0.03; comp.MosRdOhm = 0.006;
+                    comp.MosRsOhm = 0.006; comp.MosVcV = 1.9;
+                    comp.MosRthCW = 139.0; comp.MosTjMaxC = 150.0;
+                    comp.RatedPowerW = 0.9;
                     comp.Model3D = "SOT23";
                     break;
                 case "m-irf4905":
                     comp.MosVth = 3.0; comp.MosKp = 1.93;
                     comp.MosCgsF = 1600e-12; comp.MosCgdF = 120e-12;
                     comp.MosCbdF = 880e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 55.0; comp.RatedPowerW = 75.0;
+                    comp.MosBodyBv = 55.0; comp.MosRthCW = 1.667; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 75.0;
                     comp.Model3D = "TO220";
                     break;
                 case "m-irf9530n":
                     comp.MosVth = 3.5; comp.MosKp = 1.32;
                     comp.MosCgsF = 1400e-12; comp.MosCgdF = 160e-12;
                     comp.MosCbdF = 840e-12; comp.MosBodyIs = 1e-11;
-                    comp.MosBodyBv = 100.0; comp.RatedPowerW = 75.0;
+                    comp.MosBodyBv = 100.0; comp.MosRthCW = 1.667; comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 75.0;
                     comp.Model3D = "TO220";
                     break;
                 // ---------------- legacy generic parts ----------------
