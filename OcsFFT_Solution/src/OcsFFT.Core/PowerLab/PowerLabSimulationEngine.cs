@@ -2279,6 +2279,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                         hNew = dtSeconds / capAbs;
                         stepsTry = capAbs;
                     }
+                    // Round-60 (1 MHz program, owner evidence): the
+                    // capAbs stretch above silently broke the Round-45
+                    // quality law on live benches -- h pinned at
+                    // dt/capAbs (~1 us regardless of fMax: 3 steps per
+                    // period at 300 kHz, waveform shape destroyed
+                    // while ratio stayed a perfect 1.000). Restore the
+                    // law in the RESOLVED band (hNew <= T): never
+                    // coarser than 2*hQual = T/12.5; when the ceiling
+                    // count cannot fill dt at that h, march capAbs
+                    // steps and land SHORT -- honest slow-motion
+                    // (SIMTICK adv/ratio show the dilation; the probe
+                    // timestamps stay true). DC/stiff benches never
+                    // bind (hQual = +inf or hWall finer -- the Round-44d
+                    // tau-starvation path is untouched), and the
+                    // sub-Nyquist overload regime (hNew > T) keeps its
+                    // designed 53c/54d + wall-guard contract exactly.
+                    // Live timer only (wallFitSteps > 0) -- self-tests
+                    // at the old march keep their exact steps; the
+                    // shape-band live tests pin the new law explicitly.
+                    if (wallFitSteps > 0 && fMax > 0.0
+                        && hNew > hQual * 2.0 && hNew <= 1.0 / fMax)
+                    {
+                        hNew = hQual * 2.0;
+                        dtSeconds = stepsTry * hNew;
+                    }
                     // Round-53c (the ~400 kHz edge): the ceiling may
                     // stretch h past 2/3 of the fastest source's
                     // period — h >= period thrashes the solve

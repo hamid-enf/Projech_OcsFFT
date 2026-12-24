@@ -3730,8 +3730,9 @@ namespace Enf.OcsFFT.Core
         /// 100 Ω × 16 nF low-pass (τ = 1.6 µs) under a ±4 V 50 %
         /// square is marched twice per band: the LIVE regime (one
         /// 0.24 s Step at wallFitSteps = 200000 — the window's own
-        /// ceiling, h stretched to dt/200k exactly as the frame law
-        /// does) and a FINE reference (per-period Steps at
+        /// ceiling; Round-60: h floors at 2/(25f) = T/12.5 and the
+        /// frame lands short in designed slow-motion instead of
+        /// stretching h to dt/200k) and a FINE reference (per-period Steps at
         /// ChooseStep's 1/(200 f) accuracy bound). Duty at the 50 %
         /// crossings, the mean, and peak-to-peak retention (live vs
         /// reference — the closed form p2p = 2A(1-r)/(1+r),
@@ -3746,8 +3747,14 @@ namespace Enf.OcsFFT.Core
             const double liveDt = 0.24;   // the frame law's dt
             ShapeBandResult lo = RunShapeBand(85000.0, tau, liveDt);
             ShapeBandResult hi = RunShapeBand(450000.0, tau, liveDt);
-            CheckShapeBand(lo, 85000.0, tau, amp, "85 kHz");
-            CheckShapeBand(hi, 450000.0, tau, amp, "450 kHz");
+            // Round-60 derived advances: capAbs=200000 steps at
+            // h = 2/(25f), over liveDt: 85 kHz -> 0.784 of the
+            // request, 450 kHz -> 0.148. Shape is bought with
+            // dilation, never with a coarser h.
+            CheckShapeBand(lo, 85000.0, tau, amp, "85 kHz",
+                200000.0 * 2.0 / (25.0 * 85000.0) / liveDt);
+            CheckShapeBand(hi, 450000.0, tau, amp, "450 kHz",
+                200000.0 * 2.0 / (25.0 * 450000.0) / liveDt);
             double qLo = lo.P2pLive / lo.P2pRef;
             double qHi = hi.P2pLive / hi.P2pRef;
             var ic = System.Globalization.CultureInfo.InvariantCulture;
@@ -3796,23 +3803,20 @@ namespace Enf.OcsFFT.Core
             double win = 6.0 * period;
 
             // The live regime: one frame at the window's ceiling.
+            // Round-60: the quality floor lands this frame SHORT by
+            // design (capAbs steps at h = 2/(25f) = T/12.5), so the
+            // metric window hangs off the ACHIEVED advance -- the
+            // overload test's law, applied here.
             SchematicSheet sheet = BuildShapeSheet(fHz);
             PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
             e.Reset();
-            double winStart = liveDt - win;
             var lt = new List<double>();
             var lv = new List<double>();
             e.ProbeTrace = delegate (double t, double p1,
                 double p2, double p3)
             {
-                // 1 ps of slack keeps the fp-accumulated boundary
-                // sample inside the window (duty and mean hang on
-                // the exact six-period span).
-                if (t >= winStart - 1e-12)
-                {
-                    lt.Add(t);
-                    lv.Add(p1);
-                }
+                lt.Add(t);
+                lv.Add(p1);
             };
             e.Step(liveDt,
                 PowerLabSimulationEngine.MaxSubstepsPerStep,
@@ -3821,8 +3825,22 @@ namespace Enf.OcsFFT.Core
             res.Faulted = e.Faulted;
             res.Fault = e.FailureDetail;
             res.AdvanceRatio = e.TimeSeconds / liveDt;
-            res.WindowSamples = lt.Count;
-            ShapeMetrics(lt, lv, out res.DutyLive,
+            // 1 ps of slack keeps the fp-accumulated boundary
+            // sample inside the window (duty and mean hang on
+            // the exact six-period span).
+            double winStart = e.TimeSeconds - win - 1e-12;
+            var wt = new List<double>();
+            var wv = new List<double>();
+            for (int i = 0; i < lt.Count; i++)
+            {
+                if (lt[i] >= winStart)
+                {
+                    wt.Add(lt[i]);
+                    wv.Add(lv[i]);
+                }
+            }
+            res.WindowSamples = wt.Count;
+            ShapeMetrics(wt, wv, out res.DutyLive,
                 out res.P2pLive, out res.MeanLive);
 
             // The fine reference: per-period Steps at ChooseStep's
@@ -4077,7 +4095,8 @@ namespace Enf.OcsFFT.Core
         }
 
         private static void CheckShapeBand(ShapeBandResult res,
-            double fHz, double tau, double amp, string label)
+            double fHz, double tau, double amp, string label,
+            double expectedRatio)
         {
             double period = 1.0 / fHz;
             double rr = Math.Exp(-period / (2.0 * tau));
@@ -4087,11 +4106,16 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!res.Faulted,
                 "the " + label + " shape bench runs without a fault"
                 + (res.Faulted ? " (" + res.Fault + ")" : ""));
-            SelfTestHost.Check(res.AdvanceRatio >= 0.999,
-                "the live " + label + " frame lands the FULL dt —"
-                + " the ratio=1.000 clock law (advance="
-                + res.AdvanceRatio.ToString("0.000", ic) + ")",
-                detail: () => $"{SelfTestHost.V(() => res.AdvanceRatio - 0.999)}");
+            // Round-60: the live frame lands capAbs * 2/(25f) of
+            // sim time (200k steps at the quality floor h = T/12.5)
+            // -- designed slow-motion, derived in the caller.
+            SelfTestHost.Check(
+                Math.Abs(res.AdvanceRatio - expectedRatio) <= 0.01,
+                "the live " + label + " frame lands its Round-60"
+                + " quality-floor advance (ratio="
+                + res.AdvanceRatio.ToString("0.000", ic)
+                + ", expected=" + expectedRatio.ToString("0.000", ic) + ")",
+                detail: () => $"{SelfTestHost.V(() => res.AdvanceRatio - expectedRatio)}");
             SelfTestHost.Check(Math.Abs(res.DutyLive - 0.5) <= 0.05,
                 "the live " + label + " duty at the 50 % crossings"
                 + " stays within 5 points of half (duty="
