@@ -572,6 +572,93 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double VgsLin, VdsLin, QgdP, QbdP;
         }
 
+        /// <summary>Round-66: the IGBT branch — collector C, gate G,
+        /// emitter E (SPICE order), the live component (IgVth/IgKp
+        /// …, caps, co-pack diode) and the committed collector
+        /// current. Channel math rides the MOSFET stamp in
+        /// eq-drain coords with a pn-drop offset current
+        /// channel = kp·VovE·VovE(clamped by vp) — Codazzi's
+        /// square-law variant simplified to the level-1 law the
+        /// mirror validated against the IRGB20B60PD1 VCE(on) point.
+        /// The co-pack diode lives anode=E/cathode=C with its own
+        /// pnjlim point VdLin; VgePrev/VcePrev are the linear-cap
+        /// BE histories; QgcP is the Miller junction-charge
+        /// history.</summary>
+        private sealed class ElG
+        {
+            public int C, G, E;
+            public SchematicComponent Comp;
+            public double IcLast;   // channel current INTO C at the
+                                    // COMMITTED point (without the
+                                    // avalanche leak leg)
+            public double IdIeq, IdGm, IdGds;   // channel Norton pair
+            public double DiIeq, DiGd;          // co-pack diode pair
+            public double VgeLin, VceLin;       // channel trust region
+            public double VdLin;                // diode pnjlim point
+            public double VgePrev, VcePrev;     // linear-cap histories
+            public double QgcP;                 // Cgc charge history
+        }
+
+        /// <summary>Round-66: the TRIAC branch — MT2 (anode A),
+        /// G, MT1 (cathode K): the live component (quadrant
+        /// thresholds, Voff+rd slope, Ig0/gate law) and the
+        /// latch state. On is the COMMITTED latch (drives the
+        /// march's stamping decision via StampOn); Dir is the
+        /// firing sign ±1; VakPrev is the committed voltage for
+        /// the dV/dt retrigger; ItLast the committed on-current.
+        /// GStamp/IeqStamp are the on-state Norton pair re-evaluated
+        /// at commit (the round-16 diode law) so the committed
+        /// current is the branch's own companion at the committed
+        /// voltages — never the linearization point's.</summary>
+        private sealed class ElT
+        {
+            public int A, G, K;
+            public SchematicComponent Comp;
+            public bool On;          // committed latch
+            public bool Latched;     // IL reached since firing
+            public bool StickOn;     // fired this sub-step (sticky)
+            public bool StampOn;     // this sub-step's stamp decision
+            public int Dir;          // +1 / -1 firing sign (on-state)
+            public double VakPrev;   // committed Vak (dV/dt + cap)
+            public double ItLast;    // committed |It|
+            public double GStamp, IeqStamp;
+            public double AvgW, HoldS;   // burn EMA state (on-state)
+        }
+
+        /// <summary>Round-66: the DIAC branch — symmetrical
+        /// breakover switch: committed On/Dir, Vak history for
+        /// the BE capacitor, ItLast signed toward A, plus the
+        /// diode-mirror burn state (EMA τ=20 ms + 10 ms hold — the
+        /// discharge pulses carry ~5 W instant vs ~6 mW average,
+        /// so the instant law of the transistor families would
+        /// false-burn every firing).</summary>
+        private sealed class ElX
+        {
+            public int A, K;
+            public SchematicComponent Comp;
+            public bool On;
+            public bool StickOn;
+            public bool StampOn;
+            public int Dir;
+            public double VakPrev;
+            public double ItLast;    // signed, into A
+            public double GStamp, IeqStamp;
+            public double AvgW, HoldS;
+        }
+
+        /// <summary>Round-66: the incandescent lamp branch — two
+        /// terminals, the committed current, and the filament
+        /// state lives on the component (ThermalTempC = filament
+        /// temperature K, DiodeLight = glow, Burned = melted open).
+        /// Stamps conductance 1/R(T) (+1e-12 when burned).</summary>
+        private sealed class ElLamp
+        {
+            public int A, B;
+            public SchematicComponent Comp;
+            public double ItLast;   // committed branch current A->B
+            public double MeltS;    // seconds at/above the melt temp
+        }
+
         /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
         /// cathode K, plus the series-bulk node when DiodeRsOhm
         /// stamps a real ElR beside it. IfLast is the junction
@@ -690,6 +777,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElQ> _qs = new List<ElQ>();
         private readonly List<ElM> _ms = new List<ElM>();
         private readonly List<ElD> _ds = new List<ElD>();
+        private readonly List<ElG> _gs = new List<ElG>();
+        private readonly List<ElT> _ts = new List<ElT>();
+        private readonly List<ElX> _xs = new List<ElX>();
+        private readonly List<ElLamp> _lamps = new List<ElLamp>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -958,7 +1049,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 char letter = part.SpiceTemplate[0];
                 if (letter != 'R' && letter != 'C' && letter != 'L'
                     && letter != 'V' && letter != 'I' && letter != 'Q'
-                    && letter != 'D' && letter != 'M')
+                    && letter != 'D' && letter != 'M' && letter != 'G'
+                    && letter != 'T')
                 {
                     eng.Warnings.Add(comp.Id + ": element type '"
                         + letter + "' is not modelled by the engine yet");
@@ -1035,6 +1127,43 @@ namespace Enf.OcsFFT.Core.PowerLab
                         { A = vn, K = vac1, Pin0 = vp, Comp = comp });
                         eng._ds.Add(new ElD
                         { A = vn, K = vac2, Pin0 = vp, Comp = comp });
+                        continue;
+                    }
+                    // Round-66: a DIAC rides the D template but is
+                    // NOT a junction diode — intercept it here
+                    // (comp.IsDiac) so the DIAC breakover law owns it
+                    // (D-behind-1855 precedent; "diac-db3" never
+                    // trips the diode gate anyway).
+                    if (comp.IsDiac)
+                    {
+                        if (part.Pins.Length != 2)
+                        {
+                            eng.Warnings.Add(comp.Id
+                                + ": needs two pins (A K)");
+                            continue;
+                        }
+                        double dx, dy, kx, ky;
+                        if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                                out dx, out dy)
+                            || !comp.TryPinWorld(part, part.Pins[1].Id,
+                                out kx, out ky))
+                            continue;
+                        int vd = eng.VertexFor(
+                            PowerLabGeometry.Snap(dx, dy),
+                            comp.Id + "." + part.Pins[0].Id);
+                        int vk = eng.VertexFor(
+                            PowerLabGeometry.Snap(kx, ky),
+                            comp.Id + "." + part.Pins[1].Id);
+                        if (vd == vk)
+                        {
+                            eng.Warnings.Add(comp.Id
+                                + ": both pins land on the same cell — skipped");
+                            continue;
+                        }
+                        eng._vertices[vd].Used = true;
+                        eng._vertices[vk].Used = true;
+                        eng._xs.Add(new ElX
+                        { A = vd, K = vk, Comp = comp });
                         continue;
                     }
                     // Two-pin junction: A (anode) = pins[0],
@@ -1170,6 +1299,94 @@ namespace Enf.OcsFFT.Core.PowerLab
                     });
                     continue;
                 }
+                if (letter == 'G' && comp.IsIgbt)
+                {
+                    // Round-66: the IGBT — pins C G E in the BJT
+                    // layout. StampIgbt: MOSFET-core channel law
+                    // (eq-drain coords, td = C physical) with a pn-
+                    // drop offset, the co-pack freewheel diode
+                    // (E→C) and the BV avalanche knee.
+                    if (part.Pins == null || part.Pins.Length != 3)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs three pins (C G E)");
+                        continue;
+                    }
+                    double gcx, gcy, ggx, ggy, gex, gey;
+                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                            out gcx, out gcy)
+                        || !comp.TryPinWorld(part, part.Pins[1].Id,
+                            out ggx, out ggy)
+                        || !comp.TryPinWorld(part, part.Pins[2].Id,
+                            out gex, out gey))
+                        continue;
+                    int vgc = eng.VertexFor(
+                        PowerLabGeometry.Snap(gcx, gcy),
+                        comp.Id + "." + part.Pins[0].Id);
+                    int vgg = eng.VertexFor(
+                        PowerLabGeometry.Snap(ggx, ggy),
+                        comp.Id + "." + part.Pins[1].Id);
+                    int vge = eng.VertexFor(
+                        PowerLabGeometry.Snap(gex, gey),
+                        comp.Id + "." + part.Pins[2].Id);
+                    if (vgc == vgg || vgg == vge || vgc == vge)
+                    {
+                        eng.Warnings.Add(comp.Id + ": two pins land on"
+                            + " the same cell — skipped");
+                        continue;
+                    }
+                    eng._vertices[vgc].Used = true;
+                    eng._vertices[vgg].Used = true;
+                    eng._vertices[vge].Used = true;
+                    eng._gs.Add(new ElG
+                    { C = vgc, G = vgg, E = vge, Comp = comp });
+                    continue;
+                }
+                if (letter == 'T' && comp.IsTriac)
+                {
+                    // Round-66: the TRIAC — pins MT2 G MT1 (the
+                    // SPICE order A=MT2, G, K=MT1). StampTriac: off
+                    // = leak + Cak companion; on = Norton of
+                    // Vak = Dir·(VT0 + rd·I); the gate branch rides
+                    // an Rg + fixed-drop operating point. Firing is
+                    // sticky within a sub-step and the commit
+                    // follows the stamp decision (mirror law).
+                    if (part.Pins == null || part.Pins.Length != 3)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs three pins (MT2 G MT1)");
+                        continue;
+                    }
+                    double atx, aty, gtx, gty, ktx, kty;
+                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
+                            out atx, out aty)
+                        || !comp.TryPinWorld(part, part.Pins[1].Id,
+                            out gtx, out gty)
+                        || !comp.TryPinWorld(part, part.Pins[2].Id,
+                            out ktx, out kty))
+                        continue;
+                    int vat = eng.VertexFor(
+                        PowerLabGeometry.Snap(atx, aty),
+                        comp.Id + "." + part.Pins[0].Id);
+                    int vgt = eng.VertexFor(
+                        PowerLabGeometry.Snap(gtx, gty),
+                        comp.Id + "." + part.Pins[1].Id);
+                    int vkt = eng.VertexFor(
+                        PowerLabGeometry.Snap(ktx, kty),
+                        comp.Id + "." + part.Pins[2].Id);
+                    if (vat == vgt || vgt == vkt || vat == vkt)
+                    {
+                        eng.Warnings.Add(comp.Id + ": two pins land on"
+                            + " the same cell — skipped");
+                        continue;
+                    }
+                    eng._vertices[vat].Used = true;
+                    eng._vertices[vgt].Used = true;
+                    eng._vertices[vkt].Used = true;
+                    eng._ts.Add(new ElT
+                    { A = vat, G = vgt, K = vkt, Comp = comp });
+                    continue;
+                }
                 // Round-30e: a multi-throw switch is THREE pins
                 // (common C, throws A/B) and TWO contact elements —
                 // the BJT branch above is the precedent for leaving
@@ -1249,6 +1466,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (string.IsNullOrWhiteSpace(value)) value = part.DefaultValue;
                 if (string.IsNullOrWhiteSpace(value)) value = "0";
 
+                if (letter == 'R' && comp.IsLamp)
+                {
+                    // Round-66: the lamp — an R-template intercepted
+                    // by IsLamp: NO ElR, NO probe load (the filament
+                    // resistance IS the device). The stamp reads
+                    // 1/R(T) from the filament temperature the
+                    // thermal advance owns (sub-step law τ/50).
+                    eng._lamps.Add(new ElLamp
+                    { A = va, B = vb, Comp = comp });
+                    continue;
+                }
                 if (letter == 'R')
                 {
                     double ohm = ParseSpiceValue(value);
@@ -1494,6 +1722,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             // wired by the pin law; diodes wire with real wires.)
             for (int i = 0; i < eng._ds.Count; i++)
                 IslandUnion(islandParent, eng._ds[i].A, eng._ds[i].K);
+            // Round-66: the new power families wire like the
+            // diode (real wires); union their terminals into the
+            // island graph so each pin shares its net's datum.
+            for (int i = 0; i < eng._gs.Count; i++)
+            {
+                IslandUnion(islandParent, eng._gs[i].C, eng._gs[i].E);
+                IslandUnion(islandParent, eng._gs[i].C, eng._gs[i].G);
+                IslandUnion(islandParent, eng._gs[i].G, eng._gs[i].E);
+            }
+            for (int i = 0; i < eng._ts.Count; i++)
+            {
+                IslandUnion(islandParent, eng._ts[i].A, eng._ts[i].K);
+                IslandUnion(islandParent, eng._ts[i].A, eng._ts[i].G);
+                IslandUnion(islandParent, eng._ts[i].G, eng._ts[i].K);
+            }
+            for (int i = 0; i < eng._xs.Count; i++)
+                IslandUnion(islandParent, eng._xs[i].A, eng._xs[i].K);
+            for (int i = 0; i < eng._lamps.Count; i++)
+                IslandUnion(islandParent, eng._lamps[i].A, eng._lamps[i].B);
 
             // The datum of each island, among its USED vertices: a
             // Ground symbol wins over the first-seen node.
@@ -2315,6 +2562,55 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLight = 0;
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLightSmooth = 0;
             }
+            // Round-66: the new power families start cold and
+            // unlatched (a stale latch must not conduct at t=0).
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                _gs[i].IcLast = 0;
+                _gs[i].IdIeq = 0; _gs[i].IdGm = 0; _gs[i].IdGds = 0;
+                _gs[i].DiIeq = 0; _gs[i].DiGd = 0;
+                _gs[i].VgeLin = 0; _gs[i].VceLin = 0;
+                _gs[i].VdLin = 0;
+                _gs[i].VgePrev = 0; _gs[i].VcePrev = 0;
+                _gs[i].QgcP = 0;
+            }
+            for (int i = 0; i < _ts.Count; i++)
+            {
+                _ts[i].On = false;
+                _ts[i].Latched = false;
+                _ts[i].StickOn = false;
+                _ts[i].StampOn = false;
+                _ts[i].Dir = 0;
+                _ts[i].VakPrev = 0;
+                _ts[i].ItLast = 0;
+                _ts[i].GStamp = 0;
+                _ts[i].IeqStamp = 0;
+                _ts[i].AvgW = 0;
+                _ts[i].HoldS = 0;
+            }
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                _xs[i].On = false;
+                _xs[i].StickOn = false;
+                _xs[i].StampOn = false;
+                _xs[i].Dir = 0;
+                _xs[i].VakPrev = 0;
+                _xs[i].ItLast = 0;
+                _xs[i].GStamp = 0;
+                _xs[i].IeqStamp = 0;
+                _xs[i].AvgW = 0;
+                _xs[i].HoldS = 0;
+            }
+            for (int i = 0; i < _lamps.Count; i++)
+            {
+                _lamps[i].ItLast = 0;
+                _lamps[i].MeltS = 0;
+                if (_lamps[i].Comp != null)
+                {
+                    _lamps[i].Comp.DiodeLight = 0;
+                    _lamps[i].Comp.DiodeLightSmooth = 0;
+                }
+            }
             // Round-27: burn state restarts clean — a stale average
             // or a stale flip record from the previous run must not
             // misjudge a fresh circuit's first sub-steps.
@@ -2351,7 +2647,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 for (int i = 0; i < _sheet.Components.Count; i++)
                 {
                     SchematicComponent c = _sheet.Components[i];
-                    if (c != null) c.ThermalTempC = AmbientTemperatureC;
+                    // Round-66: a lamp's ThermalTempC is the
+                    // filament KELVIN temperature, not ambient °C.
+                    if (c != null) c.ThermalTempC = c.IsLamp
+                        ? 298.15 : AmbientTemperatureC;
                     // Round-30: the bounce/arc schedules live on the
                     // engine clock — a fresh run restarts it at 0,
                     // so stale schedules must not freeze a contact
@@ -3054,7 +3353,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // short fixture would read mid-descent; inside the
                 // loop it lands in a couple of passes.
                 _marchConv = true;
-                if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0)
+                if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
+                    || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0)
                 {
                     for (int n = 0; n < 14; n++)
                     {
@@ -3807,6 +4107,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampDiode(a, b, _ds[i], h);
             for (int i = 0; i < _ms.Count; i++)
                 StampMosfet(a, b, _ms[i], h);
+            for (int i = 0; i < _gs.Count; i++)
+                StampIgbt(a, b, _gs[i], h);
+            for (int i = 0; i < _ts.Count; i++)
+                StampTriac(a, b, _ts[i], h);
+            for (int i = 0; i < _xs.Count; i++)
+                StampDiac(a, b, _xs[i], h);
+            for (int i = 0; i < _lamps.Count; i++)
+                StampLamp(a, b, _lamps[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -5230,6 +5538,435 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
         }
 
+        /// <summary>Round-66: the IGBT channel law at internal
+        /// voltages — the MOSFET level-1 core (softplus overdrive,
+        /// velocity saturation, mobility degradation, windowed
+        /// subthreshold) in eq-drain coordinates with the pn-drop
+        /// already subtracted by the caller (vceI is VCE−Vp). Kp is
+        /// fitted to the IRGB20B60PD1 VCE(on) typ point (15 V,
+        /// 13 A → 2.05 V); Vth/Kp carry the mirror's temperature
+        /// coefficients. Returns Ic and ∂Ic/∂Vge, ∂Ic/∂VCE′.</summary>
+        private static void IgEval(SchematicComponent mc, double tempC,
+            double vt, double vgeI, double vceI,
+            out double id, out double fg, out double fd)
+        {
+            double vth = mc != null ? mc.IgVthV : 4.0;
+            vth += (mc != null ? mc.IgVthTcPerC : -0.008)
+                * (tempC - 25.0);
+            if (vth < 0.0) vth = 0.0;
+            double kp0 = mc != null && mc.IgKp > 0.0 ? mc.IgKp : 3.54;
+            double kp = kp0 * (1.0
+                + (mc != null ? mc.IgKpTcPerC : -0.0045)
+                * (tempC - 25.0));
+            if (kp < 0.0) kp = 0.0;
+            double lam = mc != null ? mc.IgLambda : 0.003;
+            double theta = mc != null ? Math.Max(0.0, mc.IgTheta) : 0.02;
+            double vc = mc != null ? Math.Max(0.0, mc.IgVcV) : 6.0;
+            double vov = vgeI - vth;
+            double vovE = vt * Softplus(vov / vt);
+            double sfac = Sigmoid(vov / vt);
+            double effA, ap;
+            if (vc > 0.0)
+            {
+                double den = 1.0 + vovE / vc;
+                effA = vovE / den;
+                ap = 1.0 / (den * den);
+            }
+            else { effA = vovE; ap = 1.0; }
+            double dth = 1.0 + theta * effA;
+            if (dth < 0.05) dth = 0.05;
+            double fVal, fA, fd0;
+            if (vceI < effA)
+            {
+                double lf = 1.0 + lam * vceI;
+                if (lf < 0.05) lf = 0.05;
+                double baseI = effA * vceI - 0.5 * vceI * vceI;
+                fVal = kp * baseI * lf;
+                fA = kp * vceI * lf;
+                fd0 = kp * ((effA - vceI) * lf + lam * baseI);
+            }
+            else
+            {
+                double lf = 1.0 + lam * vceI;
+                fVal = 0.5 * kp * effA * effA * lf;
+                fA = kp * effA * lf;
+                fd0 = 0.5 * kp * effA * effA * lam;
+            }
+            double idSq = fVal / dth;
+            double fgI = sfac * ap * (fA * dth - theta * fVal)
+                / (dth * dth);
+            double fdI = fd0 / dth;
+            double subN = mc != null ? mc.IgSubN : 1.5;
+            if (subN < 0.05) subN = 0.05;
+            double nvt = subN * vt;
+            double u = vov / nvt;
+            double gu, dgu;
+            if (u > 20.0) { double e = Math.Exp(-u); gu = e; dgu = -e; }
+            else if (u < -20.0) { double e = Math.Exp(u); gu = e; dgu = e; }
+            else
+            {
+                double eu = Math.Exp(u);
+                double den2 = 1.0 + eu * eu;
+                gu = eu / den2;
+                dgu = gu * (1.0 - 2.0 * eu * eu / den2);
+            }
+            double av = Math.Abs(vceI);
+            double sgn = vceI == 0.0 ? 0.0
+                : (1.0 - Math.Exp(-av / vt)) * (vceI > 0.0 ? 1.0 : -1.0);
+            double is0 = kp * nvt * nvt;
+            double idSub = is0 * gu * sgn;
+            double dsubG = is0 * sgn * dgu / nvt;
+            double dsubD = is0 * gu * Math.Exp(-av / vt) / vt;
+            id = idSq + idSub;
+            fg = fgI + dsubG;
+            fd = fdI + dsubD;
+        }
+
+        /// <summary>Round-66: the IGBT companion — StampMosfet's
+        /// row law in eq-drain coords (td = C physical) with the
+        /// pn-drop offset current folded into the Norton constant:
+        /// Ic = gm·VGE + gds·VCE + C0 with C0 = ieq − gds·Vp, so at
+        /// convergence (limited voltages at the terminals) the
+        /// companion reproduces the channel exactly. The co-pack
+        /// freewheel diode (anode E, cathode C) stamps through its
+        /// series Rs fold (ge = gd/(1+gd·Rs), the round-16 Norton
+        /// consistency — gd and idd always derive from ONE clamped
+        /// exponent); the BV knee avalanches like the MOSFET's.
+        /// Caps: Cge linear, Cgc the Miller junction charge in
+        /// VG−VC (satExtend), Cce linear.</summary>
+        private void StampIgbt(double[,] a, double[] b, ElG g, double h)
+        {
+            SchematicComponent gc = g.Comp;
+            if (gc != null && gc.Burned)
+            {
+                g.IcLast = 0.0;
+                return;
+            }
+            double tempC = gc != null ? gc.ThermalTempC
+                : AmbientTemperatureC;
+            if (double.IsNaN(tempC)) tempC = AmbientTemperatureC;
+            double vt = 1.380649e-23 * (tempC + 273.15)
+                / 1.602176634e-19;
+            if (vt < 0.001) vt = 0.001;
+            int td = g.C;
+            int ts = g.E;
+            double vce = Volts(td) - Volts(ts);
+            double vge = Volts(g.G) - Volts(ts);
+            double vp = gc != null ? gc.IgVpV : 0.85;
+            double vgsL = MosLimit(g.VgeLin, vge);
+            double vdsL = MosLimit(g.VceLin, vce - vp);
+            g.VgeLin = vgsL;
+            g.VceLin = vdsL;
+            double rdI = gc != null ? Math.Max(0.0, gc.IgRdOhm) : 0.004;
+            double rsI = gc != null ? Math.Max(0.0, gc.IgRsOhm) : 0.004;
+            bool seriesI = (rdI + rsI) > 0.0;
+            double vgeI = vgsL, vceI = vdsL;
+            double ich = 0.0, fgI = 0.0, fdI = 0.0;
+            int itersI = seriesI ? 3 : 1;
+            for (int itI = 0; itI < itersI; itI++)
+            {
+                IgEval(gc, tempC, vt, vgeI, vceI,
+                    out ich, out fgI, out fdI);
+                if (seriesI)
+                {
+                    vgeI = vgsL - ich * rsI;
+                    vceI = vdsL - ich * (rsI + rdI);
+                }
+            }
+            double denI = 1.0 + fgI * rsI + fdI * (rsI + rdI);
+            double gm = fgI / denI;
+            double gds = fdI / denI;
+            double ieq = ich - gm * vgsL - gds * vdsL;
+            g.IdIeq = ieq;
+            g.IdGm = gm;
+            g.IdGds = gds;
+            if (_stampMatrix)
+            {
+                // NMOS rows (td = C physical; see StampMosfet).
+                int rTd = RowOf(td);
+                int rTs = RowOf(ts);
+                int rG = RowOf(g.G);
+                if (rTd >= 0)
+                {
+                    if (rG >= 0) a[rTd, rG] += gm;
+                    if (rTs >= 0) a[rTd, rTs] -= gm;
+                    a[rTd, rTd] += gds;
+                    if (rTs >= 0) a[rTd, rTs] -= gds;
+                }
+                if (rTs >= 0)
+                {
+                    if (rG >= 0) a[rTs, rG] -= gm;
+                    a[rTs, rTs] += gm;
+                    if (rTd >= 0) a[rTs, rTd] -= gds;
+                    a[rTs, rTs] += gds;
+                }
+            }
+            double c0 = ieq - gds * vp;
+            AddRhs(b, td, -c0);
+            AddRhs(b, ts, c0);
+            double bv = gc != null ? gc.IgBvV : 600.0;
+            if (bv > 0.0 && vce > bv)
+            {
+                double t = (vce - bv) / 5.0;
+                double sm = t > 8.0 ? 1.0
+                    : 1.0 / (1.0 + Math.Exp(-t));
+                StampG(a, td, ts, 0.05 * sm);
+            }
+            // Co-pack diode: anode E → cathode C, series-Rs fold.
+            double isD = gc != null && gc.IgDiodeIs > 0.0
+                ? gc.IgDiodeIs : 1e-11;
+            int na = g.E, nk = g.C;
+            double vd = Volts(na) - Volts(nk);
+            double xcap = Math.Log(1e6 / isD);
+            if (xcap < 40.0) xcap = 40.0;
+            else if (xcap > 90.0) xcap = 90.0;
+            double vlim = PnjLimit(g.VdLin, vd, vt, isD);
+            if (vlim > xcap * vt) { vlim = xcap * vt; _limEngaged = true; }
+            g.VdLin = vd;   // raw stamp voltage (StampMosfet law)
+            double ed = Math.Exp(vlim / vt);
+            double gd0 = isD * ed / vt;
+            double idd = isD * (ed - 1.0);
+            double rsD = gc != null
+                ? Math.Max(0.0, gc.IgDiodeRsOhm) : 0.06;
+            double geD = gd0 / (1.0 + gd0 * rsD);
+            double ieqD = (idd - gd0 * vlim) / (1.0 + gd0 * rsD);
+            g.DiGd = geD;
+            g.DiIeq = ieqD;
+            StampG(a, na, nk, geD);
+            AddRhs(b, na, -ieqD);
+            AddRhs(b, nk, ieqD);
+            // Terminal collector current at the stamp point
+            // (CommitHistory refreshes it at the committed point).
+            g.IcLast = ich - (geD * vd + ieqD);
+            if (h > 0.0 && gc != null)
+            {
+                StampCapBE(a, b, g.G, g.E, gc.IgCgeF, h, g.VgePrev);
+                if (gc.IgCgcF > 0.0)
+                {
+                    double w = Volts(g.G) - Volts(g.C);
+                    double q0, cg;
+                    JunctionCharge(w, gc.IgCgcF, true, out q0, out cg);
+                    StampChargeBE(a, b, g.G, g.C, 1.0, w, q0, cg, h,
+                        g.QgcP);
+                }
+                StampCapBE(a, b, g.C, g.E, gc.IgCceF, h, g.VcePrev);
+            }
+        }
+
+        /// <summary>Round-66: the TRIAC gate branch loading —
+        /// G→MT1 through Rg behind the fixed junction drop
+        /// (±TriVg0V), with the soft (Rg + 1 kΩ) slope inside the
+        /// dead-band (the mirror law). Returns the gate current
+        /// (into G) and its conductance at the operating point.</summary>
+        private static void TriacGate(SchematicComponent tc, double vg,
+            out double ig, out double gg)
+        {
+            double vg0 = tc != null ? Math.Max(0.0, tc.TriVg0V) : 0.85;
+            double rg = tc != null && tc.TriRgOhm > 0.0
+                ? tc.TriRgOhm : 15.0;
+            if (vg > vg0) { ig = (vg - vg0) / rg; gg = 1.0 / rg; }
+            else if (vg < -vg0) { ig = (vg + vg0) / rg; gg = 1.0 / rg; }
+            else { ig = vg / (rg + 1000.0); gg = 1.0 / (rg + 1000.0); }
+        }
+
+        /// <summary>Round-66: the four-quadrant thresholds —
+        /// quadrant by (sign Vak, sign Ig): Q1 (−,+→ actually
+        /// Vak+, Ig−), Q2 (Vak+, Ig+), Q3 (Vak−, Ig+), Q4 (Vak−,
+        /// Ig−). IGT class by quadrant pair (mirror/datasheet),
+        /// IL class split I/III vs II/IV.</summary>
+        private static void TriacThresholds(SchematicComponent tc,
+            double vak, double ig, out double igtq, out double ilq)
+        {
+            double igt = tc != null ? tc.TriIgtA : 0.025;
+            double igt3 = tc != null ? tc.TriIgtQ3A : 0.035;
+            double igt4 = tc != null ? tc.TriIgtQ4A : 0.050;
+            double il13 = tc != null ? tc.TriIlA : 0.055;
+            double il24 = tc != null ? tc.TriIlQ2A : 0.035;
+            if (vak >= 0.0)
+            {
+                if (ig < 0.0) { igtq = igt; ilq = il13; }    // Q1
+                else { igtq = igt; ilq = il24; }            // Q2
+            }
+            else
+            {
+                if (ig < 0.0) { igtq = igt4; ilq = il24; }  // Q4
+                else { igtq = igt3; ilq = il13; }           // Q3
+            }
+        }
+
+        /// <summary>Round-66: the TRIAC companion — off: leak
+        /// conductance + the Cak BE companion. On: the Norton of
+        /// Vak = Dir·(VT0 + rd·I) (g = 1/rd, ieq = −Dir·VT0·g so
+        /// the branch current A→K is g·Vak + ieq). Firing is
+        /// STICKY within the sub-step (a march pass that fired
+        /// keeps the on-stamp; the commit follows the stamp
+        /// decision and decides dropout at the NEXT stamp — the
+        /// mirror discipline that keeps the latch from chattering
+        /// on the linearization point). Firing paths: |Ig| over
+        /// the quadrant IGT with |Vak| > 0.3 V, breakover
+        /// |Vak| ≥ VBO, or the capacitive dV/dt retrigger.</summary>
+        private void StampTriac(double[,] a, double[] b, ElT t, double h)
+        {
+            SchematicComponent tc = t.Comp;
+            if (tc != null && tc.Burned)
+            {
+                t.ItLast = 0.0;
+                t.StampOn = false;
+                return;
+            }
+            double vak = Volts(t.A) - Volts(t.K);
+            double vg = Volts(t.G) - Volts(t.K);
+            double ig, gg;
+            TriacGate(tc, vg, out ig, out gg);
+            double ieqG = ig - gg * vg;
+            StampG(a, t.G, t.K, gg);
+            AddRhs(b, t.G, -ieqG);
+            AddRhs(b, t.K, ieqG);
+            double igtq, ilq;
+            TriacThresholds(tc, vak, ig, out igtq, out ilq);
+            double ih = tc != null ? tc.TriIhA : 0.030;
+            bool on = t.On;
+            if (on)
+            {
+                if (Math.Abs(t.ItLast) < ih) on = false;
+                else if (!t.Latched && Math.Abs(t.ItLast) < ilq
+                    && Math.Abs(ig) < igtq) on = false;
+            }
+            else
+            {
+                double vbo = tc != null ? tc.TriVboV : 700.0;
+                double dvdt = tc != null ? tc.TriDvdtVps : 400e6;
+                if (Math.Abs(vak) >= vbo) on = true;
+                else if (Math.Abs(ig) >= igtq && Math.Abs(vak) > 0.3)
+                    on = true;
+                else if (h > 0.0
+                    && Math.Abs(vak - t.VakPrev) / h >= dvdt
+                    && Math.Abs(vak) > 5.0) on = true;
+            }
+            if (on) t.StickOn = true;
+            else if (t.StickOn) on = true;
+            t.StampOn = on;
+            if (on)
+            {
+                int d;
+                if (Math.Abs(vak) < 0.05 && t.ItLast != 0.0)
+                    d = t.ItLast > 0.0 ? 1 : -1;
+                else
+                    d = vak >= 0.0 ? 1 : -1;
+                t.Dir = d;
+                double rd = tc != null && tc.TriRdOhm > 0.0
+                    ? tc.TriRdOhm : 0.016;
+                double gOn = 1.0 / rd;
+                double ieqOn = -d
+                    * (tc != null ? tc.TriVt0V : 0.90) * gOn;
+                t.GStamp = gOn;
+                t.IeqStamp = ieqOn;
+                StampG(a, t.A, t.K, gOn);
+                AddRhs(b, t.A, -ieqOn);
+                AddRhs(b, t.K, ieqOn);
+            }
+            else
+            {
+                double gleak = tc != null ? tc.TriLeakS : 5e-9;
+                t.GStamp = gleak;
+                t.IeqStamp = 0.0;
+                StampG(a, t.A, t.K, gleak);
+            }
+            if (tc != null && tc.TriCakF > 0.0 && h > 0.0)
+                StampCapBE(a, b, t.A, t.K, tc.TriCakF, h, t.VakPrev);
+        }
+
+        /// <summary>Round-66: the DB3-class off-state leak —
+        /// DiacLeakA at VBO (datasheet typ ≈ 3.2 µA at 32 V;
+        /// IR max 10 µA).</summary>
+        private static double DiacLeakConductance(SchematicComponent xc)
+        {
+            double leakA = xc != null ? xc.DiacLeakA : 3.2e-6;
+            double vbo = xc != null && xc.DiacVboV > 0.0
+                ? xc.DiacVboV : 32.0;
+            double g = leakA / vbo;
+            return g > 0.0 ? g : 1e-7;
+        }
+
+        /// <summary>Round-66: the DIAC companion — bidirectional
+        /// breakover switch: off at the leak conductance until
+        /// |V| ≥ VBO (sticky within the sub-step like the TRIAC),
+        /// on at V = Dir·(Vo + R·I) until the committed current
+        /// falls below IH. The 40 pF device capacitance joins as
+        /// a BE companion — the discharge edge is the product.</summary>
+        private void StampDiac(double[,] a, double[] b, ElX x, double h)
+        {
+            SchematicComponent xc = x.Comp;
+            if (xc != null && xc.Burned)
+            {
+                x.ItLast = 0.0;
+                x.StampOn = false;
+                return;
+            }
+            double v = Volts(x.A) - Volts(x.K);
+            double vbo = xc != null ? xc.DiacVboV : 32.0;
+            double ih = xc != null ? xc.DiacIhA : 0.0004;
+            bool on = x.On;
+            if (on && Math.Abs(x.ItLast) < ih) on = false;
+            if (!on && Math.Abs(v) >= vbo) on = true;
+            if (on) x.StickOn = true;
+            else if (x.StickOn) on = true;
+            x.StampOn = on;
+            if (on)
+            {
+                int d = v >= 0.0 ? 1 : -1;
+                x.Dir = d;
+                double rOn = xc != null && xc.DiacROhm > 0.0
+                    ? xc.DiacROhm : 120.0;
+                double gOn = 1.0 / rOn;
+                double ieqOn = -d
+                    * (xc != null ? xc.DiacVf0V : 25.5) * gOn;
+                x.GStamp = gOn;
+                x.IeqStamp = ieqOn;
+                StampG(a, x.A, x.K, gOn);
+                AddRhs(b, x.A, -ieqOn);
+                AddRhs(b, x.K, ieqOn);
+            }
+            else
+            {
+                double gleak = DiacLeakConductance(xc);
+                x.GStamp = gleak;
+                x.IeqStamp = 0.0;
+                StampG(a, x.A, x.K, gleak);
+            }
+            if (xc != null && xc.DiacCapF > 0.0 && h > 0.0)
+                StampCapBE(a, b, x.A, x.K, xc.DiacCapF, h, x.VakPrev);
+        }
+
+        /// <summary>Round-66: the filament resistance R(T) —
+        /// Rcold·(T/Tamb)^1.2 (cold surge ≈ 14× rated current),
+        /// floored at Rcold; a burned filament is 1e12 Ω. The
+        /// component's ThermalTempC holds the filament KELVIN
+        /// temperature for a lamp (the generic °C body law never
+        /// runs on it — AdvanceComponentThermals owns it).</summary>
+        private static double LampResistance(SchematicComponent lc)
+        {
+            if (lc == null || lc.Burned) return 1e12;
+            double tK = lc.ThermalTempC;
+            if (tK < 150.0) tK = 298.15;   // uninitialised (°C)
+            double rcold = lc.LampRcoldOhm > 0.0
+                ? lc.LampRcoldOhm : 0.51;
+            double r = rcold * Math.Pow(Math.Max(tK, 1.0) / 298.15, 1.2);
+            if (r < rcold) r = rcold;
+            return r;
+        }
+
+        /// <summary>Round-66: the lamp companion — a plain
+        /// conductance 1/R(T) (linear within the sub-step; the
+        /// filament temperature moves on its own τ law in the
+        /// thermal advance). ItLast is refreshed at commit.</summary>
+        private void StampLamp(double[,] a, double[] b, ElLamp l, double h)
+        {
+            double r = LampResistance(l.Comp);
+            StampG(a, l.A, l.B, 1.0 / r);
+            l.ItLast = (Volts(l.A) - Volts(l.B)) / r;
+        }
+
         /// <summary>Round-30f (run-3): the Shockley diode, stamped
         /// exactly like StampBjt — linearized from the previous
         /// solution with junction limiting, as a Norton equivalent.
@@ -5806,6 +6543,118 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
             }
+            // Round-66: the IGBT committed point — the channel
+            // Norton pair at the committed voltages (with the
+            // pn-drop offset folded back, the mirror commit law)
+            // minus the co-pack diode's pair at the committed
+            // E-C voltage; cap histories at the terminals.
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                ElG g = _gs[i];
+                if (g.Comp != null && g.Comp.Burned)
+                {
+                    g.IcLast = 0.0;
+                    continue;
+                }
+                SchematicComponent gc = g.Comp;
+                double vp = gc != null ? gc.IgVpV : 0.85;
+                double vgeC = Volts(g.G) - Volts(g.E);
+                double vceC = Volts(g.C) - Volts(g.E);
+                double ichLin = g.IdIeq + g.IdGm * vgeC
+                    + g.IdGds * (vceC - vp);
+                double vdC = Volts(g.E) - Volts(g.C);
+                double idiLin = g.DiIeq + g.DiGd * vdC;
+                g.IcLast = ichLin - idiLin;
+                g.VgePrev = vgeC;
+                g.VcePrev = vceC;
+                if (gc != null && gc.IgCgcF > 0.0)
+                {
+                    double qq, cq;
+                    JunctionCharge(Volts(g.G) - Volts(g.C),
+                        gc.IgCgcF, true, out qq, out cq);
+                    g.QgcP = qq;
+                }
+            }
+            // Round-66: the TRIAC commit FOLLOWS the stamp
+            // decision (the mirror discipline): a fired sub-step
+            // latches on the committed current; dropout is
+            // decided at the next stamp. The off-branch re-decides
+            // the firing paths at the committed voltages so a
+            // crossing the march landed on still fires.
+            for (int i = 0; i < _ts.Count; i++)
+            {
+                ElT t = _ts[i];
+                SchematicComponent tc = t.Comp;
+                double vakC = Volts(t.A) - Volts(t.K);
+                double vgC = Volts(t.G) - Volts(t.K);
+                double igC, ggC;
+                TriacGate(tc, vgC, out igC, out ggC);
+                double gleak = tc != null ? tc.TriLeakS : 5e-9;
+                double icC = t.StampOn
+                    ? t.GStamp * vakC + t.IeqStamp
+                    : gleak * vakC;
+                double igtq, ilq;
+                TriacThresholds(tc, vakC, igC, out igtq, out ilq);
+                double ih = tc != null ? tc.TriIhA : 0.030;
+                bool on;
+                bool latched = false;
+                if (t.StampOn)
+                {
+                    on = true;
+                    latched = t.Latched || Math.Abs(icC) >= ilq;
+                    if (Math.Abs(icC) < ih) latched = false;
+                }
+                else
+                {
+                    on = false;
+                    double vbo = tc != null ? tc.TriVboV : 700.0;
+                    double dvdt = tc != null ? tc.TriDvdtVps : 400e6;
+                    bool trig = Math.Abs(vakC) >= vbo
+                        || (Math.Abs(igC) >= igtq
+                            && Math.Abs(vakC) > 0.3)
+                        || (h > 0.0
+                            && Math.Abs(vakC - t.VakPrev) / h >= dvdt
+                            && Math.Abs(vakC) > 5.0);
+                    if (trig)
+                    {
+                        on = true;
+                        latched = Math.Abs(icC) >= ilq;
+                    }
+                }
+                t.On = on;
+                t.Latched = latched;
+                t.StickOn = false;
+                t.ItLast = (tc != null && tc.Burned) ? 0.0 : icC;
+                t.VakPrev = vakC;
+            }
+            // Round-66: the DIAC commit — same discipline; the
+            // on-decision follows the stamp, the off-branch
+            // re-decides breakover at the committed voltage.
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                ElX x = _xs[i];
+                SchematicComponent xc = x.Comp;
+                double vC = Volts(x.A) - Volts(x.K);
+                double gleak = DiacLeakConductance(xc);
+                double icC = x.StampOn
+                    ? x.GStamp * vC + x.IeqStamp
+                    : gleak * vC;
+                double vbo = xc != null ? xc.DiacVboV : 32.0;
+                x.On = x.StampOn || Math.Abs(vC) >= vbo;
+                x.StickOn = false;
+                x.ItLast = (xc != null && xc.Burned) ? 0.0 : icC;
+                x.VakPrev = vC;
+            }
+            // Round-66: the lamp's committed branch current
+            // (the thermal advance integrates the filament from
+            // the same committed voltage).
+            for (int i = 0; i < _lamps.Count; i++)
+            {
+                ElLamp l = _lamps[i];
+                double vC = Volts(l.A) - Volts(l.B);
+                l.ItLast = (l.Comp != null && l.Comp.Burned)
+                    ? 0.0 : vC / LampResistance(l.Comp);
+            }
         }
 
         // ------------------------------------------------------ thermal
@@ -5822,7 +6671,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// stamp + compare + refactor) already catches.</summary>
         private long SwitchStampSig()
         {
-            if (!_sheetHasSwitch) return 0;
+            if (!_sheetHasSwitch && _ts.Count == 0 && _xs.Count == 0)
+                return 0;
             long sig = 1;
             for (int ci = 0; ci < _switchComps.Count; ci++)
             {
@@ -5844,6 +6694,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                          sc.SwitchContactROhm) * 0x1E3779B97F4A7C15L;
                 v ^= System.BitConverter.DoubleToInt64Bits(
                          sc.SwitchArcFactor) * 0x42B2AE3D27D4EB4FL;
+                sig = unchecked(sig * 31 + v);
+            }
+            // Round-66: a TRIAC/DIAC latch flip swaps ~1e9 S of
+            // leak for tens of siemens of on-state — fingerprint
+            // the stamp decision (and firing sign) so the fast
+            // path never reuses the factored matrix across a
+            // firing or a dropout.
+            for (int i = 0; i < _ts.Count; i++)
+            {
+                long v = (_ts[i].StampOn ? 1L : 0L)
+                    | ((long)(_ts[i].Dir + 1) << 2);
+                sig = unchecked(sig * 31 + v);
+            }
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                long v = (_xs[i].StampOn ? 1L : 0L)
+                    | ((long)(_xs[i].Dir + 1) << 2);
                 sig = unchecked(sig * 31 + v);
             }
             return sig;
@@ -6501,6 +7368,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                             return Volts(_ms[i].D) - Volts(_ms[i].S);
                     return double.NaN;
                 }
+                // Round-66: the new families read their own
+                // terminal voltages before the generic pin path
+                // (a TRIAC's pin-1-pin-2 would be MT2-G, not the
+                // Vak the laws judge; a lamp's generic path would
+                // divide by the Value text, not R(T)).
+                if (qc != null && qc.IsIgbt)
+                {
+                    for (int i = 0; i < _gs.Count; i++)
+                        if (_gs[i].Comp == qc)
+                            return Volts(_gs[i].C) - Volts(_gs[i].E);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsTriac)
+                {
+                    for (int i = 0; i < _ts.Count; i++)
+                        if (_ts[i].Comp == qc)
+                            return Volts(_ts[i].A) - Volts(_ts[i].K);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsDiac)
+                {
+                    for (int i = 0; i < _xs.Count; i++)
+                        if (_xs[i].Comp == qc)
+                            return Volts(_xs[i].A) - Volts(_xs[i].K);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsLamp)
+                {
+                    for (int i = 0; i < _lamps.Count; i++)
+                        if (_lamps[i].Comp == qc)
+                            return Volts(_lamps[i].A) - Volts(_lamps[i].B);
+                    return double.NaN;
+                }
             }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
@@ -6578,6 +7478,34 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // (negative for a conducting P-channel).
                     for (int i = 0; i < _ms.Count; i++)
                         if (_ms[i].Comp == qc) return _ms[i].IdLast;
+                    return double.NaN;
+                }
+                // Round-66: committed terminal currents of the
+                // new families (collector into C; main terminal
+                // current signed into MT2; signed into A; the
+                // filament current A->B).
+                if (qc != null && qc.IsIgbt)
+                {
+                    for (int i = 0; i < _gs.Count; i++)
+                        if (_gs[i].Comp == qc) return _gs[i].IcLast;
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsTriac)
+                {
+                    for (int i = 0; i < _ts.Count; i++)
+                        if (_ts[i].Comp == qc) return _ts[i].ItLast;
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsDiac)
+                {
+                    for (int i = 0; i < _xs.Count; i++)
+                        if (_xs[i].Comp == qc) return _xs[i].ItLast;
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsLamp)
+                {
+                    for (int i = 0; i < _lamps.Count; i++)
+                        if (_lamps[i].Comp == qc) return _lamps[i].ItLast;
                     return double.NaN;
                 }
                 // Round-30e: a switch's COMMON lead carries whichever
@@ -7127,6 +8055,108 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _pendingBurned.Add(c.Id);
                 }
             }
+            // Round-66: the IGBT burns on the MOSFET law —
+            // |VCE*IC| over the derated rating on converged
+            // points, plus the junction-temperature trip.
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                ElG g = _gs[i];
+                SchematicComponent c = g.Comp;
+                if (c == null || c.Burned || c.RatedPowerW <= 0.0)
+                    continue;
+                double vce = Volts(g.C) - Volts(g.E);
+                double p = Math.Abs(vce * g.IcLast);
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW * (1.0 - tol / 100.0);
+                if ((c.IgTjMaxC > 0.0
+                        && c.ThermalTempC > c.IgTjMaxC)
+                    || (_marchConv && p > limit))
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            // Round-66: the TRIAC — main-terminal power on
+            // converged points + the Tj trip, and the gate
+            // overdrive trip |Ig| > IGM (a shorted gate supply
+            // cooks the gate junction in one sub-step).
+            for (int i = 0; i < _ts.Count; i++)
+            {
+                ElT t = _ts[i];
+                SchematicComponent c = t.Comp;
+                if (c == null || c.Burned)
+                    continue;
+                double vak = Volts(t.A) - Volts(t.K);
+                double vg = Volts(t.G) - Volts(t.K);
+                double igNow, ggNow;
+                TriacGate(c, vg, out igNow, out ggNow);
+                double p = Math.Abs(vak * t.ItLast);
+                double tol = c.TolerancePercent;
+                if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                double limit = c.RatedPowerW > 0.0
+                    ? c.RatedPowerW * (1.0 - tol / 100.0) : 0.0;
+                bool gateBurn = c.TriIgmA > 0.0
+                    && Math.Abs(igNow) > c.TriIgmA;
+                if (gateBurn
+                    || (c.TriTjMaxC > 0.0
+                        && c.ThermalTempC > c.TriTjMaxC)
+                    || (_marchConv && limit > 0.0 && p > limit))
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            // Round-66: the DIAC — the diode's pulse law verbatim
+            // (20 ms EMA + 10 ms hold on average power, instant
+            // 1000x, gross 50x current): a discharge pulse reads
+            // ~5 W instant against a ~6 mW average, so the
+            // transistor instant law would false-burn every firing.
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                ElX x = _xs[i];
+                SchematicComponent c = x.Comp;
+                if (c == null || c.Burned)
+                    continue;
+                double v = Volts(x.A) - Volts(x.K);
+                double pInst = Math.Abs(x.ItLast * v);
+                double limit = c.DiacPowerW;
+                if (limit > 0.0)
+                {
+                    double tau = 0.020;
+                    double alpha = h > 0.0 && h < tau ? h / tau : 1.0;
+                    x.AvgW += (pInst - x.AvgW) * alpha;
+                    if (x.AvgW > limit)
+                    {
+                        x.HoldS += h;
+                        if (x.HoldS >= 0.010)
+                        {
+                            c.Burned = true;
+                            _pendingBurned.Add(c.Id);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        x.HoldS = 0.0;
+                    }
+                    if (pInst > limit * 1000.0)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                        continue;
+                    }
+                }
+                if (c.DiacMaxCurrentA > 0.0
+                    && Math.Abs(x.ItLast) > c.DiacMaxCurrentA * 50.0)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+            // Round-66: the lamp burns by MELT in the thermal
+            // advance (sustained >= LampMeltK) — no power law here
+            // (its rated dissipation IS its operating point).
             for (int i = 0; i < _ls.Count; i++)
             {
                 // Round-25: the winding fails OPEN when its enamel
@@ -7423,6 +8453,124 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double target = AmbientTemperatureC + p * rthM;
                 c.ThermalTempC += (target - c.ThermalTempC) * step;
             }
+            // Round-66: the IGBT/TRIAC junction bodies — the
+            // MOSFET law (per-part Rth, converged points only).
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                ElG g = _gs[i];
+                SchematicComponent c = g.Comp;
+                if (c == null) continue;
+                double p = (c.Burned || !_marchConv) ? 0.0
+                    : Math.Abs((Volts(g.C) - Volts(g.E)) * g.IcLast);
+                double rthG = c.IgRthCW > 0.0 ? c.IgRthCW : rth;
+                double target = AmbientTemperatureC + p * rthG;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            for (int i = 0; i < _ts.Count; i++)
+            {
+                ElT t = _ts[i];
+                SchematicComponent c = t.Comp;
+                if (c == null) continue;
+                double p = (c.Burned || !_marchConv) ? 0.0
+                    : Math.Abs((Volts(t.A) - Volts(t.K)) * t.ItLast);
+                double rthT = c.TriRthCW > 0.0 ? c.TriRthCW : rth;
+                double target = AmbientTemperatureC + p * rthT;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            // Round-66: the DIAC body — the diode's Rth law on
+            // its committed pulse average (the pulses heat the
+            // body negligibly, which is the truth of the part).
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                ElX x = _xs[i];
+                SchematicComponent c = x.Comp;
+                if (c == null) continue;
+                double p = c.Burned ? 0.0
+                    : Math.Abs((Volts(x.A) - Volts(x.K)) * x.ItLast);
+                double rthX = c.DiacPowerW > 0.0
+                    ? Math.Min(300.0,
+                        Math.Max(15.0, 125.0 / c.DiacPowerW))
+                    : 250.0;
+                double target = AmbientTemperatureC + p * rthX;
+                c.ThermalTempC += (target - c.ThermalTempC) * step;
+            }
+            // Round-66: the filament — the mirror thermal law
+            // verbatim. Cth is sized so the loss curve
+            // Pl = Pr*(T^4-Tamb^4)/(Trated^4-Tamb^4) passes through
+            // the rated point with time constant TauS there;
+            // the electrical input Pe = V^2/R(T) is re-evaluated
+            // per internal slice (sub-step <= tau/50, capped) at
+            // the COMMITTED terminal voltage. Glow =
+            // (T^4-Tamb^4)/(Trated^4-Tamb^4); sustained at/above
+            // MeltK for 30 ms the filament melts open (Burned)
+            // and cools dark.
+            for (int i = 0; i < _lamps.Count; i++)
+            {
+                ElLamp l = _lamps[i];
+                SchematicComponent c = l.Comp;
+                if (c == null) continue;
+                double v = Volts(l.A) - Volts(l.B);
+                double tauL = c.LampTauS > 0.0 ? c.LampTauS : 0.08;
+                double tK = c.ThermalTempC;
+                if (tK < 150.0) tK = 298.15;
+                if (c.Burned)
+                {
+                    tK += (298.15 - tK) * Math.Min(1.0, h / tauL);
+                    c.ThermalTempC = tK;
+                    c.DiodeLight = 0.0;
+                    continue;
+                }
+                double trat = c.LampTratedK > 0.0
+                    ? c.LampTratedK : 2700.0;
+                double prat = c.LampPratedW > 0.0
+                    ? c.LampPratedW : 21.0;
+                double tamb4 = Math.Pow(298.15, 4.0);
+                double denom = Math.Pow(trat, 4.0) - tamb4;
+                double cth = denom > 0.0
+                    ? tauL * prat * 4.0 * Math.Pow(trat, 3.0) / denom
+                    : 0.0;
+                c.ThermalTempC = tK;
+                if (cth > 0.0 && h > 0.0 && denom > 0.0)
+                {
+                    double sub = Math.Min(h, tauL / 50.0);
+                    int nsub = sub > 0.0
+                        ? (int)Math.Ceiling(h / sub) : 1;
+                    if (nsub > 4000) nsub = 4000;
+                    if (nsub < 1) nsub = 1;
+                    double dts = h / nsub;
+                    for (int ns = 0; ns < nsub; ns++)
+                    {
+                        double tNow = c.ThermalTempC;
+                        double pe = v * v / LampResistance(c);
+                        double pl = prat
+                            * (Math.Pow(tNow, 4.0) - tamb4) / denom;
+                        double tn = tNow + dts * (pe - pl) / cth;
+                        if (tn < 200.0) tn = 200.0;
+                        else if (tn > 6000.0) tn = 6000.0;
+                        c.ThermalTempC = tn;
+                    }
+                    tK = c.ThermalTempC;
+                }
+                double glow = denom > 0.0
+                    ? (Math.Pow(tK, 4.0) - tamb4) / denom : 0.0;
+                c.DiodeLight = glow > 0.0 ? glow : 0.0;
+                double meltK = c.LampMeltK > 0.0
+                    ? c.LampMeltK : 3400.0;
+                if (tK >= meltK)
+                {
+                    l.MeltS += h;
+                    if (l.MeltS >= 0.03)
+                    {
+                        c.Burned = true;
+                        c.DiodeLight = 0.0;
+                        _pendingBurned.Add(c.Id);
+                    }
+                }
+                else
+                {
+                    l.MeltS = 0.0;
+                }
+            }
             for (int i = 0; i < _ls.Count; i++)
             {
                 // Round-25: the winding heats on i²·DCR — copper's
@@ -7506,7 +8654,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
             _skipJumpedLastStep = false;
-            if (!allow || _sheet == null || _sheetHasSwitch)
+            // Round-66: the cycle-skip snapshot predates the
+            // latch/filament state — a skipped span cannot carry
+            // a TRIAC latch, a DIAC discharge train, an IGBT
+            // junction-charge history or a filament temperature,
+            // so any new-family element denies the skip (reason 5,
+            // the same class as a switch sheet).
+            if (!allow || _sheet == null || _sheetHasSwitch
+                || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
+                || _lamps.Count > 0)
             {
                 LastSkipDenyReason = 5;
                 return;

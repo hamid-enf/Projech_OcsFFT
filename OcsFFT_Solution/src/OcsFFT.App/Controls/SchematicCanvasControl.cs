@@ -1238,6 +1238,31 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawEllipse(core, null, gc, 6.5, 6.5);
                 }
 
+                // Round-66: the lamp's filament glow — a warm
+                // halo breathing with DiodeLightSmooth (the
+                // engine writes DiodeLight =
+                // (T^4-Tamb^4)/(Trated^4-Tamb^4); SimTickUi
+                // smooths it for the canvas, the LED law).
+                if (comp.IsLamp
+                    && (comp.DiodeLight > 0.01
+                        || comp.DiodeLightSmooth > 0.01))
+                {
+                    Point gc2 = CellToScreen(comp.X, comp.Y);
+                    double lit2 = comp.DiodeLightSmooth;
+                    if (lit2 > 1.0) lit2 = 1.0;
+                    if (lit2 < 0.0) lit2 = 0.0;
+                    var halo2 = new SolidColorBrush(Color.FromArgb(
+                        (byte)((0.10 + 0.50 * lit2) * 255.0),
+                        255, 176, 84));
+                    var core2 = new SolidColorBrush(Color.FromArgb(
+                        (byte)((0.25 + 0.70 * lit2) * 255.0),
+                        255, 205, 120));
+                    halo2.Freeze();
+                    core2.Freeze();
+                    dc.DrawEllipse(halo2, null, gc2, 16.0, 16.0);
+                    dc.DrawEllipse(core2, null, gc2, 6.0, 6.0);
+                }
+
                 // Round-40: the variable part's LIVE value on the
                 // sheet — it changes instantly while the slider or
                 // a shortcut key moves it (the owner's «مقدارش هم

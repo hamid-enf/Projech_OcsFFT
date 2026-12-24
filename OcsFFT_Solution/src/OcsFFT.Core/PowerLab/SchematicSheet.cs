@@ -274,6 +274,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplySwitchDefaults(comp, part);
             ApplyDiodeDefaults(comp, part);
             ApplyTransistorDefaults(comp, part);
+            ApplyIgbtDefaults(comp, part);
+            ApplyTriacDefaults(comp, part);
+            ApplyDiacDefaults(comp, part);
+            ApplyLampDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
             ApplyVariableDefaults(comp, part);
             Components.Add(comp);
@@ -795,6 +799,123 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "nmos":
                 case "pmos":
                     comp.Model3D = "TO220";
+                    break;
+            }
+        }
+
+        /// <summary>Round-66 IGBT defaults (IRGB20B60PD1-class:
+        /// 600 V / 40 A / 215 W, VCE(on) typ 2.05 V @ 15 V/13 A,
+        /// Qg 68 nC, Coes 95 pF, |VGE| ±20 V). kp is fitted on
+        /// the curve point (the engine's channel law); the generic
+        /// "igbt" keeps the same law with no exact part.</summary>
+        private static void ApplyIgbtDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsIgbt)
+                return;
+            switch (part.Id)
+            {
+                case "ig-gb20b60pd1":
+                    comp.IgVthV = 4.0; comp.IgKp = 3.54;
+                    comp.IgLambda = 0.003; comp.IgTheta = 0.02;
+                    comp.IgVcV = 6.0; comp.IgSubN = 1.5;
+                    comp.IgVpV = 0.85; comp.IgRdOhm = 0.004;
+                    comp.IgRsOhm = 0.004; comp.IgBvV = 600.0;
+                    comp.IgDiodeIs = 1e-11; comp.IgDiodeRsOhm = 0.06;
+                    comp.IgCgeF = 40e-12; comp.IgCgcF = 34e-12;
+                    comp.IgCceF = 21e-12;
+                    comp.IgRthCW = 0.58; comp.IgTjMaxC = 150.0;
+                    comp.RatedPowerW = 215.0; comp.Model3D = "TO220";
+                    break;
+                case "igbt":
+                    comp.Model3D = "TO220";
+                    break;
+            }
+        }
+
+        /// <summary>Round-66 TRIAC defaults (BTA16-600B class:
+        /// 600 V / 16 A RMS, IGT 10–50 mA by quadrant, IL/IH
+        /// 60 mA max, VT typ 1.22 V @ 20 A, dV/dt 500 V/µs,
+        /// IGM 2 A). Thresholds sit mid-datasheet-band.</summary>
+        private static void ApplyTriacDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsTriac)
+                return;
+            switch (part.Id)
+            {
+                case "tr-bta16-600b":
+                    comp.TriIgtA = 0.025; comp.TriIgtQ3A = 0.035;
+                    comp.TriIgtQ4A = 0.050; comp.TriIlA = 0.055;
+                    comp.TriIlQ2A = 0.035;
+                    comp.TriIhA = 0.030; comp.TriVt0V = 0.90;
+                    comp.TriRdOhm = 0.016; comp.TriRgOhm = 15.0;
+                    comp.TriVg0V = 0.85; comp.TriVboV = 700.0;
+                    comp.TriLeakS = 5e-9; comp.TriCakF = 300e-12;
+                    comp.TriDvdtVps = 400e6; comp.TriIgmA = 2.0;
+                    comp.TriRthCW = 1.67; comp.TriTjMaxC = 125.0;
+                    comp.RatedPowerW = 25.0; comp.Model3D = "TO220";
+                    break;
+                case "triac":
+                    comp.Model3D = "TO220";
+                    break;
+            }
+        }
+
+        /// <summary>Round-66 DIAC defaults (DB3 class: VBO typ
+        /// 32 V, band 28–36, IBO ≤ 50 µA, IR ≤ 10 µA, ΔV ≥ 5 V).</summary>
+        private static void ApplyDiacDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsDiac)
+                return;
+            switch (part.Id)
+            {
+                case "diac-db3":
+                    comp.DiacVboV = 32.0; comp.DiacVf0V = 25.5;
+                    comp.DiacROhm = 120.0; comp.DiacIhA = 0.0004;
+                    comp.DiacCapF = 40e-12; comp.DiacLeakA = 3.2e-6;
+                    comp.DiacPowerW = 0.5; comp.DiacMaxCurrentA = 2.0;
+                    comp.RatedPowerW = 0.5;
+                    break;
+            }
+        }
+
+        /// <summary>Round-66 lamp defaults. The GERMAN GENERAL
+        /// LIGHTING rows (230 V/60 W · 12 V/21 W · 24 V/5 W) carry
+        /// the mirror-verified resistance law: Rhot = V²/P,
+        /// Rcold = Rhot·(Tamb/Trated)^1.2 (cold surge ≈ 14×
+        /// rated current), τ = 80 ms, melt 3400 K.</summary>
+        private static void ApplyLampDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsLamp)
+                return;
+            switch (part.Id)
+            {
+                case "lamp-230v60w":
+                    comp.LampPratedW = 60.0; comp.LampVratedV = 230.0;
+                    comp.LampRcoldOhm = 62.7; comp.LampTauS = 0.08;
+                    comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
+                    comp.RatedPowerW = 75.0;
+                    break;
+                case "lamp-12v21w":
+                    comp.LampPratedW = 21.0; comp.LampVratedV = 12.0;
+                    comp.LampRcoldOhm = 0.49; comp.LampTauS = 0.08;
+                    comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
+                    comp.RatedPowerW = 25.0;
+                    break;
+                case "lamp-24v5w":
+                    comp.LampPratedW = 5.0; comp.LampVratedV = 24.0;
+                    comp.LampRcoldOhm = 8.2; comp.LampTauS = 0.08;
+                    comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
+                    comp.RatedPowerW = 6.0;
+                    break;
+                case "lamp":
+                    comp.LampPratedW = 21.0; comp.LampVratedV = 12.0;
+                    comp.LampRcoldOhm = 0.49; comp.LampTauS = 0.08;
+                    comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
+                    comp.RatedPowerW = 25.0;
                     break;
             }
         }

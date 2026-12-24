@@ -84,6 +84,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "pmos":
                 case "m-ao3401": case "m-irf4905": case "m-irf9530n":
                     return "PMOS transistors";
+                case "igbt":
+                case "ig-irgb20b60pd1": case "ig-fgh40n60":
+                    return "IGBTs";
+                case "triac":
+                case "tr-bta16-600b": case "tr-bta24-600brg":
+                    return "TRIACs";
+                case "diac":
+                case "diac-db3":
+                    return "DIACs";
             }
             string name = part.Name ?? "";
             if (id.StartsWith("q-"))
@@ -107,7 +116,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // (Semiconductors, Power).
             if (id == "resistor" || id == "potentiometer"
                 || id == "cap" || id == "cap-pol" || id == "cap-var"
-                || id == "ind") return "";
+                || id == "ind" || id == "lamp"
+                || id.StartsWith("lamp-")) return "";
             if (id == "vsource" || id == "isource" || id == "gnd")
                 return "";
             // Switches first (sw-* + plain "switch").
@@ -255,6 +265,107 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(1.5, 0, 3, 0),
                     SymbolPrimitive.Line(0, -1.7, 0, -1),
                     SymbolPrimitive.Line(-0.6, -1.7, 0.6, -1.7)
+                }
+            });
+
+            // Round-66: the incandescent lamp family — a
+            // temperature-driven resistor (cold surge ≈ 14×,
+            // glow follows (T⁴−Tamb⁴)/(Trated⁴−Tamb⁴), melts open
+            // above 3400 K). R-template behind the scenes; the
+            // engine's lamp stamp intercepts it by IsLamp.
+            parts.Add(new LibraryPart
+            {
+                Id = "lamp-230v60w",
+                Name = "Lamp 230 V / 60 W",
+                Category = "Passives",
+                Designator = "DS",
+                Description = "Incandescent lamp 230 V / 60 W (Rhot 882 ohm, cold surge ~14x, melts open on gross overvoltage). Pins: 1 2.",
+                DefaultValue = "230V60W",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.8),
+                    SymbolPrimitive.Line(-1.27, -1.27, 1.27, 1.27),
+                    SymbolPrimitive.Line(-1.27, 1.27, 1.27, -1.27),
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lamp-12v21w",
+                Name = "Lamp 12 V / 21 W",
+                Category = "Passives",
+                Designator = "DS",
+                Description = "Incandescent lamp 12 V / 21 W (Rhot 6.86 ohm, cold surge ~14x, melts open on gross overvoltage). Pins: 1 2.",
+                DefaultValue = "12V21W",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.8),
+                    SymbolPrimitive.Line(-1.27, -1.27, 1.27, 1.27),
+                    SymbolPrimitive.Line(-1.27, 1.27, 1.27, -1.27),
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lamp-24v5w",
+                Name = "Lamp 24 V / 5 W",
+                Category = "Passives",
+                Designator = "DS",
+                Description = "Incandescent lamp 24 V / 5 W (Rhot 115 ohm, cold surge ~14x, melts open on gross overvoltage). Pins: 1 2.",
+                DefaultValue = "24V5W",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.8),
+                    SymbolPrimitive.Line(-1.27, -1.27, 1.27, 1.27),
+                    SymbolPrimitive.Line(-1.27, 1.27, 1.27, -1.27),
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lamp",
+                Name = "Lamp (generic)",
+                Category = "Passives",
+                Designator = "DS",
+                Description = "Generic incandescent lamp (12 V / 21 W class). Set the Value text to a voltage/power rating like 230V60W to rescale. Pins: 1 2.",
+                DefaultValue = "12V21W",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0),
+                    SymbolPrimitive.Circle(0, 0, 1.8),
+                    SymbolPrimitive.Line(-1.27, -1.27, 1.27, 1.27),
+                    SymbolPrimitive.Line(-1.27, 1.27, 1.27, -1.27),
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
                 }
             });
 
@@ -618,6 +729,244 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(-0.15, 0, 0.5, 0),
                     SymbolPrimitive.Line(0.5, 0, 0.2, -0.28),
                     SymbolPrimitive.Line(0.5, 0, 0.2, 0.28)
+                }
+            });
+
+            // Round-66: exact power-device families — IGBT
+            // (G-template, pins C G E in the BJT layout), TRIAC
+            // (T-template, pins MT2 G MT1) and DIAC (D-template
+            // intercepted by IsDiac in the engine; never confused
+            // with a diode: D-behind-1855 law).
+            parts.Add(new LibraryPart
+            {
+                Id = "ig-irgb20b60pd1",
+                Name = "IRGB20B60PD1 IGBT",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Infineon IRGB20B60PD1 - IGBT 600 V / 40 A / 215 W TO-247 (VCE(on) 2.05 V @ 15 V/13 A, Qg 68 nC, co-pack ultrafast diode). Pins: C G E.",
+                DefaultValue = "IRGB20B60PD1",
+                SpiceTemplate = "G{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.8, 0),
+                    SymbolPrimitive.Line(-0.8, -2, -0.8, 2),
+                    SymbolPrimitive.Line(-0.5, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.5, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(-0.62, 0.55, -0.62, -0.55),
+                    SymbolPrimitive.Line(-0.44, 0.55, -0.44, -0.55),
+                    SymbolPrimitive.Line(-0.44, -0.4, -0.44, 0.4),
+                    SymbolPrimitive.Line(-0.62, -0.4, -0.62, 0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ig-fgh40n60",
+                Name = "FGH40N60 IGBT",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "onsemi FGH40N60 - IGBT 600 V / 40 A TO-3P (field-stop generation, VCE(on) ~2.1 V @ 15 V). Pins: C G E.",
+                DefaultValue = "FGH40N60",
+                SpiceTemplate = "G{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.8, 0),
+                    SymbolPrimitive.Line(-0.8, -2, -0.8, 2),
+                    SymbolPrimitive.Line(-0.5, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.5, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(-0.62, 0.55, -0.62, -0.55),
+                    SymbolPrimitive.Line(-0.44, 0.55, -0.44, -0.55),
+                    SymbolPrimitive.Line(-0.44, -0.4, -0.44, 0.4),
+                    SymbolPrimitive.Line(-0.62, -0.4, -0.62, 0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "igbt",
+                Name = "IGBT (generic)",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Generic IGBT 600 V / 40 A class (MOS-core channel + pn drop + co-pack diode + avalanche knee). Pins: C G E.",
+                DefaultValue = "IGBT",
+                SpiceTemplate = "G{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -0.8, 0),
+                    SymbolPrimitive.Line(-0.8, -2, -0.8, 2),
+                    SymbolPrimitive.Line(-0.5, -0.9, 0.9, -2),
+                    SymbolPrimitive.Line(0.9, -2, 3, -2),
+                    SymbolPrimitive.Line(-0.5, 0.9, 0.9, 2),
+                    SymbolPrimitive.Line(0.9, 2, 3, 2),
+                    SymbolPrimitive.Line(-0.62, 0.55, -0.62, -0.55),
+                    SymbolPrimitive.Line(-0.44, 0.55, -0.44, -0.55),
+                    SymbolPrimitive.Line(-0.44, -0.4, -0.44, 0.4),
+                    SymbolPrimitive.Line(-0.62, -0.4, -0.62, 0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tr-bta16-600b",
+                Name = "BTA16-600B TRIAC",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "STMicroelectronics BTA16-600B - TRIAC 600 V / 16 A RMS TO-220AB (IGT 10-50 mA all quadrants, IL/IH 60 mA max, dV/dt 500 V/us). Pins: MT2 G MT1.",
+                DefaultValue = "BTA16-600B",
+                SpiceTemplate = "T{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("mt2", "MT2", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("mt1", "MT1", 0, 3, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(0, -3, 0, -1.2),
+                    SymbolPrimitive.Line(-1.35, -1.2, 1.35, -1.2),
+                    SymbolPrimitive.Line(-1.35, 1.2, 1.35, 1.2),
+                    SymbolPrimitive.Line(0, 1.2, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -0.42, 0.6, 0.42),
+                    SymbolPrimitive.Line(0.0, 0.42, 1.0, 0.42),
+                    SymbolPrimitive.Line(-3, 0, -1.1, 0),
+                    SymbolPrimitive.Line(-1.1, 0, -1.1, 0.75),
+                    SymbolPrimitive.Line(-1.1, 0.75, 0.05, 1.2)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tr-bta24-600brg",
+                Name = "BTA24-600BRG TRIAC",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "STMicroelectronics BTA24-600BRG - TRIAC 600 V / 24 A RMS TO-3P (IGT 50 mA class, insulated TAB). Pins: MT2 G MT1.",
+                DefaultValue = "BTA24-600BRG",
+                SpiceTemplate = "T{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("mt2", "MT2", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("mt1", "MT1", 0, 3, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(0, -3, 0, -1.2),
+                    SymbolPrimitive.Line(-1.35, -1.2, 1.35, -1.2),
+                    SymbolPrimitive.Line(-1.35, 1.2, 1.35, 1.2),
+                    SymbolPrimitive.Line(0, 1.2, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -0.42, 0.6, 0.42),
+                    SymbolPrimitive.Line(0.0, 0.42, 1.0, 0.42),
+                    SymbolPrimitive.Line(-3, 0, -1.1, 0),
+                    SymbolPrimitive.Line(-1.1, 0, -1.1, 0.75),
+                    SymbolPrimitive.Line(-1.1, 0.75, 0.05, 1.2)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "triac",
+                Name = "TRIAC (generic)",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Generic TRIAC 600 V / 16 A class (four-quadrant gate, latch/hold currents, dV/dt retrigger, breakover trip). Pins: MT2 G MT1.",
+                DefaultValue = "TRIAC",
+                SpiceTemplate = "T{ref} {n1} {n2} {n3} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("mt2", "MT2", 0, -3, PinElectricalType.Passive),
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("mt1", "MT1", 0, 3, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(0, -3, 0, -1.2),
+                    SymbolPrimitive.Line(-1.35, -1.2, 1.35, -1.2),
+                    SymbolPrimitive.Line(-1.35, 1.2, 1.35, 1.2),
+                    SymbolPrimitive.Line(0, 1.2, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -0.42, 0.6, 0.42),
+                    SymbolPrimitive.Line(0.0, 0.42, 1.0, 0.42),
+                    SymbolPrimitive.Line(-3, 0, -1.1, 0),
+                    SymbolPrimitive.Line(-1.1, 0, -1.1, 0.75),
+                    SymbolPrimitive.Line(-1.1, 0.75, 0.05, 1.2)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "diac-db3",
+                Name = "DB3 DIAC",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "STMicroelectronics DB3 - DIAC breakover 32 V typ (28-36 V ±3 V symmetry), phase-control gate trigger. Pins: A K.",
+                DefaultValue = "DB3",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("k", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(-1.5, -1, -1.5, 1),
+                    SymbolPrimitive.Line(-1.5, 0, 0.9, 0),
+                    SymbolPrimitive.Line(0.9, -1, 0.9, 1),
+                    SymbolPrimitive.Line(0.9, 0, 3, 0),
+                    SymbolPrimitive.Line(-1.15, -0.45, -0.7, -0.45),
+                    SymbolPrimitive.Line(-0.7, -0.45, -0.7, -0.9),
+                    SymbolPrimitive.Line(1.15, 0.45, 0.7, 0.45),
+                    SymbolPrimitive.Line(0.7, 0.45, 0.7, 0.9)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "diac",
+                Name = "DIAC (generic)",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "Generic DIAC breakover switch (32 V class): off to VBO, fires into the Vo+R*I knee, drops out at IH. Pins: A K.",
+                DefaultValue = "DIAC",
+                SpiceTemplate = "D{ref} {n1} {n2} {value}",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("k", "K", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0),
+                    SymbolPrimitive.Line(-1.5, -1, -1.5, 1),
+                    SymbolPrimitive.Line(-1.5, 0, 0.9, 0),
+                    SymbolPrimitive.Line(0.9, -1, 0.9, 1),
+                    SymbolPrimitive.Line(0.9, 0, 3, 0),
+                    SymbolPrimitive.Line(-1.15, -0.45, -0.7, -0.45),
+                    SymbolPrimitive.Line(-0.7, -0.45, -0.7, -0.9),
+                    SymbolPrimitive.Line(1.15, 0.45, 0.7, 0.45),
+                    SymbolPrimitive.Line(0.7, 0.45, 0.7, 0.9)
                 }
             });
 

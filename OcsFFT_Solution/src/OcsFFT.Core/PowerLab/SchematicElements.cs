@@ -127,6 +127,73 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsBjt || IsMosfet; }
         }
 
+        /// <summary>The IGBT gate (round-66): the base "igbt" part
+        /// and every exact family id (ig-gb20b60pd1 …). The engine's
+        /// IGBT stamp (MOSFET-core channel law + pn-drop offset +
+        /// co-pack diode) asks this, never a raw id — the same
+        /// contract the BJT/MOS gates carry.</summary>
+        public static bool IsIgbtPartId(string partId)
+        {
+            return partId == "igbt"
+                || (partId != null
+                    && partId.StartsWith("ig-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsIgbt
+        {
+            get { return IsIgbtPartId(PartId); }
+        }
+
+        /// <summary>The TRIAC gate (round-66): MT2/G/MT1 thyristor —
+        /// the base "triac" part and every exact family id
+        /// (tr-bta16-600b …).</summary>
+        public static bool IsTriacPartId(string partId)
+        {
+            return partId == "triac"
+                || (partId != null
+                    && partId.StartsWith("tr-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsTriac
+        {
+            get { return IsTriacPartId(PartId); }
+        }
+
+        /// <summary>The DIAC gate (round-66): the bidirectional
+        /// breakover switch (diac, diac-db3 …) that fires TRIAC
+        /// gates in phase-control circuits.</summary>
+        public static bool IsDiacPartId(string partId)
+        {
+            return partId == "diac"
+                || (partId != null
+                    && partId.StartsWith("diac-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsDiac
+        {
+            get { return IsDiacPartId(PartId); }
+        }
+
+        /// <summary>The lamp gate (round-66): the incandescent
+        /// filament load (lamp, lamp-230v60w, lamp-12v21w …) — a
+        /// temperature-driven resistor with visible glow and a
+        /// melt-open failure.</summary>
+        public static bool IsLampPartId(string partId)
+        {
+            return partId == "lamp"
+                || (partId != null
+                    && partId.StartsWith("lamp-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsLamp
+        {
+            get { return IsLampPartId(PartId); }
+        }
+
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN
         /// mirroring asks here, never a raw id comparison.</summary>
@@ -404,6 +471,147 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// burns; zener/tvs live in breakdown by design and burn on
         /// HEAT instead (their clamp power).</summary>
         public double DiodeMaxReverseV { get; set; }
+
+        // ------------------------------------------------ round-66:
+        // IGBT power law (IRGB20B60PD1-class defaults; per-part
+        // presets in ApplyIgbtDefaults). MOS-core channel with a
+        // hard pn-drop offset: IC = kp·soft(vge−vth−vp)·(1+λ·vce)
+        // ·(1+θ·eff)·… + vce/vc saturation, plus the co-pack
+        // freewheel diode (IgDiode*) and the avalanche knee IgBvV.
+        /// <summary>Gate-emitter threshold voltage V.</summary>
+        public double IgVthV { get; set; } = 4.0;
+        /// <summary>Channel transconductance coefficient A/V² —
+        /// the level-1 square-law gain (kp·VovE² form).</summary>
+        public double IgKp { get; set; } = 3.54;
+        /// <summary>Vth temperature coefficient V/°C.</summary>
+        public double IgVthTcPerC { get; set; } = -0.008;
+        /// <summary>Kp temperature coefficient 1/°C.</summary>
+        public double IgKpTcPerC { get; set; } = -0.0045;
+        /// <summary>Channel-length modulation 1/V.</summary>
+        public double IgLambda { get; set; } = 0.003;
+        /// <summary>Mobility theta 1/V (degradation at high Vov).</summary>
+        public double IgTheta { get; set; } = 0.02;
+        /// <summary>Velocity-saturation voltage Vc V — the gm→gds
+        /// morph (eff overdrive folds to VovE²/(2·Vc) beyond it).</summary>
+        public double IgVcV { get; set; } = 6.0;
+        /// <summary>Subthreshold swing factor n.</summary>
+        public double IgSubN { get; set; } = 1.5;
+        /// <summary>Constant pn-drop the channel current must
+        /// overcome before leaving the drift region (the IGBT
+        /// "knee" that flattens VCE(on) at low current).</summary>
+        public double IgVpV { get; set; } = 0.85;
+        /// <summary>Drain (collector) series resistance Ω.</summary>
+        public double IgRdOhm { get; set; } = 0.004;
+        /// <summary>Source (emitter) series resistance Ω.</summary>
+        public double IgRsOhm { get; set; } = 0.004;
+        /// <summary>Collector-emitter breakdown (avalanche) V.</summary>
+        public double IgBvV { get; set; } = 600.0;
+        /// <summary>Co-pack diode saturation current A.</summary>
+        public double IgDiodeIs { get; set; } = 1e-11;
+        /// <summary>Co-pack diode series resistance Ω.</summary>
+        public double IgDiodeRsOhm { get; set; } = 0.06;
+        /// <summary>Gate-emitter capacitance F (linear).</summary>
+        public double IgCgeF { get; set; } = 40e-12;
+        /// <summary>Gate-collector capacitance F (the Miller
+        /// charge — nonlinear junction charge in VG−VC).</summary>
+        public double IgCgcF { get; set; } = 34e-12;
+        /// <summary>Collector-emitter output capacitance F
+        /// (linear, the Coes remainder).</summary>
+        public double IgCceF { get; set; } = 21e-12;
+        /// <summary>Junction thermal resistance (°C/W).</summary>
+        public double IgRthCW { get; set; } = 0.58;
+        /// <summary>Junction temperature ceiling (°C); 0 = no trip.</summary>
+        public double IgTjMaxC { get; set; } = 150.0;
+
+        // ------------------------------------------------ round-66:
+        // TRIAC quadrant law (BTA16-600B defaults; per-part
+        // presets in ApplyTriacDefaults). Four-quadrant gate
+        // sensitivity, latching current IL, holding current IH,
+        // the on-state Voff+rd·I drop, off-state leak, the
+        // capacitive dV/dt retrigger and the breakover trip.
+        /// <summary>Gate trigger current A — quadrant I (and
+        /// III by symmetry; the mirror's igt/igtq3).</summary>
+        public double TriIgtA { get; set; } = 0.025;
+        /// <summary>Gate trigger current A — quadrant II (the
+        /// datasheet's worst case).</summary>
+        public double TriIgtQ3A { get; set; } = 0.035;
+        /// <summary>Gate trigger current A — quadrant IV.</summary>
+        public double TriIgtQ4A { get; set; } = 0.050;
+        /// <summary>Latching current A (datasheet max class).</summary>
+        public double TriIlA { get; set; } = 0.055;
+        /// <summary>Latching current A — quadrants II/IV (the
+        /// mirror's lower il class; datasheet IL max differs by
+        /// quadrant pair).</summary>
+        public double TriIlQ2A { get; set; } = 0.035;
+        /// <summary>Holding current A (datasheet max class).</summary>
+        public double TriIhA { get; set; } = 0.030;
+        /// <summary>On-state offset voltage V (the VT0 of
+        /// Vak = VT0 + rd·I).</summary>
+        public double TriVt0V { get; set; } = 0.90;
+        /// <summary>On-state slope resistance Ω.</summary>
+        public double TriRdOhm { get; set; } = 0.016;
+        /// <summary>Gate series resistance Ω (the external
+        /// trigger path's internal drop).</summary>
+        public double TriRgOhm { get; set; } = 15.0;
+        /// <summary>Gate junction fixed drop V.</summary>
+        public double TriVg0V { get; set; } = 0.85;
+        /// <summary>Breakover voltage V (off-state |Vak| trip).</summary>
+        public double TriVboV { get; set; } = 700.0;
+        /// <summary>Off-state leak conductance S.</summary>
+        public double TriLeakS { get; set; } = 5e-9;
+        /// <summary>MT2-MT1 capacitance F (BE companion).</summary>
+        public double TriCakF { get; set; } = 300e-12;
+        /// <summary>Commutating dV/dt retrigger threshold V/s.</summary>
+        public double TriDvdtVps { get; set; } = 400e6;
+        /// <summary>Peak gate current rating A (burn gate).</summary>
+        public double TriIgmA { get; set; } = 2.0;
+        /// <summary>Junction thermal resistance (°C/W).</summary>
+        public double TriRthCW { get; set; } = 1.67;
+        /// <summary>Junction temperature ceiling (°C); 0 = no trip.</summary>
+        public double TriTjMaxC { get; set; } = 125.0;
+
+        // ------------------------------------------------ round-66:
+        // DIAC breakover switch (DB3 defaults; per-part presets in
+        // ApplyDiacDefaults). Bidirectional sawtooth device: off
+        // to ±VBO at ≤IBO, on-state V = ±Vo + R·I down to the
+        // holding current IH.
+        /// <summary>Breakover voltage V (typ 32 for DB3).</summary>
+        public double DiacVboV { get; set; } = 32.0;
+        /// <summary>On-state offset voltage V (the Vo knee).</summary>
+        public double DiacVf0V { get; set; } = 25.5;
+        /// <summary>On-state slope resistance Ω.</summary>
+        public double DiacROhm { get; set; } = 120.0;
+        /// <summary>Holding (drop-out) current A.</summary>
+        public double DiacIhA { get; set; } = 0.0004;
+        /// <summary>Device capacitance F (BE companion).</summary>
+        public double DiacCapF { get; set; } = 40e-12;
+        /// <summary>Guaranteed-max leakage at breakover A.</summary>
+        public double DiacLeakA { get; set; } = 10e-6;
+        /// <summary>Average power rating W (the pulse law's
+        /// EMA+hold reference; the device is a pulse part).</summary>
+        public double DiacPowerW { get; set; } = 0.5;
+        /// <summary>Peak repetetive current rating A (gross
+        /// overcurrent burn).</summary>
+        public double DiacMaxCurrentA { get; set; } = 2.0;
+
+        // ------------------------------------------------ round-66:
+        // Incandescent lamp (per-part presets in
+        // ApplyLampDefaults). R = Rcold·(T/Tamb)^1.2 with a
+        // first-order thermal mass; glow = (T/Trated)^4 clamped;
+        // melts open above LampMeltK sustained. The engine owns
+        // ThermalTempC for a lamp (no generic thermal target).
+        /// <summary>Rated power W at LampVratedV.</summary>
+        public double LampPratedW { get; set; } = 21.0;
+        /// <summary>Rated voltage V.</summary>
+        public double LampVratedV { get; set; } = 12.0;
+        /// <summary>Cold resistance Ω (the switch-on surge).</summary>
+        public double LampRcoldOhm { get; set; } = 0.49;
+        /// <summary>Filament thermal time constant s.</summary>
+        public double LampTauS { get; set; } = 0.03;
+        /// <summary>Melt-open temperature K.</summary>
+        public double LampMeltK { get; set; } = 3400.0;
+        /// <summary>Emit temperature K behind the glow law.</summary>
+        public double LampTratedK { get; set; } = 2700.0;
         /// <summary>Continuous forward current rating A — the LED
         /// light normalization and the gross-overcurrent burn.</summary>
         public double DiodeMaxCurrentA { get; set; } = 1.0;

@@ -1469,7 +1469,7 @@ namespace Enf.OcsFFT.App.Views
             if (isBjt)
                 BetaBox.Text = component.BetaHfe.ToString("0.#",
                     CultureInfo.InvariantCulture);
-            bool isMos = component.IsMosfet;
+            bool isMos = component.IsMosfet || component.IsIgbt;
             MosVthLabel.Visibility = isMos
                 ? Visibility.Visible : Visibility.Collapsed;
             MosVthBox.Visibility = isMos
@@ -1480,9 +1480,11 @@ namespace Enf.OcsFFT.App.Views
                 ? Visibility.Visible : Visibility.Collapsed;
             if (isMos)
             {
-                MosVthBox.Text = component.MosVth.ToString("0.00",
+                MosVthBox.Text = (component.IsIgbt
+                    ? component.IgVthV : component.MosVth).ToString("0.00",
                     CultureInfo.InvariantCulture);
-                MosKpBox.Text = component.MosKp.ToString("0.000",
+                MosKpBox.Text = (component.IsIgbt
+                    ? component.IgKp : component.MosKp).ToString("0.000",
                     CultureInfo.InvariantCulture);
             }
             bool isCap = component.PartId == "cap"
@@ -1746,7 +1748,8 @@ namespace Enf.OcsFFT.App.Views
                 && (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var");
             bool isInd = comp != null && comp.PartId == "ind";
-            bool isTrn = comp != null && comp.IsTransistor;
+            bool isTrn = comp != null && (comp.IsTransistor
+                || comp.IsIgbt || comp.IsTriac);
             Visibility rv = isResistor
                 ? Visibility.Visible : Visibility.Collapsed;
             BandsLabel.Visibility = rv;
@@ -1811,7 +1814,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     // Legacy sheet: the shared "0207" default is
                     // not a package — adopt the polarity default.
-                    comp.Model3D = comp.IsMosfet ? "TO220" : "TO92";
+                    comp.Model3D = (comp.IsMosfet || comp.IsIgbt
+                        || comp.IsTriac) ? "TO220" : "TO92";
                     mi = Array.IndexOf(cur, comp.Model3D ?? "");
                 }
                 ModelBox.SelectedIndex = mi >= 0 ? mi : 0;
@@ -2499,7 +2503,7 @@ namespace Enf.OcsFFT.App.Views
                     ? (mount == "SMD" ? "0805" : "0207")
                     : comp.Model3D;
             }
-            else if (comp.IsTransistor)
+            else if (comp.IsTransistor || comp.IsIgbt || comp.IsTriac)
             {
                 // Round-65: the exact part's package (Model3D at
                 // placement); only a transistor package key counts
@@ -2510,7 +2514,7 @@ namespace Enf.OcsFFT.App.Views
                 bool trnModel = tm == "TO92" || tm == "TO220"
                     || tm == "TO126" || tm == "SOT23";
                 meshKey = trnModel ? tm
-                    : (comp.IsMosfet ? "TO220" : "TO92");
+                    : ((comp.IsMosfet || comp.IsIgbt || comp.IsTriac) ? "TO220" : "TO92");
             }
             else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var")
@@ -2686,14 +2690,14 @@ namespace Enf.OcsFFT.App.Views
                     leadLen, 0.16, 0.16, Brushes.Silver));
                 CubeHint.Visibility = Visibility.Collapsed;
             }
-            else if (comp.IsTransistor)
+            else if (comp.IsTransistor || comp.IsIgbt || comp.IsTriac)
             {
                 // Round-65: every placed transistor gets its
                 // package — the baked TO-92 STEP when present,
                 // else the procedural package in real proportions
                 // (TO-220/TO-126/SOT-23 until their STEPs bake).
                 AddTransistorProcedural(body,
-                    meshKey ?? (comp.IsMosfet ? "TO220" : "TO92"));
+                    meshKey ?? ((comp.IsMosfet || comp.IsIgbt || comp.IsTriac) ? "TO220" : "TO92"));
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -4229,7 +4233,7 @@ namespace Enf.OcsFFT.App.Views
             if (_syncingPanel || _selectedComponentId == null) return;
             SchematicComponent comp =
                 _doc.Sheet.FindComponent(_selectedComponentId);
-            if (comp == null || !comp.IsMosfet) return;
+            if (comp == null || (!comp.IsMosfet && !comp.IsIgbt)) return;
             double vth, kp;
             if (double.TryParse(MosVthBox.Text,
                     System.Globalization.NumberStyles.Float,
@@ -4237,9 +4241,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (vth < 0.0) vth = 0.0;
                 if (vth > 20.0) vth = 20.0;
-                if (Math.Abs(vth - comp.MosVth) > 1e-12)
+                if (Math.Abs(vth - (comp.IsIgbt
+                        ? comp.IgVthV : comp.MosVth)) > 1e-12)
                 {
-                    comp.MosVth = vth;
+                    if (comp.IsIgbt) comp.IgVthV = vth;
+                    else comp.MosVth = vth;
                     MarkDirty();
                 }
             }
@@ -4249,17 +4255,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (kp < 1e-6) kp = 1e-6;
                 if (kp > 1000.0) kp = 1000.0;
-                if (Math.Abs(kp - comp.MosKp) > 1e-12)
+                if (Math.Abs(kp - (comp.IsIgbt
+                        ? comp.IgKp : comp.MosKp)) > 1e-12)
                 {
-                    comp.MosKp = kp;
+                    if (comp.IsIgbt) comp.IgKp = kp;
+                    else comp.MosKp = kp;
                     MarkDirty();
                 }
             }
-            SetStatus("MOSFET Vth = "
-                + comp.MosVth.ToString("0.00",
+            SetStatus((comp.IsIgbt ? "IGBT" : "MOSFET") + " Vth = "
+                + (comp.IsIgbt ? comp.IgVthV : comp.MosVth).ToString("0.00",
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " V, Kp = "
-                + comp.MosKp.ToString("0.000",
+                + (comp.IsIgbt ? comp.IgKp : comp.MosKp).ToString("0.000",
                     System.Globalization.CultureInfo.InvariantCulture)
                 + " A/V2 — live in the solver.");
         }
@@ -6599,9 +6607,10 @@ namespace Enf.OcsFFT.App.Views
                 for (int ci = 0; ci < lcomps.Count; ci++)
                 {
                     SchematicComponent lcomp = lcomps[ci];
-                    if (!lcomp.IsDiode || !string.Equals(
+                    bool ledLike = lcomp.IsDiode && string.Equals(
                         lcomp.DiodeKind, "led",
-                        StringComparison.Ordinal)) continue;
+                        StringComparison.Ordinal);
+                    if (!ledLike && !lcomp.IsLamp) continue;
                     double lin = lcomp.DiodeLight > 1.0
                         ? 1.0 : lcomp.DiodeLight;
                     double lsm = lcomp.DiodeLightSmooth

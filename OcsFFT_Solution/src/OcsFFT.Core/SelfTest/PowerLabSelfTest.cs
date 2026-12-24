@@ -1379,6 +1379,165 @@ namespace Enf.OcsFFT.Core
                     "catalogue detail checks (BJT/NOISE/INDX/MTR) complete",
                     detail: () => ex.GetType().Name + ": " + ex.Message);
             }
+            // ---- IGB: IRGB20B60PD1 switch — 24 V / 1.8 ohm,
+            // VGE 15 V: the datasheet VCE(on) typ point
+            // (2.05 V @ 15 V/13 A; mirror: Ic 12.19 A, Vce 2.06 V).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("IGB", sheet);
+                SchematicComponent rl = null, qb = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "1.8") rl = c;
+                    if (c.PartId == "ig-irgb20b60pd1") qb = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(2e-5);
+                double vCe = qb != null
+                    ? e.ComponentVoltageV(qb.Id) : double.NaN;
+                double iC = qb != null
+                    ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                SelfTestHost.Check(rl != null && qb != null && !e.Faulted
+                    && !qb.Burned
+                    && iC > 10.0 && iC < 13.5
+                    && vCe > 1.75 && vCe < 2.45,
+                    "IGB example: IRGB20B60PD1 switch (Ic="
+                    + iC.ToString("0.00", ic) + " A, VCE="
+                    + vCe.ToString("0.00", ic) + " V)" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vCe)} | {SelfTestHost.V(() => iC)}");
+            }
+
+            // ---- TRI: BTA16-600B latch — 24 V / 24 ohm,
+            // gate -5 V (quadrant I) through 100 ohm: fires and
+            // LATCHES (It ~0.96 A); gate removed -> still on;
+            // main removed -> drops out.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("TRI", sheet);
+                SchematicComponent qb = null, vm = null, vg = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "tr-bta16-600b") qb = c;
+                    if (c.PartId == "vsource" && c.Value == "24") vm = c;
+                    if (c.PartId == "vsource" && c.Value == "-5") vg = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 800; k++) e.Step(2e-5);
+                double i1 = qb != null
+                    ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                if (vg != null) vg.Value = "0";
+                for (int k = 0; k < 800; k++) e.Step(2e-5);
+                double i2 = qb != null
+                    ? e.ComponentCurrentA(qb.Id) : double.NaN;
+                if (vm != null) vm.Value = "0";
+                for (int k = 0; k < 400; k++) e.Step(2e-5);
+                double i3 = qb != null
+                    ? Math.Abs(e.ComponentCurrentA(qb.Id)) : double.NaN;
+                SelfTestHost.Check(qb != null && vm != null && vg != null
+                    && !e.Faulted && !qb.Burned
+                    && i1 > 0.75 && i1 < 1.15
+                    && i2 > 0.75 && i2 < 1.15
+                    && i3 < 0.02,
+                    "TRI example: BTA16-600B latch (fired It="
+                    + i1.ToString("0.00", ic) + " A, gate-off It="
+                    + i2.ToString("0.00", ic) + " A, main-off |It|="
+                    + i3.ToString("0.000", ic) + " A)" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => i1)} | {SelfTestHost.V(() => i2)} | {SelfTestHost.V(() => i3)}");
+            }
+
+            // ---- DIA: DB3 relaxation oscillator — 48 V via
+            // 220k into 1 uF; the DIAC breaks over at ~32 V and
+            // dumps the cap through the LED ballast (mirror:
+            // VXpk 32.0 V, LED node 4.3 V, 17 fires in 1.5 s).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("DIA", sheet);
+                SchematicComponent c1 = null, xb = null, d1 = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "cap" && c.Value == "1u") c1 = c;
+                    if (c.PartId == "diac-db3") xb = c;
+                    if (c.PartId == "d-led-red") d1 = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                double vpk = 0.0, ledPk = 0.0;
+                int fires = 0;
+                bool above = false;
+                for (int k = 0; k < 12000; k++)
+                {
+                    e.Step(1e-4);
+                    if (c1 == null) continue;
+                    double vc = e.ComponentVoltageV(c1.Id);
+                    if (k <= 3000) continue;   // settled region
+                    if (vc > vpk) vpk = vc;
+                    if (d1 != null)
+                    {
+                        double vl = Math.Abs(e.ComponentVoltageV(d1.Id));
+                        if (vl > ledPk) ledPk = vl;
+                    }
+                    if (vc > 30.0) above = true;
+                    else if (above && vc < 29.0)
+                    {
+                        fires++;
+                        above = false;
+                    }
+                }
+                SelfTestHost.Check(c1 != null && xb != null && d1 != null
+                    && !e.Faulted && !xb.Burned
+                    && vpk > 30.5 && vpk < 36.0
+                    && fires >= 8
+                    && ledPk > 1.5 && ledPk < 6.0,
+                    "DIA example: DB3 relaxation (VXpk="
+                    + vpk.ToString("0.0", ic) + " V, fires="
+                    + fires.ToString(ic) + ", LEDpk="
+                    + ledPk.ToString("0.0", ic) + " V)" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vpk)} | {SelfTestHost.V(() => fires)} | {SelfTestHost.V(() => ledPk)}");
+            }
+
+            // ---- LMP: 12 V/21 W lamp on 6 V — the filament
+            // law settles at ~1.2 A / glow ~0.34 (mirror
+            // EX-LAMP); then the gross-overvoltage probe:
+            // 30 V melts the filament open.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("LMP", sheet);
+                SchematicComponent l1 = null, v1 = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "lamp-12v21w") l1 = c;
+                    if (c.PartId == "vsource" && c.Value == "6") v1 = c;
+                }
+                PowerLabSimulationEngine e =
+                    PowerLabSimulationEngine.Create(sheet, amb, null);
+                for (int k = 0; k < 300; k++) e.Step(0.005);
+                double vL = l1 != null
+                    ? e.ComponentVoltageV(l1.Id) : double.NaN;
+                double iL = l1 != null
+                    ? e.ComponentCurrentA(l1.Id) : double.NaN;
+                double glow = l1 != null ? l1.DiodeLight : double.NaN;
+                bool settled = l1 != null && !l1.Burned
+                    && vL > 5.55 && vL < 6.1
+                    && iL > 1.0 && iL < 1.4
+                    && glow > 0.2 && glow < 0.55;
+                if (v1 != null) v1.Value = "30";
+                for (int k = 0; k < 120; k++) e.Step(0.002);
+                bool blown = l1 != null && l1.Burned;
+                SelfTestHost.Check(l1 != null && v1 != null && !e.Faulted
+                    && settled && blown,
+                    "LMP example: 12V21W lamp at 6 V (V="
+                    + vL.ToString("0.00", ic) + " V, I="
+                    + iL.ToString("0.00", ic) + " A, glow="
+                    + glow.ToString("0.00", ic)
+                    + ") then melts open at 30 V" + Diag(e),
+                    detail: () => $"{SelfTestHost.V(() => vL)} | {SelfTestHost.V(() => iL)} | {SelfTestHost.V(() => glow)} | {SelfTestHost.V(() => blown)}");
+            }
         }
 
         /// <summary>Round-28: the inductor shelf (the owner's brief) —
@@ -1712,12 +1871,14 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(125, PowerLabLibrary.All.Length,
-                "the Power Lab ships 125 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(137, PowerLabLibrary.All.Length,
+                "the Power Lab ships 137 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
-                + " round-65 added 23 exact transistor rows)");
+                + " round-65 added 23 exact transistor rows;"
+                + " round-66 added 12 power rows (IGBT x3, TRIAC x3,"
+                + " DIAC x2, lamps x4))");
             SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
                 "the library has six categories");
 

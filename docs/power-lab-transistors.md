@@ -153,6 +153,10 @@ estimates, not waveforms.
 | `MCDA` | IRFZ44N CD follower (AC) | Id 10.8 mA, gain ≈ +0.99× |
 | `MCGA` | 2N7000 CG amplifier (AC) | Id 3.41 mA, gain ≈ +20× (non-inverting) |
 | `PMOSA` | AO3401 PMOS amplifier (AC) | Id −171 mA, gain ≈ −67× |
+| `IGB` | IRGB20B60PD1 IGBT switch (DC, round-66) | Ic 12.19 A, VCE 2.06 V (datasheet typ 2.05 V @ 15 V/13 A) |
+| `TRI` | BTA16-600B TRIAC latch (DC, round-66) | latched It ≈ 0.96 A through gate-off; drops out at main-off |
+| `DIA` | DB3 DIAC relaxation (round-66) | sawtooth peak 32.0 V, LED flashes |
+| `LMP` | Incandescent lamp 12 V/21 W on 6 V (round-66) | I ≈ 1.20 A, glow ≈ 0.34; melts open at 30 V |
 
 ## 3-D
 
@@ -162,3 +166,71 @@ in real proportions — black epoxy body, tinned tab/legs — until
 their STEPs are baked into `powerlab_meshes.bin`. The package is
 selectable in the Properties model picker, and every placed
 transistor shows its package (never the placeholder block).
+
+## Round-66 power families: IGBT, TRIAC, DIAC, lamp
+
+Four new device families join the engine (each law first validated
+in a Python mirror against the datasheet headline points, then
+ported stamp-for-stamp):
+
+- **IGBT** (`ig-irgb20b60pd1`, `ig-fgh40n60`, `igbt`; template
+  `G`, pins C G E). MOSFET level-1 channel core in eq-drain
+  coordinates with a pn-drop offset current (`IgVpV`), `kp` fitted
+  on the IRGB20B60PD1 VCE(on) typ point (2.05 V @ 15 V/13 A;
+  mirror 12.99 A at exactly that point), the co-pack freewheel
+  diode (E anode, C cathode, series-Rs fold) and the 600 V
+  avalanche knee. Caps: Cge linear, Cgc Miller junction charge,
+  Cce linear. The Properties Vth/Kp boxes drive `IgVthV`/`IgKp`
+  live on an IGBT too. Note: the mirror's fitted `kp` belongs to
+  this exact formula form (softplus overdrive + velocity
+  saturation + mobility theta), so the port keeps the formula.
+- **TRIAC** (`tr-bta16-600b`, `tr-bta24-600brg`, `triac`;
+  template `T`, pins MT2 G MT1). Four-quadrant gate sensitivity
+  (IGT/IL by quadrant pair, datasheet-banded), latching/holding
+  currents, on-state `Vak = Dir*(VT0 + rd*I)`, off-state leak +
+  Cak companion, dV/dt retrigger (400 V/us class) and the
+  breakover trip. Firing is sticky within a sub-step and the
+  commit follows the stamp decision — the latch never chatters
+  on the linearization point. Burns: main-terminal power + Tj
+  trip, and the gate overdrive trip |Ig| > IGM.
+- **DIAC** (`diac-db3`, `diac`; rides the `D` template, intercepted
+  by `IsDiac` — never a junction diode). Bidirectional breakover
+  switch: off at the leak conductance to ±VBO (DB3 typ 32 V),
+  on at `V = Dir*(Vo + R*I)` down to IH, 40 pF BE companion.
+  Burns on the diode pulse law (20 ms EMA + 10 ms hold): a
+  discharge pulse is ~5 W instant but ~6 mW average.
+- **Lamp** (`lamp-230v60w`, `lamp-12v21w`, `lamp-24v5w`, `lamp`;
+  rides the `R` template, intercepted by `IsLamp`). Filament law
+  `R = Rcold*(T/Tamb)^1.2` with the first-order thermal mass sized
+  through the rated point (tau 80 ms); glow
+  `(T^4-Tamb^4)/(Trated^4-Tamb^4)` rides `DiodeLight` (canvas halo
+  + the LED smoothing EMA); sustained >= 3400 K for 30 ms melts
+  it open. Exact rated points in both anchors (230 V/60 W and
+  12 V/21 W land on the nameplate within 0.1%).
+
+Integration notes: TRIAC/DIAC latch state is fingerprinted into
+`SwitchStampSig` (a firing swaps ~1e9 S of leak for tens of S of
+on-state — the fast path must never reuse across it), and the
+cycle skip denies any sheet carrying a new-family element (the
+skip snapshot predates latch/filament state). Thermal bodies:
+IGBT/TRIAC junction laws like the MOSFET; the DIAC body like a
+diode; the lamp owns its `ThermalTempC` outright (filament kelvin).
+
+Honesty limits: level-1 laws throughout (no IGBT tail current,
+no TRIAC commutation dV/dt asymmetry beyond the single class
+threshold, lamp spectrum is a glow scalar, not colour temperature).
+
+## Round-66 scope note (trigger scan)
+
+The owner's 2026-12-15 log (segment S5, planar triggered from the
+borrowed bench session) showed 192 "trigger scan restarted"
+warnings with `held=2000/2000/2000` frozen. Root cause: the
+round-64.4 restart belt reset `searchG` to `FirstValidG` — below
+the scan's own `minStart` (retainedFirst + preTrigger) — and
+discarded the cursor the store had already clamped forward, so
+every re-scan re-overflowed the instant the writer's next frame
+landed: a livelock holding the store gate (ui-gaps, smeared
+display) that never published a triggered capture. The belt now
+restarts at `FirstValidG + preTrigger`, never moves the cursor
+backwards, and coalesces its warning with restart telemetry
+(count/searchG/frontier/firstValid/published/pre/post).

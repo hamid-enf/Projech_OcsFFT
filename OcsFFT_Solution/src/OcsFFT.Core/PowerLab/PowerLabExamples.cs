@@ -43,7 +43,8 @@
             "DREC", "BRG", "ZNR", "LED", "TVS", "BJT", "SW", "POT",
             "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCE",
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
-            "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA" };
+            "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
+            "IGB", "TRI", "DIA", "LMP" };
 
         public static string TitleOf(string id)
         {
@@ -78,6 +79,10 @@
             if (id == "MCDA") return "Example — IRFZ44N CD follower (AC)";
             if (id == "MCGA") return "Example — 2N7000 CG amplifier (AC)";
             if (id == "PMOSA") return "Example — AO3401 PMOS amplifier (AC)";
+            if (id == "IGB") return "Example — IRGB20B60PD1 IGBT switch (DC)";
+            if (id == "TRI") return "Example — BTA16-600B TRIAC latch (DC)";
+            if (id == "DIA") return "Example — DB3 DIAC relaxation oscillator";
+            if (id == "LMP") return "Example — incandescent lamp 12 V/21 W";
             return "Example RC";
         }
 
@@ -115,6 +120,10 @@
             if (id == "MCGA") return "2N7000 CG amplifier — AC gain";
             if (id == "PMOS") return "AO3401 PMOS — DC point";
             if (id == "PMOSA") return "AO3401 PMOS amplifier — AC gain";
+            if (id == "IGB") return "IRGB20B60PD1 IGBT — DC switch";
+            if (id == "TRI") return "BTA16-600B TRIAC — latch switch";
+            if (id == "DIA") return "DB3 DIAC — relaxation flasher";
+            if (id == "LMP") return "Lamp 12 V/21 W — filament glow";
             return "RC — low-pass at fc";
         }
 
@@ -320,6 +329,34 @@
                     + "≈ −67× inverted (~0.33 Vpk out). CH1 across "
                     + "the top divider (input), CH2 across the 1k "
                     + "load. The 47 ohm drain resistor runs ~1.4 W";
+            if (id == "IGB")
+                return "IRGB20B60PD1 IGBT switch: 24 V through "
+                    + "1.8 ohm, gate at 15 V through 100 ohm — the "
+                    + "datasheet VCE(on) point (Ic ~12.2 A, "
+                    + "VCE ~2.06 V). CH1 across the load, CH2 "
+                    + "across C-E. Drop the gate source under "
+                    + "~4 V and the channel pinches off";
+            if (id == "TRI")
+                return "BTA16-600B TRIAC latch: 24 V / 24 ohm "
+                    + "(~1 A), gate at -5 V through 100 ohm "
+                    + "(quadrant I, |Ig| ~36 mA). It fires and "
+                    + "LATCHES — set the -5 V source to 0 and it "
+                    + "keeps conducting; only dropping the main "
+                    + "current turns it off. CH1 across the load, "
+                    + "CH2 across MT2-MT1";
+            if (id == "DIA")
+                return "DB3 DIAC relaxation oscillator: 48 V "
+                    + "charges 1 uF through 220k to the ~32 V "
+                    + "breakover, the DIAC fires and dumps the "
+                    + "cap through the LED + 330 ohm ballast, "
+                    + "repeat. CH1 across the cap (the sawtooth), "
+                    + "CH2 across the LED (the flash)";
+            if (id == "LMP")
+                return "Incandescent 12 V/21 W lamp on 6 V: a "
+                    + "~14x switch-on surge settling to ~1.2 A / "
+                    + "~7.2 W with glow ~0.34. CH1 across the "
+                    + "filament. Set the source to 30 V and watch "
+                    + "it melt open";
             return "1 kΩ + 100 nF at 1.6 kHz (f_c ≈ 1.59 kHz) — the "
                 + "classic RC low-pass; CH1 across the cap, CH2 "
                 + "across the resistor (∝ branch current)";
@@ -360,6 +397,10 @@
             if (id == "MCGA") { BuildMcga(sheet); return; }
             if (id == "PMOS") { BuildPmos(sheet); return; }
             if (id == "PMOSA") { BuildPmosa(sheet); return; }
+            if (id == "IGB") { BuildIgb(sheet); return; }
+            if (id == "TRI") { BuildTri(sheet); return; }
+            if (id == "DIA") { BuildDia(sheet); return; }
+            if (id == "LMP") { BuildLmp(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -1647,6 +1688,137 @@
             Wire(sheet, v1, "neg", g1, "g");
             Stub(sheet, vm, "1", 21, -6);
             Stub(sheet, vm, "2", 27, -6);
+        }
+
+        /// <summary>IGB (round-66): IRGB20B60PD1 switch — 24 V
+        /// through 1.8 ohm into the collector, gate driven at
+        /// 15 V through 100 ohm (the datasheet VCE(on) point:
+        /// 2.05 V typ at 15 V/13 A; the mirror lands at Ic
+        /// 12.19 A, VCE 2.06 V). CH1 across the load, CH2
+        /// across C-E. 8 parts.</summary>
+        private static void BuildIgb(SchematicSheet sheet)
+        {
+            SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rl = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent vg = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rg = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("ig-irgb20b60pd1", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 24, 4);
+            Dc(vcc, "24");
+            Dc(vg, "15");
+            rl.Value = "1.8";
+            rl.RatedPowerW = 500.0;
+            rg.Value = "100";
+            rg.RatedPowerW = 0.5;
+
+            Wire(sheet, vcc, "pos", rl, "1", 0, -6);
+            Wire(sheet, rl, "2", q1, "c");
+            Wire(sheet, vg, "pos", rg, "1");
+            Wire(sheet, rg, "2", q1, "g");
+            Wire(sheet, q1, "e", g1, "g", 27, 6);
+            Wire(sheet, vg, "neg", g1, "g", 0, 5);
+            Wire(sheet, vcc, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 27, -4);
+            Stub(sheet, ch2, "2", 27, 0);
+        }
+
+        /// <summary>TRI (round-66): BTA16-600B latch switch —
+        /// 24 V / 24 ohm load (~1 A), gate driven NEGATIVE
+        /// (quadrant I) at -5 V through 100 ohm (|Ig| ~36 mA
+        /// over the 25 mA class IGT): the TRIAC fires, then
+        /// LATCHES — zero the gate source and it keeps
+        /// conducting; zero the main source and it drops out.
+        /// CH1 across the load, CH2 across MT2-MT1. 8 parts.</summary>
+        private static void BuildTri(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rl = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent q1 = sheet.AddComponent("tr-bta16-600b", 24, -2);
+            SchematicComponent vg = sheet.AddComponent("vsource", 8, 2);
+            SchematicComponent rg = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 24, 4);
+            Dc(v1, "24");
+            Dc(vg, "-5");
+            rl.Value = "24";
+            rl.RatedPowerW = 50.0;
+            rg.Value = "100";
+            rg.RatedPowerW = 0.5;
+
+            Wire(sheet, v1, "pos", rl, "1", 0, -6);
+            Wire(sheet, rl, "2", q1, "mt2");
+            Wire(sheet, q1, "mt1", g1, "g", 24, 6);
+            Wire(sheet, vg, "pos", rg, "1");
+            Wire(sheet, rg, "2", q1, "g");
+            Wire(sheet, vg, "neg", g1, "g", 0, 5);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 24, -5);
+            Stub(sheet, ch2, "2", 24, 1);
+        }
+
+        /// <summary>DIA (round-66): DB3 relaxation oscillator —
+        /// 48 V charges 1 uF through 220k until the DIAC breaks
+        /// over at ~32 V and dumps the cap through the LED +
+        /// 330 ohm ballast (mirror: 32.0 V peak, 17 fires in
+        /// 1.5 s). CH1 across the cap, CH2 across the LED.
+        /// 9 parts.</summary>
+        private static void BuildDia(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rchg = sheet.AddComponent("resistor", 8, -6);
+            SchematicComponent c1 = sheet.AddComponent("cap", 16, 0);
+            SchematicComponent x1 = sheet.AddComponent("diac-db3", 24, -6);
+            SchematicComponent d1 = sheet.AddComponent("d-led-red", 32, -6);
+            SchematicComponent rbal = sheet.AddComponent("resistor", 40, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 16, 5);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 32, -11);
+            Dc(v1, "48");
+            rchg.Value = "220k";
+            rchg.RatedPowerW = 0.5;
+            c1.Value = "1u";
+            rbal.Value = "330";
+            rbal.RatedPowerW = 1.0;
+
+            Wire(sheet, v1, "pos", rchg, "1", 0, -6);
+            Wire(sheet, rchg, "2", x1, "a", 16, -6);
+            Wire(sheet, c1, "1", x1, "a", 13, -6);
+            Wire(sheet, c1, "2", g1, "g", 19, 6);
+            Wire(sheet, x1, "k", d1, "A");
+            Wire(sheet, d1, "K", rbal, "1");
+            Wire(sheet, rbal, "2", g1, "g", 43, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 13, 0);
+            Stub(sheet, ch1, "2", 19, 0);
+            Stub(sheet, ch2, "1", 29, -6);
+            Stub(sheet, ch2, "2", 35, -6);
+        }
+
+        /// <summary>LMP (round-66): 12 V/21 W incandescent lamp
+        /// on 6 V — cold surge ~14x rated current on switch-on,
+        /// settling to ~1.2 A / ~7.2 W with a warm glow
+        /// (DiodeLight ~0.34). Overdrive it (try 30 V) and the
+        /// filament melts open. CH1 across the lamp. 5 parts.</summary>
+        private static void BuildLmp(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 12, -6);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 12, -11);
+            Dc(v1, "6");
+
+            Wire(sheet, v1, "pos", l1, "1", 0, -6);
+            Wire(sheet, l1, "2", g1, "g", 15, 6);
+            Wire(sheet, v1, "neg", g1, "g");
+            Stub(sheet, ch1, "1", 9, -6);
+            Stub(sheet, ch1, "2", 15, -6);
         }
 
         /// <summary>Clean deterministic source: no ripple, no noise —

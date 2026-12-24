@@ -1318,6 +1318,10 @@ namespace Enf.OcsFFT.App.Views
         // asynchronous; the old task can outlive its Stop by one callback).
         private volatile bool _stopTriggered;
         private volatile int _triggerGeneration;
+        // Round-66: planar trigger restart telemetry (the borrowed
+        // bench belt below) — count every restart, warn coalesced.
+        private long _trigRestartCount;
+        private long _trigRestartWarnStamp;
         private int _triggerArmRevision;
         private Task _triggerTask;
         // R24/V2 S5-03: the AUTO sweep handoff's owner gate — while a
@@ -9867,8 +9871,38 @@ namespace Enf.OcsFFT.App.Views
                     // stall) on the borrowed bench session restarts
                     // the search at the frontier instead of killing
                     // the run — the bench store never stops writing.
-                    searchG = session.Store.CaptureSnapshot().FirstValidG;
-                    Log.Warn("Planar trigger scan restarted at the retained frontier (borrowed bench session lapped the scan).");
+                    // Round-66 (owner log 2026-12-15 S5, 192 restarts):
+                    // the belt reset searchG to FirstValidG — BELOW the
+                    // scan's own minStart (retainedFirst + preTrigger) —
+                    // and discarded the cursor the scan had already
+                    // clamped forward, so every re-scan re-overflowed
+                    // the instant the writer's next 136k frame landed:
+                    // a livelock that held _writeGate ~continuously
+                    // (ui-gaps, smeared display) and never published a
+                    // triggered capture. Restart at the frontier the
+                    // store itself demands (FirstValidG + preTrigger)
+                    // and NEVER move the cursor backwards.
+                    var snap = session.Store.CaptureSnapshot();
+                    long frontier = snap.FirstValidG + preTrigger;
+                    if (searchG < frontier) searchG = frontier;
+                    long restartCount = ++_trigRestartCount;
+                    long nowStamp = System.Diagnostics.Stopwatch
+                        .GetTimestamp();
+                    long warnGap = System.Diagnostics.Stopwatch.Frequency
+                        / 2L;   // coalesce: at most ~2 warns/second
+                    if (restartCount == 1L
+                        || nowStamp - _trigRestartWarnStamp >= warnGap)
+                    {
+                        _trigRestartWarnStamp = nowStamp;
+                        Log.Warn("Planar trigger scan restarted at the retained frontier (borrowed bench session lapped the scan)."
+                            + " count=" + restartCount
+                            + " searchG=" + searchG
+                            + " frontier=" + frontier
+                            + " firstValid=" + snap.FirstValidG
+                            + " published=" + snap.PublishedG
+                            + " pre=" + preTrigger
+                            + " post=" + postTrigger);
+                    }
                     continue;
                 }
                 // A result found after an eviction cannot justify a claim that
