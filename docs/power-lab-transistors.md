@@ -145,6 +145,14 @@ estimates, not waveforms.
 | `MCD` | IRFZ44N common-drain follower | Vs 5.06 V, Id 10.8 mA |
 | `MCG` | 2N7000 common-gate | Id 0.28 mA, Vs −2.17 V, Vd 9.72 V |
 | `PMOS` | AO3401 common-source (high-side) | V(Rd) 8.50 V, Id −181 mA, Vsd 3.46 V |
+| `BCE` | BC547 CE amplifier (AC, round-65.7) | Ic 0.60 mA, gain ≈ −35× (20 mVpk → 0.65 Vpk) |
+| `BCF` | BC337 emitter follower (AC) | Ic 3.04 mA, gain ≈ +0.99× |
+| `BJCB` | 2N3904 common-base amplifier (AC) | Ic 1.13 mA, gain ≈ +63× (non-inverting) |
+| `BDAR` | TIP120 Darlington follower (AC) | Ic 2.58 mA, gain ≈ +0.99×, β≈1000 |
+| `MCSA` | 2N7000 CS amplifier (AC) | Id 3.63 mA, gain ≈ −21× |
+| `MCDA` | IRFZ44N CD follower (AC) | Id 10.8 mA, gain ≈ +0.99× |
+| `MCGA` | 2N7000 CG amplifier (AC) | Id 3.41 mA, gain ≈ +20× (non-inverting) |
+| `PMOSA` | AO3401 PMOS amplifier (AC) | Id −171 mA, gain ≈ −67× |
 
 ## 3-D
 

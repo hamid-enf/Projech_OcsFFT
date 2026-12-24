@@ -667,6 +667,42 @@ namespace Enf.OcsFFT.Core
             return peak;
         }
 
+        /// <summary>Round-65.7: AC amplitudes ((max−min)/2) of
+        /// two components over one run (settled region only —
+        /// the first tenth is the switch-on transient, like
+        /// ExamplePeakV). The (max−min)/2 form reads the true
+        /// small-signal amplitude at a DC-biased node, where a
+        /// plain peak would just read the bias; the ratio of the
+        /// output to input amplitudes is the stage gain.</summary>
+        private static void ExampleAcGainV(SchematicSheet sheet,
+            string inId, string outId, double totalS, double dtS,
+            AmbientConditions amb, out double inAmp, out double outAmp)
+        {
+            PowerLabSimulationEngine e =
+                PowerLabSimulationEngine.Create(sheet, amb, null);
+            double inLo = double.PositiveInfinity;
+            double inHi = double.NegativeInfinity;
+            double outLo = double.PositiveInfinity;
+            double outHi = double.NegativeInfinity;
+            double t = 0.0;
+            while (t < totalS)
+            {
+                e.Step(dtS);
+                t += dtS;
+                if (t > totalS * 0.1)
+                {
+                    double vi = e.ComponentVoltageV(inId);
+                    double vo = e.ComponentVoltageV(outId);
+                    if (vi < inLo) inLo = vi;
+                    if (vi > inHi) inHi = vi;
+                    if (vo < outLo) outLo = vo;
+                    if (vo > outHi) outHi = vo;
+                }
+            }
+            inAmp = (inHi - inLo) / 2.0;
+            outAmp = (outHi - outLo) / 2.0;
+        }
+
         /// <summary>Round-64 (the owner's completeness brief):
         /// the example circle covers the whole SUPPORTED
         /// catalogue — diode families (half-wave rectifier,
@@ -678,7 +714,9 @@ namespace Enf.OcsFFT.Core
         /// resolves, runs fault-free and lands its key node in
         /// the analytic band. (Round-65 adds the transistor
         /// circle: BC547 CE, BC337 follower, PNP switch and the
-        /// MOSFET common-source/-drain/-gate plus PMOS stages —
+        /// MOSFET common-source/-drain/-gate plus PMOS stages
+        /// (round-65.7 adds their small-signal AC twins: CE/CC/
+        /// CB/Darlington and CS/CD/CG/PMOS amplifiers) —
         /// op-amp/transformer still have no examples: the engine
         /// does not simulate them yet, and honest parts get no
         /// fake demos.)</summary>
@@ -1128,6 +1166,204 @@ namespace Enf.OcsFFT.Core
                     + (iD * 1000.0).ToString("0.0", ic) + " mA)"
                     + Diag(e),
                     detail: () => $"{SelfTestHost.V(() => vRd)} | {SelfTestHost.V(() => vRup)} | {SelfTestHost.V(() => vDs)} | {SelfTestHost.V(() => iD)}");
+            }
+
+            // ---- Round-65.7: the small-signal AC circle — each
+            // stage biased in its active region and driven with
+            // mVpk at 1 kHz; bands from the wire-R-inclusive
+            // transient mirror (same protocol as the check).
+
+            // ---- BCE: BC547 CE small-signal: mirror gain −35× (20 mVpk in).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BCE", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "12k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.013 && ain < 0.026
+                    && gain > 24.0 && gain < 48.0,
+                    "BCE example " + "amplifies (CE, inverted) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- BCF: BC337 follower: mirror gain +0.99×.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BCF", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "22k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.014 && ain < 0.028
+                    && gain > 0.85 && gain < 1.12,
+                    "BCF example " + "follows (emitter follower) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- BDAR: TIP120 Darlington follower: mirror gain +0.99×.
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BDAR", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "22k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.014 && ain < 0.028
+                    && gain > 0.85 && gain < 1.12,
+                    "BDAR example " + "follows (Darlington) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- BJCB: 2N3904 CB: mirror gain +63× (emitter in).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("BJCB", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "4.7k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.0032 && ain < 0.0064
+                    && gain > 44.0 && gain < 88.0,
+                    "BJCB example " + "amplifies (common-base) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- MCSA: 2N7000 CS: mirror gain −21× (10 mVpk in).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCSA", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "33k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.007 && ain < 0.014
+                    && gain > 14.0 && gain < 29.0,
+                    "MCSA example " + "amplifies (CS, inverted) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- MCDA: IRFZ44N CD: mirror gain +0.99× (in = first 10k = top divider).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCDA", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "10k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.014 && ain < 0.028
+                    && gain > 0.85 && gain < 1.12,
+                    "MCDA example " + "follows (source follower) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- MCGA: 2N7000 CG: mirror gain +20× (source in).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("MCGA", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "220" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "10k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.007 && ain < 0.014
+                    && gain > 14.0 && gain < 29.0,
+                    "MCGA example " + "amplifies (common-gate) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
+            }
+            // ---- PMOSA: AO3401 PMOS CS: mirror gain −67× (5 mVpk in).
+            {
+                var sheet = new SchematicSheet();
+                PowerLabExamples.Populate("PMOSA", sheet);
+                SchematicComponent inC = null, outC = null;
+                for (int i = 0; i < sheet.Components.Count; i++)
+                {
+                    SchematicComponent c = sheet.Components[i];
+                    if (c.PartId == "resistor" && c.Value == "10k" && inC == null) inC = c;
+                    if (c.PartId == "resistor" && c.Value == "1k") outC = c;
+                }
+                double ain = double.NaN, aout = double.NaN;
+                if (inC != null && outC != null)
+                    ExampleAcGainV(sheet, inC.Id, outC.Id, 0.04, 5e-5, amb,
+                        out ain, out aout);
+                double gain = ain > 0 ? aout / ain : double.NaN;
+                SelfTestHost.Check(inC != null && outC != null
+                    && ain > 0.0034 && ain < 0.0068
+                    && gain > 46.0 && gain < 94.0,
+                    "PMOSA example " + "amplifies (PMOS CS, inverted) (gain "
+                    + gain.ToString("0.0", ic) + "x, in "
+                    + (ain * 1000.0).ToString("0.0", ic) + " mVpk)",
+                    detail: () => $"{SelfTestHost.V(() => ain)} | {SelfTestHost.V(() => aout)} | {SelfTestHost.V(() => gain)}");
             }
             }
             catch (Exception ex)

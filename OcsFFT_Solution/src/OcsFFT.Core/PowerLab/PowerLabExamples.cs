@@ -41,8 +41,9 @@
         /// <summary>Stable ids, in tree order.</summary>
         public static readonly string[] Ids = { "RC", "RL", "RCL", "SP",
             "DREC", "BRG", "ZNR", "LED", "TVS", "BJT", "SW", "POT",
-            "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCC",
-            "PNP", "MCS", "MCD", "MCG", "PMOS" };
+            "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCE",
+            "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
+            "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA" };
 
         public static string TitleOf(string id)
         {
@@ -62,13 +63,21 @@
             if (id == "PULSE") return "Example — pulse + RC";
             if (id == "INDX") return "Example — inductor packages";
             if (id == "MTR") return "Example — meters";
-            if (id == "BCB") return "Example — BC547 CE amplifier";
-            if (id == "BCC") return "Example — BC337 emitter follower";
-            if (id == "PNP") return "Example — PNP switch";
-            if (id == "MCS") return "Example — MOSFET common-source";
-            if (id == "MCD") return "Example — MOSFET common-drain";
-            if (id == "MCG") return "Example — MOSFET common-gate";
-            if (id == "PMOS") return "Example — PMOS common-source";
+            if (id == "BCB") return "Example — BC547 CE bias point (DC)";
+            if (id == "BCC") return "Example — BC337 emitter follower (DC)";
+            if (id == "PNP") return "Example — PNP switch (DC)";
+            if (id == "MCS") return "Example — MOSFET common-source (DC)";
+            if (id == "MCD") return "Example — MOSFET common-drain (DC)";
+            if (id == "MCG") return "Example — MOSFET common-gate (DC)";
+            if (id == "PMOS") return "Example — PMOS common-source (DC)";
+            if (id == "BCE") return "Example — BC547 CE amplifier (AC)";
+            if (id == "BCF") return "Example — BC337 emitter follower (AC)";
+            if (id == "BJCB") return "Example — 2N3904 common-base amplifier (AC)";
+            if (id == "BDAR") return "Example — TIP120 Darlington follower (AC)";
+            if (id == "MCSA") return "Example — 2N7000 CS amplifier (AC)";
+            if (id == "MCDA") return "Example — IRFZ44N CD follower (AC)";
+            if (id == "MCGA") return "Example — 2N7000 CG amplifier (AC)";
+            if (id == "PMOSA") return "Example — AO3401 PMOS amplifier (AC)";
             return "Example RC";
         }
 
@@ -91,6 +100,21 @@
             if (id == "PULSE") return "Pulse source — RC integrator";
             if (id == "INDX") return "Inductors — package contrast";
             if (id == "MTR") return "Voltmeter + ammeter";
+            if (id == "BCB") return "BC547 CE — DC bias point";
+            if (id == "BCE") return "BC547 CE amplifier — AC gain";
+            if (id == "BCC") return "BC337 emitter follower — DC";
+            if (id == "BCF") return "BC337 emitter follower — AC";
+            if (id == "BJCB") return "2N3904 common-base amplifier — AC";
+            if (id == "BDAR") return "TIP120 Darlington follower — AC";
+            if (id == "PNP") return "PNP switch — DC saturation";
+            if (id == "MCS") return "2N7000 common-source — DC";
+            if (id == "MCSA") return "2N7000 CS amplifier — AC gain";
+            if (id == "MCD") return "IRFZ44N common-drain — DC";
+            if (id == "MCDA") return "IRFZ44N CD follower — AC";
+            if (id == "MCG") return "2N7000 common-gate — DC";
+            if (id == "MCGA") return "2N7000 CG amplifier — AC gain";
+            if (id == "PMOS") return "AO3401 PMOS — DC point";
+            if (id == "PMOSA") return "AO3401 PMOS amplifier — AC gain";
             return "RC — low-pass at fc";
         }
 
@@ -191,6 +215,111 @@
                     + "a scope probe across the lower resistor "
                     + "and watch BOTH readings sag (the probe "
                     + "is a real 1 MOhm load)";
+            if (id == "BCB")
+                return "BC547 common-emitter DC BIAS point: 10k/10k "
+                    + "divider, 1k emitter resistor to the −5 V rail, "
+                    + "470 ohm collector load — Vb 5.81 / Ve 5.11 / "
+                    + "Vc 7.27 V at Ic 10.1 mA. CH1 across Rc, CH2 "
+                    + "across Re. (Small-signal AC twin: BCE.)";
+            if (id == "BCE")
+                return "BC547 CE small-signal AMPLIFIER: divider bias "
+                    + "(Ic 0.60 mA) with 47 ohm emitter degeneration "
+                    + "and a 4.7k collector load; 20 mVpk in at 1 kHz "
+                    + "— CH1 (top divider) reads ~19 mVpk, CH2 (10k "
+                    + "load) ~0.65 Vpk: gain ≈ −35× inverted. Raise "
+                    + "the sine and watch it clip at the rails";
+            if (id == "BCC")
+                return "BC337 emitter follower DC point: 22k/10k "
+                    + "divider, 1k emitter load, collector on +12 V "
+                    + "— Vb 3.68 / Ve 2.99 V at Ic ~3 mA. CH1 across "
+                    + "Re, CH2 across the top divider. (AC twin: BCF.)";
+            if (id == "BCF")
+                return "BC337 emitter follower with AC: same bias "
+                    + "family as BCC (Ic 3.04 mA), 20 mVpk in at "
+                    + "1 kHz — CH2 follows CH1 at ≈0.99× (no voltage "
+                    + "gain, no inversion; the current gain is the "
+                    + "point). CH1 across the top divider, CH2 "
+                    + "across the 10k load";
+            if (id == "BJCB")
+                return "2N3904 common-base AMPLIFIER: base pinned at "
+                    + "~6 V by a stiff 10k/10k divider, signal "
+                    + "injected at the emitter (Ic 1.13 mA), 4.7k "
+                    + "collector load — gain ≈ +63× NON-inverting. "
+                    + "CH1 across Re is the emitter signal (~50 ohm "
+                    + "input impedance — a weak source droops), CH2 "
+                    + "across the 10k load";
+            if (id == "BDAR")
+                return "TIP120 Darlington follower with AC: the "
+                    + "compound pair drops ~1.21 V (Ve 2.59 V at "
+                    + "Ic 2.58 mA) where a single junction drops "
+                    + "0.7 — output follows at ≈0.99× like BCF, but "
+                    + "the base draws ~1000× less, so CH1 (top "
+                    + "divider) barely sags. CH2 across the 10k load";
+            if (id == "PNP")
+                return "PNP switch: emitter on the +12 V rail, "
+                    + "collector load to ground, base driven from "
+                    + "5 V through 10k — hard saturation (Vec ~0.1 V, "
+                    + "Ic ≈ −22 mA in into-C convention). CH1 across "
+                    + "Rc, CH2 across the transistor. Drop the 5 V "
+                    + "source and the switch opens";
+            if (id == "MCS")
+                return "2N7000 common-source DC point: gate at 4 V "
+                    + "through 1k, 100 ohm drain load to +10 V, "
+                    + "source grounded — Id ≈ 47 mA, Vd ≈ 5.3 V "
+                    + "mid-swing. CH1 across Rd, CH2 across Rg. "
+                    + "(Small-signal AC twin: MCSA.)";
+            if (id == "MCSA")
+                return "2N7000 CS small-signal AMPLIFIER: 33k/10k "
+                    + "gate divider (Id 3.63 mA, Vd 6.37 V), 1k "
+                    + "drain load to +10 V, 10 mVpk in at 1 kHz — "
+                    + "CH2 (10k load) reads ~0.21 Vpk: gain ≈ −21× "
+                    + "inverted. CH1 across the top gate divider. "
+                    + "Push the amplitude until the drain clips at "
+                    + "the +10 V rail";
+            if (id == "MCD")
+                return "IRFZ44N common-drain DC point: drain on "
+                    + "+12 V, gate at 8 V through 10k, 470 ohm "
+                    + "source load — Vs ≈ 5.0 V, Id ≈ 10.5 mA "
+                    + "(quietly just above threshold). CH1 across "
+                    + "Rs, CH2 across the transistor. (AC twin: "
+                    + "MCDA.)";
+            if (id == "MCDA")
+                return "IRFZ44N source follower with AC: gate "
+                    + "divider at 8.03 V (Id 10.8 mA, Vs 5.09 V — "
+                    + "the MCD point), 20 mVpk in at 1 kHz — CH2 "
+                    + "follows CH1 (top divider) at ≈0.99×, no "
+                    + "inversion, and the gate draws no current "
+                    + "so the source sees only the coupling cap";
+            if (id == "MCG")
+                return "2N7000 common-gate DC point: gate grounded, "
+                    + "source fed from −5 V through 10k (Vgs ≈ "
+                    + "Vth), drain load 1k to +10 V — Id ≈ 0.28 mA, "
+                    + "Vs ≈ −2.2 V, Vd ≈ 9.7 V. CH1 across Rd, CH2 "
+                    + "across Rs. (AC twin below biases the gate "
+                    + "up and drives the source: MCGA.)";
+            if (id == "MCGA")
+                return "2N7000 common-gate AMPLIFIER: gate pinned "
+                    + "at ~3.1 V by a 22k/10k divider, signal at "
+                    + "the SOURCE through 100 uF (Id 3.41 mA), 1k "
+                    + "drain load — gain ≈ +20× NON-inverting. "
+                    + "CH1 across Rs is the source signal (input "
+                    + "impedance a few tens of ohms), CH2 across "
+                    + "the 10k load";
+            if (id == "PMOS")
+                return "AO3401 high-side common-source DC point: "
+                    + "source on +12 V, 47 ohm drain load, gate "
+                    + "biased at 10.9 V by a 10k/100k divider — "
+                    + "V(Rd) 8.50 V, Id −181 mA in saturation "
+                    + "(Vsd 3.46 V). CH1 across Rd, CH2 across the "
+                    + "top divider. (AC twin: PMOSA.)";
+            if (id == "PMOSA")
+                return "AO3401 PMOS small-signal AMPLIFIER: the "
+                    + "PMOS bias network (Id −171 mA saturated) "
+                    + "with 5 mVpk AC coupled into the gate and "
+                    + "out of the drain into 1k at 1 kHz — gain "
+                    + "≈ −67× inverted (~0.33 Vpk out). CH1 across "
+                    + "the top divider (input), CH2 across the 1k "
+                    + "load. The 47 ohm drain resistor runs ~1.4 W";
             return "1 kΩ + 100 nF at 1.6 kHz (f_c ≈ 1.59 kHz) — the "
                 + "classic RC low-pass; CH1 across the cap, CH2 "
                 + "across the resistor (∝ branch current)";
@@ -217,12 +346,20 @@
             if (id == "INDX") { BuildIndx(sheet); return; }
             if (id == "MTR") { BuildMtr(sheet); return; }
             if (id == "BCB") { BuildBcb(sheet); return; }
+            if (id == "BCE") { BuildBce(sheet); return; }
             if (id == "BCC") { BuildBcc(sheet); return; }
+            if (id == "BCF") { BuildBcf(sheet); return; }
+            if (id == "BJCB") { BuildBjcb(sheet); return; }
+            if (id == "BDAR") { BuildBdar(sheet); return; }
             if (id == "PNP") { BuildPnp(sheet); return; }
             if (id == "MCS") { BuildMcs(sheet); return; }
+            if (id == "MCSA") { BuildMcsa(sheet); return; }
             if (id == "MCD") { BuildMcd(sheet); return; }
+            if (id == "MCDA") { BuildMcda(sheet); return; }
             if (id == "MCG") { BuildMcg(sheet); return; }
+            if (id == "MCGA") { BuildMcga(sheet); return; }
             if (id == "PMOS") { BuildPmos(sheet); return; }
+            if (id == "PMOSA") { BuildPmosa(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -818,6 +955,487 @@
             Stub(sheet, ch2, "2", 15, -2);
         }
 
+        /// <summary>BCE (round-65.7): BC547 common-emitter small-signal
+        /// amplifier — 12k/680 divider bias (Ic 0.60 mA; the 47 ohm
+        /// emitter degeneration sets Ve ~0.03 V, so the gain is
+        /// Rc/(re'+Re) ≈ 35), 4.7k collector load to +12 V, AC in/
+        /// out through 1 uF at 1 kHz (20 mVpk in). Wire-R-inclusive
+        /// transient mirror: gain −35× (20 mVpk → 0.65 Vpk at the
+        /// 10k load). CH1 across the top divider (the input), CH2
+        /// across the output load. 13 parts.
+        /// </summary>
+        private static void BuildBce(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("q-bc547", 24, -6);
+            SchematicComponent re = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent rc = sheet.AddComponent("resistor", 16, -10);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -10);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 8, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -5);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.02 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "1u";
+            r1.Value = "12k";
+            r1.RatedPowerW = 0.5;
+            r2.Value = "680";
+            r2.RatedPowerW = 0.25;
+            re.Value = "47";
+            re.RatedPowerW = 0.25;
+            rc.Value = "4.7k";
+            rc.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rc, "1", 0, -10);
+            Wire(sheet, vdd, "pos", r1, "1", 0, -6);
+            Wire(sheet, rc, "2", q1, "c");
+            Wire(sheet, r1, "2", r2, "2");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, r2, "1", g1, "g", 0, -2);
+            Wire(sheet, q1, "e", re, "2", 27, 2);
+            Wire(sheet, re, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", q1, "b", 27, 0);
+            Wire(sheet, q1, "c", cout, "1");
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 37, -10);
+            Stub(sheet, ch2, "2", 43, -10);
+        }
+
+        /// <summary>BCF (round-65.7): BC337 emitter follower with AC — the
+        /// BCC bias family (22k/10k divider, Vb 3.73 V; Ic 3.04 mA
+        /// into the 1k emitter load, collector on +12 V) driven by
+        /// 20 mVpk at 1 kHz through 1 uF. Mirror gain +0.99×: the
+        /// output follows the base (no inversion, no voltage gain —
+        /// the current gain is the point). CH1 across the top
+        /// divider, CH2 across the 10k output load. 12 parts.
+        /// </summary>
+        private static void BuildBcf(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("q-bc337", 24, -2);
+            SchematicComponent re = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -10);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 8, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -5);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.02 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "1u";
+            r1.Value = "22k";
+            r1.RatedPowerW = 0.5;
+            r2.Value = "10k";
+            r2.RatedPowerW = 0.5;
+            re.Value = "1k";
+            re.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", r1, "1", 0, -6);
+            Wire(sheet, vdd, "pos", q1, "c", 27, -12);
+            Wire(sheet, r1, "2", r2, "2");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, r2, "1", g1, "g", 0, -2);
+            Wire(sheet, q1, "e", re, "2");
+            Wire(sheet, re, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", q1, "b", 27, 2);
+            Wire(sheet, q1, "e", cout, "1", 29, 1);
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 37, -10);
+            Stub(sheet, ch2, "2", 43, -10);
+        }
+
+        /// <summary>BJCB (round-65.7): 2N3904 common-base amplifier — the
+        /// base pinned at 5.97 V by a stiff 10k/10k divider, the
+        /// signal injected at the EMITTER through 10 uF (5 mVpk at
+        /// 1 kHz), 4.7k collector load to +12 V. Mirror: Ic
+        /// 1.13 mA, Ve 5.31 V, gain +63× NON-inverting — and the
+        /// ~50 ohm emitter input impedance droops a weak source
+        /// (CH1 across Re is the emitter signal). CH2 across the
+        /// 10k output load. 13 parts.
+        /// </summary>
+        private static void BuildBjcb(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent rb1 = sheet.AddComponent("resistor", 16, -10);
+            SchematicComponent rb2 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent q1 = sheet.AddComponent("q-2n3904", 24, -6);
+            SchematicComponent re = sheet.AddComponent("resistor", 24, 2);
+            SchematicComponent rc = sheet.AddComponent("resistor", 16, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -14);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -14);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 32, 7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -9);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.005 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "10u";
+            rb1.Value = "10k";
+            rb1.RatedPowerW = 0.5;
+            rb2.Value = "10k";
+            rb2.RatedPowerW = 0.5;
+            re.Value = "4.7k";
+            re.RatedPowerW = 0.5;
+            rc.Value = "4.7k";
+            rc.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rc, "1", 0, -14);
+            Wire(sheet, vdd, "pos", rb1, "1", 0, -10);
+            Wire(sheet, rc, "2", q1, "c");
+            Wire(sheet, rb1, "2", rb2, "2");
+            Wire(sheet, rb1, "2", q1, "b");
+            Wire(sheet, rb2, "1", g1, "g", 0, -6);
+            Wire(sheet, q1, "e", re, "2");
+            Wire(sheet, re, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", re, "2", 27, 10);
+            Wire(sheet, q1, "c", cout, "1");
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 21, 2);
+            Stub(sheet, ch1, "2", 27, 2);
+            Stub(sheet, ch2, "1", 37, -14);
+            Stub(sheet, ch2, "2", 43, -14);
+        }
+
+        /// <summary>BDAR (round-65.7): TIP120 Darlington follower with AC —
+        /// the BCF divider family, but the compound pair drops
+        /// ~1.21 V (Ve 2.59 V at Ic 2.58 mA into the 1k load);
+        /// 20 mVpk in at 1 kHz, mirror gain +0.99× like the single
+        /// BC337 — except the base draws ~1000× less current, so
+        /// the divider (CH1) barely sags. CH1 across the top
+        /// divider, CH2 across the 10k output load. 12 parts.
+        /// </summary>
+        private static void BuildBdar(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent q1 = sheet.AddComponent("q-tip120", 24, -2);
+            SchematicComponent re = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -10);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 8, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -5);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.02 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "1u";
+            r1.Value = "22k";
+            r1.RatedPowerW = 0.5;
+            r2.Value = "10k";
+            r2.RatedPowerW = 0.5;
+            re.Value = "1k";
+            re.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", r1, "1", 0, -6);
+            Wire(sheet, vdd, "pos", q1, "c", 27, -12);
+            Wire(sheet, r1, "2", r2, "2");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, r2, "1", g1, "g", 0, -2);
+            Wire(sheet, q1, "e", re, "2");
+            Wire(sheet, re, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", q1, "b", 27, 2);
+            Wire(sheet, q1, "e", cout, "1", 29, 1);
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 37, -10);
+            Stub(sheet, ch2, "2", 43, -10);
+        }
+
+        /// <summary>MCSA (round-65.7): 2N7000 common-source small-signal
+        /// amplifier — 33k/10k gate divider (Vg 2.38 V; Id 3.63 mA,
+        /// Vd 6.37 V into the 1k drain load to +10 V), 10 mVpk in
+        /// at 1 kHz through 1 uF. Mirror gain −21× (10 mVpk →
+        /// 0.21 Vpk). CH1 across the top gate divider (the input),
+        /// CH2 across the 10k output load. 12 parts.
+        /// </summary>
+        private static void BuildMcsa(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent rg2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent m1 = sheet.AddComponent("m-2n7000", 24, -2);
+            SchematicComponent rd = sheet.AddComponent("resistor", 24, -10);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -10);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 8, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -5);
+
+            Dc(vdd, "10");
+            vin.Value = "SINE(0 0.01 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "1u";
+            rg1.Value = "33k";
+            rg1.RatedPowerW = 0.5;
+            rg2.Value = "10k";
+            rg2.RatedPowerW = 0.5;
+            rd.Value = "1k";
+            rd.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rd, "1", 0, -10);
+            Wire(sheet, vdd, "pos", rg1, "1", 0, -6);
+            Wire(sheet, rd, "2", m1, "d");
+            Wire(sheet, rg1, "2", rg2, "2");
+            Wire(sheet, rg1, "2", m1, "g");
+            Wire(sheet, rg2, "1", g1, "g", 0, -2);
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", g1, "g", 24, 6);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", m1, "g", 21, 2);
+            Wire(sheet, m1, "d", cout, "1");
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 37, -10);
+            Stub(sheet, ch2, "2", 43, -10);
+        }
+
+        /// <summary>MCDA (round-65.7): IRFZ44N common-drain follower with
+        /// AC — gate divider holds 8.03 V (the MCD DC twin's
+        /// point: Id 10.8 mA, Vs 5.09 V into the 470 ohm source
+        /// load), 20 mVpk in at 1 kHz. Mirror gain +0.99×: the
+        /// source follows the gate without inverting it, and the
+        /// gate draws nothing. CH1 across the top divider, CH2
+        /// across the 10k output load. 12 parts.
+        /// </summary>
+        private static void BuildMcda(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent rg2 = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent m1 = sheet.AddComponent("m-irfz44n", 24, -2);
+            SchematicComponent rs = sheet.AddComponent("resistor", 16, 2);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -10);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 8, -11);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -5);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.02 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "1u";
+            rg1.Value = "10k";
+            rg1.RatedPowerW = 0.5;
+            rg2.Value = "20k";
+            rg2.RatedPowerW = 0.5;
+            rs.Value = "470";
+            rs.RatedPowerW = 1.0;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rg1, "1", 0, -6);
+            Wire(sheet, vdd, "pos", m1, "d", 24, -10);
+            Wire(sheet, rg1, "2", rg2, "2");
+            Wire(sheet, rg1, "2", m1, "g");
+            Wire(sheet, rg2, "1", g1, "g", 0, -2);
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", rs, "2");
+            Wire(sheet, rs, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", m1, "g", 21, 2);
+            Wire(sheet, m1, "s", cout, "1", 29, 1);
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 13, -6);
+            Stub(sheet, ch1, "2", 19, -6);
+            Stub(sheet, ch2, "1", 37, -10);
+            Stub(sheet, ch2, "2", 43, -10);
+        }
+
+        /// <summary>MCGA (round-65.7): 2N7000 common-gate amplifier — the
+        /// gate pinned at 3.13 V by a 22k/10k divider, the signal
+        /// injected at the SOURCE through 100 uF (10 mVpk at
+        /// 1 kHz), 1k drain load to +10 V. Mirror: Id 3.41 mA,
+        /// Vs 0.75 V, gain +20× NON-inverting; the source input
+        /// impedance is a few tens of ohms (CH1 across Rs is the
+        /// source signal). CH2 across the 10k output load.
+        /// 13 parts.
+        /// </summary>
+        private static void BuildMcga(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
+            SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
+            SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -10);
+            SchematicComponent rg2 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent m1 = sheet.AddComponent("m-2n7000", 24, -6);
+            SchematicComponent rs = sheet.AddComponent("resistor", 24, 2);
+            SchematicComponent rd = sheet.AddComponent("resistor", 24, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 32, -14);
+            SchematicComponent rl = sheet.AddComponent("resistor", 40, -14);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 24, 7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -9);
+
+            Dc(vdd, "10");
+            vin.Value = "SINE(0 0.01 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            cin.Value = "100u";
+            rg1.Value = "22k";
+            rg1.RatedPowerW = 0.5;
+            rg2.Value = "10k";
+            rg2.RatedPowerW = 0.5;
+            rs.Value = "220";
+            rs.RatedPowerW = 0.5;
+            rd.Value = "1k";
+            rd.RatedPowerW = 0.5;
+            cout.Value = "1u";
+            rl.Value = "10k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rd, "1", 0, -14);
+            Wire(sheet, vdd, "pos", rg1, "1", 0, -10);
+            Wire(sheet, rd, "2", m1, "d");
+            Wire(sheet, rg1, "2", rg2, "2");
+            Wire(sheet, rg1, "2", m1, "g");
+            Wire(sheet, rg2, "1", g1, "g", 0, -6);
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, m1, "s", rs, "2");
+            Wire(sheet, rs, "1", g1, "g", 0, 2);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 13);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", rs, "2", 27, 12);
+            Wire(sheet, m1, "d", cout, "1");
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 43, 6);
+            Stub(sheet, ch1, "1", 21, 2);
+            Stub(sheet, ch1, "2", 27, 2);
+            Stub(sheet, ch2, "1", 37, -14);
+            Stub(sheet, ch2, "2", 43, -14);
+        }
+
+        /// <summary>PMOSA (round-65.7): AO3401 PMOS small-signal amplifier
+        /// — the PMOS example's bias network (10k/100k divider,
+        /// saturated Id −171 mA, V(Rd) 8.1 V at 47 ohm) with AC
+        /// coupled into the gate (5 mVpk at 1 kHz through 1 uF)
+        /// and out of the drain through 1 uF into 1k. Mirror gain
+        /// −67× (5 mVpk → 0.33 Vpk). CH1 across the top divider
+        /// (the input), CH2 across the 1k output load. 12 parts.
+        /// </summary>
+        private static void BuildPmosa(SchematicSheet sheet)
+        {
+            SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent rup = sheet.AddComponent("resistor", 12, -2);
+            SchematicComponent rdn = sheet.AddComponent("resistor", 12, 2);
+            SchematicComponent rd = sheet.AddComponent("resistor", 32, -6);
+            SchematicComponent m1 = sheet.AddComponent("m-ao3401", 24, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 6);
+            SchematicComponent vin = sheet.AddComponent("vsource", 8, 14);
+            SchematicComponent cin = sheet.AddComponent("cap", 20, 14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 40, -6);
+            SchematicComponent rl = sheet.AddComponent("resistor", 48, -6);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 12, -7);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 48, -11);
+
+            Dc(vdd, "12");
+            vin.Value = "SINE(0 0.005 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            rup.Value = "10k";
+            rup.RatedPowerW = 0.5;
+            rdn.Value = "100k";
+            rdn.RatedPowerW = 0.5;
+            rd.Value = "47";
+            rd.RatedPowerW = 5.0;
+            cin.Value = "1u";
+            cout.Value = "1u";
+            rl.Value = "1k";
+            rl.RatedPowerW = 0.5;
+
+            Wire(sheet, vdd, "pos", rup, "1", 0, -2);
+            Wire(sheet, vdd, "pos", m1, "s", 18, -3);
+            Wire(sheet, rup, "2", rdn, "2");
+            Wire(sheet, rup, "2", m1, "g");
+            Wire(sheet, rdn, "1", g1, "g", 0, 2);
+            Wire(sheet, m1, "b", m1, "s");
+            Wire(sheet, rd, "1", m1, "d", 28, -8);
+            Wire(sheet, rd, "2", g1, "g", 35, 6);
+            Wire(sheet, vdd, "neg", g1, "g");
+            Wire(sheet, vin, "neg", g1, "g", 0, 17);
+            Wire(sheet, vin, "pos", cin, "1");
+            Wire(sheet, cin, "2", m1, "g", 23, -2);
+            Wire(sheet, m1, "d", cout, "1", 24, -11);
+            Wire(sheet, cout, "2", rl, "1");
+            Wire(sheet, rl, "2", g1, "g", 51, 6);
+            Stub(sheet, ch1, "1", 9, -2);
+            Stub(sheet, ch1, "2", 15, -2);
+            Stub(sheet, ch2, "1", 45, -6);
+            Stub(sheet, ch2, "2", 51, -6);
+        }
         /// <summary>SW (round-64): SPST switch + RC — the switch
         /// ships CLOSED so the cap charges to the rail; flip it
         /// live to watch the cap hold its charge. CH1 across the
