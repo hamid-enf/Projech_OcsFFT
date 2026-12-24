@@ -8986,7 +8986,7 @@ namespace Enf.OcsFFT.App.Views
                                         // as the latch — the feed's own
                                         // sources sit at -1 forever).
                                         var devNow = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarDevice();
-                                        Enf.OcsFFT.Core.Acquisition.ISampleSource src = devNow != null
+                                        ISampleSource src = devNow != null
                                             ? new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
                                                 currentBench, devNow, bp,
                                                 "CH" + (bp + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -10870,7 +10870,7 @@ namespace Enf.OcsFFT.App.Views
                                         // the new epoch (same cursor law
                                         // as the latch).
                                         var devNowSeg = Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TryGetPlanarDevice();
-                                        Enf.OcsFFT.Core.Acquisition.ISampleSource srcSeg = devNowSeg != null
+                                        ISampleSource srcSeg = devNowSeg != null
                                             ? new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
                                                 currentBenchSeg, devNowSeg, bp,
                                                 "CH" + (bp + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -12745,7 +12745,7 @@ namespace Enf.OcsFFT.App.Views
                         // the window, exactly like a board run's.
                         _sources[simCh] = plane >= 0
                             ? (forTriggered
-                                ? (Enf.OcsFFT.Core.Acquisition.ISampleSource)new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
+                                ? (ISampleSource)new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
                                     benchSession, benchDevice, plane,
                                     "CH" + (plane + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
                                     benchSession.Store.SampleRateHz)
