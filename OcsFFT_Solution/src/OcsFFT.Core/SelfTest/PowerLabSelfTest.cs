@@ -2784,7 +2784,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < result.ElementLines.Count; i++)
             {
                 if (result.ElementLines[i].StartsWith("X" + t.Id + " ",
-                    StringComparison.Ordinal)) skipLine = true;
+                    StringComparison.Ordinal)) xfmrLine = true;
             }
 
             bool opampLine = false, switchLine = false;
