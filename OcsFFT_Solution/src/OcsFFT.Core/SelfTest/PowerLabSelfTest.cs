@@ -1252,8 +1252,10 @@ namespace Enf.OcsFFT.Core
         /// probes — a relaxation oscillator IS a waveform),
         /// returns end at local GND symbols, and the op-amp
         /// circle (OPA/OPB) joins now that the 5-pin datasheet
-        /// op-amps are modelled; the transformer has no
-        /// example (unmodelled).</summary>
+        /// op-amps are modelled. Round-69 adds the transformer
+        /// circle (XFA), the EE16 pulse example (FXB), the
+        /// precision/RRIO/comparator followers (OPF/OPG/OPH) and
+        /// the T1A fuse example (FUS, meters like LMP).</summary>
         private static void ExamplesCoverTheCatalogue()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -2525,9 +2527,12 @@ namespace Enf.OcsFFT.Core
                 "the ground pin is typed Ground");
 
             LibraryPart transformer = PowerLabLibrary.Find("transformer");
-            SelfTestHost.Check(transformer.SpiceTemplate == null
-                && !string.IsNullOrEmpty(transformer.UnsupportedReason),
-                "the transformer refuses to invent a netlist line and says why", detail: () => $"{SelfTestHost.V(() => transformer.SpiceTemplate)} | {SelfTestHost.V(() => string.IsNullOrEmpty(transformer.UnsupportedReason))}");
+            // Round-69: the transformer no longer refuses — it is
+            // modelled (StampXfmr) and exports an X line; the
+            // round-67 refusal check inverts honestly.
+            SelfTestHost.Check(transformer.SpiceTemplate != null
+                && string.IsNullOrEmpty(transformer.UnsupportedReason),
+                "the transformer is modelled now (round-69): X template, no refusal", detail: () => $"{SelfTestHost.V(() => transformer.SpiceTemplate)} | {SelfTestHost.V(() => string.IsNullOrEmpty(transformer.UnsupportedReason))}");
 
             // Whole-catalogue invariants: unique ids, a designator, a symbol,
             // at least one pin, and pin offsets that are whole cells (a

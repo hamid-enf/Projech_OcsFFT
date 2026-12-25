@@ -1641,6 +1641,53 @@ namespace Enf.OcsFFT.App.Views
                     "0.###", CultureInfo.InvariantCulture);
                 SyncOpampStateText(component);
             }
+            // Round-69: the transformer/choke datasheet row.
+            bool isXfmr = component.IsXfmr;
+            XfmrRow.Visibility = isXfmr
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isXfmr)
+            {
+                XfmrKindText.Text = part != null
+                    ? part.Name : component.PartId;
+                XfRatioBox.Text = component.XfRatioN.ToString(
+                    "0.####", CultureInfo.InvariantCulture);
+                XfLmBox.Text = (component.XfLmH * 1e3).ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                XfIsatBox.Text = component.XfIsatA.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                XfR1Box.Text = component.XfR1Ohm.ToString(
+                    "0.##", CultureInfo.InvariantCulture);
+                XfR2Box.Text = component.XfR2Ohm.ToString(
+                    "0.##", CultureInfo.InvariantCulture);
+                XfLlkBox.Text = (component.XfLlk1H * 1e6).ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                XfRcBox.Text = (component.XfRcOhm / 1e3).ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                XfCp1Box.Text = (component.XfCp1F * 1e12).ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                XfCp2Box.Text = (component.XfCp2F * 1e12).ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                XfVratedBox.Text = component.XfVratedV.ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                SyncXfmrStateText(component);
+            }
+            // Round-69: the fuse datasheet row.
+            bool isFuse = component.IsFuse;
+            FuseRow.Visibility = isFuse
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isFuse)
+            {
+                FuseKindText.Text = part != null
+                    ? part.Name : component.PartId;
+                FuseInBox.Text = component.FuseInA.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                FuseVratedBox.Text = component.FuseVratedV.ToString(
+                    "0.#", CultureInfo.InvariantCulture);
+                FuseRcoldBox.Text = component.FuseRcoldOhm.ToString(
+                    "0.####", CultureInfo.InvariantCulture);
+                FuseSlowCheck.IsChecked = component.FuseSlowBlow;
+                SyncFuseStateText(component);
+            }
             bool isDiode = component.IsDiode;
             DiodeRow.Visibility = isDiode
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -2402,6 +2449,190 @@ namespace Enf.OcsFFT.App.Views
         /// op-amp ships in (real proportions: 9.5 x 6.35 mm body,
         /// 2.54 mm pitch, pin-1 notch + dot). Procedural until its
         /// ChilaBoard STEP bakes — same fallback law as TO-220.</summary>
+
+        /// <summary>Round-69: SOT-23-5 procedural package (the
+        /// MCP6001's real body): 2.9 × 1.1 × 2.8 mm epoxy, three
+        /// leads one side, two the other (mm, the DIP precedent).</summary>
+        private static void AddSot235Procedural(Model3DGroup body)
+        {
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            body.Children.Add(BoxModel(0, 1.7, 0, 2.9, 1.1, 2.8, epoxy));
+            double[] xs3 = { -0.95, 0.0, 0.95 };
+            for (int i = 0; i < 3; i++)
+                body.Children.Add(BoxModel(xs3[i], 0.75, 1.8,
+                    0.5, 1.3, 0.9, tin));
+            for (int i = 0; i < 2; i++)
+                body.Children.Add(BoxModel(xs3[i] + 0.48, 0.75, -1.8,
+                    0.5, 1.3, 0.9, tin));
+        }
+
+        /// <summary>Round-69: a torus segment around the X axis
+        /// (ring radius rr, tube radius tube, arc a0..a0+len in
+        /// the YZ plane) — the CMC/shared-choke builder.</summary>
+        private static GeometryModel3D TorusModel(double cx, double cy,
+            double cz, double rr, double tube, double a0, double len,
+            Brush color)
+        {
+            const int segU = 28, segV = 10;
+            var mesh = new MeshGeometry3D();
+            for (int i = 0; i <= segU; i++)
+            {
+                double a = a0 + len * i / segU;
+                double ca = Math.Cos(a), sa = Math.Sin(a);
+                for (int j = 0; j <= segV; j++)
+                {
+                    double b = 2.0 * Math.PI * j / segV;
+                    double rad = rr + tube * Math.Cos(b);
+                    mesh.Positions.Add(new Point3D(
+                        cx + tube * Math.Sin(b),
+                        cy + rad * ca, cz + rad * sa));
+                    mesh.Normals.Add(new Vector3D(
+                        Math.Sin(b), Math.Cos(b) * ca, Math.Cos(b) * sa));
+                }
+            }
+            for (int i = 0; i < segU; i++)
+            {
+                for (int j = 0; j < segV; j++)
+                {
+                    int p00 = i * (segV + 1) + j;
+                    int p10 = (i + 1) * (segV + 1) + j;
+                    mesh.TriangleIndices.Add(p00);
+                    mesh.TriangleIndices.Add(p10);
+                    mesh.TriangleIndices.Add(p00 + 1);
+                    mesh.TriangleIndices.Add(p10);
+                    mesh.TriangleIndices.Add(p10 + 1);
+                    mesh.TriangleIndices.Add(p00 + 1);
+                }
+            }
+            var mat = new MaterialGroup();
+            mat.Children.Add(new DiffuseMaterial(color));
+            return new GeometryModel3D(mesh, mat);
+        }
+
+        /// <summary>Round-69: transformer/choke bodies in real
+        /// frame proportions (mm): EI laminate stack with the
+        /// copper window bulging fore and aft, top label plate
+        /// and a 2+2 pin row; EE ferrite E-halves around a black
+        /// bobbin with the gap tape strap; the CMC ferrite
+        /// toroid standing on four pins with copper winding
+        /// bands. The envelope is each frame's datasheet size.</summary>
+        private static void AddXfmrProcedural(Model3DGroup body,
+            SchematicComponent comp)
+        {
+            string kind = comp.XfmrBodyKind ?? "";
+            Brush tin = Brushes.Silver;
+            Brush copper = new SolidColorBrush(
+                Color.FromRgb(0x8A, 0x52, 0x20));
+            if (kind == "CMC")
+            {
+                Brush ferrite = new SolidColorBrush(
+                    Color.FromRgb(0x3B, 0x3B, 0x40));
+                double rr = 9.0, tube = 3.4;
+                double cy = rr + tube + 1.4;
+                body.Children.Add(TorusModel(0, cy, 0,
+                    rr, tube, 0.0, 2.0 * Math.PI, ferrite));
+                for (int k = 0; k < 4; k++)
+                {
+                    double a0 = k * Math.PI / 2.0 + 0.35;
+                    body.Children.Add(TorusModel(0, cy, 0,
+                        rr, tube + 0.28, a0, 0.85, copper));
+                }
+                double[] pxs = { -(tube + 1.2), tube + 1.2 };
+                double[] pzs = { -rr * 0.55, rr * 0.55 };
+                for (int i = 0; i < pxs.Length; i++)
+                    for (int j = 0; j < pzs.Length; j++)
+                        body.Children.Add(BoxModel(pxs[i], 1.1, pzs[j],
+                            0.9, 2.4, 1.4, tin));
+                return;
+            }
+            double w, h, d;
+            bool ee = kind.StartsWith("EE", StringComparison.Ordinal);
+            if (kind == "EI30") { w = 30; h = 20; d = 17; }
+            else if (kind == "EI38") { w = 38; h = 24; d = 20; }
+            else if (kind == "EI66") { w = 66; h = 42; d = 30; }
+            else if (kind == "EI86") { w = 86; h = 52; d = 38; }
+            else if (kind == "EE16") { w = 16; h = 12; d = 13; }
+            else if (kind == "EE25") { w = 25; h = 21; d = 13; }
+            else if (kind == "EE42") { w = 42; h = 34; d = 20; }
+            else { w = 48; h = 30; d = 24; } // EI48 + generic
+            double baseY = 2.2;
+            double cy = baseY + h / 2.0;
+            if (ee)
+            {
+                Brush ferrite = new SolidColorBrush(
+                    Color.FromRgb(0x3B, 0x3B, 0x40));
+                Brush tape = new SolidColorBrush(
+                    Color.FromRgb(0x9A, 0x8F, 0x7A));
+                body.Children.Add(BoxModel(0, cy, 0,
+                    w * 0.54, h * 0.82, d * 0.88, Brushes.Black));
+                body.Children.Add(BoxModel(0, cy + h * 0.42, 0,
+                    w, h * 0.17, d, ferrite));
+                body.Children.Add(BoxModel(0, cy - h * 0.42, 0,
+                    w, h * 0.17, d, ferrite));
+                body.Children.Add(BoxModel(-(w / 2.0 - w * 0.09), cy, 0,
+                    w * 0.18, h * 0.7, d, ferrite));
+                body.Children.Add(BoxModel(w / 2.0 - w * 0.09, cy, 0,
+                    w * 0.18, h * 0.7, d, ferrite));
+                body.Children.Add(BoxModel(0, cy, 0,
+                    w * 0.13, h * 0.99, d * 1.01, tape));
+            }
+            else
+            {
+                Brush lam = new SolidColorBrush(
+                    Color.FromRgb(0x8E, 0x97, 0xA0));
+                body.Children.Add(BoxModel(0, cy, 0, w, h, d, lam));
+                body.Children.Add(BoxModel(0, cy, d / 2.0 + 0.9,
+                    w * 0.6, h * 0.74, 1.8, copper));
+                body.Children.Add(BoxModel(0, cy, -d / 2.0 - 0.9,
+                    w * 0.6, h * 0.74, 1.8, copper));
+                body.Children.Add(BoxModel(0, baseY + h + 0.35, 0,
+                    w * 0.68, 0.7, d * 0.68, Brushes.Bisque));
+            }
+            double[] pinXs = { -w * 0.34, -w * 0.19, w * 0.19, w * 0.34 };
+            for (int i = 0; i < pinXs.Length; i++)
+                body.Children.Add(BoxModel(pinXs[i], 1.1, 0,
+                    1.0, 2.2, d * 0.42, tin));
+        }
+
+        /// <summary>Round-69: fuse bodies — the 5×20 glass
+        /// cartridge (pale tube, nickel end caps, through-leads;
+        /// a blown element scorches the tube middle and darkens
+        /// the caps) and the 1206 chip fuse (ceramic block,
+        /// silver terminations, black witness scar when open).</summary>
+        private static void AddFuseProcedural(Model3DGroup body,
+            SchematicComponent comp)
+        {
+            string kind = comp.FuseBodyKind ?? "GLASS52";
+            Brush tin = Brushes.Silver;
+            if (kind == "SMD1206")
+            {
+                Brush ceramic = new SolidColorBrush(
+                    Color.FromRgb(0xE8, 0xE6, 0xDF));
+                body.Children.Add(BoxModel(0, 0.95, 0,
+                    3.2, 1.9, 1.6, ceramic));
+                body.Children.Add(BoxModel(-1.45, 0.95, 0,
+                    0.5, 1.95, 1.65, tin));
+                body.Children.Add(BoxModel(1.45, 0.95, 0,
+                    0.5, 1.95, 1.65, tin));
+                if (comp.Burned)
+                    body.Children.Add(BoxModel(0, 1.02, 0,
+                        1.5, 2.0, 1.2, Brushes.Black));
+                return;
+            }
+            Brush glass = new SolidColorBrush(
+                Color.FromRgb(0xC7, 0xDE, 0xE4));
+            Brush capMetal = comp.Burned ? Brushes.DimGray : tin;
+            body.Children.Add(BandCylinder(-7.2, 7.2, 2.5, glass));
+            body.Children.Add(BandCylinder(-9.6, -7.2, 2.55, capMetal));
+            body.Children.Add(BandCylinder(7.2, 9.6, 2.55, capMetal));
+            body.Children.Add(BoxModel(-11.2, 0, 0, 3.2, 0.5, 0.9, tin));
+            body.Children.Add(BoxModel(11.2, 0, 0, 3.2, 0.5, 0.9, tin));
+            if (comp.Burned)
+                body.Children.Add(BandCylinder(-1.1, 1.1, 2.53,
+                    Brushes.Black));
+        }
+
         private static void AddDipProcedural(Model3DGroup body)
         {
             Brush epoxy = Brushes.Black;
@@ -2766,7 +2997,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 // Round-67: DIP-8 procedural package (the baked
                 // STEP joins the manifest when ChilaBoard ships it).
-                AddDipProcedural(body);
+                // Round-69: the MCP6001 is a SOT-23-5 in silicon —
+                // it gets that body, not the DIP.
+                if (comp.PartId == "mcp6001")
+                    AddSot235Procedural(body);
+                else
+                    AddDipProcedural(body);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsXfmr)
+            {
+                // Round-69: procedural EI/EE/CMC bodies in real
+                // package proportions (KiCad STEPs — Transformer_THT
+                // CHK_EI30/38/42 — bake into the manifest with the
+                // offline pipeline; until then the envelopes are
+                // the datasheet frames' own).
+                AddXfmrProcedural(body, comp);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsFuse)
+            {
+                // Round-69: glass 5x20 cartridge / 1206 chip fuse
+                // bodies (a blown element darkens its end caps).
+                AddFuseProcedural(body, comp);
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -4378,6 +4631,116 @@ namespace Enf.OcsFFT.App.Views
             }
             OpampStateText.Text = "rails: " + rails
                 + (comp.Burned ? " · BURNED (supply over abs-max)" : "");
+        }
+
+        /// <summary>Round-69: transformer/choke field edits —
+        /// the box's unit (mH/uH/kohm/pF) converts to the field's
+        /// SI value live, exactly like the op-amp row.</summary>
+        private void OnXfmrFieldChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsXfmr) return;
+            var box = sender as System.Windows.Controls.TextBox;
+            if (box == null) return;
+            double d;
+            if (!double.TryParse(box.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out d)) return;
+            if (box == XfRatioBox && d > 0.0) comp.XfRatioN = d;
+            else if (box == XfLmBox && d > 0.0) comp.XfLmH = d * 1e-3;
+            else if (box == XfIsatBox && d > 0.0) comp.XfIsatA = d;
+            else if (box == XfR1Box && d >= 0.0) comp.XfR1Ohm = d;
+            else if (box == XfR2Box && d >= 0.0) comp.XfR2Ohm = d;
+            else if (box == XfLlkBox && d >= 0.0) comp.XfLlk1H = d * 1e-6;
+            else if (box == XfRcBox && d > 0.0) comp.XfRcOhm = d * 1e3;
+            else if (box == XfCp1Box && d >= 0.0) comp.XfCp1F = d * 1e-12;
+            else if (box == XfCp2Box && d >= 0.0) comp.XfCp2F = d * 1e-12;
+            else if (box == XfVratedBox && d > 0.0) comp.XfVratedV = d;
+            else return;
+            MarkDirty();
+        }
+
+        /// <summary>Round-69: the selected transformer's live
+        /// core line (flux saturation %, winding currents,
+        /// body temperature) from the last solve.</summary>
+        private void SyncXfmrStateText(SchematicComponent comp)
+        {
+            if (comp == null || XfmrStateText == null) return;
+            if (_simEngine == null)
+            {
+                XfmrStateText.Text = "core: run the sim — flux, saturation and winding heat appear here";
+                return;
+            }
+            string dbg = _simEngine.DeviceDebug(comp.Id);
+            string s = "—";
+            int k = dbg.IndexOf("|ElXf ", StringComparison.Ordinal);
+            if (k >= 0)
+            {
+                s = dbg.Substring(k);
+                int m = s.IndexOf(" march=", StringComparison.Ordinal);
+                if (m > 0) s = s.Substring(0, m);
+                s = s.Trim();
+            }
+            XfmrStateText.Text = "core: " + s
+                + (comp.Burned ? " · BURNED (winding open)" : "");
+        }
+
+        /// <summary>Round-69: fuse field edits (In / voltage /
+        /// cold resistance override; 0 = catalog formula).</summary>
+        private void OnFuseFieldChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsFuse) return;
+            var box = sender as System.Windows.Controls.TextBox;
+            if (box == null) return;
+            double d;
+            if (!double.TryParse(box.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out d)) return;
+            if (box == FuseInBox && d > 0.0) comp.FuseInA = d;
+            else if (box == FuseVratedBox && d > 0.0) comp.FuseVratedV = d;
+            else if (box == FuseRcoldBox && d >= 0.0) comp.FuseRcoldOhm = d;
+            else return;
+            MarkDirty();
+        }
+
+        /// <summary>Round-69: F (fast) vs T (slow-blow) band.</summary>
+        private void OnFuseSlowChanged(object sender, RoutedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsFuse) return;
+            comp.FuseSlowBlow = FuseSlowCheck.IsChecked == true;
+            MarkDirty();
+        }
+
+        /// <summary>Round-69: the selected fuse's live element
+        /// line (current xIn, element temperature, blown).</summary>
+        private void SyncFuseStateText(SchematicComponent comp)
+        {
+            if (comp == null || FuseStateText == null) return;
+            if (_simEngine == null)
+            {
+                FuseStateText.Text = "element: run the sim — current and element temperature appear here";
+                return;
+            }
+            string dbg = _simEngine.DeviceDebug(comp.Id);
+            string s = "—";
+            int k = dbg.IndexOf("|ElFuse ", StringComparison.Ordinal);
+            if (k >= 0)
+            {
+                s = dbg.Substring(k);
+                int m = s.IndexOf(" march=", StringComparison.Ordinal);
+                if (m > 0) s = s.Substring(0, m);
+                s = s.Trim();
+            }
+            FuseStateText.Text = "element: " + s
+                + (comp.Burned ? " · BLOWN (element open)" : "");
         }
 
         private void OnMosChanged(object sender,
@@ -6807,6 +7170,12 @@ namespace Enf.OcsFFT.App.Views
                 // Round-67: the op-amp rail line follows the solve.
                 if (sel != null && sel.IsOpamp)
                     SyncOpampStateText(sel);
+                // Round-69: the transformer core line and the
+                // fuse element line follow the solve too.
+                if (sel != null && sel.IsXfmr)
+                    SyncXfmrStateText(sel);
+                if (sel != null && sel.IsFuse)
+                    SyncFuseStateText(sel);
             }
             if (faulted)
             {

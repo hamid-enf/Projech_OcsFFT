@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // — the operator drops a supply and immediately grabs
             // its readouts — then the rest of the shelf.
             "Sources", "Meters", "Passives", "Semiconductors",
-            "Amplifiers", "Power"
+            "Amplifiers", "Power", "Protection"
         };
 
         public static readonly LibraryPart[] All = SeedTree();
