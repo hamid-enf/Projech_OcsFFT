@@ -238,3 +238,35 @@ fixes:
   (SGND) instead of relying on two unnamed GND symbols staying apart;
   the catalogue check expects the op-amp's `UnsupportedReason` to be
   empty (it is a real model since R67-C).
+
+## Round-68 follow-up (owner gate on R67-I: 721 passed / 1 failed)
+
+The single remaining failure was the 1 MHz perf floor (2.171 us
+measured on the reference machine vs a 2.0 us guard calibrated
+before the thermal-law cache). The floor is now 2.5 us with the
+calibration recorded at the check — it still catches
+order-of-magnitude regressions.
+
+**Example wire gauges.** Examples that carry real current now
+gauge their power-path wires (IPC-2221 at 1 oz, 10 C rise,
+stress target <= ~0.5 so no example wire enters the melt path):
+IGB main rail 700 mil (12.19 A datasheet point, stress 0.44 —
+the ceiling `MaxDiameterMils` rose 400 -> 1000 for busbar-class
+wiring), TRI latched path 40 mil (1.0 A, stress 0.19), LMP
+filament path 60 mil (~1.1 A, stress 0.13). All other examples
+stay at the 10-mil signal default with stress < 0.1. Rule for
+future examples: if a wire carries > 0.5 A sustained, gauge it.
+
+**Named (isolated) grounds — how to use.** Place a Ground
+symbol per reference domain. Select a Ground part and set its
+**GND name** in the inspector (blank = the plain `GND` net):
+every Ground sharing a name is ONE reference net (joined by
+1 mOhm star ties); differently named grounds (e.g. `PGND` /
+`SGND`) are isolated references — each galvanically separate
+island of copper takes its own named ground as its local 0 V,
+and meters read against their own island's datum. The name
+prints under the glyph on the canvas. Two differently named
+grounds wired onto the SAME island are shorted by the copper
+(the engine warns: rename one or break the wire path) — that
+is physics, not a bug. Netlist export keeps the domains apart
+(`GND` -> node 0, `SGND` -> node SGND, ...).

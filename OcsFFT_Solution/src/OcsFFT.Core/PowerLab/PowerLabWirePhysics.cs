@@ -108,9 +108,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Default track width: 10 mil — the standard EDA
         /// signal trace (≈ 0.89 A at 10 °C rise, 1 oz, external).</summary>
         public const double DefaultDiameterMils = 10.0;
-        /// <summary>Practical floor / ceiling for user widths (mils).</summary>
+        /// <summary>Practical floor / ceiling for user widths (mils).
+        /// Round-68: the ceiling rises 400 -> 1000 for busbar-class
+        /// power wiring — the IGB example's datasheet point carries
+        /// 12.2 A sustained, which at 1 oz copper needs ~700 mil to
+        /// stay in the Ok stress band (400 mil caps at 12.2 A =
+        /// stress 1.0, effectively melting).</summary>
         public const double MinDiameterMils = 4.0;
-        public const double MaxDiameterMils = 400.0;
+        public const double MaxDiameterMils = 1000.0;
         /// <summary>Quick presets offered in the dock (mils).</summary>
         public static readonly double[] DiameterPresetsMils =
             { 10.0, 20.0, 40.0, 60.0 };

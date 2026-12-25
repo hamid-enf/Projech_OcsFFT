@@ -1939,14 +1939,17 @@
             rg.Value = "100";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, vcc, "pos", am1, "2");
-            Wire(sheet, am1, "1", rl, "1", 0, -14);
-            WireM(sheet, rl, "2", q1, "c", 19, -17, 35, -17);   // jogs over the gate pin cell
+            // Round-68: the main rail carries the 12.19 A datasheet
+            // point sustained — gauge it (700 mil = 18.3 A rating,
+            // stress 0.44 Ok; the 10-mil default melts in seconds).
+            Fat(Wire(sheet, vcc, "pos", am1, "2"), 700.0);
+            Fat(Wire(sheet, am1, "1", rl, "1", 0, -14), 700.0);
+            Fat(WireM(sheet, rl, "2", q1, "c", 19, -17, 35, -17), 700.0);   // jogs over the gate pin cell
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
-            Wire(sheet, q1, "e", g2, "g");
+            Fat(Wire(sheet, q1, "e", g2, "g"), 700.0);
             Wire(sheet, vg, "neg", g3, "g");
-            Wire(sheet, vcc, "neg", g1, "g");
+            Fat(Wire(sheet, vcc, "neg", g1, "g"), 700.0);
             StubP(sheet, vm1, "1", rl, "1");
             StubP(sheet, vm1, "2", rl, "2");
             Wire(sheet, vm2, "1", q1, "c", 44, -16);
@@ -1982,14 +1985,17 @@
             rg.Value = "100";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", rl, "1", 0, -14);
-            Wire(sheet, rl, "2", q1, "mt2", 32, -14);
-            Wire(sheet, q1, "mt1", g2, "g");
+            // Round-68: latched path carries 24 V / 24 ohm = 1.0 A
+            // sustained — 40 mil (2.3 A rating, stress 0.19); the
+            // 10-mil default melts (stress target 1.41).
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(Wire(sheet, am1, "1", rl, "1", 0, -14), 40.0);
+            Fat(Wire(sheet, rl, "2", q1, "mt2", 32, -14), 40.0);
+            Fat(Wire(sheet, q1, "mt1", g2, "g"), 40.0);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
             Wire(sheet, vg, "neg", g3, "g");
-            Wire(sheet, v1, "neg", g1, "g");
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
             StubP(sheet, vm1, "1", rl, "1");
             StubP(sheet, vm1, "2", rl, "2");
             StubP(sheet, vm2, "1", q1, "mt2");
@@ -2142,10 +2148,13 @@
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "6");
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", l1, "1", 0, -14);
-            Wire(sheet, l1, "2", g2, "g");
-            Wire(sheet, v1, "neg", g1, "g");
+            // Round-68: the 12V/21W filament at 6 V draws ~1.1 A
+            // sustained — 60 mil (3.1 A rating, stress 0.13); the
+            // 10-mil default melts (stress target ~1.7).
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", l1, "1", 0, -14), 60.0);
+            Fat(Wire(sheet, l1, "2", g2, "g"), 60.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
             StubP(sheet, vm1, "1", l1, "1");
             StubP(sheet, vm1, "2", l1, "2");
         }
@@ -2191,34 +2200,45 @@
         /// corners (x,y pairs) — the multi-corner twin of Wire for
         /// the orthogonal escapes the clean layouts need
         /// (Route45Chain still guarantees angle-legal legs).</summary>
-        private static void WireM(SchematicSheet sheet,
+        private static SchematicWire WireM(SchematicSheet sheet,
             SchematicComponent a, string pinA,
             SchematicComponent b, string pinB, params int[] corners)
         {
             var pts = new GridPoint[corners.Length / 2];
             for (int i = 0; i < pts.Length; i++)
                 pts[i] = new GridPoint(corners[2 * i], corners[2 * i + 1]);
-            sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
+            return sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
                 WireEndpoint.OnPin(b.Id, pinB), pts);
+        }
+
+        /// <summary>Round-68: gauge a power-carrying example wire to
+        /// the current the circuit actually carries (IPC-2221 stress
+        /// target &lt;= ~0.5, so example wires never enter the melt
+        /// path). Null-safe: an unresolved endpoint already failed
+        /// honestly inside AddWire.</summary>
+        private static SchematicWire Fat(SchematicWire w, double diameterMils)
+        {
+            if (w != null) w.DiameterMils = diameterMils;
+            return w;
         }
 
         /// <summary>One pin-to-pin wire, optionally through ONE
         /// user corner (the L-shaped rail turns). Route45Chain
         /// inside AddWire keeps every leg angle-legal.</summary>
-        private static void Wire(SchematicSheet sheet,
+        private static SchematicWire Wire(SchematicSheet sheet,
             SchematicComponent a, string pinA,
             SchematicComponent b, string pinB, int cornerX, int cornerY)
         {
-            sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
+            return sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
                 WireEndpoint.OnPin(b.Id, pinB),
                 new GridPoint[] { new GridPoint(cornerX, cornerY) });
         }
 
-        private static void Wire(SchematicSheet sheet,
+        private static SchematicWire Wire(SchematicSheet sheet,
             SchematicComponent a, string pinA,
             SchematicComponent b, string pinB)
         {
-            sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
+            return sheet.AddWire(WireEndpoint.OnPin(a.Id, pinA),
                 WireEndpoint.OnPin(b.Id, pinB));
         }
 
