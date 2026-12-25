@@ -8610,7 +8610,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 double sevV = c.RegVfbV / Math.Max(vfb, 0.05);
                 double sevP = vcs / csLim;
-                sev = sevV > sevP ? sevV : sevP;
+                double sev = sevV > sevP ? sevV : sevP;
                 double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
                 if (target < 0.07) target = 0.07;
                 double pull = h * fsw0 * fsEff * 2.0;
