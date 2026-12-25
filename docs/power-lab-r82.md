@@ -132,3 +132,13 @@ the gate. Expected movement vs 770/20, all by mechanism:
   stay green (no element in the gate list changed semantics).
 
 Round-82 rule stands: no law changes until this re-run reports.
+
+## Addendum (2026-12-25, R83)
+
+The re-run this document was waiting for came back still 770/20 with the
+SW family reading the pure leakage signature (`vout = vin·1.25e-6·Rload`,
+`duty=1.0`, `fscale=0.07`). A local faithful replica of the engine's laws
+(see `docs/power-lab-r83.md`) regulates SW-A to ~5 V with the R82 gate
+active — the gate cannot coexist with that failure mode. The re-run's
+binary did not contain this commit. Verification must move to a
+verified-fresh build; see R83 for the exact discriminator.
