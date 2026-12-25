@@ -971,6 +971,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double _matH;
         private int _stampAge;
         private bool _sheetHasSwitch;
+        // Round-82: set per Step() from the ASSEMBLED element
+        // lists — true when any stamp re-decides its conductance
+        // inside the march (junctions, regulators, optos,
+        // transistors, lamps, fuses, transformers). The fast path
+        // reuses the sub-step-1 factorization; for those sheets
+        // that factorization is permanently stale (the SW family
+        // sat on vout = 1.25e-6*Vin*Rload — the pass never
+        // entered the matrix), so the reuse is gated on this flag.
+        private bool _sheetHasNonlinear;
         // Round-58: switch sheets now REACH the matrix fast path.
         // The gate used to exclude them outright (contact chatter
         // rewrites the matrix every sub-step), but the expensive
@@ -3514,6 +3523,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             _stampAge = 0;
             _switchComps.Clear();
             _sheetHasSwitch = false;
+            // Round-82: any element whose stamp re-decides within
+            // the march voids the sub-step-1 factorization.
+            _sheetHasNonlinear = _ds.Count > 0 || _regs.Count > 0
+                || _optos.Count > 0 || _qs.Count > 0 || _ms.Count > 0
+                || _gs.Count > 0 || _lamps.Count > 0 || _ops.Count > 0
+                || _xfs.Count > 0 || _fuses.Count > 0;
             // Round-59b: the resolved-band guard for the cap
             // integrator (TR only while h <= 1/(8 fMax)) — one
             // source-frequency snapshot per Step, beside the
@@ -3686,6 +3701,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // clip steps need _matH != h (clip exit created
                     // _clipLu); the second clause is the belt.
                     if (_matValid && _stampAge < 1024
+                        && !_sheetHasNonlinear
                         && SwitchStampSig() == _switchSig
                         && (hStep == h) == (_matH == h)
                         && (hStep == h || _clipLu != null)
@@ -7951,7 +7967,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // Fold into the Norton pair: extra conductance
                 // toward vin.
                 gOut += gr;
-                iHist += gr * vin;
+                // Round-82: the companion anchors at vin + 0.7 V
+                // (the junction offset), not at vin — anchored
+                // at vin the body diode read as a near short to
+                // the rail and the reversed-rail fixture clamped
+                // to Vin instead of Vin + Vdrop (RG-H2 -11.87).
+                iHist += gr * (vin + 0.7);
             }
             // Round-74: un-mirror the history for negative parts
             // (the injection flips sign about the return).
