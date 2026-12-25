@@ -549,6 +549,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         // Round-77: UVLO falling-edge hysteresis (V below the
         // start threshold; TPS5430 330 mV, UC3843 ~0.9 V).
         public double RegUvloHysV { get; set; } = 0.0;
+        // Round-78: hiccup off-time (ms; 0 = no hiccup mode).
+        public double RegHiccupOffMs { get; set; } = 0.0;
+        // Round-78: burst/PFM engages below this load current
+        // as a fraction of Ilimit (0 = off).
+        public double RegBurstDuty { get; set; } = 0.0;
         // Round-77: optocoupler current transfer ratio (typ
         // 1.0 = 100% CTR for the generic PC817 rank).
         public double OptoCtr { get; set; } = 1.0;

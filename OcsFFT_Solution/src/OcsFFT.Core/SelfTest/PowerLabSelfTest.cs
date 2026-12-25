@@ -2665,7 +2665,8 @@ namespace Enf.OcsFFT.Core
         /// MP1584EN synchronous buck WITHOUT a catch diode —
         /// the low-side FET stamp carries the freewheel.</summary>
         private static SchematicSheet SyncTestSheet(
-            out SchematicComponent u, out SchematicComponent rl)
+            out SchematicComponent u, out SchematicComponent rl,
+            string loadVal = "10", double loadWatts = 10.0)
         {
             var sheet = new SchematicSheet();
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
@@ -2679,8 +2680,8 @@ namespace Enf.OcsFFT.Core
             SchematicComponent cout = sheet.AddComponent("cap-pol", 36, -14);
             cout.Value = "220u";
             rl = sheet.AddComponent("resistor", 45, -14);
-            rl.Value = "10";
-            rl.RatedPowerW = 10.0;
+            rl.Value = loadVal;
+            rl.RatedPowerW = loadWatts;
             SchematicComponent rt = sheet.AddComponent("resistor", 51, -20);
             rt.Value = "3k";
             SchematicComponent rb = sheet.AddComponent("resistor", 51, -8);
@@ -2915,6 +2916,68 @@ namespace Enf.OcsFFT.Core
                     "SW-L: TPS5430 climbs its 8 ms soft-start "
                     + "(V@2ms " + vEarly.ToString("G4", ic)
                     + ", V@12ms " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-N: TPS5430 hiccup restart on hard short --
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("tps5430", "12", "0.05", 20.0,
+                    true, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double maxHic = 0.0;
+                double v = 0.0;
+                for (int i = 0; i < 80; i++)
+                {
+                    e.Step(0.001);
+                    v = e.ComponentVoltageV(rl.Id);
+                    string dbgN = e.DeviceDebug(u.Id);
+                    int k = dbgN.IndexOf("hic=",
+                        System.StringComparison.Ordinal);
+                    if (k >= 0)
+                    {
+                        int kEnd = dbgN.IndexOf(' ', k);
+                        if (kEnd < 0) kEnd = dbgN.Length;
+                        if (double.TryParse(
+                            dbgN.Substring(k + 4, kEnd - k - 4),
+                            System.Globalization.NumberStyles.Float,
+                            ic, out double hv)
+                            && hv > maxHic)
+                            maxHic = hv;
+                    }
+                }
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v < 1.5 && !u.Burned && maxHic > 1e-3,
+                    "SW-N: TPS5430 hiccups under a sustained hard "
+                    + "short — soft-start re-climbs each hiccup, "
+                    + "part survives (Vload " + v.ToString("G4", ic)
+                    + ", max hic " + maxHic.ToString("G4", ic) + " s)",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-O: MP1584 PFM burst at light load ---------
+            {
+                SchematicComponent u, rl;
+                var sheet = SyncTestSheet(out u, out rl, "220", 1.0);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                bool sawBurst = false;
+                double v = 0.0;
+                for (int i = 0; i < 200; i++)
+                {
+                    e.Step(0.0001);
+                    v = e.ComponentVoltageV(rl.Id);
+                    string dbgO = e.DeviceDebug(u.Id);
+                    int k = dbgO.IndexOf("burst=",
+                        System.StringComparison.Ordinal);
+                    if (k >= 0 && dbgO.Substring(k + 6, 1) == "0")
+                        sawBurst = true;
+                }
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned
+                    && sawBurst,
+                    "SW-O: MP1584 pulse-skips at a ~15 mA load and "
+                    + "still holds ~3.2 V (Vload "
+                    + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
 

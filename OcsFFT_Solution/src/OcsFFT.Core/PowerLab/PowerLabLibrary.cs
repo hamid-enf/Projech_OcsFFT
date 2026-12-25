@@ -1197,7 +1197,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "TI TPS5430 SWIFT 500 kHz 3 A step-down, adjustable (1.221 V VSENSE). Pins in fb gnd sw (PH); external divider, L and catch diode complete the converter. ENA omitted (internal pull-up = on).",
                 DefaultValue = "1.221",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-74 switching model (datasheet typ): 500 kHz adjustable buck — 5 A typ cycle peak limit (hiccup in silicon; modeled as cycle limit + frequency foldback), 100 mOhm HS-FET drop in the Vsat law, 5.3 V UVLO, 8 ms soft-start ramp, PI loop on the raw VSENSE pin — an external divider sets the rail. Slow bench: 500 kHz forces ~83 ns steps.",
+                ModelNote = "Round-74 switching model (datasheet typ): 500 kHz adjustable buck — 5 A typ cycle peak limit (hiccup restart modeled), 100 mOhm HS-FET drop in the Vsat law, 5.3 V UVLO, 8 ms soft-start ramp, 16 ms hiccup restart on persistent overload, PI loop on the raw VSENSE pin — an external divider sets the rail. Slow bench: 500 kHz forces ~83 ns steps.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -1225,7 +1225,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "MPS MP1584EN 1.4 MHz 3 A synchronous step-down, adjustable (0.8 V FB). Pins in fb gnd sw; external divider, L and output cap complete the converter. EN omitted (tied on).",
                 DefaultValue = "0.8",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-74 switching model (datasheet typ): 1.4 MHz synchronous buck — HS PWM stamp plus a real low-side FET stamp in the off interval (no catch diode needed; one wired externally simply idles), ~3.8 A peak limit with frequency foldback, 2 ms soft-start, ~3.8 A peak limit with frequency foldback, PI loop on the raw FB (0.8 V) — an external divider sets the rail. Very slow bench: 1.4 MHz forces ~30 ns steps.",
+                ModelNote = "Round-74 switching model (datasheet typ): 1.4 MHz buck (round-78 note: sync-clone law — the MPS original is non-synchronous and needs the catch diode; the ubiquitous modules are sync clones) — HS PWM stamp plus a real low-side FET stamp in the off interval (no catch diode needed; one wired externally simply idles), ~3.8 A peak limit with frequency foldback, 2 ms soft-start, pulse-skip burst at light load, PI loop on the raw FB (0.8 V) — an external divider sets the rail. Very slow bench: 1.4 MHz forces ~30 ns steps.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -1253,7 +1253,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "Aerosemi MT3608 1.2 MHz step-up, adjustable (0.6 V FB). Pins in fb gnd sw; inductor VIN-SW, catch diode SW-OUT and the FB divider complete the converter. EN omitted (tied on).",
                 DefaultValue = "0.6",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-74 boost model (datasheet typ): 1.2 MHz boost — 80 mOhm switch RDS(on) in the drop law, 4 A typ switch limit with frequency foldback, 0.6 V FB sensed raw (external divider sets the rail), 2 V UVLO, 92% max duty. Above VIN the input passes through L+diode. Slow bench: 1.2 MHz forces ~35 ns steps.",
+                ModelNote = "Round-74 boost model (datasheet typ): 1.2 MHz boost — 80 mOhm switch RDS(on) in the drop law, 4 A typ switch limit with frequency foldback, 0.6 V FB sensed raw (external divider sets the rail), 2 V UVLO, 92% max duty, PFM burst at light load. Above VIN the input passes through L+diode. Slow bench: 1.2 MHz forces ~35 ns steps.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),

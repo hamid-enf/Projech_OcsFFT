@@ -4880,8 +4880,15 @@ namespace Enf.OcsFFT.App.Views
                 if (m > 0) s = s.Substring(0, m);
                 s = s.Trim();
             }
-            RegStateText.Text = "junction: " + s
-                + (comp.Burned ? " · BURNED (pass open)" : "");
+            // Round-78: the hot-but-alive warning — the
+            // junction marching toward shutdown reads here long
+            // before the trip/burn suffixes take over.
+            string suffix = comp.Burned ? " · BURNED (pass open)"
+                : (comp.ThermalTempC > 125.0
+                    ? " · HOT — near thermal shutdown, "
+                        + "heatsink it or drop the dissipation"
+                    : "");
+            RegStateText.Text = "junction: " + s + suffix;
         }
 
         private void OnMosChanged(object sender,

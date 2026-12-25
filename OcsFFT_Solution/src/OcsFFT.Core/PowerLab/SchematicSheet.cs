@@ -962,6 +962,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             bool neg = false;
             double uvlo = 0.0, iqop = 0.0;
             double softms = 0.0, vsatls = 0.0, uvloHys = 0.0;
+            double hiccupMs = 0.0, burstDuty = 0.0;
             bool sync = false;
             switch (part.Id)
             {
@@ -1055,7 +1056,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
                     fsw = 500000.0; vsat = 0.33; uvlo = 5.3;
-                    softms = 8.0; uvloHys = 0.33;
+                    softms = 8.0; uvloHys = 0.33; hiccupMs = 16.0;
                     vdrop0 = 0.3; rseries = 0.11; vdmax = 36.0;
                     rout = 0.01; fold = false; break;
                 case "mp1584":
@@ -1063,6 +1064,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     iqop = 0.004; isc = 3.8; ilim = 3.8; vfb = 0.8;
                     fsw = 1400000.0; vsat = 0.35; uvlo = 2.7;
                     softms = 2.0; sync = true; vsatls = 0.18;
+                    burstDuty = 0.02;
                     vdrop0 = 0.35; rseries = 0.10; vdmax = 28.0;
                     rout = 0.01; fold = false; break;
                 case "mt3608":
@@ -1070,7 +1072,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     iqop = 2.2e-3; isc = 4.0; ilim = 4.0; vfb = 0.6;
                     fsw = 1200000.0; vsat = 0.24; uvlo = 2.0;
                     vdmax = 26.0; rout = 0.01; fold = false;
-                    rth = 200.0; tshut = 155.0; softms = 4.0; break;
+                    rth = 200.0; tshut = 155.0; softms = 4.0;
+                    burstDuty = 0.02; break;
                 case "xl6009":
                     tclass = 3; vout = 1.25; vref = 1.25; iq = 3.5e-3;
                     iqop = 0.004; isc = 4.0; ilim = 4.0; vfb = 1.25;
@@ -1125,6 +1128,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegNegative = neg;
             comp.RegVuvloV = uvlo; comp.RegIqOpA = iqop;
             comp.RegUvloHysV = uvloHys;
+            comp.RegHiccupOffMs = hiccupMs; comp.RegBurstDuty = burstDuty;
             comp.RegSoftMs = softms; comp.RegSync = sync;
             comp.RegVsatLsV = vsatls;
         }

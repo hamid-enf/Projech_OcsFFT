@@ -727,6 +727,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
             public bool UvloOn;      // round-77 UVLO hysteresis state
+            public bool BurstOn = true; // round-78 burst latch
+            public double FaultT;    // round-78 hiccup arm timer (s)
+            public double HiccupT;   // round-78 hiccup off remaining (s)
             public int Cs = -1;      // round-76 CS sense pin (-1: none)
             public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
@@ -8035,9 +8038,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 && Volts(r.OnOff) > 1.3;
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
-            if (!r.SwOn || r.Tripped || sdOff)
+            if (!r.SwOn || r.Tripped || sdOff || r.HiccupT > 0.0)
             {
-                if (c.RegSync && !r.Tripped && !sdOff)
+                if (c.RegSync && !r.Tripped && !sdOff && r.HiccupT <= 0.0)
                 {
                     // Round-75: synchronous rectification — the
                     // low-side FET holds SW to the return through
@@ -8075,8 +8078,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampG(a, r.In, r.Out, g);
                 AddRhs(b, r.Out, -g * vSat0);
             }
-            double iq = sdOff ? 80e-6
+            double iq = (sdOff || r.HiccupT > 0.0) ? 80e-6
                 : (r.Tripped ? c.RegIqA * 0.2 : c.RegIqA);
+            if (!r.BurstOn && c.RegBurstDuty > 0.0) iq *= 0.3;
             if (iq > 0.0 && r.Gnd != r.In)
             {
                 double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
@@ -8218,8 +8222,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 3.5;
             if (vinG >= uvloB) r.UvloOn = true;
             else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
+            bool faultNow = r.FreqScale <= 0.08
+                || (r.Duty >= 0.98 && vfbEff < 0.5 * c.RegVfbV);
+            // Round-78: hiccup restart — persistent foldback
+            // pinned at the frequency floor arms the fault
+            // timer; the off interval resets the soft-start so
+            // the restart climbs the ramp again (TPS543x:
+            // reference grounded, FET off, restart under
+            // slow-start; hiccup time 16 ms typ).
+            if (r.HiccupT > 0.0)
+            {
+                r.HiccupT -= h;
+                if (r.HiccupT < 0.0) r.HiccupT = 0.0;
+            }
+            if (c.RegHiccupOffMs > 0.0 && faultNow
+                && r.UvloOn && !r.Tripped)
+            {
+                r.FaultT += h;
+                if (r.FaultT > 0.010 && r.HiccupT <= 0.0)
+                {
+                    r.HiccupT = c.RegHiccupOffMs * 1e-3;
+                    r.FaultT = 0.0;
+                    r.SoftT = 0.0;
+                    r.SwInit = false;
+                }
+            }
+            else
+            {
+                r.FaultT = Math.Max(0.0, r.FaultT - h * 0.5);
+            }
             bool alive = r.UvloOn && !r.Tripped && !c.Burned
-                && !sdOff;
+                && !sdOff && r.HiccupT <= 0.0;
             // Round-75: soft-start — the reference ramps over
             // RegSoftMs from power-up (TPS5430 slow-start 8 ms
             // typ); until it arrives the loop regulates to the
@@ -8257,6 +8290,32 @@ namespace Enf.OcsFFT.Core.PowerLab
             double duty = r.Integ + 0.05 * err;
             if (duty < 0.0) duty = 0.0;
             if (duty > 1.0) duty = 1.0;
+            // Round-78: burst / pulse-skip at light load
+            // (MP1584 pulse-skip in silicon): below the burst
+            // duty the loop bang-bangs across a ±1% band around
+            // the reference instead of switching every cycle at
+            // vanishing duty; restart reseeds the integrator
+            // to the feedforward estimate.
+            if (c.RegBurstDuty > 0.0 && alive)
+            {
+                bool lightLoad = r.IswAvg < c.RegBurstDuty * ilim;
+                if (!lightLoad) r.BurstOn = true;
+                else if (r.BurstOn && vfbEff >= c.RegVfbV * 1.002)
+                    r.BurstOn = false;
+                else if (!r.BurstOn && vfbEff <= c.RegVfbV * 0.99)
+                {
+                    r.BurstOn = true;
+                    double ffB = adjSw
+                        ? 4.0 * Math.Max(vfb, 0.0) / Math.Max(vinG, 0.5)
+                        : c.RegVoutV / Math.Max(vinG, 0.5);
+                    r.Integ = ffB < 0.0 ? 0.0
+                        : (ffB > 0.95 ? 0.95 : ffB);
+                    duty = r.Integ + 0.05 * err;
+                    if (duty < 0.0) duty = 0.0;
+                    if (duty > 1.0) duty = 1.0;
+                }
+                if (!r.BurstOn) duty = 0.0;
+            }
             r.Duty = duty;
             // ---- oscillator advance (once per sub-step) --------
             double fEff = fsw0 * fsEff;
@@ -8295,7 +8354,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
-            if (!r.SwOn || r.Tripped)
+            if (!r.SwOn || r.Tripped || r.HiccupT > 0.0)
             {
                 r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
                 StampG(a, r.Out, r.Gnd, 1e-6);
@@ -8309,7 +8368,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampG(a, r.Out, r.Gnd, g);
                 AddRhs(b, r.Out, g * vSat0);
             }
-            double iq = r.Tripped ? c.RegIqA * 0.2 : c.RegIqA;
+            double iq = r.HiccupT > 0.0 ? 80e-6
+                : (r.Tripped ? c.RegIqA * 0.2 : c.RegIqA);
+            if (!r.BurstOn && c.RegBurstDuty > 0.0) iq *= 0.3;
             if (iq > 0.0 && r.Gnd != r.In)
             {
                 double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
@@ -8417,7 +8478,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 2.0;
             if (vinG >= uvloB) r.UvloOn = true;
             else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
-            bool alive = r.UvloOn && !r.Tripped && !c.Burned;
+            bool faultNow = r.FreqScale <= 0.08
+                || (r.Duty >= 0.90 && vfb < 0.5 * c.RegVfbV);
+            // Round-78: hiccup restart — persistent foldback
+            // pinned at the frequency floor arms the fault
+            // timer; the off interval resets the soft-start so
+            // the restart climbs the ramp again (TPS543x:
+            // reference grounded, FET off, restart under
+            // slow-start; hiccup time 16 ms typ).
+            if (r.HiccupT > 0.0)
+            {
+                r.HiccupT -= h;
+                if (r.HiccupT < 0.0) r.HiccupT = 0.0;
+            }
+            if (c.RegHiccupOffMs > 0.0 && faultNow
+                && r.UvloOn && !r.Tripped)
+            {
+                r.FaultT += h;
+                if (r.FaultT > 0.010 && r.HiccupT <= 0.0)
+                {
+                    r.HiccupT = c.RegHiccupOffMs * 1e-3;
+                    r.FaultT = 0.0;
+                    r.SoftT = 0.0;
+                    r.SwInit = false;
+                }
+            }
+            else
+            {
+                r.FaultT = Math.Max(0.0, r.FaultT - h * 0.5);
+            }
+            bool alive = r.UvloOn && !r.Tripped && !c.Burned
+                && r.HiccupT <= 0.0;
             // Round-75: soft-start ramp on the reference (the
             // MT3608's internal soft-start), integrator seed
             // scaled with it.
@@ -8446,6 +8537,28 @@ namespace Enf.OcsFFT.Core.PowerLab
             double duty = r.Integ + 0.05 * err;
             if (duty < 0.0) duty = 0.0;
             if (duty > 0.92) duty = 0.92;
+            // Round-78: PFM burst at light load (MT3608 in
+            // silicon): below the burst duty the loop
+            // bang-bangs across a ±1% band around the 0.6 V
+            // reference; restart reseeds to a working duty.
+            if (c.RegBurstDuty > 0.0 && alive)
+            {
+                double iLr = r.IswAvg / Math.Max(r.Duty, 0.05);
+                bool lightLoad = iLr * (1.0 - r.Duty)
+                    < c.RegBurstDuty * ilim;
+                if (!lightLoad) r.BurstOn = true;
+                else if (r.BurstOn && vfb >= c.RegVfbV * 1.002)
+                    r.BurstOn = false;
+                else if (!r.BurstOn && vfb <= c.RegVfbV * 0.99)
+                {
+                    r.BurstOn = true;
+                    r.Integ = 0.3;
+                    duty = r.Integ + 0.05 * err;
+                    if (duty < 0.0) duty = 0.0;
+                    if (duty > 0.92) duty = 0.92;
+                }
+                if (!r.BurstOn) duty = 0.0;
+            }
             r.Duty = duty;
             double fEff = fsw0 * fsEff;
             r.Phase += h * fEff;
@@ -8586,7 +8699,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vgnd = Volts(r.Gnd);
             double vinG = vin - vgnd;
             double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
-            bool on = r.UvloOn && !r.Tripped && !c.Burned;
+            bool on = r.UvloOn && !r.Tripped && !c.Burned
+                && r.HiccupT <= 0.0;
             double gdrv = 2.0;
             r.StampG = gdrv;
             r.StampGin = 0.0;
@@ -8602,6 +8716,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double iq = on ? c.RegIqA : 0.5e-3;
             if (r.Tripped) iq = c.RegIqA * 0.2;
+            if (r.HiccupT > 0.0) iq = 80e-6;
             if (iq > 0.0 && r.Gnd != r.In)
             {
                 double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
@@ -8627,7 +8742,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
             if (vinG >= uvloC) r.UvloOn = true;
             else if (vinG < uvloC - c.RegUvloHysV) r.UvloOn = false;
-            bool alive = r.UvloOn && !r.Tripped && !c.Burned;
+            bool faultNow = r.FreqScale <= 0.08
+                || (r.Duty >= 0.46 && vfb < 0.5 * c.RegVfbV);
+            // Round-78: hiccup restart — persistent foldback
+            // pinned at the frequency floor arms the fault
+            // timer; the off interval resets the soft-start so
+            // the restart climbs the ramp again (TPS543x:
+            // reference grounded, FET off, restart under
+            // slow-start; hiccup time 16 ms typ).
+            if (r.HiccupT > 0.0)
+            {
+                r.HiccupT -= h;
+                if (r.HiccupT < 0.0) r.HiccupT = 0.0;
+            }
+            if (c.RegHiccupOffMs > 0.0 && faultNow
+                && r.UvloOn && !r.Tripped)
+            {
+                r.FaultT += h;
+                if (r.FaultT > 0.010 && r.HiccupT <= 0.0)
+                {
+                    r.HiccupT = c.RegHiccupOffMs * 1e-3;
+                    r.FaultT = 0.0;
+                    r.SoftT = 0.0;
+                    r.SwInit = false;
+                }
+            }
+            else
+            {
+                r.FaultT = Math.Max(0.0, r.FaultT - h * 0.5);
+            }
+            bool alive = r.UvloOn && !r.Tripped && !c.Burned
+                && r.HiccupT <= 0.0;
             double softF = 1.0;
             if (c.RegSoftMs > 0.0)
             {
@@ -9965,6 +10110,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         sb.Append(" fscale=").Append(r.FreqScale.ToString("G3", CultureInfo.InvariantCulture));
                     }
                     sb.Append(" trip=").Append(r.Tripped);
+                    sb.Append(" burst=").Append(r.BurstOn ? 1 : 0);
+                    sb.Append(" hic=").Append(r.HiccupT.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" over=").Append(r.State.ToString("G3", CultureInfo.InvariantCulture));
                 }
                 if (n == 0) sb.Append(" |NO-ElReg");
