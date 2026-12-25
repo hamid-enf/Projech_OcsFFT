@@ -1390,10 +1390,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // (in/fb/sw/gnd), 4 inverting (in/gnd/out; Adj
                     // unused), 7 shunt (k/ref/a ride In/Adj/Out),
                     // 8 isolated (in/gnd/out/ognd; Adj = output
-                    // return). Linear 0/1 (incl. negative) in/adj/out
-                    // with the datum return.
+                    // return). Linear 0/1 (incl. negative) in/adj//out: the ADJ pin IS the part's reference node
+                    // (on fixed parts it ties straight to the
+                    // rail's ground in every fixture/example
+                    // wiring; on adjustable parts it is the
+                    // datasheet VREF node), so the ABSOLUTE
+                    // checks (vin-abs, pass differential, Iq
+                    // frame, the target rail) anchor there — NOT
+                    // at vertex 0, which is an arbitrary sheet
+                    // cell, not SPICE node 0.
                     int rIn = pvR[0], rAdj = pvR[1], rOut = pvR[2];
-                    int rGnd = 0;
+                    int rGnd = rAdj;
                     if (regCls == 2 || regCls == 3) rGnd = pvR[3];
                     else if (regCls == 4) { rGnd = pvR[1]; rAdj = 0; }
                     else if (regCls == 8 || regCls == 9)
@@ -7853,6 +7860,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // limit and the floor over the differential.
                 double t = (vd - 0.5) / 10.0;
                 if (t > 1.0) t = 1.0;
+                if (t < -1.0) t = -1.0;
                 ilim = ilim + (iscF - ilim) * t;
                 if (ilim < iscF) ilim = iscF;
             }
@@ -7916,9 +7924,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             // than ilim into the previous output voltage, bend
             // the pair so that it passes through (voutPrev, ilim)
             // with the same slope.
+            // Round-80: the cap must carry a NEAR-FLAT companion
+            // (a real current ceiling is a source, not a conductance).
+            // Anchoring it on the gOut = 1/Rout slope made the
+            // Newton map contract like (1 + Rout/Rload)^-1 ~ 0.9996 at
+            // the 7805's 9 mOhm — the output crawled millivolts per
+            // sub-step and every linear fixture sat at ~60 mV
+            // forever (RG-A owner-run 0.0595 V). A ~1 mS slope
+            // lets Newton land on the fold manifold in one jump;
+            // the branch re-decides on the next pass anyway.
             double iAtPrev = gOut * (vtgt - voutPrev);
             if (iAtPrev > ilim)
             {
+                gOut = Math.Min(gOut, 1e-3);
                 iHist = ilim + gOut * voutPrev;
             }
             // Reverse diode: Vout above Vin (+0.7) conducts back
