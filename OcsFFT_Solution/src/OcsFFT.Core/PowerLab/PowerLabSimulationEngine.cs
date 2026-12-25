@@ -7617,6 +7617,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" vn=").Append(Volts(op.Vn).ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" state=").Append(op.State.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" powered=").Append(op.Powered);
+                    sb.Append(" g=").Append(op.StampG.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" hist=").Append(op.StampHist.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" aol=").Append(c.OpGainAol.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" gbw=").Append(c.OpGbxHz.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" sr=").Append(c.OpSlewVUs.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" h=").Append(LastStepH.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" sub=").Append(LastStepSubsteps);
+                    sb.Append(" t=").Append(TimeSeconds.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" It=").Append(op.ItLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" P=").Append(op.PLast.ToString("G5", CultureInfo.InvariantCulture));
                 }

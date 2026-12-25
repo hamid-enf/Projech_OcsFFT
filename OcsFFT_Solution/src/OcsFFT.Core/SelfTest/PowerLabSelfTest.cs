@@ -8440,7 +8440,7 @@ namespace Enf.OcsFFT.Core
                 "the surviving body heats up (memory in the making, "
                 + tr.ThermalTempC.ToString("0.0",
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " C)", detail: () => $"{SelfTestHost.V(() => tr.ThermalTempC)}");
+                + " C)", detail: () => $"{SelfTestHost.V(() => tr.ThermalTempC)} t={SelfTestHost.V(() => twin.TimeSeconds)} faulted={SelfTestHost.V(() => twin.Faulted)} sub={SelfTestHost.V(() => twin.LastStepSubsteps)} h={SelfTestHost.V(() => twin.LastStepH)} done={SelfTestHost.V(() => twin.LastStepDone)}");
 
             twin.Reset();
             SelfTestHost.Check(Math.Abs(tr.ThermalTempC
