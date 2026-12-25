@@ -7978,12 +7978,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             // only Iq from the matrix; IinLast in the commit is
             // the honest readback (Iout + Iq + Iadj).
             r.StampGin = 0.0;
-            // Iq: ground-pin draw from IN (goes through the part
-            // to its ground return).
-            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            // Iq: the ground-return draw from IN. On class 1 the
+            // ADJ pin IS the reference node (round-80), so r.Gnd
+            // is the ADJ vertex -- stamping the quiescent path
+            // In->Gnd injected RegIqA into the ADJ divider node,
+            // lifting vadj to 0.862*Vout + Iq*(R1||R2) and railing
+            // the output onto the dropout ceiling (owner's RG-D
+            // 13.057 V; RG-I mirrored). The real LM317/LM337 have
+            // no ground pin -- their quiescent current joins the
+            // OUT path -- so class 1 stamps In->Out; classes with
+            // a true ground pin keep In->Gnd.
+            if (c.RegIqA > 0.0)
             {
                 double gq = c.RegIqA / Math.Max(Math.Abs(vinG), 0.5);
-                StampG(a, r.In, r.Gnd, gq);
+                if (c.RegTopologyClass == 1)
+                    StampG(a, r.In, r.Out, gq);
+                else if (r.Gnd != r.In)
+                    StampG(a, r.In, r.Gnd, gq);
             }
             // ADJ bias: on adjustable parts Iadj flows OUT->ADJ;
             // on fixed parts the ADJ pin is the sense return and
@@ -9007,11 +9018,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
             StampG(a, r.In, r.Out, 1e-6);
-            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            if (c.RegIqA > 0.0)
             {
                 double vinG = vin - gndV;
                 double gq = c.RegIqA * 0.1 / Math.Max(Math.Abs(vinG), 0.5);
-                StampG(a, r.In, r.Gnd, gq);
+                // Class 1: same law as the live path — no ground
+                // pin, the quiescent path joins OUT (round-81).
+                if (c.RegTopologyClass == 1)
+                    StampG(a, r.In, r.Out, gq);
+                else if (r.Gnd != r.In)
+                    StampG(a, r.In, r.Gnd, gq);
             }
             double back = voutPrev - vin;
             if (back > 0.7)
