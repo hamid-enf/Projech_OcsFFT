@@ -55,7 +55,7 @@ does at the terminals:
   the previous commit's output estimate — an SMPS input
   draws roughly constant power over the line cycle (the
   rectified-capacitor pulse crest factor is NOT modeled;
-  recorded in the WorldFlag summary).
+  recorded in the stamp summary).
 - During the zero crossings the output stamp rests and the
   user's output cap carries the rail — the visible 100 Hz
   breathing a real module shows, minus its ripple detail.
