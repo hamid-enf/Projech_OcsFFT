@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
-            "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ" };
+            "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK" };
 
         public static string TitleOf(string id)
         {
@@ -119,6 +119,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R12V") return "Example — LM7812 12 V linear regulator";
             if (id == "RLDO") return "Example — LM1117-3.3 low-dropout regulator";
             if (id == "RADJ") return "Example — LM317 adjustable regulator";
+            if (id == "RBUCK") return "Example — LM2596-5.0 switching buck";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -172,6 +173,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R12V") return "LM7812 — 18 V to 12 V linear";
             if (id == "RLDO") return "LM1117-3.3 — low-dropout LDO";
             if (id == "RADJ") return "LM317 — adjustable floating ref";
+            if (id == "RBUCK") return "LM2596-5.0 — 150 kHz buck";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -505,6 +507,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "floating-reference law. Starve the divider "
                     "(no load at all) and the output creeps up — "
                     + "the 3.5 mA minimum-load physics. (Round-71.)";
+            if (id == "RBUCK")
+                return "LM2596-5.0 SWITCHING BUCK: 12 V in, "
+                    + "5 V out at 1 A (5 ohm) through a 47 uH "
+                    + "inductor with a 1N5822 catch Schottky — "
+                    + "the datasheet Fig 9-10 bench. The SW pin "
+                    + "pulses 0 to ~11 V at 150 kHz (scope it: "
+                    + "VM1 across the output reads the calm "
+                    + "5.0 V rail, AM2 the load, AM1 the pulsed "
+                    + "input draw). Drag VIN below ~7 V and the "
+                    + "output falls through dropout; swap the "
+                    + "load toward 1 ohm and the 4.5 A peak "
+                    + "limit folds the frequency back. "
+                    + "(Round-72.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -576,6 +591,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R12V") { BuildRegFixed(sheet, "lm7812", "18", "47", 10.0); return; }
             if (id == "RLDO") { BuildRegFixed(sheet, "lm1117-3.3", "5", "10", 5.0); return; }
             if (id == "RADJ") { BuildRegAdj(sheet); return; }
+            if (id == "RBUCK") { BuildBuck(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2607,6 +2623,61 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
             StubP(sheet, vm1, "1", u1, "out");
             StubP(sheet, vm1, "2", g4, "g");
+        }
+
+        /// <summary>Round-72 (RBUCK): the LM2596-5.0 buck bench
+        /// per datasheet Fig 9-10 — input ammeter, CIN shunt,
+        /// the part with FB routed OVER THE TOP to the output
+        /// (away from the switch node, as the datasheet begs),
+        /// catch Schottky dropping from SW, 47 uH, output
+        /// ammeter, COUT and the 5 ohm load on the straight
+        /// output rail. 16 parts.</summary>
+        private static void BuildBuck(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "470u";
+            SchematicComponent u1 = sheet.AddComponent("lm2596-5.0", 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            d1.Rotation = 270;
+            SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
+            l1.Value = "47u";
+            l1.IndDcrOhm = 0.05;
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            cout.Value = "220u";
+            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            r1.Value = "5";
+            r1.RatedPowerW = 10.0;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 57, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -24);
+            Dc(v1, "12");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
+            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
+            WireM(sheet, cin, "2", g2, "g", 9, 14);
+            WireM(sheet, u1, "fb", l1, "2", 18, -14, 18, -20, 30, -20);
+            WireM(sheet, u1, "gnd", g3, "g", 15, 14);
+            Fat(Wire(sheet, u1, "sw", l1, "1"), 60.0);
+            Fat(Wire(sheet, d1, "K", u1, "sw"), 60.0);
+            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 60.0);
+            Fat(Wire(sheet, l1, "2", am2, "1"), 60.0);
+            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 60.0);
+            Fat(Wire(sheet, cout, "2", r1, "1"), 60.0);
+            Fat(WireM(sheet, r1, "2", g6, "g", 57, 14), 60.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", g5, "g");
         }
 
         /// <summary>LMP (round-66): 12 V/21 W incandescent lamp

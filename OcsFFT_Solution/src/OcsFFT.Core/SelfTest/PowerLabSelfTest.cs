@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             OpampModelWorks();
             OpampCatalogWorks();
             RegModelWorks();
+            SwRegWorks();
             XfmrWorks();
             FuseWorks();
             ResistorParasiticsAreModelDriven();
@@ -1395,7 +1396,7 @@ namespace Enf.OcsFFT.Core
             string[] dcIds = { "ZNR", "LED", "BJT", "BCB", "BCC",
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
                 "INDX", "IGB", "TRI", "LMP", "FUS", "R5V", "R12V",
-                "RLDO", "RADJ" };
+                "RLDO", "RADJ", "RBUCK" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;
@@ -2541,6 +2542,154 @@ namespace Enf.OcsFFT.Core
             sheet.AddLabel("GND", 39, -14);
             sheet.AddLabel("GND", 0, 14);
             return sheet;
+        }
+
+        /// <summary>Round-72: a label-net test sheet for the
+        /// LM2596 buck — source + CIN on INP/GND, the part at
+        /// (18,-14) (in=(15,-16), fb=(15,-14), gnd=(15,-12),
+        /// sw=(21,-14)), catch Schottky SW-GND, 47 uH to OUT,
+        /// COUT and the load. Fixed parts tie fb to OUT; the
+        /// adjustable part gets the 3k/1k divider (OUT-FB-GND).</summary>
+        private static SchematicSheet SwTestSheet(string partId,
+            string vin, string loadVal, double loadWatts, bool adj,
+            bool withVm, out SchematicComponent u,
+            out SchematicComponent rl, out SchematicComponent vm)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "470u";
+            u = sheet.AddComponent(partId, 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 24, -20);
+            SchematicComponent l1 = sheet.AddComponent("ind", 30, -14);
+            l1.Value = "47u";
+            l1.IndDcrOhm = 0.05;
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 39, -14);
+            cout.Value = "220u";
+            rl = sheet.AddComponent("resistor", 48, -14);
+            rl.Value = loadVal;
+            rl.RatedPowerW = loadWatts;
+            vm = null;
+            if (withVm)
+                vm = sheet.AddComponent("voltmeter", 18, -24);
+            sheet.AddComponent("gnd", 0, 14);
+            if (adj)
+            {
+                SchematicComponent rt = sheet.AddComponent("resistor", 36, -20);
+                rt.Value = "3k";
+                SchematicComponent rb = sheet.AddComponent("resistor", 45, -20);
+                rb.Value = "1k";
+                sheet.AddLabel("OUT", 33, -20);
+                sheet.AddLabel("FB", 39, -20);
+                sheet.AddLabel("FB", 42, -20);
+                sheet.AddLabel("GND", 48, -20);
+            }
+            v1.Value = vin;
+            sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("INP", 9, -5); sheet.AddLabel("GND", 9, 1);
+            sheet.AddLabel("INP", 15, -16);
+            sheet.AddLabel(adj ? "FB" : "OUT", 15, -14);
+            sheet.AddLabel("GND", 15, -12);
+            sheet.AddLabel("SW", 21, -14);
+            sheet.AddLabel("GND", 21, -20);
+            sheet.AddLabel("SW", 27, -20);
+            sheet.AddLabel("SW", 27, -14);
+            sheet.AddLabel("OUT", 33, -14);
+            sheet.AddLabel("OUT", 36, -14);
+            sheet.AddLabel("GND", 42, -14);
+            sheet.AddLabel("OUT", 45, -14);
+            sheet.AddLabel("GND", 51, -14);
+            sheet.AddLabel("GND", 0, 14);
+            if (withVm)
+            {
+                sheet.AddLabel("SW", 15, -24);
+                sheet.AddLabel("GND", 21, -24);
+            }
+            return sheet;
+        }
+
+        private static void SwRegWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- SW-A: 12 V -> 5.0 V at 1 A, SW pin really pulses -
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "5", 10.0,
+                    false, true, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double vmax = -1e9, vmin = 1e9;
+                for (int i = 0; i < 12; i++)
+                {
+                    e.Step(0.001);
+                    if (i >= 3)
+                    {
+                        double sw = e.ComponentVoltageV(vm.Id);
+                        if (sw > vmax) vmax = sw;
+                        if (sw < vmin) vmin = sw;
+                    }
+                }
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.7 && v < 5.3
+                    && vmax > 9.5 && vmin < 0.3
+                    && dbg.Contains("duty=0.") && !u.Burned,
+                    "SW-A: LM2596-5.0 bucks 12 V to 5 V at 1 A with a "
+                    + "pulsing SW pin (Vload " + v.ToString("G4", ic)
+                    + ", SW [" + vmin.ToString("G3", ic) + ".."
+                    + vmax.ToString("G3", ic) + "])",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-B: dropout — 5.5 V in cannot hold the 5 V rail -
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "5.5", "5", 10.0,
+                    false, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 3.8 && v < 4.85
+                    && dbg.Contains("duty=1"),
+                    "SW-B: LM2596 falls through dropout at 5.5 V in "
+                    + "(Vload " + v.ToString("G4", ic) + ", duty pinned)",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-C: 1 ohm load trips the peak limit + foldback -
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "1", 25.0,
+                    false, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 0.2 && v < 3.6 && !u.Burned
+                    && dbg.Contains("fscale=0"),
+                    "SW-C: LM2596 into 1 ohm current-limits and folds "
+                    + "the frequency back (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-D: adjustable version on a 3k/1k divider ------
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-adj", "12", "5", 10.0,
+                    true, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.65 && v < 5.2 && !u.Burned,
+                    "SW-D: LM2596-ADJ on a 3k/1k divider sets ~4.92 V "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
         }
 
         private static void RegModelWorks()

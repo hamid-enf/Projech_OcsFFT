@@ -715,6 +715,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double IadjLast;  // adjust current (A, out of ADJ)
             public double PLast;     // pass dissipation (W)
             public bool Tripped;     // thermal shutdown latch
+            // ---- Round-72 switching state (class 2, LM2596) ----
+            public double Phase;     // oscillator phase 0..1
+            public double Duty;      // committed duty cycle 0..1
+            public double Integ;     // PI integrator (duty units)
+            public double FreqScale; // current-limit freq foldback
+            public double IswPeak;   // peak switch A this cycle
+            public double IswAvg;    // EMA switch current (A)
+            public double IswLast;   // switch current last commit (A)
+            public bool SwOn;        // switch state for next stamp
+            public bool SwInit;      // integrator seeded
+            public bool CycTrip;     // peak-limit latch this cycle
         }
 
         /// <summary>Round-69: the fuse branch — two terminals and
@@ -1237,9 +1248,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // Pins resolved by id: in / adj / out for the
                     // linear parts (ground return = node 0); the
                     // switching-infrastructure parts (class 2)
-                    // resolve in / fb / sw / gnd and ride the same
-                    // law as a fixed/floating stand-in until the
-                    // switching stamp lands next round.
+                    // resolve in / fb / sw / gnd (round-72: the
+                    // real PWM buck stamp, StampSwReg).
                     bool regSw = comp.RegTopologyClass == 2;
                     string[] pinIdsR = regSw
                         ? new string[] { "in", "fb", "sw", "gnd" }
@@ -1278,7 +1288,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     eng._regs.Add(new ElReg
                     {
                         In = pvR[0], Adj = pvR[1], Out = pvR[2],
-                        Gnd = regSw ? pvR[3] : 0, Comp = comp
+                        Gnd = regSw ? pvR[3] : 0, Comp = comp,
+                        FreqScale = 1.0
                     });
                     continue;
                 }
@@ -4070,6 +4081,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double f = LiveFreq(_is[i]);
                 if (f <= 0) continue;
                 double hs = 1.0 / (fDiv * f);
+                if (hs < h) h = hs;
+            }
+            // Round-72: a live switching regulator forces the
+            // march to resolve its oscillator — 24 steps per
+            // effective period (150 kHz -> 278 ns), the same
+            // accuracy law the sources obey above. Folded-back
+            // frequency (current limit) loosens it in step.
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                SchematicComponent rc = _regs[i].Comp;
+                if (rc == null || rc.RegTopologyClass != 2
+                    || rc.Burned || rc.RegFswHz <= 0.0) continue;
+                double fs = _regs[i].FreqScale;
+                if (fs < 0.05) fs = 0.05;
+                if (fs > 1.0) fs = 1.0;
+                double hs = 1.0 / (24.0 * rc.RegFswHz * fs);
                 if (hs < h) h = hs;
             }
             if (h < 1e-12) h = 1e-12;
@@ -7596,6 +7623,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vinG = vin - gndV;
             // Dead part: open pass, no draw (the fuse semantics).
             if (c.Burned) { r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 0.0; return; }
+            // Round-72: the switching buck drives the SW pin with
+            // a committed PWM switch state (StampSwReg) instead of
+            // the linear Norton — the control state advances once
+            // per sub-step in CommitSwReg.
+            if (c.RegTopologyClass == 2)
+            {
+                StampSwReg(a, b, r, h);
+                return;
+            }
             // Absolute-maximum differential puncture: a sustained
             // over-voltage past the datasheet limit kills the
             // silicon (the commit owns the thermal trip; here the
@@ -7745,6 +7781,212 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
         }
 
+        /// <summary>Round-72: the LM2596 switch saturation law
+        /// off datasheet Fig 7-4 (VIN=12 V): Vsat = 0.65 V at 0 A
+        /// rising ~0.14 ohm to the 1.16 V typ point at 3 A
+        /// (RegVsatV). Split into the Norton offset + slope the
+        /// stamp needs: Vsat(I) = v0 + I*rs.</summary>
+        private static void SwVsatModel(SchematicComponent c,
+            out double v0, out double rs)
+        {
+            double vs = c.RegVsatV > 0.0 ? c.RegVsatV : 1.16;
+            v0 = 0.56 * vs;
+            rs = 0.44 * vs / 3.0;
+            if (rs < 1e-4) rs = 1e-4;
+        }
+
+        /// <summary>Round-72: one switching-buck stamp. The
+        /// committed switch state (CommitSwReg owns it) either
+        /// ties SW to VIN−Vsat(I) through the slope resistance
+        /// (a Norton offset branch IN->SW) or opens it, leaving
+        /// the datasheet output leakage (50 uA max at VIN=40 V,
+        /// ~1.25 uS) and the catch diode — wired by the user —
+        /// to carry the inductor current. Quiescent supply draw
+        /// stamps IN->GND; the FB bias (~10 nA) is a whisper the
+        /// divider never notices.</summary>
+        private void StampSwReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double vsw = Volts(r.Out);
+            double vgnd = Volts(r.Gnd);
+            double vinG = vin - vgnd;
+            // Sustained past the abs-max VIN the silicon punctures
+            // (the commit owns the burn timer).
+            if (c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV + 2.0)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1.25e-6;
+                StampG(a, r.In, r.Out, 1.25e-6);
+                return;
+            }
+            double vSat0, rSlope;
+            SwVsatModel(c, out vSat0, out rSlope);
+            if (!r.SwOn || r.Tripped)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1.25e-6;
+                StampG(a, r.In, r.Out, 1.25e-6);
+            }
+            else
+            {
+                double g = 1.0 / rSlope;
+                r.StampG = g;
+                r.StampHist = g * (vin - vSat0);
+                r.StampGin = g;
+                StampG(a, r.In, r.Out, g);
+                AddRhs(b, r.Out, -g * vSat0);
+            }
+            double iq = r.Tripped ? c.RegIqA * 0.2 : c.RegIqA;
+            if (iq > 0.0 && r.Gnd != r.In)
+            {
+                double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            if (r.Adj != r.Gnd && r.Adj != r.Out)
+                StampG(a, r.Adj, r.Gnd, 1e-8);
+            _ = vsw; _ = h;
+        }
+
+        /// <summary>Round-72: commit the switching-buck state
+        /// from the SOLVED voltages — switch current at the
+        /// operating point, cycle-by-cycle peak limit with the
+        /// datasheet's frequency-foldback second stage (sec 7.9
+        /// note 3), the voltage-mode PI loop on the sensed FB
+        /// (fixed versions through their internal divider:
+        /// R1=2.5k, R2 per version — block diagram sec 8.2),
+        /// oscillator phase advance, thermal latch, VIN abs-max
+        /// burn, and the dissipation readback (conduction
+        /// Vsat*Isw + operating quiescent, Fig 7-7).</summary>
+        private void CommitSwReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vsw, double gndV)
+        {
+            double vinG = vin - gndV;
+            double vfb = Volts(r.Adj);
+            double vSat0, rSlope;
+            SwVsatModel(c, out vSat0, out rSlope);
+            // ---- switch current at the solved point ----------
+            double isw = 0.0;
+            if (r.SwOn && !r.Tripped)
+            {
+                isw = ((vin - vSat0) - vsw) / rSlope;
+                if (isw < 0.0) isw = 0.0;
+            }
+            r.IswLast = isw;
+            if (isw > r.IswPeak) r.IswPeak = isw;
+            double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 150000.0;
+            double fsEff = r.FreqScale;
+            if (fsEff < 0.05) fsEff = 0.05;
+            if (fsEff > 1.0) fsEff = 1.0;
+            double alpha = h * fsw0 * fsEff * 0.25;
+            if (alpha > 1.0) alpha = 1.0;
+            if (alpha < 0.0) alpha = 0.0;
+            r.IswAvg += (isw - r.IswAvg) * alpha;
+            double iqOp = r.Tripped ? c.RegIqA * 0.2 : 0.0175;
+            r.IinLast = r.IswAvg + iqOp;
+            r.IoutLast = r.IswAvg;
+            r.IadjLast = 0.0;
+            double pCond = (r.SwOn && !r.Tripped)
+                ? isw * (vSat0 + isw * rSlope) : 0.0;
+            r.PLast = pCond + Math.Max(vinG, 0.0) * iqOp;
+            // ---- VIN abs-max puncture (burn) -------------------
+            bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
+            if (overVin)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+            // ---- thermal shutdown latch (hysteresis) -----------
+            double tj = c.ThermalTempC;
+            if (!r.Tripped && tj >= c.RegTshutdownC)
+                r.Tripped = true;
+            else if (r.Tripped)
+            {
+                double tstart = c.RegTstartC > 0.0
+                    ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                if (tj <= tstart) r.Tripped = false;
+            }
+            // ---- cycle-by-cycle peak limit + freq foldback -----
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.5;
+            if (isw > ilim) r.CycTrip = true;
+            if (r.CycTrip && r.IswPeak > ilim)
+            {
+                // Severity = how far the output has collapsed
+                // below its target (the peak only just grazes
+                // the limit by construction of the fast trip):
+                // a hard short folds hardest, per sec 7.9 note 3.
+                double vSenseOut = c.PartId == "lm2596-adj"
+                    ? vfb * 4.0
+                    : (c.RegVoutV > 0.0 && c.RegVfbV > 0.0
+                        ? vfb * (c.RegVoutV / c.RegVfbV) : vfb);
+                double vTgt = c.PartId == "lm2596-adj"
+                    ? Math.Max(vSenseOut, 0.5) : c.RegVoutV;
+                double sevV = vTgt / Math.Max(vSenseOut, 0.05);
+                double sevP = r.IswPeak / ilim;
+                double sev = sevV > sevP ? sevV : sevP;
+                double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
+                if (target < 0.07) target = 0.07;
+                double pull = h * fsw0 * fsEff * 2.0;
+                if (pull > 1.0) pull = 1.0;
+                r.FreqScale += (target - r.FreqScale) * pull;
+            }
+            else
+            {
+                double rec = h * fsw0 * fsEff * 0.5;
+                if (rec > 1.0) rec = 1.0;
+                if (r.FreqScale < 1.0)
+                    r.FreqScale += (1.0 - r.FreqScale) * rec;
+                if (r.FreqScale > 1.0) r.FreqScale = 1.0;
+            }
+            // ---- voltage-mode PI (gain-scheduled by VIN) -------
+            double vfbEff;
+            if (c.PartId == "lm2596-adj") vfbEff = vfb;
+            else vfbEff = c.RegVoutV > 0.0
+                ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
+            double err = c.RegVfbV - vfbEff;
+            bool alive = vinG >= 3.5 && !r.Tripped && !c.Burned;
+            if (!r.SwInit)
+            {
+                double ff;
+                if (c.PartId == "lm2596-adj")
+                    ff = 4.0 * Math.Max(vfb, 0.0) / Math.Max(vinG, 0.5);
+                else
+                    ff = c.RegVoutV / Math.Max(vinG, 0.5);
+                r.Integ = ff < 0.0 ? 0.0 : (ff > 0.95 ? 0.95 : ff);
+                r.SwInit = true;
+            }
+            if (alive)
+            {
+                double ki = 1600.0 / Math.Max(vinG, 2.0);
+                r.Integ += ki * err * h;
+                if (r.Integ < 0.0) r.Integ = 0.0;
+                if (r.Integ > 1.05) r.Integ = 1.05;
+            }
+            double duty = r.Integ + 0.05 * err;
+            if (duty < 0.0) duty = 0.0;
+            if (duty > 1.0) duty = 1.0;
+            r.Duty = duty;
+            // ---- oscillator advance (once per sub-step) --------
+            double fEff = fsw0 * fsEff;
+            r.Phase += h * fEff;
+            if (r.Phase >= 1.0)
+            {
+                r.Phase -= Math.Floor(r.Phase);
+                r.CycTrip = false;
+                r.IswPeak = 0.0;
+            }
+            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+            _ = tj;
+        }
+
         /// <summary>Round-71: the shutdown/dead stamp — the pass
         /// is open; only Iq leakage and the reverse diode
         /// remain so the board still loads the input honestly.</summary>
@@ -7790,6 +8032,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     r.IinLast = 0.0; r.IoutLast = 0.0;
                     r.IadjLast = 0.0; r.PLast = 0.0;
+                    r.SwOn = false; r.IswLast = 0.0; r.IswAvg = 0.0;
+                    continue;
+                }
+                // Round-72: switching parts commit through the
+                // PWM control law, not the linear readbacks.
+                if (c.RegTopologyClass == 2)
+                {
+                    CommitSwReg(r, c, h, vin, vout, gndV);
                     continue;
                 }
                 // Output current out of OUT: the Norton pair
@@ -8556,6 +8806,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" iin=").Append(r.IinLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" p=").Append(r.PLast.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" gin=").Append(r.StampGin.ToString("G3", CultureInfo.InvariantCulture));
+                    if (c.RegTopologyClass == 2)
+                    {
+                        sb.Append(" duty=").Append(r.Duty.ToString("G4", CultureInfo.InvariantCulture));
+                        sb.Append(" sw=").Append(r.SwOn ? 1 : 0);
+                        sb.Append(" isw=").Append(r.IswLast.ToString("G4", CultureInfo.InvariantCulture));
+                        sb.Append(" fscale=").Append(r.FreqScale.ToString("G3", CultureInfo.InvariantCulture));
+                    }
                     sb.Append(" trip=").Append(r.Tripped);
                     sb.Append(" over=").Append(r.State.ToString("G3", CultureInfo.InvariantCulture));
                 }
@@ -10212,9 +10469,16 @@ for (int i = 0; i < _ls.Count; i++)
             // junction-charge history or a filament temperature,
             // so any new-family element denies the skip (reason 5,
             // the same class as a switch sheet).
+            bool hasSwReg = false;
+            for (int ri = 0; ri < _regs.Count; ri++)
+            {
+                if (_regs[ri].Comp != null
+                    && _regs[ri].Comp.RegTopologyClass == 2)
+                { hasSwReg = true; break; }
+            }
             if (!allow || _sheet == null || _sheetHasSwitch
                 || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
-                || _lamps.Count > 0)
+                || _lamps.Count > 0 || hasSwReg)
             {
                 LastSkipDenyReason = 5;
                 return;

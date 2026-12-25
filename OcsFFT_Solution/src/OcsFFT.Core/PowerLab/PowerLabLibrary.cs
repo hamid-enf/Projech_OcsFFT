@@ -844,10 +844,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-3.3 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
                 DefaultValue = "3.3",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -873,10 +873,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-5.0 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
                 DefaultValue = "5",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -902,10 +902,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-12 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
                 DefaultValue = "12",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -931,10 +931,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-ADJ buck adjustable",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
                 DefaultValue = "1.23",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
