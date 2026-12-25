@@ -726,10 +726,27 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
+            public bool UvloOn;      // round-77 UVLO hysteresis state
             public int Cs = -1;      // round-76 CS sense pin (-1: none)
             public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
+        }
+
+        /// <summary>Round-77: the optocoupler branch — LED pair
+        /// (A/K) gaining a transistor pair (C/E) across the
+        /// barrier; CTR couples the commits.</summary>
+        private sealed class ElOpto
+        {
+            public int A, K, C, E;
+            public SchematicComponent Comp;
+            public double StampGled;    // LED companion slope (S)
+            public double StampHistLed; // LED Norton history (A)
+            public double StampGo;      // output sink slope (S)
+            public double StampHistO;   // output Norton history (A)
+            public double IledLast;     // LED current last commit (A)
+            public double IcolLast;     // collector current (A)
+            public double State;        // over-current hold (s)
         }
 
         /// <summary>Round-69: the fuse branch — two terminals and
@@ -896,6 +913,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElFuse> _fuses = new List<ElFuse>();
         private readonly List<ElXf> _xfs = new List<ElXf>();
         private readonly List<ElReg> _regs = new List<ElReg>();
+        private readonly List<ElOpto> _optos = new List<ElOpto>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -1242,6 +1260,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                         A2 = pvX[2], B2 = pvX[3],
                         Comp = comp
                     });
+                    continue;
+                }
+                if (comp.IsOpto)
+                {
+                    // Round-77: the optocoupler intercepts
+                    // BEFORE the template dispatch (its deck
+                    // line would be two devices; the law is
+                    // StampOpto + CTR in the commits).
+                    string[] pinIdsO = new string[] { "a", "k", "c", "e" };
+                    int[] pvO = new int[4];
+                    bool optFail = false;
+                    for (int pi = 0; pi < 4; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, pinIdsO[pi],
+                                out px, out py))
+                        {
+                            optFail = true;
+                            break;
+                        }
+                        pvO[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + pinIdsO[pi]);
+                        eng._vertices[pvO[pi]].Used = true;
+                    }
+                    if (!optFail)
+                        eng._optos.Add(new ElOpto
+                        {
+                            A = pvO[0], K = pvO[1],
+                            C = pvO[2], E = pvO[3], Comp = comp
+                        });
                     continue;
                 }
                 if (comp.IsReg)
@@ -3876,6 +3925,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 AdvanceComponentThermals(hStep);
                 CommitOpamps(hStep);
                 CommitReg(hStep);
+                CommitOpto(hStep);
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
@@ -4591,6 +4641,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampXfmr(a, b, _xfs[i], h);
             for (int i = 0; i < _regs.Count; i++)
                 StampReg(a, b, _regs[i], h);
+            for (int i = 0; i < _optos.Count; i++)
+                StampOpto(a, b, _optos[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -8164,7 +8216,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             else vfbEff = c.RegVoutV > 0.0
                 ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 3.5;
-            bool alive = vinG >= uvloB && !r.Tripped && !c.Burned
+            if (vinG >= uvloB) r.UvloOn = true;
+            else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
+            bool alive = r.UvloOn && !r.Tripped && !c.Burned
                 && !sdOff;
             // Round-75: soft-start — the reference ramps over
             // RegSoftMs from power-up (TPS5430 slow-start 8 ms
@@ -8361,7 +8415,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (r.FreqScale > 1.0) r.FreqScale = 1.0;
             }
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 2.0;
-            bool alive = vinG >= uvloB && !r.Tripped && !c.Burned;
+            if (vinG >= uvloB) r.UvloOn = true;
+            else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
+            bool alive = r.UvloOn && !r.Tripped && !c.Burned;
             // Round-75: soft-start ramp on the reference (the
             // MT3608's internal soft-start), integrator seed
             // scaled with it.
@@ -8530,7 +8586,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vgnd = Volts(r.Gnd);
             double vinG = vin - vgnd;
             double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
-            bool on = vinG >= uvloC && !r.Tripped && !c.Burned;
+            bool on = r.UvloOn && !r.Tripped && !c.Burned;
             double gdrv = 2.0;
             r.StampG = gdrv;
             r.StampGin = 0.0;
@@ -8569,7 +8625,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vinG = vin - gndV;
             double vfb = Volts(r.Adj);
             double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
-            bool alive = vinG >= uvloC && !r.Tripped && !c.Burned;
+            if (vinG >= uvloC) r.UvloOn = true;
+            else if (vinG < uvloC - c.RegUvloHysV) r.UvloOn = false;
+            bool alive = r.UvloOn && !r.Tripped && !c.Burned;
             double softF = 1.0;
             if (c.RegSoftMs > 0.0)
             {
@@ -8662,6 +8720,97 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             r.SwOn = alive && !r.CycTrip && r.Phase < duty;
             _ = vgate;
+        }
+
+        /// <summary>Round-77: the optocoupler stamp — LED
+        /// input as an exponential diode companion (Is 1e-13,
+        /// n=2, the PC817-class junction), output transistor
+        /// as a controlled sink C->E with the saturation knee
+        /// at 0.3 V: above the knee a soft current source
+        /// (1e-4 S around the previous point), below it the
+        /// ohmic line through (0.3 V, IcolDes). IcolDes =
+        /// CTR * Iled(previous commit).</summary>
+        private void StampOpto(double[,] a, double[] b, ElOpto r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            if (c.Burned)
+            {
+                r.StampGled = 0.0; r.StampHistLed = 0.0;
+                r.StampGo = 0.0; r.StampHistO = 0.0;
+                StampG(a, r.A, r.K, 1e-9);
+                StampG(a, r.C, r.E, 1e-9);
+                return;
+            }
+            double vd = Volts(r.A) - Volts(r.K);
+            double nv = 2.0 * 0.02585;
+            double vlin = vd;
+            if (vlin > 2.5) vlin = 2.5;
+            if (vlin < -5.0) vlin = -5.0;
+            double e = Math.Exp(vlin / nv);
+            double iled = 1e-13 * (e - 1.0);
+            double gled = 1e-13 * e / nv + 1e-9;
+            double v0eq = vlin - iled / gled;
+            r.StampGled = gled;
+            r.StampHistLed = gled * v0eq;
+            StampG(a, r.A, r.K, gled);
+            AddRhs(b, r.K, -gled * v0eq);
+            double vcePrev = Volts(r.C) - Volts(r.E);
+            double ctr = c.OptoCtr > 0.0 ? c.OptoCtr : 1.0;
+            double icolDes = ctr * Math.Max(r.IledLast, 0.0);
+            double gk, v0eqO;
+            if (icolDes <= 1e-9)
+            {
+                gk = 1e-7; v0eqO = 0.0;
+            }
+            else if (vcePrev >= 0.3)
+            {
+                gk = 1e-4;
+                v0eqO = vcePrev - icolDes / gk;
+            }
+            else
+            {
+                gk = icolDes / 0.3;
+                if (gk < 1e-6) gk = 1e-6;
+                v0eqO = 0.0;
+            }
+            r.StampGo = gk;
+            r.StampHistO = gk * v0eqO;
+            StampG(a, r.C, r.E, gk);
+            AddRhs(b, r.E, -gk * v0eqO);
+            _ = h;
+        }
+
+        /// <summary>Round-77: optocoupler readbacks — LED
+        /// current from its companion, collector current from
+        /// the sink Norton, and the LED abs-max burn (50 mA,
+        /// sustained 10 ms, the usual law).</summary>
+        private void CommitOpto(double h)
+        {
+            for (int i = 0; i < _optos.Count; i++)
+            {
+                ElOpto r = _optos[i];
+                SchematicComponent c = r.Comp;
+                if (c == null) continue;
+                double vled = Volts(r.A) - Volts(r.K);
+                double vce = Volts(r.C) - Volts(r.E);
+                r.IledLast = r.StampGled * vled - r.StampHistLed;
+                r.IcolLast = r.StampGo * vce - r.StampHistO;
+                if (r.IledLast > 0.05 && !c.Burned)
+                {
+                    r.State += h;
+                    if (r.State > 0.010)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                        r.State = 10.0;
+                    }
+                }
+                else if (r.State <= 10.0)
+                {
+                    r.State = Math.Max(0.0, r.State - h * 0.5);
+                }
+            }
         }
 
         /// <summary>Round-71: the shutdown/dead stamp — the pass
@@ -9771,6 +9920,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 if (n == 0) sb.Append(" |NO-ElXf");
             }
+            if (c.IsOpto)
+            {
+                int n = 0;
+                for (int i = 0; i < _optos.Count; i++)
+                {
+                    ElOpto r = _optos[i];
+                    if (r.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElOpto vled=").Append((Volts(r.A) - Volts(r.K)).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" if=").Append(r.IledLast.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" vce=").Append((Volts(r.C) - Volts(r.E)).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" ic=").Append(r.IcolLast.ToString("G5", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElOpto");
+            }
             if (c.IsReg)
             {
                 int n = 0;
@@ -10033,6 +10197,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                     for (int i = 0; i < _ops.Count; i++)
                         if (_ops[i].Comp == qc)
                             return Volts(_ops[i].Out) - Volts(_ops[i].Vn);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsOpto)
+                {
+                    // Round-77: the optocoupler reads Vce — the
+                    // output transistor's collector-emitter drop.
+                    for (int i = 0; i < _optos.Count; i++)
+                        if (_optos[i].Comp == qc)
+                            return Volts(_optos[i].C) - Volts(_optos[i].E);
                     return double.NaN;
                 }
                 if (qc != null && qc.IsReg)

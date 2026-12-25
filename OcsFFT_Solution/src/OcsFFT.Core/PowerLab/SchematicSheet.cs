@@ -961,7 +961,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double fsw = 0.0, vfb = 0.0, vsat = 0.0;
             bool neg = false;
             double uvlo = 0.0, iqop = 0.0;
-            double softms = 0.0, vsatls = 0.0;
+            double softms = 0.0, vsatls = 0.0, uvloHys = 0.0;
             bool sync = false;
             switch (part.Id)
             {
@@ -1055,7 +1055,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
                     fsw = 500000.0; vsat = 0.33; uvlo = 5.3;
-                    softms = 8.0;
+                    softms = 8.0; uvloHys = 0.33;
                     vdrop0 = 0.3; rseries = 0.11; vdmax = 36.0;
                     rout = 0.01; fold = false; break;
                 case "mp1584":
@@ -1102,7 +1102,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the CS-pin threshold in VOLTS for class 10.
                     tclass = 10; vout = 2.5; vref = 2.5; iq = 15e-3;
                     isc = 0.9; ilim = 0.9; vfb = 2.5;
-                    fsw = 65000.0; uvlo = 8.5; softms = 4.0;
+                    fsw = 65000.0; uvlo = 8.5; uvloHys = 0.9;
+                    softms = 4.0;
                     vdmax = 30.0; rout = 0.01; rth = 90.0;
                     fold = false; break;
                 default:
@@ -1123,6 +1124,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegVsatV = vsat;
             comp.RegNegative = neg;
             comp.RegVuvloV = uvlo; comp.RegIqOpA = iqop;
+            comp.RegUvloHysV = uvloHys;
             comp.RegSoftMs = softms; comp.RegSync = sync;
             comp.RegVsatLsV = vsatls;
         }

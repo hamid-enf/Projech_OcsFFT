@@ -432,6 +432,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsRegPartId(PartId); }
         }
 
+        /// <summary>Round-77: optocoupler parts (PC817 class) —
+        /// an LED input pair gains a transistor output pair
+        /// across the barrier (StampOpto).</summary>
+        public static bool IsOptoPartId(string partId)
+        {
+            return partId == "pc817-opto";
+        }
+
+        [JsonIgnore]
+        public bool IsOpto
+        {
+            get { return IsOptoPartId(PartId); }
+        }
+
         // ---- Regulator datasheet fields (round-71) ---------------
         /// <summary>Topology class: 0 = linear fixed, 1 = linear
         /// adjustable (floating reference; ADJ pin steers the
@@ -532,6 +546,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         public bool RegSync { get; set; }
         // Round-75: LS-FET drop at 3 A for the sync stamp (V).
         public double RegVsatLsV { get; set; } = 0.0;
+        // Round-77: UVLO falling-edge hysteresis (V below the
+        // start threshold; TPS5430 330 mV, UC3843 ~0.9 V).
+        public double RegUvloHysV { get; set; } = 0.0;
+        // Round-77: optocoupler current transfer ratio (typ
+        // 1.0 = 100% CTR for the generic PC817 rank).
+        public double OptoCtr { get; set; } = 1.0;
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN

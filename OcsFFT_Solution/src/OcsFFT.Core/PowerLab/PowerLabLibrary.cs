@@ -1446,6 +1446,38 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             parts.Add(new LibraryPart
             {
+                Id = "pc817-opto",
+                Name = "PC817 optocoupler",
+                Category = "Semiconductors",
+                Designator = "U",
+                Description = "PC817 phototransistor optocoupler (CTR 100% typ rank). Pins a k c e: LED pair in, transistor pair out — the feedback barrier for isolated converters.",
+                DefaultValue = "1",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-77 optocoupler model (datasheet typ): LED input as an exponential junction (Vf ~1.2 V at a few mA, 50 mA abs-max burn), output transistor as a CTR-controlled sink (typ 100%, edit OptoCtr in Properties for the rank spread 50-600%) with a 0.3 V saturation knee. Pair with the TL431 on the secondary for isolated loop feedback (see RG-S).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, -2, PinElectricalType.Input),
+                    new PartPin("k", "K", -3, 2, PinElectricalType.Passive),
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.4, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.4, 2),
+                    SymbolPrimitive.Line(1.4, -2, 3, -2),
+                    SymbolPrimitive.Line(1.4, 2, 3, 2),
+                    SymbolPrimitive.Rectangle(-1.4, -2.6, 1.4, 2.6),
+                    SymbolPrimitive.Line(-0.6, -1.2, -0.6, 1.2),
+                    SymbolPrimitive.Line(0.2, -1.2, 0.2, 1.2),
+                    SymbolPrimitive.Line(-0.6, 0, -0.2, 0),
+                    SymbolPrimitive.Line(-0.45, -0.5, -0.15, -0.2),
+                    SymbolPrimitive.Line(-0.45, 0.5, -0.15, 0.2)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
                 Id = "vsource",
                 Name = "Voltage source",
                 Category = "Sources",

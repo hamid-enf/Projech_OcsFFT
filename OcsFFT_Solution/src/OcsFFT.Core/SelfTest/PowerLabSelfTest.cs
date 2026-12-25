@@ -3370,6 +3370,130 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
+            // ---- RG-T: PC817 transfer — LED pulls C down -------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rled = sheet.AddComponent("resistor", 9, -8);
+                rled.Value = "390";
+                SchematicComponent u = sheet.AddComponent("pc817-opto", 24, -14);
+                SchematicComponent rpu = sheet.AddComponent("resistor", 33, -8);
+                rpu.Value = "1k";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "5";
+                sheet.AddLabel("P5", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("P5", 6, -8);
+                sheet.AddLabel("ALED", 12, -8);
+                sheet.AddLabel("ALED", 21, -16);
+                sheet.AddLabel("GND", 21, -12);
+                sheet.AddLabel("C", 27, -16);
+                sheet.AddLabel("GND", 27, -12);
+                sheet.AddLabel("P5", 30, -8);
+                sheet.AddLabel("C", 36, -8);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(u.Id);
+                SelfTestHost.Check(v > -0.3 && v < 1.2 && !u.Burned,
+                    "RG-T: PC817 with ~9.7 mA LED drive saturates "
+                    + "the output transistor (Vce "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-S: UC3843 flyback, opto-isolated feedback --
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
+                SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
+                cb.Value = "47u";
+                SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 18, -14);
+                SchematicComponent rpu = sheet.AddComponent("resistor", 9, -8);
+                rpu.Value = "10k";
+                SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
+                SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
+                rs.Value = "0.47";
+                SchematicComponent xf = sheet.AddComponent("transformer", 39, -14);
+                xf.Value = "8:1";
+                xf.XfRatioN = 0.125;
+                xf.XfLmH = 220e-6;
+                xf.XfIsatA = 2.5;
+                xf.XfR1Ohm = 0.35;
+                xf.XfR2Ohm = 0.02;
+                xf.XfLlk1H = 2e-6;
+                SchematicComponent d2 = sheet.AddComponent("d-1n5822", 48, -14);
+                SchematicComponent co = sheet.AddComponent("cap-pol", 54, -14);
+                co.Value = "220u";
+                SchematicComponent rl = sheet.AddComponent("resistor", 63, -14);
+                rl.Value = "12";
+                rl.RatedPowerW = 25.0;
+                SchematicComponent r1 = sheet.AddComponent("resistor", 60, -8);
+                r1.Value = "38k";
+                SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
+                r2.Value = "10k";
+                SchematicComponent rled = sheet.AddComponent("resistor", 36, -8);
+                rled.Value = "1k";
+                SchematicComponent u2 = sheet.AddComponent("tl431", 45, -2);
+                SchematicComponent u3 = sheet.AddComponent("pc817-opto", 27, 4);
+                SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "150";
+                vcc.Value = "12";
+                sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
+                sheet.AddLabel("BUS", 6, -14);
+                sheet.AddLabel("GND", 12, -14);
+                sheet.AddLabel("VCC12", 15, -16);
+                sheet.AddLabel("FB", 15, -14);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("GATE", 21, -16);
+                sheet.AddLabel("SRC", 21, -12);
+                sheet.AddLabel("VCC12", 6, -8);
+                sheet.AddLabel("FB", 12, -8);
+                sheet.AddLabel("GATE", 24, -14);
+                sheet.AddLabel("DRAIN", 27, -17);
+                sheet.AddLabel("SRC", 27, -11);
+                sheet.AddLabel("SRC", 30, -14);
+                sheet.AddLabel("SRC", 24, -6);
+                sheet.AddLabel("GND", 30, -6);
+                sheet.AddLabel("DRAIN", 35, -16);
+                sheet.AddLabel("BUS", 35, -12);
+                sheet.AddLabel("SEC", 43, -16);
+                sheet.AddLabel("OGND", 43, -12);
+                sheet.AddLabel("SEC", 45, -14);
+                sheet.AddLabel("OUT", 51, -14);
+                sheet.AddLabel("OGND", 57, -14);
+                sheet.AddLabel("OUT", 60, -14);
+                sheet.AddLabel("OGND", 66, -14);
+                sheet.AddLabel("OUT", 57, -8);
+                sheet.AddLabel("REF", 63, -8);
+                sheet.AddLabel("REF", 57, 2);
+                sheet.AddLabel("OGND", 63, 2);
+                sheet.AddLabel("OUT", 33, -8);
+                sheet.AddLabel("ALED", 39, -8);
+                sheet.AddLabel("LK", 42, -4);
+                sheet.AddLabel("REF", 42, 0);
+                sheet.AddLabel("OGND", 48, -2);
+                sheet.AddLabel("ALED", 24, 2);
+                sheet.AddLabel("LK", 24, 6);
+                sheet.AddLabel("FB", 30, 2);
+                sheet.AddLabel("GND", 30, 6);
+                sheet.AddLabel("OGND", 60, 8);
+                sheet.AddLabel("GND", 66, 8);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 10.5 && v < 13.5
+                    && !u1.Burned && !q1.Burned && !u3.Burned,
+                    "RG-S: UC3843 flyback regulates ~12 V through "
+                    + "the TL431+PC817 isolated loop (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u1.Id)}");
+            }
+
             // ---- RG-G: the catalog rows exist ----------------------
             {
                 string[] ids = { "lm7805", "lm7809", "lm7812", "lm317",
@@ -3400,8 +3524,8 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(195, PowerLabLibrary.All.Length,
-                "the Power Lab ships 195 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(196, PowerLabLibrary.All.Length,
+                "the Power Lab ships 196 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
@@ -3420,7 +3544,8 @@ namespace Enf.OcsFFT.Core
                 + " negative, shunt, isolated and pump classes;"
                 + " round-75 added the acdc-flyback-12 module"
                 + " (and soft-start + synchronous stamps;"
-                + " round-76 added the uc3843-fly controller))");
+                + " round-76 added the uc3843-fly controller;"
+                + " round-77 added the pc817-opto))");
             SelfTestHost.CheckEqual(8, PowerLabLibrary.Categories.Length,
                 "the library has eight categories (round-69 added"
                 + " Protection for the fuses; round-71 added"
