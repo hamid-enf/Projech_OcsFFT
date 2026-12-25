@@ -206,3 +206,35 @@ wire melts first), IGB load resistor (slow rise, no burn),
 lamp °C readout, a trigger session (`resyncs=` ticking,
 data present), OPA/OPB, and a two-ground isolation sheet
 (different GND names must NOT share a reference).
+
+
+## Gate repair (R67-E/F, after the owner's 703/19 run)
+
+The owner gate on R67-D reported 19 failures (CI on Windows reproduced
+the same set, plus the RNG-sensitive DIA fire-count). Root causes and
+fixes:
+
+- **Switch cluster x12 — the contact burned itself on every make.**
+  `AdvanceThermal` flips `SwitchClosed` AFTER the solve; the thermal
+  body then read `dv^2/R` from that same solve — on the make sub-step
+  the open-gap voltage (10 V across the 1 mOhm element = 100 kW) — and
+  the new rating-scaled thermal trip (`ThermalTempC > ResMaxTempC`)
+  executed the part in one sub-step (mirror: T jumps to ~6500 C at
+  h = 1 ms). `Burned` then silenced the contact in the stamp forever,
+  while the state machine kept flipping (welds on the phantom gap
+  current). A contact never takes body heat (round-33 law, completed):
+  switches cool to ambient in `AdvanceComponentThermals`, closed or
+  open; weld/arc remains their only failure law.
+- **OP-C/OP-D — op-amps limit-cycled single-shot.** `StampOpamp`
+  linearizes from the last solve (`Volts`), so convergence needs the
+  stamp->solve march — whose gate listed Q/D/M/G/T/X but not `_ops`
+  (`march=0` in both debug dumps). Op-amps now join the march.
+- **1 MHz cost 2.184 us > 2.0 us.** The rating-scaled thermal law
+  re-derived Sqrt/divides/string compares EVERY sub-step. Constants
+  are cached per element (recomputed only when a rating input moves).
+- **Stale witnesses** (expected values written against pre-R67 laws):
+  surviving-body and cycle-skip thermal checks now pin/step to the
+  rating-scaled law; the deck ground check names the second domain
+  (SGND) instead of relying on two unnamed GND symbols staying apart;
+  the catalogue check expects the op-amp's `UnsupportedReason` to be
+  empty (it is a real model since R67-C).

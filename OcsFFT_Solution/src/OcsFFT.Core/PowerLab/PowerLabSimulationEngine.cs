@@ -8896,17 +8896,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // Open = no I²R; it just cools toward ambient.
                 if (c.IsSwitch)
                 {
-                    bool contactClosed = c.SwitchPositions > 1
-                        ? (er.SwitchSlot == 0
-                            ? c.SwitchClosed : c.SwitchClosedB)
-                        : c.SwitchClosed;
-                    if (!contactClosed)
-                    {
-                        er.IPrev = 0.0;
-                        c.ThermalTempC += (AmbientTemperatureC
-                            - c.ThermalTempC) * step;
-                        continue;
-                    }
+                    // Round-67 fix: a contact never takes body heat.
+                    // Round-33 cooled the OPEN gap; the closed
+                    // fall-through below read dv^2/R from the
+                    // PREVIOUS solve — on the make sub-step that is
+                    // the full open-gap voltage (10 V -> 100 kW into
+                    // the 1 mOhm element), and the round-67 thermal
+                    // trip turned it into a one-sub-step burn: the
+                    // contact silenced itself in the stamp forever
+                    // (owner gate: 12 switch checks). The contact's
+                    // failure law is weld/arc, never body
+                    // temperature — cool to ambient, closed or open.
+                    er.IPrev = 0.0;
+                    c.ThermalTempC += (AmbientTemperatureC
+                        - c.ThermalTempC) * step;
+                    continue;
                 }
                 double dv = Volts(er.A) - Volts(er.B);
                 // Round-29: the HOT value, the same helper the stamp
