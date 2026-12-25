@@ -6204,6 +6204,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             double wh = wb * h;
             double geff = wb > 0.0 ? aol * wh / (1.0 + wh) : aol;
             double hist = wb > 0.0 ? op.State / (1.0 + wh) : 0.0;
+            // Round-67 fix: the internal drive saturates AT the
+            // rails — an overshot State (hist > hi) made the secant
+            // cut g negative (clamped to 0) and left Vo = hist
+            // beyond the rail, so the march could sit on an
+            // over-railed "linear" orbit (OP-C read 22.0 V). Clamp
+            // hist first; the secant below then lands Vo on the rail.
+            if (hist > hi) hist = hi;
+            else if (hist < lo) hist = lo;
             // Common-mode window from the previous solution: outside
             // it the part phase-fails to the low rail (LM358 on a
             // below-ground input is the textbook case).
@@ -6310,8 +6318,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 double lo = vn + c.OpSatLoDropV;
                 double hi = vp - c.OpSatHiDropV;
-                double bandLo = lo - 0.25 * supply - 1.0;
-                double bandHi = hi + 0.25 * supply + 1.0;
+                // Round-67 fix: State IS the internal drive voltage —
+                // it saturates at the rails, not a loose band beyond
+                // them (the old +0.25*supply+1 band fed the hist
+                // overshoot above and let OP-C orbit at 22 V).
+                double bandLo = lo;
+                double bandHi = hi;
                 if (ns < bandLo) ns = bandLo;
                 else if (ns > bandHi) ns = bandHi;
                 op.State = ns;
