@@ -6190,7 +6190,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // through Ro — no gain path around the supply pins.
                 op.StampHist = vn;
                 op.StampG = 0.0;
-                StampG(a, op.Out, op.Out, go);
+                // Round-67 fix: Ro lands on the OUT diagonal
+                // directly — StampG(a, Out, Out, go) nets ZERO
+                // (va==vb: +2go on the diagonal, -2go on the
+                // same cell), so the output conductance never
+                // reached the matrix (OP-D/E read go*hist/Rload
+                // = 2.64/2.66 V against a 0.02 V rail; OP-C's
+                // missing go*Vo term pinned the march witness
+                // at delta=0 on the 22 V linear orbit).
+                if (_stampMatrix)
+                {
+                    int rOutD = RowOf(op.Out);
+                    if (rOutD >= 0) a[rOutD, rOutD] += go;
+                }
                 AddRhs(b, op.Out, go * vn);
                 op.ItLast = (Volts(op.Out) - vn) * go;
                 return;
@@ -6244,9 +6256,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             op.StampG = g;
             // Thevenin dependent source behind Ro:
             //   go*(Vo - hist - g*(Vip - Vin)) = 0  (KCL at OUT)
-            StampG(a, op.Out, op.Out, go);
+            // (Round-67 diag fix above — same direct diagonal;
+            // matrix writes gated like every other stamp so the
+            // fast path leaves the factored matrix untouched.)
+            if (_stampMatrix)
+            {
+                int rOutD = RowOf(op.Out);
+                if (rOutD >= 0) a[rOutD, rOutD] += go;
+            }
             AddRhs(b, op.Out, go * hist);
-            if (g > 0.0)
+            if (g > 0.0 && _stampMatrix)
             {
                 int rOut = RowOf(op.Out);
                 int rIp = RowOf(op.Ip);
