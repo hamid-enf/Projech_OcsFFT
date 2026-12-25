@@ -7678,7 +7678,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// OUT (g, ihist) plus the input pass conductance and
         /// the Iq ground draw; CommitReg integrates the
         /// headroom memory and the terminal readbacks.</summary>
-        private void StampReg(double[] a, double[] b, ElReg r, double h)
+        private void StampReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -7960,7 +7960,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// to carry the inductor current. Quiescent supply draw
         /// stamps IN->GND; the FB bias (~10 nA) is a whisper the
         /// divider never notices.</summary>
-        private void StampSwReg(double[] a, double[] b, ElReg r, double h)
+        private void StampSwReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -8226,7 +8226,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// (SW->OUT) carry the energy, exactly as the buck's
         /// external L and diode do. Quiescent draw stamps
         /// IN->GND; the FB bias is the buck's whisper.</summary>
-        private void StampBoostReg(double[] a, double[] b, ElReg r, double h)
+        private void StampBoostReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -8414,7 +8414,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the pulse current is not modeled). The output stamp
         /// rests during the zero crossings, where the user's
         /// output cap carries the rail, as in hardware.</summary>
-        private void StampFlyReg(double[] a, double[] b, ElReg r, double h)
+        private void StampFlyReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -8522,7 +8522,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the part draws its ~0.5 mA startup current; running,
         /// RegIqA. The energy transfer itself lives in the
         /// user's transformer + MOSFET + diode wiring.</summary>
-        private void StampCtrlReg(double[] a, double[] b, ElReg r, double h)
+        private void StampCtrlReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -8667,7 +8667,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Round-71: the shutdown/dead stamp — the pass
         /// is open; only Iq leakage and the reverse diode
         /// remain so the board still loads the input honestly.</summary>
-        private void StampRegOff(double[] a, double[] b, ElReg r,
+        private void StampRegOff(double[,] a, double[] b, ElReg r,
             SchematicComponent c, double vin, double voutPrev, double gndV)
         {
             r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
@@ -8856,7 +8856,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// limit. Below ~1 V of supply the pump does not run.
         /// The ~5 kHz ripple is not modeled — the average is
         /// the honest readback.</summary>
-        private void StampInvReg(double[] a, double[] b, ElReg r, double h)
+        private void StampInvReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -8932,7 +8932,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// dynamic impedance (RegRoutOhm, ~0.25 ohm typ). Below
         /// ~2 V cathode-anode the device is starved and only
         /// leakage speaks; the reference pin draws its ~4 uA.</summary>
-        private void StampShuntReg(double[] a, double[] b, ElReg r, double h)
+        private void StampShuntReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
@@ -9000,7 +9000,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// barrier; the input side draws only Iq from the matrix
         /// and the η-scaled pass current in the commit. Below
         /// the UVLO the output is off (the module sits at COM).</summary>
-        private void StampIsoReg(double[] a, double[] b, ElReg r, double h)
+        private void StampIsoReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
