@@ -1251,10 +1251,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // switching-infrastructure parts (class 2)
                     // resolve in / fb / sw / gnd (round-72: the
                     // real PWM buck stamp, StampSwReg).
-                    bool regSw = comp.RegTopologyClass == 2;
-                    string[] pinIdsR = regSw
-                        ? new string[] { "in", "fb", "sw", "gnd" }
-                        : new string[] { "in", "adj", "out" };
+                    int regCls = comp.RegTopologyClass;
+                    bool regSw = regCls == 2;
+                    string[] pinIdsR;
+                    if (regCls == 2 || regCls == 3)
+                        pinIdsR = new string[] { "in", "fb", "sw", "gnd" };
+                    else if (regCls == 4)
+                        pinIdsR = new string[] { "in", "gnd", "out" };
+                    else if (regCls == 7)
+                        pinIdsR = new string[] { "k", "ref", "a" };
+                    else if (regCls == 8)
+                        pinIdsR = new string[] { "in", "gnd", "out", "ognd" };
+                    else
+                        pinIdsR = new string[] { "in", "adj", "out" };
                     int[] pvR = new int[pinIdsR.Length];
                     bool regFail = false;
                     for (int pi = 0; pi < pinIdsR.Length; pi++)
@@ -1302,11 +1311,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                             eng._vertices[onOffV].Used = true;
                         }
                     }
+                    // Round-74: pin roles by class — 2/3 buck/boost
+                    // (in/fb/sw/gnd), 4 inverting (in/gnd/out; Adj
+                    // unused), 7 shunt (k/ref/a ride In/Adj/Out),
+                    // 8 isolated (in/gnd/out/ognd; Adj = output
+                    // return). Linear 0/1 (incl. negative) in/adj/out
+                    // with the datum return.
+                    int rIn = pvR[0], rAdj = pvR[1], rOut = pvR[2];
+                    int rGnd = 0;
+                    if (regCls == 2 || regCls == 3) rGnd = pvR[3];
+                    else if (regCls == 4) { rGnd = pvR[1]; rAdj = 0; }
+                    else if (regCls == 8) { rGnd = pvR[1]; rAdj = pvR[3]; }
                     eng._regs.Add(new ElReg
                     {
-                        In = pvR[0], Adj = pvR[1], Out = pvR[2],
-                        Gnd = regSw ? pvR[3] : 0, Comp = comp,
-                        FreqScale = 1.0, OnOff = onOffV
+                        In = rIn, Adj = rAdj, Out = rOut, Gnd = rGnd,
+                        Comp = comp, FreqScale = 1.0, OnOff = onOffV
                     });
                     continue;
                 }
@@ -4108,7 +4127,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _regs.Count; i++)
             {
                 SchematicComponent rc = _regs[i].Comp;
-                if (rc == null || rc.RegTopologyClass != 2
+                if (rc == null
+                    || (rc.RegTopologyClass != 2
+                        && rc.RegTopologyClass != 3)
                     || rc.Burned || rc.RegFswHz <= 0.0) continue;
                 double fs = _regs[i].FreqScale;
                 if (fs < 0.05) fs = 0.05;
@@ -7649,6 +7670,42 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampSwReg(a, b, r, h);
                 return;
             }
+            // Round-74: boost (3), inverting pump (4), shunt
+            // reference (7) and isolated DC-DC (8) stamp through
+            // their own laws.
+            if (c.RegTopologyClass == 3)
+            {
+                StampBoostReg(a, b, r, h);
+                return;
+            }
+            if (c.RegTopologyClass == 4)
+            {
+                StampInvReg(a, b, r, h);
+                return;
+            }
+            if (c.RegTopologyClass == 7)
+            {
+                StampShuntReg(a, b, r, h);
+                return;
+            }
+            if (c.RegTopologyClass == 8)
+            {
+                StampIsoReg(a, b, r, h);
+                return;
+            }
+            // Round-74: negative linear parts (79xx/LM337) run
+            // the identical law mirrored about the return node —
+            // every magnitude below is positive, and the Norton
+            // history is un-mirrored at the stamp (StampRegOff and
+            // the commit mirror likewise).
+            bool neg = c.RegNegative;
+            if (neg)
+            {
+                vin = 2.0 * gndV - vin;
+                voutPrev = 2.0 * gndV - voutPrev;
+                vadj = 2.0 * gndV - vadj;
+                vinG = vin - gndV;
+            }
             // Absolute-maximum differential puncture: a sustained
             // over-voltage past the datasheet limit kills the
             // silicon (the commit owns the thermal trip; here the
@@ -7691,7 +7748,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Norton itself: Iload ≈ max(0, (vtarget-voutPrev)/Rout
             // ...) is circular, so use the committed readback —
             // the state the circuit actually carried.
-            double iload = r.IoutLast;
+            double iload = neg ? Math.Abs(r.IoutLast) : r.IoutLast;
             if (iload < 0.0) iload = 0.0;
             // ---- current limit (flat or folded) --------------
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 1e9;
@@ -7785,6 +7842,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 gOut += gr;
                 iHist += gr * vin;
             }
+            // Round-74: un-mirror the history for negative parts
+            // (the injection flips sign about the return).
+            if (neg) iHist = 2.0 * gOut * gndV - iHist;
             r.StampG = gOut;
             r.StampHist = iHist;
             // Output side: current injected INTO out = g*Vout - ihist
@@ -7836,8 +7896,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             out double v0, out double rs)
         {
             double vs = c.RegVsatV > 0.0 ? c.RegVsatV : 1.16;
-            v0 = 0.56 * vs;
-            rs = 0.44 * vs / 3.0;
+            if (c.RegTopologyClass == 3)
+            {
+                // Round-74: MOSFET boost switches drop I*RDS(on)
+                // with no saturation offset to speak of —
+                // RegVsatV is the drop at 3 A (MT3608 80 mOhm
+                // RDS(on) -> 0.24 V; XL6009 ~0.15 ohm -> 0.45 V).
+                v0 = 0.1 * vs;
+                rs = 0.9 * vs / 3.0;
+            }
+            else
+            {
+                v0 = 0.56 * vs;
+                rs = 0.44 * vs / 3.0;
+            }
             if (rs < 1e-4) rs = 1e-4;
         }
 
@@ -7916,6 +7988,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vfb = Volts(r.Adj);
             bool sdOff = r.OnOff >= 0 && RowOf(r.OnOff) >= 0
                 && Volts(r.OnOff) > 1.3;
+            // Round-74: adjustable switching parts (the rail is
+            // set by an external divider sensed raw at FB) —
+            // LM2596-ADJ, TPS5430, MP1584 share the adj semantics.
+            bool adjSw = c.PartId == "lm2596-adj"
+                || c.PartId == "tps5430" || c.PartId == "mp1584";
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
             // ---- switch current at the solved point ----------
@@ -7936,7 +8013,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (alpha < 0.0) alpha = 0.0;
             r.IswAvg += (isw - r.IswAvg) * alpha;
             double iqOp = sdOff ? 80e-6
-                : (r.Tripped ? c.RegIqA * 0.2 : 0.0175);
+                : (r.Tripped ? c.RegIqA * 0.2
+                    : (c.RegIqOpA > 0.0 ? c.RegIqOpA : 0.0175));
             r.IinLast = r.IswAvg + iqOp;
             r.IoutLast = r.IswAvg;
             r.IadjLast = 0.0;
@@ -7978,11 +8056,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // below its target (the peak only just grazes
                 // the limit by construction of the fast trip):
                 // a hard short folds hardest, per sec 7.9 note 3.
-                double vSenseOut = c.PartId == "lm2596-adj"
+                double vSenseOut = adjSw
                     ? vfb * 4.0
                     : (c.RegVoutV > 0.0 && c.RegVfbV > 0.0
                         ? vfb * (c.RegVoutV / c.RegVfbV) : vfb);
-                double vTgt = c.PartId == "lm2596-adj"
+                double vTgt = adjSw
                     ? Math.Max(vSenseOut, 0.5) : c.RegVoutV;
                 double sevV = vTgt / Math.Max(vSenseOut, 0.05);
                 double sevP = r.IswPeak / ilim;
@@ -8003,16 +8081,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             // ---- voltage-mode PI (gain-scheduled by VIN) -------
             double vfbEff;
-            if (c.PartId == "lm2596-adj") vfbEff = vfb;
+            if (adjSw) vfbEff = vfb;
             else vfbEff = c.RegVoutV > 0.0
                 ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
             double err = c.RegVfbV - vfbEff;
-            bool alive = vinG >= 3.5 && !r.Tripped && !c.Burned
+            double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 3.5;
+            bool alive = vinG >= uvloB && !r.Tripped && !c.Burned
                 && !sdOff;
             if (!r.SwInit)
             {
                 double ff;
-                if (c.PartId == "lm2596-adj")
+                if (adjSw)
                     ff = 4.0 * Math.Max(vfb, 0.0) / Math.Max(vinG, 0.5);
                 else
                     ff = c.RegVoutV / Math.Max(vinG, 0.5);
@@ -8041,6 +8120,179 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             r.SwOn = alive && !r.CycTrip && r.Phase < duty;
             _ = tj;
+        }
+
+        /// <summary>Round-74: one boost-switch stamp (class 3,
+        /// MT3608/XL6009). The committed PWM state either ties
+        /// the SW pin to the return through the MOSFET drop
+        /// I*RDS(on) (a Norton branch SW->GND with the small
+        /// offset) or opens it to the SW leakage; the
+        /// user-wired inductor (VIN->SW) and catch diode
+        /// (SW->OUT) carry the energy, exactly as the buck's
+        /// external L and diode do. Quiescent draw stamps
+        /// IN->GND; the FB bias is the buck's whisper.</summary>
+        private void StampBoostReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double vgnd = Volts(r.Gnd);
+            double vinG = vin - vgnd;
+            if (c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV + 2.0)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.Out, r.Gnd, 1e-6);
+                return;
+            }
+            double vSat0, rSlope;
+            SwVsatModel(c, out vSat0, out rSlope);
+            if (!r.SwOn || r.Tripped)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.Out, r.Gnd, 1e-6);
+            }
+            else
+            {
+                double g = 1.0 / rSlope;
+                r.StampG = g;
+                r.StampHist = g * vSat0;
+                r.StampGin = g;
+                StampG(a, r.Out, r.Gnd, g);
+                AddRhs(b, r.Out, g * vSat0);
+            }
+            double iq = r.Tripped ? c.RegIqA * 0.2 : c.RegIqA;
+            if (iq > 0.0 && r.Gnd != r.In)
+            {
+                double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            if (r.Adj != r.Gnd && r.Adj != r.Out)
+                StampG(a, r.Adj, r.Gnd, 1e-8);
+            _ = h;
+        }
+
+        /// <summary>Round-74: commit the boost state from the
+        /// SOLVED switch-node voltage — MOSFET peak current with
+        /// the buck's cycle-by-cycle limit + frequency-foldback
+        /// shape (severity from the FB collapse ratio, the only
+        /// output sense a boost has), a voltage-mode PI on the
+        /// raw FB (boost parts regulate through an external
+        /// divider, so FB is always sensed unscaled), a modest
+        /// seed the PI climbs from, and a 92% duty ceiling
+        /// (MT3608 max duty typ). When VIN reaches the target
+        /// the duty falls to zero and the input passes through
+        /// L+diode — the honest boost law. The input-current
+        /// readback is the switch-side estimate (inductor
+        /// average from the duty EMA); in pass-through it
+        /// under-reads, while the dissipation (switch
+        /// conduction + quiescent) stays honest.</summary>
+        private void CommitBoostReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vsw, double gndV)
+        {
+            double vinG = vin - gndV;
+            double vfb = Volts(r.Adj);
+            double vSat0, rSlope;
+            SwVsatModel(c, out vSat0, out rSlope);
+            double isw = 0.0;
+            if (r.SwOn && !r.Tripped)
+            {
+                isw = (vsw - gndV - vSat0) / rSlope;
+                if (isw < 0.0) isw = 0.0;
+            }
+            r.IswLast = isw;
+            if (isw > r.IswPeak) r.IswPeak = isw;
+            double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 400000.0;
+            double fsEff = r.FreqScale;
+            if (fsEff < 0.05) fsEff = 0.05;
+            if (fsEff > 1.0) fsEff = 1.0;
+            double alpha = h * fsw0 * fsEff * 0.25;
+            if (alpha > 1.0) alpha = 1.0;
+            if (alpha < 0.0) alpha = 0.0;
+            r.IswAvg += (isw - r.IswAvg) * alpha;
+            double iqOp = r.Tripped ? c.RegIqA * 0.2
+                : (c.RegIqOpA > 0.0 ? c.RegIqOpA : c.RegIqA);
+            double dPrev = r.Duty < 0.03 ? 0.03 : r.Duty;
+            double iL = r.IswAvg / dPrev;
+            r.IinLast = iL + iqOp;
+            r.IoutLast = iL * (1.0 - dPrev);
+            if (r.IoutLast < 0.0) r.IoutLast = 0.0;
+            r.IadjLast = 0.0;
+            double pCond = (r.SwOn && !r.Tripped)
+                ? isw * (vSat0 + isw * rSlope) : 0.0;
+            r.PLast = pCond + Math.Max(vinG, 0.0) * iqOp;
+            bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
+            if (overVin)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+            double tj = c.ThermalTempC;
+            if (!r.Tripped && tj >= c.RegTshutdownC)
+                r.Tripped = true;
+            else if (r.Tripped)
+            {
+                double tstart = c.RegTstartC > 0.0
+                    ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                if (tj <= tstart) r.Tripped = false;
+            }
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.0;
+            if (isw > ilim) r.CycTrip = true;
+            if (r.CycTrip && r.IswPeak > ilim)
+            {
+                double sevV = c.RegVfbV / Math.Max(vfb, 0.05);
+                double sevP = r.IswPeak / ilim;
+                double sev = sevV > sevP ? sevV : sevP;
+                double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
+                if (target < 0.07) target = 0.07;
+                double pull = h * fsw0 * fsEff * 2.0;
+                if (pull > 1.0) pull = 1.0;
+                r.FreqScale += (target - r.FreqScale) * pull;
+            }
+            else
+            {
+                double rec = h * fsw0 * fsEff * 0.5;
+                if (rec > 1.0) rec = 1.0;
+                if (r.FreqScale < 1.0)
+                    r.FreqScale += (1.0 - r.FreqScale) * rec;
+                if (r.FreqScale > 1.0) r.FreqScale = 1.0;
+            }
+            double err = c.RegVfbV - vfb;
+            double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 2.0;
+            bool alive = vinG >= uvloB && !r.Tripped && !c.Burned;
+            if (!r.SwInit)
+            {
+                r.Integ = 0.35;
+                r.SwInit = true;
+            }
+            if (alive)
+            {
+                double ki = 1600.0 / Math.Max(vinG, 2.0);
+                r.Integ += ki * err * h;
+                if (r.Integ < 0.0) r.Integ = 0.0;
+                if (r.Integ > 0.92) r.Integ = 0.92;
+            }
+            double duty = r.Integ + 0.05 * err;
+            if (duty < 0.0) duty = 0.0;
+            if (duty > 0.92) duty = 0.92;
+            r.Duty = duty;
+            double fEff = fsw0 * fsEff;
+            r.Phase += h * fEff;
+            if (r.Phase >= 1.0)
+            {
+                r.Phase -= Math.Floor(r.Phase);
+                r.CycTrip = false;
+                r.IswPeak = 0.0;
+            }
+            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
         }
 
         /// <summary>Round-71: the shutdown/dead stamp — the pass
@@ -8098,6 +8350,74 @@ namespace Enf.OcsFFT.Core.PowerLab
                     CommitSwReg(r, c, h, vin, vout, gndV);
                     continue;
                 }
+                // Round-74: boost (3), inverting pump (4), shunt
+                // reference (7) and isolated DC-DC (8) commit
+                // through their own readback laws.
+                if (c.RegTopologyClass == 3)
+                {
+                    CommitBoostReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                if (c.RegTopologyClass == 4)
+                {
+                    CommitInvReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                if (c.RegTopologyClass == 7)
+                {
+                    CommitShuntReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                if (c.RegTopologyClass == 8)
+                {
+                    CommitIsoReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                // Round-74: negative linear readbacks mirror the
+                // positive law (currents stored as positive
+                // magnitudes, the stamp's iload convention).
+                if (c.RegNegative)
+                {
+                    double ioutS = r.StampHist - r.StampG * vout;
+                    double ioutM = -ioutS;
+                    double iinM = ioutM + c.RegIqA;
+                    if (c.RegTopologyClass == 1)
+                        iinM += c.RegIadjA;
+                    if (ioutM < 0.0) iinM = ioutM;
+                    r.IoutLast = ioutM;
+                    r.IinLast = iinM;
+                    r.IadjLast = c.RegTopologyClass == 1 ? c.RegIadjA : 0.0;
+                    double pPassN = Math.Max(0.0, vout - vin)
+                        * Math.Max(0.0, ioutM);
+                    double pQN = Math.Max(0.0, gndV - vin) * c.RegIqA;
+                    r.PLast = pPassN + pQN;
+                    double vdM = vout - vin;
+                    bool overDN = c.RegVdmaxV > 0.0 && vdM > c.RegVdmaxV;
+                    if (overDN)
+                    {
+                        r.State += h;
+                        if (r.State > 0.010)
+                        {
+                            c.Burned = true;
+                            _pendingBurned.Add(c.Id);
+                            r.State = 10.0;
+                        }
+                    }
+                    else if (r.State <= 10.0)
+                    {
+                        r.State = Math.Max(0.0, r.State - h * 0.5);
+                    }
+                    double tjN = c.ThermalTempC;
+                    if (!r.Tripped && tjN >= c.RegTshutdownC)
+                        r.Tripped = true;
+                    else if (r.Tripped)
+                    {
+                        double tstartN = c.RegTstartC > 0.0
+                            ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                        if (tjN <= tstartN) r.Tripped = false;
+                    }
+                    continue;
+                }
                 // Output current out of OUT: the Norton pair
                 // says the part PUSHES g*(vtgt - vout); evaluate
                 // from the committed stamp against the solved Vout.
@@ -8146,6 +8466,230 @@ namespace Enf.OcsFFT.Core.PowerLab
                         ? c.RegTstartC : c.RegTshutdownC - 20.0;
                     if (tj <= tstart) r.Tripped = false;
                 }
+            }
+        }
+
+        /// <summary>Round-74: the ICL7660 inverting charge-pump
+        /// stamp (class 4) — no PWM state: the pump is modeled
+        /// at its datasheet average, an ideal −(VIN−GND) source
+        /// behind the typ 55 ohm output resistance (switch and
+        /// capacitor losses lumped), current-capped at the
+        /// limit. Below ~1 V of supply the pump does not run.
+        /// The ~5 kHz ripple is not modeled — the average is
+        /// the honest readback.</summary>
+        private void StampInvReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double vgnd = Volts(r.Gnd);
+            double voPrev = Volts(r.Out);
+            double vinG = vin - vgnd;
+            if (vinG < 1.0 || r.Tripped)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Gnd, 1e-6);
+                return;
+            }
+            double g = 1.0 / Math.Max(c.RegRoutOhm, 0.1);
+            double vtgt = vgnd - vinG;
+            double iHist = g * vtgt;
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.15;
+            double injPrev = iHist - g * voPrev;
+            if (injPrev < -ilim) iHist = -ilim + g * voPrev;
+            r.StampG = g;
+            r.StampHist = iHist;
+            r.StampGin = 0.0;
+            StampG(a, r.Out, r.Gnd, g);
+            AddRhs(b, r.Out, iHist - g * vgnd);
+            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            {
+                double gq = c.RegIqA / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            _ = h;
+        }
+
+        /// <summary>Round-74: inverting-pump readbacks — the
+        /// sunk output current (stored positive), the input
+        /// current by charge conservation (IIN ≈ |IOUT| + IQ),
+        /// losses as the in−out power gap, and the 10 ms
+        /// abs-max burn law (ICL7660 supply abs max 10.5 V).</summary>
+        private void CommitInvReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vout, double gndV)
+        {
+            double vinG = vin - gndV;
+            double iout = r.StampHist - r.StampG * vout;
+            double ioutM = -iout;
+            r.IoutLast = ioutM;
+            r.IinLast = Math.Max(0.0, ioutM) + c.RegIqA;
+            r.IadjLast = 0.0;
+            double pIn = Math.Max(vinG, 0.0) * r.IinLast;
+            double pOut = Math.Max(0.0, gndV - vout)
+                * Math.Max(0.0, ioutM);
+            r.PLast = Math.Max(0.0, pIn - pOut);
+            bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
+            if (overVin)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+        }
+
+        /// <summary>Round-74: the TL431 shunt-reference stamp
+        /// (class 7; the K/REF/A pins ride the In/Adj/Out slots).
+        /// The cathode sinks Ik held by the REF error from the
+        /// previous solve — Ik = clamp(Iknee + Kp*(Vref−VREF))
+        /// realized as a Norton branch K->A whose slope is the
+        /// dynamic impedance (RegRoutOhm, ~0.25 ohm typ). Below
+        /// ~2 V cathode-anode the device is starved and only
+        /// leakage speaks; the reference pin draws its ~4 uA.</summary>
+        private void StampShuntReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vkPrev = Volts(r.In) - Volts(r.Out);
+            double vrefPrev = Volts(r.Adj) - Volts(r.Out);
+            if (vkPrev < 2.0)
+            {
+                r.StampG = 1e-6; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Out, 1e-6);
+                return;
+            }
+            double gK = 1.0 / Math.Max(c.RegRoutOhm, 0.02);
+            double err = vrefPrev - c.RegVrefV;
+            double ikDes = (c.RegIminLoadA > 0.0 ? c.RegIminLoadA : 0.4e-3)
+                + 0.5 * err;
+            double ikMax = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.10;
+            if (ikDes > ikMax) ikDes = ikMax;
+            if (ikDes < 0.0) ikDes = 0.0;
+            double v0eq = vkPrev - ikDes / gK;
+            r.StampG = gK;
+            r.StampHist = gK * v0eq;
+            r.StampGin = gK;
+            StampG(a, r.In, r.Out, gK);
+            AddRhs(b, r.Out, -gK * v0eq);
+            StampG(a, r.Adj, r.Out, 2e-6);
+            _ = h;
+        }
+
+        /// <summary>Round-74: shunt readbacks — cathode current
+        /// from the committed Norton at the solved Vk, the REF
+        /// bias, dissipation Vk*Ik, and the abs-max burn (TL431
+        /// cathode-anode 37 V, the same 10 ms law).</summary>
+        private void CommitShuntReg(ElReg r, SchematicComponent c,
+            double h, double vkAbs, double vaAbs, double gndV)
+        {
+            double vk = vkAbs - vaAbs;
+            double ik = r.StampG * vk - r.StampHist;
+            if (ik < 0.0) ik = 0.0;
+            r.IoutLast = ik;
+            r.IinLast = ik;
+            r.IadjLast = 4e-6;
+            r.PLast = Math.Max(vk, 0.0) * ik;
+            bool overVk = c.RegVdmaxV > 0.0 && vk > c.RegVdmaxV;
+            if (overVk)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+            _ = gndV;
+        }
+
+        /// <summary>Round-74: the isolated DC-DC stamp (class 8,
+        /// B0505S; pins In/Gnd/Out/Adj ride in/gnd/out/ognd). The
+        /// output Norton references the part's OWN output return
+        /// (the Adj slot) — no galvanic stamp crosses the
+        /// barrier; the input side draws only Iq from the matrix
+        /// and the η-scaled pass current in the commit. Below
+        /// the UVLO the output is off (the module sits at COM).</summary>
+        private void StampIsoReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double vgnd = Volts(r.Gnd);
+            double vog = Volts(r.Adj);
+            double voPrev = Volts(r.Out);
+            double vinG = vin - vgnd;
+            double uvloI = c.RegVuvloV > 0.0 ? c.RegVuvloV : 4.0;
+            if (vinG < uvloI)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Gnd, 1e-6);
+                return;
+            }
+            double g = 1.0 / Math.Max(c.RegRoutOhm, 1e-3);
+            double vtgt = vog + c.RegVoutV;
+            double iHist = g * vtgt;
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.25;
+            double injPrev = iHist - g * voPrev;
+            if (injPrev > ilim) iHist = ilim + g * voPrev;
+            r.StampG = g;
+            r.StampHist = iHist;
+            r.StampGin = 0.0;
+            StampG(a, r.Out, r.Adj, g);
+            AddRhs(b, r.Out, iHist - g * vog);
+            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            {
+                double gq = c.RegIqA / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            _ = h;
+        }
+
+        /// <summary>Round-74: isolated readbacks — output
+        /// current from the Norton, input current through the
+        /// η=0.8 conversion (B0505S typ) plus quiescent, losses
+        /// as the in−out gap, and the sustained over-voltage
+        /// burn (the 10 ms law).</summary>
+        private void CommitIsoReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vout, double gndV)
+        {
+            double vinG = vin - gndV;
+            double iout = r.StampHist - r.StampG * vout;
+            r.IoutLast = iout;
+            double eta = 0.80;
+            double iin = c.RegIqA;
+            if (vinG > 0.5)
+                iin += Math.Max(iout, 0.0) * c.RegVoutV / (vinG * eta);
+            r.IinLast = iin;
+            r.IadjLast = 0.0;
+            r.PLast = Math.Max(0.0,
+                Math.Max(vinG, 0.0) * iin
+                - c.RegVoutV * Math.Max(iout, 0.0));
+            bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
+            if (overVin)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
             }
         }
 
@@ -8857,12 +9401,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (r.Comp != c) continue;
                     n++;
                     sb.Append(" |ElReg vin=").Append(Volts(r.In).ToString("G5", CultureInfo.InvariantCulture));
-                    sb.Append(c.RegTopologyClass == 2 ? " vsw=" : " vout=").Append(Volts(r.Out).ToString("G5", CultureInfo.InvariantCulture));
+                    string vlab = c.RegTopologyClass == 7 ? " vk="
+                        : (c.RegTopologyClass == 2
+                            || c.RegTopologyClass == 3) ? " vsw=" : " vout=";
+                    double vdisp = c.RegTopologyClass == 7
+                        ? Volts(r.In) - Volts(r.Out) : Volts(r.Out);
+                    sb.Append(vlab).Append(vdisp.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" iout=").Append(r.IoutLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" iin=").Append(r.IinLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" p=").Append(r.PLast.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" gin=").Append(r.StampGin.ToString("G3", CultureInfo.InvariantCulture));
-                    if (c.RegTopologyClass == 2)
+                    if (c.RegTopologyClass == 2
+                        || c.RegTopologyClass == 3)
                     {
                         sb.Append(" duty=").Append(r.Duty.ToString("G4", CultureInfo.InvariantCulture));
                         sb.Append(" sw=").Append(r.SwOn ? 1 : 0);
@@ -9102,6 +9652,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                     for (int i = 0; i < _ops.Count; i++)
                         if (_ops[i].Comp == qc)
                             return Volts(_ops[i].Out) - Volts(_ops[i].Vn);
+                    return double.NaN;
+                }
+                if (qc != null && qc.IsReg)
+                {
+                    // Round-74: the regulator reads its regulated
+                    // terminal pair — OUT−return (the rail itself
+                    // for the linear and negative parts, the SW
+                    // pin for the switching parts, OUT−COM for
+                    // isolated), and K−A for the shunt reference.
+                    for (int i = 0; i < _regs.Count; i++)
+                    {
+                        if (_regs[i].Comp != qc) continue;
+                        ElReg rr = _regs[i];
+                        if (qc.RegTopologyClass == 7)
+                            return Volts(rr.In) - Volts(rr.Out);
+                        if (qc.RegTopologyClass == 8)
+                            return Volts(rr.Out) - Volts(rr.Adj);
+                        return Volts(rr.Out) - Volts(rr.Gnd);
+                    }
                     return double.NaN;
                 }
             }
@@ -10529,7 +11098,8 @@ for (int i = 0; i < _ls.Count; i++)
             for (int ri = 0; ri < _regs.Count; ri++)
             {
                 if (_regs[ri].Comp != null
-                    && _regs[ri].Comp.RegTopologyClass == 2)
+                    && (_regs[ri].Comp.RegTopologyClass == 2
+                        || _regs[ri].Comp.RegTopologyClass == 3))
                 { hasSwReg = true; break; }
             }
             if (!allow || _sheet == null || _sheetHasSwitch

@@ -405,11 +405,22 @@ namespace Enf.OcsFFT.Core.PowerLab
             return partId == "regulator"
                 || partId == "regulator-adj"
                 || partId == "lm2596"
+                || partId == "lm317"
+                || partId == "lm337"
+                || partId == "tps5430"
+                || partId == "mp1584"
+                || partId == "mt3608"
+                || partId == "xl6009"
+                || partId == "tl431"
+                || partId == "b0505s-1w"
+                || partId == "icl7660"
                 || (partId != null
                     && (partId.StartsWith("lm78", StringComparison.Ordinal)
+                        || partId.StartsWith("lm79", StringComparison.Ordinal)
                         || partId.StartsWith("lm1117", StringComparison.Ordinal)
                         || partId.StartsWith("ams1117", StringComparison.Ordinal)
                         || partId.StartsWith("mcp1700", StringComparison.Ordinal)
+                        || partId.StartsWith("lm2576-", StringComparison.Ordinal)
                         || partId.StartsWith("lm2596-", StringComparison.Ordinal)));
         }
 
@@ -502,6 +513,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double RegFswHz { get; set; } = 0.0;
         public double RegVfbV { get; set; } = 0.0;
         public double RegVsatV { get; set; } = 0.0;
+        /// <summary>Round-74: negative-output linear part (79xx,
+        /// LM337) — the StampReg law runs mirrored about the
+        /// return node; RegVoutV carries the positive magnitude.</summary>
+        public bool RegNegative { get; set; }
+        /// <summary>Round-74: switching UVLO rising threshold (V);
+        /// 0 = class default (buck 3.5 V, boost 2.0 V).</summary>
+        public double RegVuvloV { get; set; } = 0.0;
+        /// <summary>Round-74: operating quiescent current (A) in
+        /// the switching commit accounting; 0 = legacy 17.5 mA
+        /// (the LM2596 operating point, Fig 7-7).</summary>
+        public double RegIqOpA { get; set; } = 0.0;
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN

@@ -964,6 +964,426 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             parts.Add(new LibraryPart
             {
+                Id = "lm7806",
+                Name = "LM7806 6 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7806 fixed 6 V linear regulator, 1 A class (TO-220). Pins in adj out.",
+                DefaultValue = "6",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 linear model (datasheet typ): fixed 6 V rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, -0.8 mV/degC rail tempco, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7815",
+                Name = "LM7815 15 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7815 fixed 15 V linear regulator, 1 A class (TO-220). Pins in adj out.",
+                DefaultValue = "15",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 linear model (datasheet typ): fixed 15 V rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, -0.8 mV/degC rail tempco, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7824",
+                Name = "LM7824 24 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7824 fixed 24 V linear regulator, 1 A class (TO-220). Pins in adj out.",
+                DefaultValue = "24",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 linear model (datasheet typ): fixed 24 V rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, -0.8 mV/degC rail tempco, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "ams1117-5.0",
+                Name = "AMS1117-5.0 1 A LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "AMS1117-5.0 fixed 5 V LDO, 1 A class (the dev-board staple). Pins in adj out.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 LDO model (datasheet typ): 1.1 V dropout class at 0.8 A, closed-loop output resistance, foldback current limit, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7905",
+                Name = "LM7905 -5 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7905 fixed -5 V linear regulator, 1 A class (TO-220). Pins in gnd out (the adj pin is the common).",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 negative linear model (datasheet typ): the fixed-regulator law mirrored about ground — a -5 V rail from a negative input, dropout knee + series slope, foldback to the short-circuit floor, Iq draw, reverse diode (backfeed toward the input), -0.8 mV/degC magnitude tempco, thermal shutdown + burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.7, -0.55, 0.2, -0.4),
+                    SymbolPrimitive.Line(0.7, -0.25, 0.2, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7912",
+                Name = "LM7912 -12 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7912 fixed -12 V linear regulator, 1 A class (TO-220). Pins in gnd out (the adj pin is the common).",
+                DefaultValue = "12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 negative linear model (datasheet typ): the fixed-regulator law mirrored about ground — a -12 V rail from a negative input, dropout knee + series slope, foldback to the short-circuit floor, Iq draw, reverse diode (backfeed toward the input), -0.8 mV/degC magnitude tempco, thermal shutdown + burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.7, -0.55, 0.2, -0.4),
+                    SymbolPrimitive.Line(0.7, -0.25, 0.2, -0.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm337",
+                Name = "LM337 adjustable -1.5 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM337 adjustable negative regulator, -1.25 V reference, 1.5 A class. Pins in adj out; R1 OUT-ADJ, R2 ADJ-GND makes the rail negative.",
+                DefaultValue = "1.25",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 negative adjustable model (datasheet typ): VOUT = -VREF(1+R2/R1) - Iadj*R2 from the OUT-ADJ divider to ground, 50 uA adjust bias, 3.5 mA minimum load, flat 2.2 A current limit (no foldback), reverse diode, thermal shutdown + burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, 0, 0.7, 0),
+                    SymbolPrimitive.Line(0.7, -0.15, 0.2, 0),
+                    SymbolPrimitive.Line(0.7, 0.15, 0.2, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "lm2576-5.0",
+                Name = "LM2576-5.0 buck 3 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2576 SIMPLE SWITCHER 52 kHz 3 A buck. Pins in fb gnd sw onoff (left open = ON); external L, catch diode and divider complete the converter.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-74 switching model (datasheet typ): 52 kHz voltage-mode PWM buck — cycle-by-cycle ~4.5 A peak limit with frequency foldback, Vsat(I) conduction loss, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), ON/OFF pin (wire high to shut down; open = on). External L (68 uH class for 5 V/3 A), catch Schottky and caps complete the converter.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 4.8),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "tps5430",
+                Name = "TPS5430 buck 3 A adjustable",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI TPS5430 SWIFT 500 kHz 3 A step-down, adjustable (1.221 V VSENSE). Pins in fb gnd sw (PH); external divider, L and catch diode complete the converter. ENA omitted (internal pull-up = on).",
+                DefaultValue = "1.221",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-74 switching model (datasheet typ): 500 kHz adjustable buck — 5 A typ cycle peak limit (hiccup in silicon; modeled as cycle limit + frequency foldback), 100 mOhm HS-FET drop in the Vsat law, 5.3 V UVLO, PI loop on the raw VSENSE pin — an external divider sets the rail. Slow bench: 500 kHz forces ~83 ns steps.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "VSENSE", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "PH", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "mp1584",
+                Name = "MP1584EN buck 3 A sync",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "MPS MP1584EN 1.4 MHz 3 A synchronous step-down, adjustable (0.8 V FB). Pins in fb gnd sw; external divider, L and output cap complete the converter. EN omitted (tied on).",
+                DefaultValue = "0.8",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-74 switching model (datasheet typ): 1.4 MHz synchronous buck on the async stamp with a low Vsat (sync rectification lumped), ~3.8 A peak limit with frequency foldback, PI loop on the raw FB (0.8 V) — an external divider sets the rail. Very slow bench: 1.4 MHz forces ~30 ns steps.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "mt3608",
+                Name = "MT3608 boost adjustable",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Aerosemi MT3608 1.2 MHz step-up, adjustable (0.6 V FB). Pins in fb gnd sw; inductor VIN-SW, catch diode SW-OUT and the FB divider complete the converter. EN omitted (tied on).",
+                DefaultValue = "0.6",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-74 boost model (datasheet typ): 1.2 MHz boost — 80 mOhm switch RDS(on) in the drop law, 4 A typ switch limit with frequency foldback, 0.6 V FB sensed raw (external divider sets the rail), 2 V UVLO, 92% max duty. Above VIN the input passes through L+diode. Slow bench: 1.2 MHz forces ~35 ns steps.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "xl6009",
+                Name = "XL6009 boost 4 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "XLSEMI XL6009 400 kHz 4 A step-up, adjustable (1.25 V FB). Pins in fb gnd sw; inductor VIN-SW, catch diode SW-OUT and the FB divider complete the converter.",
+                DefaultValue = "1.25",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-74 boost model (datasheet typ): 400 kHz boost — ~0.15 ohm switch drop, 4 A typ switch limit with frequency foldback, 1.25 V FB sensed raw (external divider sets the rail), 32 V abs-max input. Above VIN the input passes through L+diode.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "icl7660",
+                Name = "ICL7660 inverting pump",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Intersil ICL7660 CMOS inverting charge pump, +1.5 to +10 V in to the complementary negative out. Pins in gnd out (pump caps internal in this model).",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 inverting-pump model (datasheet typ): output = -VIN behind the typ 55 ohm switched-capacitor output resistance (a 100 ohm load sags a 5 V input rail to about -3.2 V), 170 uA quiescent, input current approximately output current plus IQ, 10.5 V abs-max supply, junction burn. The external pump/reservoir caps are internal to the average model; the ~5 kHz ripple is not modeled.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "V+", -3, -2, PinElectricalType.Power),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "V-", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(-0.4, -1.1, -0.4, 1.1),
+                    SymbolPrimitive.Line(0.15, -1.1, 0.15, 1.1)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "tl431",
+                Name = "TL431 shunt reference",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI TL431 programmable shunt reference, 2.495 V. Pins k ref a; cathode to the rail through a feeder, divider REF-GND sets Vk = 2.495*(1+R1/R2).",
+                DefaultValue = "2.495",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-74 shunt-reference model (datasheet typ): the cathode sinks 0.4-100 mA to hold Vk = VREF*(1+R1/R2) from the REF divider, ~0.25 ohm dynamic impedance, starved (leakage only) below ~2 V cathode-anode, 4 uA reference bias, junction thermal march and 37 V burn. Sink only — it never sources.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("k", "K", -3, -2, PinElectricalType.Power),
+                    new PartPin("ref", "REF", -3, 2, PinElectricalType.Passive),
+                    new PartPin("a", "A", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.6, -1.0, 0.4, 0, -0.6, 1.0, -0.6, -1.0),
+                    SymbolPrimitive.Line(0.55, -1.2, 0.55, 1.2)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "b0505s-1w",
+                Name = "B0505S-1W isolated 5=5",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "B0505S-1W isolated DC-DC module, regulated 5 V to 5 V, 1 W. Pins in gnd out ognd; the output pair floats free of the input pair.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-74 isolated DC-DC model (datasheet typ): a regulated 5 V output referenced to its own COM pin — no ground reference crosses the barrier, ~0.8 ohm output droop, 0.25 A class limit, 80% conversion efficiency in the input readback, input UVLO at 4 V, sustained over-voltage burn. Wire the output pair anywhere (even on top of another rail).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "+VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("gnd", "-VIN", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "+VO", 3, -2, PinElectricalType.Power),
+                    new PartPin("ognd", "-VO", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.4, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.4, 2),
+                    SymbolPrimitive.Line(1.4, -2, 3, -2),
+                    SymbolPrimitive.Line(1.4, 2, 3, 2),
+                    SymbolPrimitive.Rectangle(-1.4, -2.6, 1.4, 2.6),
+                    SymbolPrimitive.Line(-1.4, 0, -0.45, 0),
+                    SymbolPrimitive.Line(0.45, 0, 1.4, 0),
+                    SymbolPrimitive.Line(-0.2, -0.5, -0.2, 0.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
                 Id = "vsource",
                 Name = "Voltage source",
                 Category = "Sources",

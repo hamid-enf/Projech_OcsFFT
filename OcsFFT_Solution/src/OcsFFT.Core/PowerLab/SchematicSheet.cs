@@ -959,6 +959,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             int tclass = 0; bool fold = true;
             double tc = 0.0;
             double fsw = 0.0, vfb = 0.0, vsat = 0.0;
+            bool neg = false;
+            double uvlo = 0.0, iqop = 0.0;
             switch (part.Id)
             {
                 case "lm7805":
@@ -1003,25 +1005,89 @@ namespace Enf.OcsFFT.Core.PowerLab
                     vinmax = 6.0; rout = 0.010; rth = 230.0;
                     tau = 3.0; break;
                 case "lm2596-3.3":
-                    tclass = 2; vout = 3.3; iq = 5e-3; isc = 4.5;
+                    tclass = 2; vout = 3.3; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-5.0":
-                    tclass = 2; vout = 5.0; iq = 5e-3; isc = 4.5;
+                    tclass = 2; vout = 5.0; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-12":
-                    tclass = 2; vout = 12.0; iq = 5e-3; isc = 4.5;
+                    tclass = 2; vout = 12.0; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-adj":
                     tclass = 2; vout = 1.23; vref = 1.23; iq = 5e-3;
-                    isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 150000.0;
+                    iqop = 0.0175; isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
+                case "lm7806":
+                    vout = 6.0; tc = -0.8e-3; break;
+                case "lm7815":
+                    vout = 15.0; tc = -0.8e-3; break;
+                case "lm7824":
+                    vout = 24.0; vdmax = 40.0; tc = -0.8e-3; break;
+                case "ams1117-5.0":
+                    vout = 5.0; iq = 5e-3; isc = 0.90;
+                    ilim = 1.10; vdrop0 = 0.95; rseries = 0.20;
+                    vdmax = 15.0; vinmax = 15.0; rout = 0.020;
+                    rth = 61.6; break;
+                case "lm7905":
+                    neg = true; vout = 5.0; tc = -0.8e-3; break;
+                case "lm7912":
+                    neg = true; vout = 12.0; tc = -0.8e-3; break;
+                case "lm337":
+                    tclass = 1; neg = true; imin = 3.5e-3; iq = 5e-3;
+                    isc = 2.2; ilim = 2.2; vdrop0 = 1.9;
+                    rseries = 0.35; vdmax = 40.0; fold = false;
+                    rout = 0.013; break;
+                case "lm2576-5.0":
+                    tclass = 2; vout = 5.0; iq = 5e-3; iqop = 0.010;
+                    isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 52000.0;
+                    vsat = 1.4; vdrop0 = 1.5; rseries = 0.39;
+                    vdmax = 40.0; rout = 0.01; fold = false; break;
+                case "tps5430":
+                    tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
+                    iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
+                    fsw = 500000.0; vsat = 0.33; uvlo = 5.3;
+                    vdrop0 = 0.3; rseries = 0.11; vdmax = 36.0;
+                    rout = 0.01; fold = false; break;
+                case "mp1584":
+                    tclass = 2; vout = 0.8; vref = 0.8; iq = 2e-3;
+                    iqop = 0.004; isc = 3.8; ilim = 3.8; vfb = 0.8;
+                    fsw = 1400000.0; vsat = 0.35; uvlo = 2.7;
+                    vdrop0 = 0.35; rseries = 0.10; vdmax = 28.0;
+                    rout = 0.01; fold = false; break;
+                case "mt3608":
+                    tclass = 3; vout = 0.6; vref = 0.6; iq = 2.2e-3;
+                    iqop = 2.2e-3; isc = 4.0; ilim = 4.0; vfb = 0.6;
+                    fsw = 1200000.0; vsat = 0.24; uvlo = 2.0;
+                    vdmax = 26.0; rout = 0.01; fold = false;
+                    rth = 200.0; tshut = 155.0; break;
+                case "xl6009":
+                    tclass = 3; vout = 1.25; vref = 1.25; iq = 3.5e-3;
+                    iqop = 0.004; isc = 4.0; ilim = 4.0; vfb = 1.25;
+                    fsw = 400000.0; vsat = 0.45; uvlo = 2.5;
+                    vdmax = 32.0; rout = 0.01; fold = false;
+                    rth = 70.0; break;
+                case "icl7660":
+                    tclass = 4; vout = 5.0; iq = 170e-6; isc = 0.15;
+                    ilim = 0.15; vdrop0 = 0.0; rseries = 0.0;
+                    vdmax = 10.5; rout = 55.0; rth = 110.0;
+                    fold = false; break;
+                case "tl431":
+                    tclass = 7; vout = 2.495; vref = 2.495; iq = 4e-6;
+                    isc = 0.10; ilim = 0.10; vdrop0 = 0.0;
+                    rseries = 0.0; vdmax = 37.0; rout = 0.25;
+                    rth = 250.0; fold = false; break;
+                case "b0505s-1w":
+                    tclass = 8; vout = 5.0; iq = 0.02; isc = 0.25;
+                    ilim = 0.25; vdrop0 = 0.0; rseries = 0.0;
+                    vdmax = 9.0; uvlo = 4.0; rout = 0.8;
+                    rth = 60.0; tau = 15.0; fold = false; break;
                 default:
                     break;
             }
@@ -1038,6 +1104,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegRthJA = rth; comp.RegTauS = tau;
             comp.RegFswHz = fsw; comp.RegVfbV = vfb;
             comp.RegVsatV = vsat;
+            comp.RegNegative = neg;
+            comp.RegVuvloV = uvlo; comp.RegIqOpA = iqop;
         }
 private static void ApplyXfmrDefaults(
             SchematicComponent comp, LibraryPart part)

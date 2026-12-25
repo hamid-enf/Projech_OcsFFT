@@ -69,7 +69,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
-            "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK" };
+            "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK",
+            "R2576", "R317I", "R15V", "RBOOST" };
 
         public static string TitleOf(string id)
         {
@@ -120,6 +121,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "RLDO") return "Example — LM1117-3.3 low-dropout regulator";
             if (id == "RADJ") return "Example — LM317 adjustable regulator";
             if (id == "RBUCK") return "Example — LM2596-5.0 switching buck";
+            if (id == "R2576") return "Example — LM2576-5.0 switching buck";
+            if (id == "R317I") return "Example — LM317 constant-current source";
+            if (id == "R15V") return "Example — LM7815 15 V linear regulator";
+            if (id == "RBOOST") return "Example — MT3608 boost 5 V to 12 V";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -174,6 +179,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "RLDO") return "LM1117-3.3 — low-dropout LDO";
             if (id == "RADJ") return "LM317 — adjustable floating ref";
             if (id == "RBUCK") return "LM2596-5.0 — 150 kHz buck";
+            if (id == "R2576") return "LM2576-5.0 — 52 kHz buck";
+            if (id == "R317I") return "LM317 — constant-current source";
+            if (id == "R15V") return "LM7815 — 18 V to 15 V linear";
+            if (id == "RBOOST") return "MT3608 — 1.2 MHz boost";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -522,6 +531,46 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "ON/OFF pin is left open, which TI defines "
                     + "as ON — wire it to a logic high (1.3 V+) "
                     + "to shut the converter down. (Round-72.)";
+            if (id == "R2576")
+                return "TI LM2576 SIMPLE SWITCHER buck: 12 V in, "
+                    + "5 V out at 1 A (5 ohm) through 68 uH with a "
+                    + "1N5822 catch Schottky — the 52 kHz sibling "
+                    + "of the LM2596 bench (RBUCK); the ON/OFF pin "
+                    + "is left open, which TI defines as ON. The "
+                    + "switching stamp is family-generic: "
+                    + "different fsw and defaults, same law. "
+                    + "(Round-74.)";
+            if (id == "R317I")
+                return "LM317 CONSTANT-CURRENT SOURCE: the load "
+                    + "hangs OUT-ADJ and a 1.25 ohm sense resistor "
+                    + "ADJ-GND sets I = 1.25/R + Iadj = ~1.0 A — "
+                    + "the classic battery-charger topology (the "
+                    + "4.7 ohm load stands in for the cell). Raise "
+                    + "the load toward 10 ohm and OUT hits the "
+                    + "compliance ceiling (VIN minus dropout) and "
+                    + "the current folds; raise VIN toward 24 V "
+                    + "instead and the pass device eats the "
+                    + "difference as heat toward thermal "
+                    + "shutdown. VM1 reads the compliance "
+                    + "voltage. (Round-74.)";
+            if (id == "R15V")
+                return "LM7815 15 V LINEAR REGULATOR: 18 V in, "
+                    + "15 V out into 47 ohm (0.32 A, ~1 W of pass "
+                    + "heat) — the fixed-linear bench at a rail "
+                    + "the catalog did not have before "
+                    + "Round-74. (Round-74.)";
+            if (id == "RBOOST")
+                return "MT3608 BOOST: 5 V in, 12 V out at "
+                    + "0.5 A (24 ohm) — 10 uH from VIN to SW, "
+                    + "1N5822 catch diode SW-OUT, 22.8k/1.2k "
+                    + "divider on the 0.6 V FB pin, 47 uF in / "
+                    + "470 uF out, 24 ohm load. The slowest "
+                    + "regulation bench (1.2 MHz switch forces "
+                    + "~35 ns steps); drag VIN up toward 12 V "
+                    + "and watch the duty fall to zero as the "
+                    + "input passes straight through L+diode, "
+                    + "and the current limit fold the frequency "
+                    + "back into a short. (Round-74.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -593,7 +642,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R12V") { BuildRegFixed(sheet, "lm7812", "18", "47", 10.0); return; }
             if (id == "RLDO") { BuildRegFixed(sheet, "lm1117-3.3", "5", "10", 5.0); return; }
             if (id == "RADJ") { BuildRegAdj(sheet); return; }
-            if (id == "RBUCK") { BuildBuck(sheet); return; }
+            if (id == "RBUCK") { BuildBuck(sheet, "lm2596-5.0", "47u"); return; }
+            if (id == "R2576") { BuildBuck(sheet, "lm2576-5.0", "68u"); return; }
+            if (id == "R317I") { BuildLm317Current(sheet); return; }
+            if (id == "R15V") { BuildRegFixed(sheet, "lm7815", "18", "47", 10.0); return; }
+            if (id == "RBOOST") { BuildBoost(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2554,6 +2607,105 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// ammeter, reservoir cap and load, all loads dropping
         /// vertically to the ground row. VM1 reads the output
         /// straight off the part's own pins. 11 parts.</summary>
+        /// <summary>Round-74: LM317 bench current source (R317I) —
+        /// the regulator wired as a constant-current source, the
+        /// classic battery-charger topology. The load (4.7 ohm
+        /// standing in for the cell) hangs between OUT and ADJ
+        /// and carries the full regulated current; the 1.25 ohm
+        /// sense resistor ADJ-GND sets I = 1.25/R + Iadj ~ 1.0 A.
+        /// VM1 reads the compliance voltage (OUT-GND).</summary>
+        private static void BuildLm317Current(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent u1 = sheet.AddComponent("lm317", 18, -14);
+            SchematicComponent rload = sheet.AddComponent("resistor", 27, -12);
+            rload.Value = "4.7";
+            rload.RatedPowerW = 10.0;
+            SchematicComponent rsense = sheet.AddComponent("resistor", 15, 0);
+            rsense.Value = "1.25";
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 30, -14);
+            c1.Value = "100u";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 33, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 18, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
+            Dc(v1, "8");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Wire(sheet, u1, "adj", rload, "1");
+            WireM(sheet, u1, "adj", rsense, "1", 12, -12);
+            WireM(sheet, rsense, "2", g4, "g", 18, 14);
+            WireM(sheet, rload, "2", u1, "out", 30, -14);
+            Fat(Wire(sheet, c1, "1", u1, "out"), 40.0);
+            Fat(WireM(sheet, c1, "2", g2, "g", 33, 14), 40.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
+            StubP(sheet, vm1, "1", u1, "out");
+            StubP(sheet, vm1, "2", g4, "g");
+        }
+
+        /// <summary>Round-74: MT3608 boost bench (RBOOST) — 5 V
+        /// to 12 V / 0.5 A. The inductor runs VIN->SW over the
+        /// top of the part (the FB pin cell sits between them on
+        /// the row), the catch diode bridges SW->OUT below, and
+        /// the FB sense wire exits left and runs under the part
+        /// to the divider (the in/gnd pins sandwich FB on the
+        /// left column, so no straight exit exists).</summary>
+        private static void BuildBoost(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "47u";
+            SchematicComponent l1 = sheet.AddComponent("ind", 11, -14);
+            l1.Value = "10u";
+            SchematicComponent u1 = sheet.AddComponent("mt3608", 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 24, -7);
+            d1.Rotation = 90;
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 30, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 42, -14);
+            cout.Value = "470u";
+            SchematicComponent rload = sheet.AddComponent("resistor", 51, -14);
+            rload.Value = "24";
+            rload.RatedPowerW = 10.0;
+            SchematicComponent rfb1 = sheet.AddComponent("resistor", 36, -8);
+            rfb1.Value = "22.8k";
+            SchematicComponent rfb2 = sheet.AddComponent("resistor", 36, 2);
+            rfb2.Value = "1.2k";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 12, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 45, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 54, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -24);
+            Dc(v1, "5");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
+            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
+            WireM(sheet, cin, "2", g2, "g", 9, 14);
+            WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
+            Fat(Wire(sheet, u1, "in", l1, "1", 8, -16), 60.0);
+            Fat(WireM(sheet, l1, "2", u1, "sw", 14, -20, 21, -20), 60.0);
+            Fat(Wire(sheet, d1, "A", u1, "sw"), 60.0);
+            Fat(WireM(sheet, d1, "K", am2, "1", 30, -4), 60.0);
+            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g", 45, 14), 60.0);
+            Fat(WireM(sheet, cout, "1", rload, "1", 45, -20, 54, -20), 60.0);
+            Fat(WireM(sheet, rload, "2", g6, "g", 57, 14), 60.0);
+            WireM(sheet, rfb1, "1", cout, "1", 33, -14);
+            Wire(sheet, rfb1, "2", rfb2, "1", 39, 2);
+            WireM(sheet, rfb2, "2", g5, "g", 39, 14);
+            WireM(sheet, u1, "fb", rfb1, "2", 12, -14, 12, -2, 39, -2);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", g5, "g");
+        }
+
         private static void BuildRegFixed(SchematicSheet sheet,
             string partId, string vin, string rload, double rWatts)
         {
@@ -2579,7 +2731,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, u1, "out", am2, "1"), 40.0);
             Fat(Wire(sheet, am2, "2", c1, "1"), 40.0);
             Fat(WireM(sheet, c1, "2", g3, "g", 39, 14), 40.0);
-            Fat(Wire(sheet, c1, "2", r1, "1"), 40.0);
+            Fat(WireM(sheet, c1, "1", r1, "1", 36, -20, 45, -20), 40.0);
             Fat(WireM(sheet, r1, "2", g2, "g", 48, 14), 40.0);
             WireM(sheet, u1, "adj", g4, "g", 15, 14);
             Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
@@ -2620,7 +2772,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             WireM(sheet, r2, "2", g4, "g", 18, 14);
             WireM(sheet, r1, "2", u1, "out", 30, -14);
             Fat(WireM(sheet, c1, "2", g3, "g", 33, 14), 40.0);
-            Fat(Wire(sheet, c1, "2", rload, "1"), 40.0);
+            Fat(WireM(sheet, c1, "1", rload, "1", 30, -20, 39, -20), 40.0);
             Fat(WireM(sheet, rload, "2", g2, "g", 42, 14), 40.0);
             Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
             StubP(sheet, vm1, "1", u1, "out");
@@ -2634,7 +2786,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// catch Schottky dropping from SW, 47 uH, output
         /// ammeter, COUT and the 5 ohm load on the straight
         /// output rail. 16 parts.</summary>
-        private static void BuildBuck(SchematicSheet sheet)
+        private static void BuildBuck(SchematicSheet sheet,
+            string partId, string indVal)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
@@ -2642,11 +2795,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
             cin.Rotation = 90;
             cin.Value = "470u";
-            SchematicComponent u1 = sheet.AddComponent("lm2596-5.0", 18, -14);
+            SchematicComponent u1 = sheet.AddComponent(partId, 18, -14);
             SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
             d1.Rotation = 270;
             SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
-            l1.Value = "47u";
+            l1.Value = indVal;
             l1.IndDcrOhm = 0.05;
             SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
             SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
@@ -2675,7 +2828,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, l1, "2", am2, "1"), 60.0);
             Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
             Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 60.0);
-            Fat(Wire(sheet, cout, "2", r1, "1"), 60.0);
+            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 60.0);
             Fat(WireM(sheet, r1, "2", g6, "g", 57, 14), 60.0);
             Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
             StubP(sheet, vm1, "1", cout, "1");

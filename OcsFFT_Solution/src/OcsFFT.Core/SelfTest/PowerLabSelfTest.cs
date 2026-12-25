@@ -1396,7 +1396,8 @@ namespace Enf.OcsFFT.Core
             string[] dcIds = { "ZNR", "LED", "BJT", "BCB", "BCC",
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
                 "INDX", "IGB", "TRI", "LMP", "FUS", "R5V", "R12V",
-                "RLDO", "RADJ", "RBUCK" };
+                "RLDO", "RADJ", "RBUCK", "R2576", "R317I", "R15V",
+                "RBOOST" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;
@@ -2609,6 +2610,57 @@ namespace Enf.OcsFFT.Core
             return sheet;
         }
 
+        /// <summary>Round-74: label-net test sheet for the
+        /// MT3608 boost — source + CIN on INP/GND, the part at
+        /// (18,-14) (in=(15,-16), fb=(15,-14), gnd=(15,-12),
+        /// sw=(21,-14)), 10 uH INP-SW, catch diode SW-OUT,
+        /// 220 uF + load on OUT, 22.8k/1.2k divider OUT-FB-GND
+        /// (0.6 V FB -> 12 V rail).</summary>
+        private static SchematicSheet BoostTestSheet(string vin,
+            string loadVal,
+            out SchematicComponent u, out SchematicComponent rl)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "47u";
+            SchematicComponent l1 = sheet.AddComponent("ind", 11, -14);
+            l1.Value = "10u";
+            u = sheet.AddComponent("mt3608", 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 24, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 33, -14);
+            cout.Value = "220u";
+            rl = sheet.AddComponent("resistor", 42, -14);
+            rl.Value = loadVal;
+            rl.RatedPowerW = 25.0;
+            SchematicComponent rfb1 = sheet.AddComponent("resistor", 48, -8);
+            rfb1.Value = "22.8k";
+            SchematicComponent rfb2 = sheet.AddComponent("resistor", 48, 2);
+            rfb2.Value = "1.2k";
+            sheet.AddComponent("gnd", 0, 14);
+            v1.Value = vin;
+            sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("INP", 9, -5); sheet.AddLabel("GND", 9, 1);
+            sheet.AddLabel("INP", 15, -16);
+            sheet.AddLabel("FB", 15, -14);
+            sheet.AddLabel("GND", 15, -12);
+            sheet.AddLabel("SW", 21, -14);
+            sheet.AddLabel("INP", 8, -14);
+            sheet.AddLabel("SW", 14, -14);
+            sheet.AddLabel("OUT", 27, -14);
+            sheet.AddLabel("OUT", 30, -14);
+            sheet.AddLabel("GND", 36, -14);
+            sheet.AddLabel("OUT", 39, -14);
+            sheet.AddLabel("GND", 45, -14);
+            sheet.AddLabel("OUT", 45, -8);
+            sheet.AddLabel("FB", 51, -8);
+            sheet.AddLabel("FB", 45, 2);
+            sheet.AddLabel("GND", 51, 2);
+            sheet.AddLabel("GND", 0, 14);
+            return sheet;
+        }
+
         private static void SwRegWorks()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -2725,6 +2777,80 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(v > 4.7 && v < 5.3 && !u.Burned,
                     "SW-F: LM2596 with ON/OFF grounded regulates "
                     + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-G: LM2576 52 kHz sibling regulates --------
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2576-5.0", "12", "5", 10.0,
+                    false, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.7 && v < 5.3 && !u.Burned,
+                    "SW-G: LM2576-5.0 holds 5 V from 12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-H: TPS5430 adjustable, divider sets rail --
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("tps5430", "12", "10", 10.0,
+                    true, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 6; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.3 && v < 5.4 && !u.Burned,
+                    "SW-H: TPS5430 with 3k/1k divider holds ~4.9 V "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-I: MP1584EN 1.4 MHz synchronous buck ------
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("mp1584", "12", "10", 10.0,
+                    true, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 3; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned,
+                    "SW-I: MP1584EN with 3k/1k divider holds ~3.2 V "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-J: MT3608 boost 5 V -> 12 V ---------------
+            {
+                SchematicComponent u, rl;
+                var sheet = BoostTestSheet("5", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 4; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 9.5 && v < 14.0 && !u.Burned
+                    && dbg.Contains("duty="),
+                    "SW-J: MT3608 boosts 5 V to ~12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-K: boost pass-through at target -----------
+            {
+                SchematicComponent u, rl;
+                var sheet = BoostTestSheet("12", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 4; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 10.6 && v < 12.6 && !u.Burned,
+                    "SW-K: MT3608 at 12 V in passes through near "
+                    + "12 V (Vload " + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
         }
@@ -2868,12 +2994,205 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
+            // ---- RG-I: LM337 adjustable negative rail ---------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("lm337", 18, -14);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 27, -12);
+                r1.Value = "240";
+                SchematicComponent r2 = sheet.AddComponent("resistor", 15, 0);
+                r2.Value = "1.5k";
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "47";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "-12";
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 15, -16);
+                sheet.AddLabel("ADJ", 15, -12);
+                sheet.AddLabel("OUT", 21, -14);
+                sheet.AddLabel("ADJ", 24, -12);
+                sheet.AddLabel("OUT", 30, -12);
+                sheet.AddLabel("ADJ", 12, 0);
+                sheet.AddLabel("GND", 18, 0);
+                sheet.AddLabel("OUT", 33, -14);
+                sheet.AddLabel("GND", 39, -14);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -9.5 && v < -8.8 && !u.Burned,
+                    "RG-I: LM337 holds -9.1 V from -12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-J: AMS1117-5.0 dropout knee ---------------
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("ams1117-5.0", "5.6", "10", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 4.15 && v < 4.75 && !u.Burned,
+                    "RG-J: AMS1117-5.0 at 5.6 V in drops out near "
+                    + "4.5 V (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-K: LM7905 fixed negative rail -------------
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7905", "-12", "10", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -5.3 && v < -4.7 && !u.Burned,
+                    "RG-K: LM7905 holds -5 V from -12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-L: LM7806 fixed 6 V rail ------------------
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7806", "12", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 5.85 && v < 6.15 && !u.Burned,
+                    "RG-L: LM7806 holds 6 V from 12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-M: TL431 shunt reference ------------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rf = sheet.AddComponent("resistor", 11, -16);
+                rf.Value = "1k";
+                SchematicComponent u = sheet.AddComponent("tl431", 18, -14);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 27, -20);
+                r1.Value = "10k";
+                SchematicComponent r2 = sheet.AddComponent("resistor", 27, -8);
+                r2.Value = "10k";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "12";
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 8, -16);
+                sheet.AddLabel("K", 14, -16);
+                sheet.AddLabel("K", 15, -16);
+                sheet.AddLabel("REF", 15, -12);
+                sheet.AddLabel("A", 21, -14);
+                sheet.AddLabel("K", 24, -20);
+                sheet.AddLabel("REF", 30, -20);
+                sheet.AddLabel("REF", 24, -8);
+                sheet.AddLabel("A", 30, -8);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(u.Id);
+                SelfTestHost.Check(v > 4.7 && v < 5.3 && !u.Burned,
+                    "RG-M: TL431 holds Vk at 2.495*(1+10k/10k) = "
+                    + "4.99 V (Vk " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-N: ICL7660 inverting pump -----------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("icl7660", 18, -14);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "100";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "5";
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 15, -16);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("NEG", 21, -14);
+                sheet.AddLabel("NEG", 33, -14);
+                sheet.AddLabel("GND", 39, -14);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -3.7 && v < -2.8 && !u.Burned,
+                    "RG-N: ICL7660 inverts 5 V to about -3.2 V into "
+                    + "100 ohm through its 55 ohm output resistance "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-O/P: B0505S isolated module ---------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("b0505s-1w", 18, -14);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "25";
+                SchematicComponent rb = sheet.AddComponent("resistor", 36, 2);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "5";
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 15, -16);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("ISO", 21, -16);
+                sheet.AddLabel("ISO0", 21, -12);
+                sheet.AddLabel("ISO", 33, -14);
+                sheet.AddLabel("ISO0", 39, -14);
+                sheet.AddLabel("ISO0", 33, 2);
+                sheet.AddLabel("GND", 39, 2);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 4.5 && v < 5.2 && !u.Burned,
+                    "RG-O: B0505S holds 5 V across the isolation "
+                    + "barrier (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("b0505s-1w", 18, -14);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "25";
+                SchematicComponent rb = sheet.AddComponent("resistor", 36, 2);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "3";
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 15, -16);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("ISO", 21, -16);
+                sheet.AddLabel("ISO0", 21, -12);
+                sheet.AddLabel("ISO", 33, -14);
+                sheet.AddLabel("ISO0", 39, -14);
+                sheet.AddLabel("ISO0", 33, 2);
+                sheet.AddLabel("GND", 39, 2);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -0.3 && v < 0.5 && !u.Burned,
+                    "RG-P: B0505S at 3 V in (below 4 V UVLO) stays "
+                    + "off (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
             // ---- RG-G: the catalog rows exist ----------------------
             {
                 string[] ids = { "lm7805", "lm7809", "lm7812", "lm317",
                     "lm1117-3.3", "lm1117-5.0", "lm1117-adj", "ams1117-3.3",
                     "mcp1700-33", "mcp1700-50", "lm2596-3.3", "lm2596-5.0",
-                    "lm2596-12", "lm2596-adj", "regulator", "regulator-adj" };
+                    "lm2596-12", "lm2596-adj", "regulator", "regulator-adj",
+                    "lm7806", "lm7815", "lm7824", "ams1117-5.0",
+                    "lm7905", "lm7912", "lm337", "lm2576-5.0",
+                    "tps5430", "mp1584", "mt3608", "xl6009",
+                    "icl7660", "tl431", "b0505s-1w" };
                 bool allFound = true;
                 for (int i = 0; i < ids.Length; i++)
                 {
@@ -2883,7 +3202,7 @@ namespace Enf.OcsFFT.Core
                         allFound = false;
                 }
                 SelfTestHost.Check(allFound,
-                    "RG-G: all 16 regulator rows are catalogued in the "
+                    "RG-G: all 31 regulator rows are catalogued in the "
                     + "Regulators category",
                     detail: () => $"{SelfTestHost.V(() => allFound)}");
             }
@@ -2893,8 +3212,8 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(178, PowerLabLibrary.All.Length,
-                "the Power Lab ships 178 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(193, PowerLabLibrary.All.Length,
+                "the Power Lab ships 193 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
@@ -2906,7 +3225,11 @@ namespace Enf.OcsFFT.Core
                 + " round-71 added 16 regulator rows (2 generic,"
                 + " lm7805/09/12, lm317, lm1117 x3, ams1117,"
                 + " mcp1700 x2, lm2596 x4 — linear modeled, buck"
-                + " infrastructure))");
+                + " infrastructure; round-74 added 15 regulator"
+                + " rows (lm7806/15/24, ams1117-5.0, lm7905/12,"
+                + " lm337, lm2576-5.0, tps5430, mp1584, mt3608,"
+                + " xl6009, icl7660, tl431, b0505s-1w — boost,"
+                + " negative, shunt, isolated and pump classes))");
             SelfTestHost.CheckEqual(8, PowerLabLibrary.Categories.Length,
                 "the library has eight categories (round-69 added"
                 + " Protection for the fuses; round-71 added"
