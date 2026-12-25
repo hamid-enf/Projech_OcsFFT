@@ -236,7 +236,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             return partId == "opamp" || partId == "ua741"
                 || partId == "lm358" || partId == "ne5532"
-                || partId == "tl072";
+                || partId == "tl072" || partId == "op07"
+                || partId == "mcp6001" || partId == "lm339"
+                || partId == "lm393" || partId == "opa2134"
+                || partId == "ca3140";
         }
 
         [JsonIgnore]
@@ -278,6 +281,115 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double OpCmHiDropV { get; set; } = 3.0;
         /// <summary>Input common-mode low limit: V- plus this.</summary>
         public double OpCmLoDropV { get; set; } = 3.0;
+        /// <summary>Round-69: input offset voltage Vos (V, typ) —
+        /// the differential input the output nulls around:
+        /// Vo = Aol·(diff − Vos). OP07C typ 75 µV is the reason
+        /// the part exists; 741-class parts sit at millivolts.</summary>
+        public double OpVosV { get; set; } = 0.0;
+        /// <summary>Round-69: open-collector output (LM339/LM393
+        /// comparators): the output stage can only PULL DOWN —
+        /// the high state is a true open circuit and needs an
+        /// external pull-up. Set by ApplyOpampDefaults.</summary>
+        public bool OpOpenCollector { get; set; }
+
+        /// <summary>The transformer/choke gate (round-69): the
+        /// generic part and the catalog families (tx-ei…, tx-ee…,
+        /// choke-cm-…). One engine law (StampXfmr) reads the
+        /// per-part fields below — coupled-winding 2-port stamps
+        /// around a committed magnetizing-flux state; catalog
+        /// frame values land via ApplyXfmrDefaults at placement.</summary>
+        public static bool IsXfmrPartId(string partId)
+        {
+            return partId == "transformer"
+                || (partId != null
+                    && (partId.StartsWith("tx-", StringComparison.Ordinal)
+                        || partId.StartsWith("choke-", StringComparison.Ordinal)));
+        }
+
+        [JsonIgnore]
+        public bool IsXfmr
+        {
+            get { return IsXfmrPartId(PartId); }
+        }
+
+        // ---- Transformer / choke datasheet fields (round-69) -----
+        /// <summary>Turns ratio Ns/Np — the secondary voltage per
+        /// magnetizing-branch volt (n·Vm).</summary>
+        public double XfRatioN { get; set; } = 1.0;
+        /// <summary>Magnetizing inductance Lm (H) at low flux.</summary>
+        public double XfLmH { get; set; } = 0.01;
+        /// <summary>Magnetizing saturation knee (A): past it Lm
+        /// collapses on the soft law Lm/(1+(Im/Isat)^2), floored
+        /// at 2% (the air-core residue).</summary>
+        public double XfIsatA { get; set; } = 1.0;
+        /// <summary>Primary winding DCR at 25 °C (ohm); the stamp
+        /// rides the copper tempco with the body temperature.</summary>
+        public double XfR1Ohm { get; set; } = 2.0;
+        /// <summary>Secondary winding DCR at 25 °C (ohm).</summary>
+        public double XfR2Ohm { get; set; } = 2.0;
+        /// <summary>Primary-referred leakage inductance (H) —
+        /// the flux that does NOT link the other winding.</summary>
+        public double XfLlk1H { get; set; } = 100e-6;
+        /// <summary>Core-loss resistance across the magnetizing
+        /// branch (ohm): eddy + hysteresis loss Pm = Vm²/Rc.</summary>
+        public double XfRcOhm { get; set; } = 100000.0;
+        /// <summary>Winding self-capacitances (F): across p1-p2
+        /// and s1-s2 — the SRF/resonance physics.</summary>
+        public double XfCp1F { get; set; } = 50e-12;
+        public double XfCp2F { get; set; } = 50e-12;
+        /// <summary>Primary rated voltage (Vrms): sustained past
+        /// ~1.75× the insulation punctures (winding opens).</summary>
+        public double XfVratedV { get; set; } = 230.0;
+        /// <summary>Winding thermal resistance (degC/W) and the
+        /// insulation-class ceiling (degC: A=105, B=130, F=155) —
+        /// past the ceiling the winding insulation fails open.</summary>
+        public double XfRthCW { get; set; } = 30.0;
+        public double XfMaxTempC { get; set; } = 130.0;
+        /// <summary>3D body kind (EI30/EI38/EI48/EI66/EI86/EE16/
+        /// EE25/EE42/CMC) — drives the cube's procedural cores.</summary>
+        public string XfmrBodyKind { get; set; }
+        /// <summary>Turns counts for the readback (display; the
+        /// live number is XfRatioN = Ns/Np).</summary>
+        public double XfNp { get; set; }
+        public double XfNs { get; set; }
+
+        /// <summary>The fuse gate (round-69): the generic part
+        /// and the catalog glass/SMD parts (fuse-…). One engine
+        /// law (StampFuse + the thermal advance) reads the fields
+        /// below: the element heats on I² toward the datasheet
+        /// time-current curve and melts open at FuseMeltC.</summary>
+        public static bool IsFusePartId(string partId)
+        {
+            return partId == "fuse"
+                || (partId != null
+                    && partId.StartsWith("fuse-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsFuse
+        {
+            get { return IsFusePartId(PartId); }
+        }
+
+        // ---- Fuse datasheet fields (round-69) --------------------
+        /// <summary>Rated current In (A) — the time-current curve
+        /// scales from here (IEC 60127 bands).</summary>
+        public double FuseInA { get; set; } = 1.0;
+        /// <summary>Slow-blow (T, time-lag) vs fast (F): the T
+        /// element's thermal mass and rated rise are the slow
+        /// band of the mirror law (docs/power-lab-r69.md).</summary>
+        public bool FuseSlowBlow { get; set; }
+        /// <summary>Rated voltage (V) — the arc-clearing rating.</summary>
+        public double FuseVratedV { get; set; } = 250.0;
+        /// <summary>Cold element resistance (ohm); 0 = the catalog
+        /// law Rcold ≈ 0.09·In^-0.9 across the glass range.</summary>
+        public double FuseRcoldOhm { get; set; } = 0.0;
+        /// <summary>Element melting temperature (degC) — silver/
+        /// copper element alloys land near 300 °C in this model.</summary>
+        public double FuseMeltC { get; set; } = 300.0;
+        /// <summary>3D body kind: GLASS52 (5×20 mm glass tube) or
+        /// SMD1206 (chip fuse).</summary>
+        public string FuseBodyKind { get; set; }
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN

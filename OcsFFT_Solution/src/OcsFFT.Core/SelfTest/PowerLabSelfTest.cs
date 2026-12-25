@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core
             BjtTemperatureSignIsPhysical();
             TransistorLawsRound65();
             OpampModelWorks();
+            OpampCatalogWorks();
+            XfmrWorks();
+            FuseWorks();
             ResistorParasiticsAreModelDriven();
             ResistorNoiseIsPhysical();
             CapacitorModelsReality();
@@ -101,6 +104,350 @@ namespace Enf.OcsFFT.Core
         /// starved rails collapse the output to the negative rail.
         /// Bands come from the python mirror of the implicit stamp
         /// (follower settles in 2-5 sub-steps at any h).</summary>
+
+        /// <summary>Round-69: the new op-amp catalog families in
+        /// following duty — OP07C precision (Vos 75 uV), MCP6001
+        /// RRIO on a single 5 V rail, OPA2134 audio FET, CA3140
+        /// BiFET — plus the LM339 open-collector comparator
+        /// against a pull-up (high state floats, low state
+        /// sinks to Vce(sat)).</summary>
+        private static void OpampCatalogWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            string[] parts = { "op07", "mcp6001", "opa2134", "ca3140" };
+            string[] vps = { "15", "5", "15", "15" };
+            string[] vns = { "15", "0", "15", "15" };
+            string[] vins = { "1.5", "2.5", "1", "1" };
+            double[] los = { 1.43, 2.40, 0.90, 0.85 };
+            double[] his = { 1.57, 2.60, 1.10, 1.15 };
+            for (int k = 0; k < parts.Length; k++)
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vn = sheet.AddComponent("vsource", 0, 12);
+                SchematicComponent vin = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent u = sheet.AddComponent(parts[k], 24, 0);
+                SchematicComponent r = sheet.AddComponent("resistor", 36, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = vps[k]; vn.Value = vns[k]; vin.Value = vins[k];
+                r.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 9); sheet.AddLabel("VN", 0, 15);
+                sheet.AddLabel("INP", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INP", 21, -2); sheet.AddLabel("OUT", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("VN", 24, 3);
+                sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 5; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(r.Id);
+                SelfTestHost.Check(vr > los[k] && vr < his[k],
+                    "OP69-" + parts[k].ToUpperInvariant() + ": follower on "
+                    + vps[k] + "/" + vns[k] + " V rails tracks "
+                    + vins[k] + " V in (Vload "
+                    + vr.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // LM339 with a 10k pull-up on +5 V and a 10k load:
+            // in+ above in- leaves the output OPEN (pull-up wins,
+            // 2.5 V); in+ below in- sinks it to Vce(sat) ~0.15 V.
+            for (int variant = 0; variant < 2; variant++)
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent vp = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent va = sheet.AddComponent("vsource", 10, 0);
+                SchematicComponent vb = sheet.AddComponent("vsource", 10, 12);
+                SchematicComponent u = sheet.AddComponent("lm339", 24, 0);
+                SchematicComponent pu = sheet.AddComponent("resistor", 36, -6);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, 6);
+                sheet.AddComponent("gnd", 0, 24);
+                vp.Value = "5";
+                va.Value = variant == 0 ? "3" : "2";
+                vb.Value = variant == 0 ? "2" : "3";
+                pu.Value = "10k"; rl.Value = "10k";
+                sheet.AddLabel("VP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INA", 10, -3); sheet.AddLabel("GND", 10, 3);
+                sheet.AddLabel("INB", 10, 9); sheet.AddLabel("GND", 10, 15);
+                sheet.AddLabel("INA", 21, -2); sheet.AddLabel("INB", 21, 2);
+                sheet.AddLabel("OUT", 28, 0);
+                sheet.AddLabel("VP", 24, -3); sheet.AddLabel("GND", 24, 3);
+                sheet.AddLabel("VP", 33, -6); sheet.AddLabel("OUT", 39, -6);
+                sheet.AddLabel("OUT", 33, 6); sheet.AddLabel("GND", 39, 6);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 6; i++) e.Step(0.01);
+                double vr = e.ComponentVoltageV(rl.Id);
+                if (variant == 0)
+                    SelfTestHost.Check(vr > 2.3 && vr < 2.7,
+                        "OP69-LM339: in+ > in- leaves the output OPEN — "
+                        + "the 10k pull-up wins (Vout "
+                        + vr.ToString("G4", ic) + " on +5 V)",
+                        detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+                else
+                    SelfTestHost.Check(vr > -0.05 && vr < 0.6,
+                        "OP69-LM339: in+ < in- sinks the output to "
+                        + "Vce(sat) (Vout " + vr.ToString("G4", ic) + ")",
+                        detail: () => $"{SelfTestHost.V(() => vr)} {e.DeviceDebug(u.Id)}");
+            }
+        }
+
+        /// <summary>Round-69: the transformer laws against the
+        /// python mirror (docs/power-lab-r69.md): EI48 230:12 at
+        /// 325 Vpk into 12 ohm reads ~16 Vpk; EE16 1:1 at 10 Vpk
+        /// reads ~9.8 Vpk and at 60 Vpk saturates (primary
+        /// current through a 1 ohm sense explodes past 5 A
+        /// while the ratio sags); the EE25 flyback core
+        /// integrates a 310 V DC ramp into deep saturation but
+        /// stays R1-limited; 500 V DC on a 230 V EI30 punctures
+        /// the insulation.</summary>
+        private static void XfmrWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- EI48 mains iron: 325 Vpk 50 Hz -> 12 ohm ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent t1 = sheet.AddComponent("tx-ei48-5va", 16, 0);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 32, 6);
+                sheet.AddComponent("gnd", 0, 24);
+                v1.Value = "SINE(0 325 50)";
+                v1.SourceNoise = 0.0; v1.SourceRipple = 0.0;
+                r1.Value = "12"; r1.RatedPowerW = 25.0;
+                sheet.AddLabel("PRI", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("PRI", 12, -2); sheet.AddLabel("GND", 12, 2);
+                sheet.AddLabel("SEC", 20, -2); sheet.AddLabel("GND", 20, 2);
+                sheet.AddLabel("SEC", 29, 6); sheet.AddLabel("GND", 35, 6);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double pk = 0.0;
+                for (int i = 0; i < 800; i++)
+                {
+                    e.Step(0.001);
+                    double v = Math.Abs(e.ComponentVoltageV(r1.Id));
+                    if (v > pk) pk = v;
+                }
+                SelfTestHost.Check(pk > 14.0 && pk < 17.5,
+                    "XF-A: EI48 230:12 at 325 Vpk loads to ~16 Vpk "
+                    + "into 12 ohm (peak " + pk.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => pk)} {e.DeviceDebug(t1.Id)}");
+            }
+
+            // ---- EE16 pulse 1:1, linear then saturated ----
+            for (int variant = 0; variant < 2; variant++)
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rs = sheet.AddComponent("resistor", 12, 0);
+                SchematicComponent t1 = sheet.AddComponent("tx-ee16-pulse", 28, 0);
+                SchematicComponent r2 = sheet.AddComponent("resistor", 44, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                v1.Value = variant == 0 ? "SINE(0 10 1000)" : "SINE(0 60 1000)";
+                v1.SourceNoise = 0.0; v1.SourceRipple = 0.0;
+                rs.Value = "1"; rs.RatedPowerW = 2000.0;
+                r2.Value = "100";
+                sheet.AddLabel("PRI", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("PRI", 9, 0); sheet.AddLabel("PP", 15, 0);
+                sheet.AddLabel("PP", 24, -2); sheet.AddLabel("GND", 24, 2);
+                sheet.AddLabel("SEC", 32, -2); sheet.AddLabel("GND", 32, 2);
+                sheet.AddLabel("SEC", 41, 0); sheet.AddLabel("GND", 47, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double pkLo = 0.0, pkHi = 0.0;
+                for (int i = 0; i < 1600; i++)
+                {
+                    e.Step(5e-5);
+                    double a = Math.Abs(e.ComponentVoltageV(rs.Id));
+                    double b = Math.Abs(e.ComponentVoltageV(r2.Id));
+                    if (a > pkLo) pkLo = a;
+                    if (b > pkHi) pkHi = b;
+                }
+                if (variant == 0)
+                    SelfTestHost.Check(pkHi > 8.6 && pkHi < 10.6
+                        && pkLo > 0.4 && pkLo < 2.0,
+                        "XF-B: EE16 1:1 at 10 Vpk passes ~9.8 Vpk "
+                        + "to 100 ohm with a linear primary (V2 "
+                        + pkHi.ToString("G4", ic) + ", Isense "
+                        + pkLo.ToString("G4", ic) + " A)",
+                        detail: () => $"{SelfTestHost.V(() => pkHi)} | {SelfTestHost.V(() => pkLo)} {e.DeviceDebug(t1.Id)}");
+                else
+                    SelfTestHost.Check(pkHi < 56.0 && pkLo > 5.0,
+                        "XF-C: EE16 at 60 Vpk saturates — the ratio "
+                        + "sags and the primary current explodes "
+                        + "(V2 " + pkHi.ToString("G4", ic)
+                        + ", Isense " + pkLo.ToString("G4", ic) + " A)",
+                        detail: () => $"{SelfTestHost.V(() => pkHi)} | {SelfTestHost.V(() => pkLo)} {e.DeviceDebug(t1.Id)}");
+            }
+
+            // ---- EE25 flyback: 310 V DC ramp to saturation ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent rs = sheet.AddComponent("resistor", 12, 0);
+                SchematicComponent t1 = sheet.AddComponent("tx-ee25-flyback", 28, 0);
+                SchematicComponent r2 = sheet.AddComponent("resistor", 44, 0);
+                sheet.AddComponent("gnd", 0, 24);
+                v1.Value = "310";
+                rs.Value = "0.1"; rs.RatedPowerW = 100000.0;
+                r2.Value = "10k";
+                sheet.AddLabel("PRI", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("PRI", 9, 0); sheet.AddLabel("PP", 15, 0);
+                sheet.AddLabel("PP", 24, -2); sheet.AddLabel("GND", 24, 2);
+                sheet.AddLabel("SEC", 32, -2); sheet.AddLabel("GND", 32, 2);
+                sheet.AddLabel("SEC", 41, 0); sheet.AddLabel("GND", 47, 0);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double pkSense = 0.0, senseAt50us = 0.0;
+                for (int i = 0; i < 150; i++)
+                {
+                    e.Step(2e-6);
+                    double s = Math.Abs(e.ComponentVoltageV(rs.Id));
+                    if (s > pkSense) pkSense = s;
+                    if (i == 24) senseAt50us = s;
+                }
+                // Mirror: Im(50 us) ~208 A saturated (linear law
+                // would read 14 A); ceiling is V/(R1+Rsense) =
+                // 310 A -> 31 V on the sense resistor.
+                SelfTestHost.Check(senseAt50us > 2.0 && pkSense < 40.0,
+                    "XF-D: EE25 flyback core saturates on a 310 V "
+                    + "ramp (Isense@50us " + senseAt50us.ToString("G4", ic)
+                    + " A, peak " + pkSense.ToString("G4", ic)
+                    + " A, R1-limited)",
+                    detail: () => $"{SelfTestHost.V(() => senseAt50us)} | {SelfTestHost.V(() => pkSense)} {e.DeviceDebug(t1.Id)}");
+            }
+
+            // ---- EI30 insulation puncture: 500 V DC on 230 V ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent t1 = sheet.AddComponent("tx-ei30-2va", 16, 0);
+                SchematicComponent r2 = sheet.AddComponent("resistor", 32, 6);
+                sheet.AddComponent("gnd", 0, 24);
+                v1.Value = "500";
+                r2.Value = "1k";
+                sheet.AddLabel("PRI", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("PRI", 12, -2); sheet.AddLabel("GND", 12, 2);
+                sheet.AddLabel("SEC", 20, -2); sheet.AddLabel("GND", 20, 2);
+                sheet.AddLabel("SEC", 29, 6); sheet.AddLabel("GND", 35, 6);
+                sheet.AddLabel("GND", 0, 24);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.001);
+                SelfTestHost.Check(t1.Burned,
+                    "XF-E: 500 V DC on the 230 V EI30 punctures "
+                    + "the insulation (winding opens)",
+                    detail: () => $"{SelfTestHost.V(() => t1.Burned)} {e.DeviceDebug(t1.Id)}");
+            }
+        }
+
+        /// <summary>Builds the fuse test sheet (source - fuse -
+        /// load on label nets) for FuseWorks.</summary>
+        private static SchematicSheet FuseTestSheet(string fuseId,
+            string volts, string loadOhm, double loadRatedW,
+            out SchematicComponent fuse, out SchematicComponent load)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            fuse = sheet.AddComponent(fuseId, 12, 0);
+            load = sheet.AddComponent("resistor", 24, 0);
+            sheet.AddComponent("gnd", 0, 24);
+            v1.Value = volts;
+            load.Value = loadOhm;
+            load.RatedPowerW = loadRatedW;
+            sheet.AddLabel("A", 0, -3); sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("A", 9, 0); sheet.AddLabel("MID", 15, 0);
+            sheet.AddLabel("MID", 21, 0); sheet.AddLabel("GND", 27, 0);
+            sheet.AddLabel("GND", 0, 24);
+            return sheet;
+        }
+
+        /// <summary>Round-69: the fuse time-current bands
+        /// against the python mirror (docs/power-lab-r69.md):
+        /// F1A at 3x melts in ~0.2 s; T1A at 1.5x holds past 2 s
+        /// and melts inside 30 s (24.8 s band); T1A at 1.1x
+        /// never melts (steady rise under the melt point);
+        /// F0.5A at 10x in ~10 ms. A blown element then reads
+        /// ~0 V across the load (open circuit).</summary>
+        private static void FuseWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- F1A fast at 3x (12 V / 4 ohm = 3 A) ----
+            {
+                SchematicComponent fuse, load;
+                var sheet = FuseTestSheet("fuse-5x20-f1a", "12", "4", 100.0,
+                    out fuse, out load);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double blownAt = -1.0;
+                for (int i = 0; i < 100 && blownAt < 0.0; i++)
+                {
+                    e.Step(0.02);
+                    if (fuse.Burned) blownAt = (i + 1) * 0.02;
+                }
+                for (int i = 0; i < 5; i++) e.Step(0.02);
+                double vload = e.ComponentVoltageV(load.Id);
+                SelfTestHost.Check(blownAt > 0.02 && blownAt < 1.0
+                    && Math.Abs(vload) < 0.05,
+                    "FU-A: F1A at 3x melts in ~0.2 s and opens the "
+                    + "rail (blown at " + blownAt.ToString("G4", ic)
+                    + " s, Vload " + vload.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => blownAt)} | {SelfTestHost.V(() => vload)} {e.DeviceDebug(fuse.Id)}");
+            }
+
+            // ---- T1A slow at 1.5x (12 V / 8 ohm = 1.5 A) ----
+            {
+                SchematicComponent fuse, load;
+                var sheet = FuseTestSheet("fuse-5x20-t1a", "12", "8", 100.0,
+                    out fuse, out load);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                bool burnedAt2s = true;
+                for (int i = 0; i < 600; i++)
+                {
+                    e.Step(0.05);
+                    if (i == 39) burnedAt2s = fuse.Burned;
+                }
+                SelfTestHost.Check(!burnedAt2s && fuse.Burned,
+                    "FU-B: T1A at 1.5x rides past 2 s (inrush) yet "
+                    + "melts inside 30 s (slow band)",
+                    detail: () => $"{SelfTestHost.V(() => burnedAt2s)} | {SelfTestHost.V(() => fuse.Burned)} {e.DeviceDebug(fuse.Id)}");
+            }
+
+            // ---- T1A slow at 1.1x (12 V / 10.91 ohm) ----
+            {
+                SchematicComponent fuse, load;
+                var sheet = FuseTestSheet("fuse-5x20-t1a", "12", "10.91", 100.0,
+                    out fuse, out load);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 100; i++) e.Step(0.05);
+                SelfTestHost.Check(!fuse.Burned,
+                    "FU-C: T1A at 1.1x carries forever (steady "
+                    + "element rise stays under the melt point)",
+                    detail: () => $"{SelfTestHost.V(() => fuse.Burned)} {e.DeviceDebug(fuse.Id)}");
+            }
+
+            // ---- F0.5A fast at 10x (12 V / 2.4 ohm = 5 A) ----
+            {
+                SchematicComponent fuse, load;
+                var sheet = FuseTestSheet("fuse-5x20-f05a", "12", "2.4", 200.0,
+                    out fuse, out load);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double blownAt = -1.0;
+                for (int i = 0; i < 40 && blownAt < 0.0; i++)
+                {
+                    e.Step(0.005);
+                    if (fuse.Burned) blownAt = (i + 1) * 0.005;
+                }
+                SelfTestHost.Check(blownAt > 0.0 && blownAt < 0.1,
+                    "FU-D: F0.5A at 10x clears in ~10 ms (fast "
+                    + "band), blown at " + blownAt.ToString("G4", ic) + " s",
+                    detail: () => $"{SelfTestHost.V(() => blownAt)} {e.DeviceDebug(fuse.Id)}");
+            }
+        }
+
         private static void OpampModelWorks()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -915,10 +1262,11 @@ namespace Enf.OcsFFT.Core
             // Analytic-peak table (ExamplePeakV tracks max |V|
             // past the first 10% ring-up — rectifiers included).
             string[] ids = { "DREC", "BRG", "ZNR", "LED", "TVS",
-                "SW", "POT", "VCAP", "PULSE" };
+                "SW", "POT", "VCAP", "PULSE", "XFA", "FXB", "OPF", "OPG" };
             string[] peakParts = { "cap-pol", "cap-pol", "d-zener",
                 "d-led-red", "d-tvs", "cap", "d-led-red",
-                "cap-var", "cap" };
+                "cap-var", "cap", "resistor", "cap-pol", "resistor",
+                "resistor" };
             // Round-64.4: DREC/PULSE bands re-derived against the
             // engine's actual laws (owner on 6ac8b94 measured 8.39 V
             // and 1.32 V — both correct physics; my Round-64 guesses
@@ -928,17 +1276,17 @@ namespace Enf.OcsFFT.Core
             // PULSE's SQUARE is bipolar +/-5 V in the engine grammar
             // (tau = 1 ms) -> BE peak 1.32 V, not the unipolar 3.11.
             double[] peakLo = { 8.05, 7.9, 4.85, 1.75, 4.6, 9.6,
-                1.55, 8.0, 1.10 };
+                1.55, 8.0, 1.10, 14.0, 8.5, 1.88, 2.85 };
             double[] peakHi = { 8.85, 9.2, 5.45, 2.3, 5.9, 10.05,
-                2.05, 10.4, 1.50 };
+                2.05, 10.4, 1.50, 17.5, 11.2, 2.12, 3.15 };
             // Round-64.1: totals trimmed (owner: the run never
             // reached the end) — TVS 0.4 s at 20 us was 20k
             // Step calls of diode-march work; 0.25 s at 50 us
             // still catches ~6 spikes and the 1.2 ms plateau.
             double[] peakTotal = { 0.05, 0.05, 0.005, 0.005, 0.25,
-                0.01, 0.005, 0.12, 0.02 };
+                0.01, 0.005, 0.12, 0.02, 0.06, 0.02, 0.02, 0.02 };
             double[] peakDt = { 2e-5, 2e-5, 2e-5, 2e-5, 5e-5,
-                2e-5, 2e-5, 5e-5, 1e-5 };
+                2e-5, 2e-5, 5e-5, 1e-5, 2.5e-4, 2e-5, 5e-5, 5e-5 };
             for (int k = 0; k < ids.Length; k++)
             {
                 // Round-64.3: one broken example must FAIL its own
@@ -993,7 +1341,7 @@ namespace Enf.OcsFFT.Core
             // oscillation is a waveform, so its probes stay.
             string[] dcIds = { "ZNR", "LED", "BJT", "BCB", "BCC",
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
-                "INDX", "IGB", "TRI", "LMP" };
+                "INDX", "IGB", "TRI", "LMP", "FUS" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;

@@ -692,6 +692,44 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool Powered;    // last advance: rails alive
         }
 
+        /// <summary>Round-69: the fuse branch — two terminals and
+        /// the committed element current. The element temperature
+        /// lives on the component (ThermalTempC, degC); the melt
+        /// law is owned by AdvanceComponentThermals and a blown
+        /// element reads Burned (open forever, like the lamp).</summary>
+        private sealed class ElFuse
+        {
+            public int A, B;
+            public SchematicComponent Comp;
+            public double ItLast;   // committed current A->B (A)
+        }
+
+        /// <summary>Round-69: the transformer/choke branch — two
+        /// windings (p1-p2, s1-s2) around ONE committed
+        /// magnetizing-flux state: Imp, the magnetizing current
+        /// whose integral is the linkage flux (the core's memory).
+        /// I1Prev/I2Prev are the leakage-branch histories (the
+        /// LCompanion k terms); Vp1Prev/Vp2Prev the winding-
+        /// capacitance voltage histories; I1Last/I2Last/VmLast the
+        /// committed readbacks the thermal law and DeviceDebug
+        /// judge. No extra MNA rows: the magnetizing node is
+        /// eliminated analytically in StampXfmr (the op-amp hist
+        /// precedent), so _branches stays _vs.Count.</summary>
+        private sealed class ElXf
+        {
+            public int A1, B1, A2, B2;
+            public SchematicComponent Comp;
+            public double Imp;       // magnetizing current state (A)
+            public double I1Prev;    // primary branch history (A)
+            public double I2Prev;    // secondary branch history (A)
+            public double I1Last;    // committed primary current (A)
+            public double I2Last;    // committed secondary current (A)
+            public double VmLast;    // committed magnetizing volts (V)
+            public double Vp1Prev;   // primary winding volts history
+            public double Vp2Prev;   // secondary winding volts history
+            public double HoldS;     // overvoltage puncture hold (s)
+        }
+
         /// <summary>Round-30f (run-3): one diode JUNCTION — anode A,
         /// cathode K, plus the series-bulk node when DiodeRsOhm
         /// stamps a real ElR beside it. IfLast is the junction
@@ -815,6 +853,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElX> _xs = new List<ElX>();
         private readonly List<ElLamp> _lamps = new List<ElLamp>();
         private readonly List<ElOp> _ops = new List<ElOp>();
+        private readonly List<ElFuse> _fuses = new List<ElFuse>();
+        private readonly List<ElXf> _xfs = new List<ElXf>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -1118,6 +1158,47 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         Ip = pvOp[0], In = pvOp[1], Out = pvOp[2],
                         Vp = pvOp[3], Vn = pvOp[4],
+                        Comp = comp
+                    });
+                    continue;
+                }
+                if (comp.IsXfmr)
+                {
+                    // Round-69: the transformer/choke intercepts
+                    // BEFORE the template dispatch (its deck line
+                    // is an X call; the engine law is StampXfmr).
+                    // Four real pins resolved by id — order-free.
+                    string[] pinIdsX = { "p1", "p2", "s1", "s2" };
+                    int[] pvX = new int[4];
+                    bool xfFail = false;
+                    for (int pi = 0; pi < pinIdsX.Length; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, pinIdsX[pi], out px, out py))
+                        {
+                            xfFail = true;
+                            break;
+                        }
+                        pvX[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + pinIdsX[pi]);
+                        eng._vertices[pvX[pi]].Used = true;
+                    }
+                    if (xfFail) continue;
+                    for (int pi = 1; pi < pvX.Length; pi++)
+                    {
+                        if (pvX[pi] == pvX[0])
+                        {
+                            eng.Warnings.Add(comp.Id + ": two pins land"
+                                + " on the same cell — skipped");
+                            xfFail = true;
+                        }
+                    }
+                    if (xfFail) continue;
+                    eng._xfs.Add(new ElXf
+                    {
+                        A1 = pvX[0], B1 = pvX[1],
+                        A2 = pvX[2], B2 = pvX[3],
                         Comp = comp
                     });
                     continue;
@@ -1547,6 +1628,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (string.IsNullOrWhiteSpace(value)) value = part.DefaultValue;
                 if (string.IsNullOrWhiteSpace(value)) value = "0";
 
+                if (letter == 'R' && comp.IsFuse)
+                {
+                    // Round-69: the fuse — an R-template intercepted
+                    // by IsFuse: NO ElR, NO probe load (the element
+                    // resistance IS the device law: StampFuse reads
+                    // R(T) and the thermal advance owns the melt —
+                    // the lamp precedent, a protective device here).
+                    eng._fuses.Add(new ElFuse
+                    { A = va, B = vb, Comp = comp });
+                    continue;
+                }
                 if (letter == 'R' && comp.IsLamp)
                 {
                     // Round-66: the lamp — an R-template intercepted
@@ -1857,6 +1949,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 IslandUnion(islandParent, eng._xs[i].A, eng._xs[i].K);
             for (int i = 0; i < eng._lamps.Count; i++)
                 IslandUnion(islandParent, eng._lamps[i].A, eng._lamps[i].B);
+            for (int i = 0; i < eng._fuses.Count; i++)
+                IslandUnion(islandParent, eng._fuses[i].A, eng._fuses[i].B);
+            for (int i = 0; i < eng._xfs.Count; i++)
+            {
+                IslandUnion(islandParent, eng._xfs[i].A1, eng._xfs[i].B1);
+                IslandUnion(islandParent, eng._xfs[i].A2, eng._xfs[i].B2);
+            }
             for (int i = 0; i < eng._ops.Count; i++)
             {
                 IslandUnion(islandParent, eng._ops[i].Ip, eng._ops[i].In);
@@ -2765,6 +2864,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _lamps[i].Comp.DiodeLight = 0;
                     _lamps[i].Comp.DiodeLightSmooth = 0;
                 }
+            }
+            for (int i = 0; i < _fuses.Count; i++)
+                _fuses[i].ItLast = 0.0;
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                _xfs[i].Imp = 0.0;
+                _xfs[i].I1Prev = 0.0; _xfs[i].I2Prev = 0.0;
+                _xfs[i].I1Last = 0.0; _xfs[i].I2Last = 0.0;
+                _xfs[i].VmLast = 0.0;
+                _xfs[i].Vp1Prev = 0.0; _xfs[i].Vp2Prev = 0.0;
+                _xfs[i].HoldS = 0.0;
             }
             for (int i = 0; i < _ops.Count; i++)
             {
@@ -4302,6 +4412,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampLamp(a, b, _lamps[i], h);
             for (int i = 0; i < _ops.Count; i++)
                 StampOpamp(a, b, _ops[i], h);
+            for (int i = 0; i < _fuses.Count; i++)
+                StampFuse(a, b, _fuses[i], h);
+            for (int i = 0; i < _xfs.Count; i++)
+                StampXfmr(a, b, _xfs[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -6155,6 +6269,181 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// conductance 1/R(T) (linear within the sub-step; the
         /// filament temperature moves on its own τ law in the
         /// thermal advance). ItLast is refreshed at commit.</summary>
+        /// <summary>Round-69: the fuse element's cold resistance —
+        /// the part's own field when set, else the catalog law
+        /// Rcold ≈ 0.09·In^-0.9 ohm across the glass range
+        /// (F0.5A lands 0.168, T5A 0.0211 — the datasheet band).</summary>
+        private static double FuseColdResistance(SchematicComponent c)
+        {
+            if (c != null && c.FuseRcoldOhm > 0.0) return c.FuseRcoldOhm;
+            double inn = c != null && c.FuseInA > 0.0 ? c.FuseInA : 1.0;
+            double r = 0.09 * Math.Pow(inn, -0.9);
+            if (r < 0.001) r = 0.001;
+            else if (r > 5.0) r = 5.0;
+            return r;
+        }
+
+        /// <summary>Round-69: the element resistance at its body
+        /// temperature — copper's +0.4 %/degC climb (a fuse near
+        /// melt is measurably resistive before it opens), floored
+        /// at 80% of cold so a cold soak never goes negative.</summary>
+        private static double FuseResistance(SchematicComponent c)
+        {
+            double r0 = FuseColdResistance(c);
+            double t = c != null ? c.ThermalTempC : AmbientTemperatureC;
+            double r = r0 * (1.0 + 0.004 * (t - 25.0));
+            double lo = r0 * 0.8;
+            return r > lo ? r : lo;
+        }
+
+        /// <summary>Round-69: stamp the fuse element at R(T) —
+        /// the lamp's shape exactly (a plain conductance the
+        /// thermal advance owns the temperature of). A blown
+        /// element stamps nothing (open forever).</summary>
+        private void StampFuse(double[,] a, double[] b, ElFuse f, double h)
+        {
+            SchematicComponent c = f.Comp;
+            if (c == null || c.Burned) { f.ItLast = 0.0; return; }
+            double r = FuseResistance(c);
+            StampG(a, f.A, f.B, 1.0 / r);
+            f.ItLast = (Volts(f.A) - Volts(f.B)) / r;
+        }
+
+        /// <summary>Round-69: hot winding DCR — the copper
+        /// +3900 ppm/degC law on the body temperature (the
+        /// IndDcrHot precedent applied to both windings).</summary>
+        private static double XfDcrHot(double r25, SchematicComponent c)
+        {
+            if (r25 <= 0.0) return 0.0;
+            double t = c != null ? c.ThermalTempC : 25.0;
+            double f = 1.0 + 0.00393 * (t - 25.0);
+            if (f < 0.2) f = 0.2;
+            return r25 * f;
+        }
+
+        /// <summary>Round-69: the lagged magnetizing saturation
+        /// law — Lm/(1+(Im/Isat)^2) floored at 2% of Lm (the
+        /// air-core residue past the knee). Lagged from the
+        /// committed Imp like every other history in the engine;
+        /// the python mirror held this law stable from T/240 down
+        /// to T/12 sub-steps (docs/power-lab-r69.md).</summary>
+        private static double XfLmEff(SchematicComponent c, double imp)
+        {
+            double lm = c != null && c.XfLmH > 0.0 ? c.XfLmH : 1e-3;
+            double isat = c != null ? c.XfIsatA : 0.0;
+            if (isat <= 0.0) return lm;
+            double xx = Math.Abs(imp) / isat;
+            if (xx > 50.0) xx = 50.0;
+            double e = lm / (1.0 + xx * xx);
+            double fl = lm * 0.02;
+            return e > fl ? e : fl;
+        }
+
+        /// <summary>Round-69: the transformer/choke stamp — a
+        /// coupled-inductor 2-port around the eliminated
+        /// magnetizing node. With g1 = 1/(R1+Llk1/h) and
+        /// k1 = 1−g1·R1 per winding (the LCompanion pair), the
+        /// branch currents read i1 = g1(v1−Vm) + k1·i1p and
+        /// i2 = g2(v2−n·Vm) + k2·i2p, and the magnetizing KCL
+        /// i1 + n·i2 = Imp + (h/LmEff + 1/Rc)·Vm closes the port:
+        /// eliminating Vm analytically (denominator
+        /// D = 1+α(g1+n²g2), α = 1/(h/LmEff+1/Rc)) gives the
+        /// cross-stamped 2-port below. The flux state Imp is
+        /// committed in CommitXfmr — the core remembers every
+        /// volt-second it has ever seen.</summary>
+        private void StampXfmr(double[,] a, double[] b, ElXf x, double h)
+        {
+            SchematicComponent c = x.Comp;
+            if (c == null || c.Burned)
+            {
+                x.I1Last = 0.0; x.I2Last = 0.0; x.VmLast = 0.0;
+                return;
+            }
+            double n = c.XfRatioN > 0.0 ? c.XfRatioN : 1.0;
+            double dcr1 = XfDcrHot(c.XfR1Ohm, c);
+            double dcr2 = XfDcrHot(c.XfR2Ohm, c);
+            double llk1 = Math.Max(0.0, c.XfLlk1H);
+            double llk2 = llk1 * n * n;
+            double den1 = dcr1 + llk1 / h;
+            double den2 = dcr2 + llk2 / h;
+            double g1 = den1 > 0.0 ? 1.0 / den1 : 1e9;
+            double g2 = den2 > 0.0 ? 1.0 / den2 : 1e9;
+            double k1 = 1.0 - g1 * dcr1;
+            double k2 = 1.0 - g2 * dcr2;
+            double lmEff = XfLmEff(c, x.Imp);
+            double gRc = c.XfRcOhm > 0.0 && c.XfRcOhm < 1e11
+                ? 1.0 / c.XfRcOhm : 0.0;
+            double alpha = 1.0 / (h / lmEff + gRc);
+            double D = 1.0 + alpha * (g1 + n * n * g2);
+            double ag1 = alpha * g1 / D;
+            double G11 = g1 * (1.0 - ag1);
+            double G12 = -g1 * alpha * n * g2 / D;
+            double G21 = -n * g2 * alpha * g1 / D;
+            double G22 = g2 * (1.0 - alpha * n * n * g2 / D);
+            double hist1 = k1 * x.I1Prev * (1.0 - ag1)
+                - g1 * alpha * n * k2 * x.I2Prev / D
+                + g1 * alpha * x.Imp / D;
+            double hist2 = k2 * x.I2Prev * (1.0 - alpha * n * n * g2 / D)
+                - n * g2 * alpha * k1 * x.I1Prev / D
+                + n * g2 * alpha * x.Imp / D;
+            StampG(a, x.A1, x.B1, G11);
+            StampG(a, x.A2, x.B2, G22);
+            if (_stampMatrix)
+            {
+                int rA1 = RowOf(x.A1), rB1 = RowOf(x.B1);
+                int rA2 = RowOf(x.A2), rB2 = RowOf(x.B2);
+                if (rA1 >= 0 && rA2 >= 0) a[rA1, rA2] += G12;
+                if (rA1 >= 0 && rB2 >= 0) a[rA1, rB2] -= G12;
+                if (rB1 >= 0 && rA2 >= 0) a[rB1, rA2] -= G12;
+                if (rB1 >= 0 && rB2 >= 0) a[rB1, rB2] += G12;
+                if (rA2 >= 0 && rA1 >= 0) a[rA2, rA1] += G21;
+                if (rA2 >= 0 && rB1 >= 0) a[rA2, rB1] -= G21;
+                if (rB2 >= 0 && rA1 >= 0) a[rB2, rA1] -= G21;
+                if (rB2 >= 0 && rB1 >= 0) a[rB2, rB1] += G21;
+            }
+            AddRhs(b, x.A1, -hist1); AddRhs(b, x.B1, hist1);
+            AddRhs(b, x.A2, -hist2); AddRhs(b, x.B2, hist2);
+            // Winding self-capacitances (the ElL Cp companion,
+            // history from the last solve): these set the SRF.
+            double cp1 = Math.Max(0.0, c.XfCp1F);
+            if (cp1 > 0.0)
+            {
+                double gc = cp1 / h;
+                StampG(a, x.A1, x.B1, gc);
+                double cinj = gc * x.Vp1Prev;
+                AddRhs(b, x.A1, cinj);
+                AddRhs(b, x.B1, -cinj);
+            }
+            double cp2 = Math.Max(0.0, c.XfCp2F);
+            if (cp2 > 0.0)
+            {
+                double gc = cp2 / h;
+                StampG(a, x.A2, x.B2, gc);
+                double cinj = gc * x.Vp2Prev;
+                AddRhs(b, x.A2, cinj);
+                AddRhs(b, x.B2, -cinj);
+            }
+            // The primary DCR's Johnson-Nyquist hiss (the ElL
+            // Norton law: sigma = sqrt(2kT/(h·Rhot))).
+            if (dcr1 > 0.0)
+            {
+                double tk = Math.Max(200.0, c.ThermalTempC + 273.15);
+                double s0 = Math.Sqrt(2.0 * 1.380649e-23 * tk / dcr1);
+                double invSqrtH = h > 0.0 ? 1.0 / Math.Sqrt(h) : 0.0;
+                double inj = s0 * invSqrtH * NextGaussian();
+                AddRhs(b, x.A1, -inj);
+                AddRhs(b, x.B1, inj);
+            }
+            // Stamp-time readbacks at the previous solution.
+            double v1 = Volts(x.A1) - Volts(x.B1);
+            double v2 = Volts(x.A2) - Volts(x.B2);
+            double vm = alpha * (g1 * v1 + n * g2 * v2
+                + k1 * x.I1Prev + n * k2 * x.I2Prev - x.Imp) / D;
+            x.VmLast = vm;
+            x.I1Last = g1 * (v1 - vm) + k1 * x.I1Prev;
+            x.I2Last = g2 * (v2 - n * vm) + k2 * x.I2Prev;
+        }
+
         private void StampLamp(double[,] a, double[] b, ElLamp l, double h)
         {
             double r = LampResistance(l.Comp);
@@ -6244,7 +6533,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // at the previous operating point. The matrix still
                 // solves the feedback consistently — stable at any
                 // sub-step size (python mirror, round-67).
-                double diffPrev = Volts(op.Ip) - Volts(op.In);
+                // Round-69: Vos shifts the null — the drive law
+                // reads (diff - Vos), so a follower sits at
+                // Vin - Vos exactly like the silicon.
+                double diffPrev = Volts(op.Ip) - Volts(op.In) - c.OpVosV;
                 double drive = hist + geff * diffPrev;
                 if (drive > hi && diffPrev > 1e-12)
                     g = (hi - hist) / diffPrev;
@@ -6252,6 +6544,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     g = (lo - hist) / diffPrev;
                 if (g < 0.0) g = 0.0;
             }
+            // Round-69: open-collector outputs (LM339/LM393) —
+            // when the drive wants HIGH the output transistor
+            // is OFF: no Ro pull-up to the hi rail at all (a
+            // 1 nS leak stands in for the off junction). The
+            // external pull-up owns the high state; sunk low
+            // states keep the full Ro to the lo rail.
+            if (c.OpOpenCollector && hist > 0.5 * (hi + lo)) go = 1e-9;
             op.StampHist = hist;
             op.StampG = g;
             // Thevenin dependent source behind Ro:
@@ -6325,7 +6624,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     op.Powered = false;
                     continue;
                 }
-                double diff = Volts(op.Ip) - Volts(op.In);
+                double diff = Volts(op.Ip) - Volts(op.In) - c.OpVosV;
                 double ns = op.StampHist + op.StampG * diff;
                 double sr = c.OpSlewVUs > 0.0 ? c.OpSlewVUs * 1e6 : 0.0;
                 if (sr > 0.0)
@@ -6349,6 +6648,74 @@ namespace Enf.OcsFFT.Core.PowerLab
                 op.Powered = true;
                 op.PLast = Math.Max(0.0, supply) * c.OpIqA
                     + Math.Abs(Volts(op.Out) * op.ItLast);
+            }
+        }
+
+        /// <summary>Round-69: commit the transformer state from
+        /// the SOLVED winding voltages — the same elimination as
+        /// the stamp, then Imp += (h/LmEff)·Vm (the flux memory)
+        /// and the leakage histories advance. Sustained volts
+        /// past ~1.75× the primary rating puncture the
+        /// insulation (winding opens) after a 10 ms hold — the
+        /// diode-law semantics on the winding.</summary>
+        private void CommitXfmr(double h)
+        {
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                ElXf x = _xfs[i];
+                SchematicComponent c = x.Comp;
+                if (c == null) continue;
+                double v1 = Volts(x.A1) - Volts(x.B1);
+                double v2 = Volts(x.A2) - Volts(x.B2);
+                x.Vp1Prev = v1;
+                x.Vp2Prev = v2;
+                if (c.Burned)
+                {
+                    x.I1Prev = 0.0; x.I2Prev = 0.0;
+                    x.I1Last = 0.0; x.I2Last = 0.0; x.VmLast = 0.0;
+                    continue;
+                }
+                double n = c.XfRatioN > 0.0 ? c.XfRatioN : 1.0;
+                double dcr1 = XfDcrHot(c.XfR1Ohm, c);
+                double dcr2 = XfDcrHot(c.XfR2Ohm, c);
+                double llk1 = Math.Max(0.0, c.XfLlk1H);
+                double llk2 = llk1 * n * n;
+                double den1 = dcr1 + llk1 / h;
+                double den2 = dcr2 + llk2 / h;
+                double g1 = den1 > 0.0 ? 1.0 / den1 : 1e9;
+                double g2 = den2 > 0.0 ? 1.0 / den2 : 1e9;
+                double k1 = 1.0 - g1 * dcr1;
+                double k2 = 1.0 - g2 * dcr2;
+                double lmEff = XfLmEff(c, x.Imp);
+                double gRc = c.XfRcOhm > 0.0 && c.XfRcOhm < 1e11
+                    ? 1.0 / c.XfRcOhm : 0.0;
+                double alpha = 1.0 / (h / lmEff + gRc);
+                double D = 1.0 + alpha * (g1 + n * n * g2);
+                double vm = alpha * (g1 * v1 + n * g2 * v2
+                    + k1 * x.I1Prev + n * k2 * x.I2Prev - x.Imp) / D;
+                x.VmLast = vm;
+                x.I1Last = g1 * (v1 - vm) + k1 * x.I1Prev;
+                x.I2Last = g2 * (v2 - n * vm) + k2 * x.I2Prev;
+                x.I1Prev = x.I1Last;
+                x.I2Prev = x.I2Last;
+                x.Imp += (h / lmEff) * vm;
+                if (x.Imp > 1e7) x.Imp = 1e7;
+                else if (x.Imp < -1e7) x.Imp = -1e7;
+                if (c.XfVratedV > 0.0
+                    && Math.Abs(v1) > 1.75 * c.XfVratedV)
+                {
+                    x.HoldS += h;
+                    if (x.HoldS >= 0.010)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                        x.I1Prev = 0.0; x.I2Prev = 0.0;
+                    }
+                }
+                else
+                {
+                    x.HoldS = 0.0;
+                }
             }
         }
 
@@ -6783,6 +7150,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 LCompanion(l, h, out g, out k);
                 l.Iprev = g * (Volts(l.A) - Volts(l.B)) + k * l.Iprev;
             }
+            CommitXfmr(h);
             // Round-30f (run-3): the diode's junction voltage history
             // for the depletion-cap companion — committed with the
             // L's (the terminal voltage at the end of the step).
@@ -7763,6 +8131,46 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" MeltS=").Append(l.MeltS.ToString("G4", CultureInfo.InvariantCulture));
                 }
                 if (n == 0) sb.Append(" |NO-ElLamp");
+            }
+            if (c.IsXfmr)
+            {
+                int n = 0;
+                for (int i = 0; i < _xfs.Count; i++)
+                {
+                    ElXf x = _xfs[i];
+                    if (x.Comp != c) continue;
+                    n++;
+                    double lmEff = XfLmEff(c, x.Imp);
+                    double lm0 = c.XfLmH > 0.0 ? c.XfLmH : lmEff;
+                    double satPct = lm0 > 0.0
+                        ? 100.0 * (1.0 - lmEff / lm0) : 0.0;
+                    sb.Append(" |ElXf n=").Append(c.XfRatioN.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" LmE=").Append(lmEff.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" Im=").Append(x.Imp.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" sat%=").Append(satPct.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" I1=").Append(x.I1Last.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" I2=").Append(x.I2Last.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" Vm=").Append(x.VmLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" T=").Append(c.ThermalTempC.ToString("G6", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElXf");
+            }
+            if (c.IsFuse)
+            {
+                int n = 0;
+                for (int i = 0; i < _fuses.Count; i++)
+                {
+                    ElFuse f = _fuses[i];
+                    if (f.Comp != c) continue;
+                    n++;
+                    double inn = c.FuseInA > 0.0 ? c.FuseInA : 1.0;
+                    sb.Append(" |ElFuse I=").Append(f.ItLast.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" xIn=").Append((Math.Abs(f.ItLast) / inn).ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" In=").Append(inn.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" T=").Append(c.ThermalTempC.ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(c.Burned ? " BLOWN" : " intact");
+                }
+                if (n == 0) sb.Append(" |NO-ElFuse");
             }
             sb.Append(" march=").Append(MarchIters)
               .Append(" d=").Append(MarchDelta.ToString("G4", CultureInfo.InvariantCulture));
@@ -9230,6 +9638,82 @@ namespace Enf.OcsFFT.Core.PowerLab
                 else
                 {
                     l.MeltS = 0.0;
+                }
+            }
+            // Round-69: the fuse element — first-order element
+            // temperature toward Tamb + dT_rated·(I/In)^2 at the
+            // committed current, sub-stepped at tau/40 (the lamp
+            // slice). The rated rise and the time constant are
+            // the IEC 60127 bands: fast F (dT 150 K, tau0 0.9 s)
+            // and slow T (dT 140 K, tau0 12 s), tau scaling as
+            // In^0.35 with frame size — python-mirrored against
+            // the standard's melting windows (docs/power-lab-r69.md).
+            // At/above FuseMeltC the element melts OPEN (Burned).
+            for (int i = 0; i < _fuses.Count; i++)
+            {
+                ElFuse f = _fuses[i];
+                SchematicComponent c = f.Comp;
+                if (c == null) continue;
+                if (c.Burned)
+                {
+                    c.ThermalTempC += (AmbientTemperatureC
+                        - c.ThermalTempC) * Math.Min(1.0, h / 2.0);
+                    continue;
+                }
+                double inn = c.FuseInA > 0.0 ? c.FuseInA : 1.0;
+                double dTr = c.FuseSlowBlow ? 140.0 : 150.0;
+                double tauF = (c.FuseSlowBlow ? 12.0 : 0.9)
+                    * Math.Pow(inn, 0.35);
+                double ratio = Math.Abs(f.ItLast) / inn;
+                double tss = AmbientTemperatureC + dTr * ratio * ratio;
+                double sub = Math.Min(h, tauF / 40.0);
+                int nsub = sub > 0.0 ? (int)Math.Ceiling(h / sub) : 1;
+                if (nsub > 2000) nsub = 2000;
+                if (nsub < 1) nsub = 1;
+                double dts = h / nsub;
+                for (int ns = 0; ns < nsub; ns++)
+                {
+                    double tn = c.ThermalTempC
+                        + (tss - c.ThermalTempC) * (dts / tauF);
+                    c.ThermalTempC = tn;
+                }
+                double meltC = c.FuseMeltC > 0.0 ? c.FuseMeltC : 300.0;
+                if (c.ThermalTempC >= meltC)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    f.ItLast = 0.0;
+                }
+            }
+            // Round-69: transformer winding + core heating —
+            // I1²R1hot + I2²R2hot + Vm²/Rc into the frame's
+            // Rth at the 120 s body time constant (the inductor
+            // law). At the insulation-class ceiling the winding
+            // fails open; the target is capped just past the
+            // ceiling so the readback stays sane.
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                ElXf x = _xfs[i];
+                SchematicComponent c = x.Comp;
+                if (c == null || c.Burned) continue;
+                double p = x.I1Last * x.I1Last * XfDcrHot(c.XfR1Ohm, c)
+                    + x.I2Last * x.I2Last * XfDcrHot(c.XfR2Ohm, c)
+                    + (c.XfRcOhm > 0.0 && c.XfRcOhm < 1e11
+                        ? x.VmLast * x.VmLast / c.XfRcOhm : 0.0);
+                double rthX = c.XfRthCW > 0.0 ? c.XfRthCW : 30.0;
+                double ceil = c.XfMaxTempC > 0.0 ? c.XfMaxTempC : 200.0;
+                double target = AmbientTemperatureC + p * rthX;
+                double capT = ceil + 100.0;
+                if (target > capT) target = capT;
+                double stX = h / 120.0;
+                if (stX > 1.0) stX = 1.0;
+                if (stX <= 0.0) stX = 0.0;
+                c.ThermalTempC += (target - c.ThermalTempC) * stX;
+                if (c.XfMaxTempC > 0.0
+                    && c.ThermalTempC >= c.XfMaxTempC)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
                 }
             }
             for (int i = 0; i < _ls.Count; i++)

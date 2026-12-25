@@ -138,8 +138,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "diode") return "Standard diodes";
             if (id == "led") return "LEDs";
             if (id == "opamp" || id == "ua741" || id == "lm358"
-                || id == "ne5532" || id == "tl072") return "Op-amps";
-            if (id == "transformer") return "Transformers";
+                || id == "ne5532" || id == "tl072" || id == "op07"
+                || id == "mcp6001" || id == "lm339" || id == "lm393"
+                || id == "opa2134" || id == "ca3140") return "Op-amps";
+            if (id == "transformer"
+                || id.StartsWith("tx-", StringComparison.Ordinal)
+                || id.StartsWith("choke-", StringComparison.Ordinal))
+                return "Transformers";
+            if (id == "fuse"
+                || id.StartsWith("fuse-", StringComparison.Ordinal))
+                return "Fuses";
             if (id == "resistor") return "Resistors";
             if (id == "potentiometer") return "Potentiometers";
             if (id == "cap" || id == "cap-pol" || id == "cap-var")
@@ -1862,18 +1870,221 @@ namespace Enf.OcsFFT.Core.PowerLab
             });
 
 
+            parts.Add(new LibraryPart
+            {
+                Id = "op07",
+                Name = "OP07C (TI precursor)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Precision op-amp: Vos typ 75 uV, 0.6 MHz GBW, 0.3 V/us, +-3..+-18 V supplies. Pins: in+ in- out v+ v-.",
+                DefaultValue = "OP07",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (TI OP07C typ): Aol 200k, GBW 0.6 MHz, SR 0.3 V/us, sat 2.5/2.5 V, Ro 75, Rin 2M, Ib 36 nA, Iq 1.8 mA, CM +-13.5 V on +-15 V, supply 6..36 V, Vos 75 uV. The supply pins are REAL.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "mcp6001",
+                Name = "MCP6001 (Microchip)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "1 MHz RRIO micro-power op-amp: 100 uA typ, 1.8..6 V single supply, SOT-23-5. Pins: in+ in- out v+ v-.",
+                DefaultValue = "MCP6001",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (Microchip MCP6001 typ): Aol 100k, GBW 1 MHz, SR 0.6 V/us, sat 0.05/0.05 V (rail-to-rail out), Ro 200, Rin 1e12 (CMOS), Ib 1 pA, Iq 100 uA, CM beyond both rails, supply 1.8..6 V, Vos 1 mV. The supply pins are REAL.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm339",
+                Name = "LM339 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Quad comparator (one amplifier modeled): OPEN-COLLECTOR output — needs a pull-up resistor. Pins: in+ in- out v+ v-.",
+                DefaultValue = "LM339",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (TI LM339 typ): comparator gain 200k, GBW 1.3 MHz, SR 1.0 V/us, open-collector output (Vce sat ~0.12 V; the HIGH state is an open circuit — fit a pull-up to V+), Ro 50 sunk, Rin 1M, Ib 25 nA, Iq 0.8 mA, CM to both rails, supply 2..36 V.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm393",
+                Name = "LM393 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "Dual comparator (one amplifier modeled): open-collector output, 0.4 mA class. Pins: in+ in- out v+ v-.",
+                DefaultValue = "LM393",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (TI LM393 typ): like the LM339 with Iq 0.4 mA per amplifier. Open-collector output — fit a pull-up resistor for the high state.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "opa2134",
+                Name = "OPA2134 (TI)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "FET-input audio op-amp: 8 MHz GBW, 20 V/us slew, class-AB output. Pins: in+ in- out v+ v-.",
+                DefaultValue = "OPA2134",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (TI OPA2134 typ): Aol 200k, GBW 8 MHz, SR 20 V/us, sat 1.5/1.5 V, Ro 40, Rin 1e10 (FET), Ib 5 pA, Iq 3 mA, CM +-12.5 V on +-15 V, supply 10..36 V, Vos 0.5 mV.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ca3140",
+                Name = "CA3140 (RCA)",
+                Category = "Amplifiers",
+                Designator = "U",
+                Description = "BiFET MOS-input classic: >1e12 ohm inputs, 4.5 MHz GBW, 9 V/us. Pins: in+ in- out v+ v-.",
+                DefaultValue = "CA3140",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-69 datasheet model (RCA CA3140 typ): Aol 100k, GBW 4.5 MHz, SR 9 V/us, sat 1.5/1.0 V, Ro 75, Rin 1e12 (MOS gate), Ib 10 pA, Iq 4 mA, CM drops 3/3 V, supply 5..36 V, Vos 6 mV.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in+", "+", -3, -2, PinElectricalType.Input),
+                    new PartPin("in-", "-", -3, 2, PinElectricalType.Input),
+                    new PartPin("out", "out", 4, 0, PinElectricalType.Output),
+                    new PartPin("v+", "V+", 0, -3, PinElectricalType.Power),
+                    new PartPin("v-", "V-", 0, 3, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Polyline(-2, -3, -2, 3, 3, 0, -2, -3),
+                    SymbolPrimitive.Line(-3, -2, -2, -2),
+                    SymbolPrimitive.Line(-3, 2, -2, 2),
+                    SymbolPrimitive.Line(3, 0, 4, 0),
+                    SymbolPrimitive.Line(0, -3, 0, -1.8),
+                    SymbolPrimitive.Line(0, 1.8, 0, 3),
+                    SymbolPrimitive.Line(-0.5, -3, 0.5, -3),
+                    SymbolPrimitive.Line(-0.5, 3, 0.5, 3),
+                    SymbolPrimitive.Line(-1.7, -2.3, -1.1, -2.3),
+                    SymbolPrimitive.Line(-1.4, -2.6, -1.4, -2.0),
+                    SymbolPrimitive.Line(-1.7, 2.0, -1.1, 2.0)
+                }
+            });
+
             // ------------------------------------------------------------- power
             parts.Add(new LibraryPart
             {
                 Id = "transformer",
-                Name = "Transformer",
+                Name = "Transformer (generic 1:1)",
                 Category = "Power",
                 Designator = "T",
-                Description = "Two-winding transformer (primary p1-p2, secondary s1-s2).",
+                Description = "Two-winding transformer (primary p1-p2, secondary s1-s2): coupled inductors with magnetizing flux memory, saturation, core loss and leakage. 1:1 LM 10 mH.",
                 DefaultValue = "1:1",
-                SpiceTemplate = null,
-                UnsupportedReason = "the transformer winding/coupling model lands with the "
-                    + "engine phase — no line is invented in its place",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 engine law (StampXfmr): BE companions per winding (DCR + leakage), magnetizing branch Lm with soft saturation Lm/(1+(Im/Isat)^2) floored at 2%, core-loss Rc, winding self-capacitances, copper-tempco DCR, winding heating to the insulation ceiling. Edit the fields in Properties.",
                 Pins = new PartPin[]
                 {
                     new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
@@ -1899,6 +2110,492 @@ namespace Enf.OcsFFT.Core.PowerLab
                         2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
                     SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
                     SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ei30-2va",
+                Name = "EI30 2VA 230:12 V",
+                Category = "Power",
+                Designator = "T",
+                Description = "EI30 laminate power transformer, 2 VA, 230 V to 12 V (0.17 A). Pins p1 p2 s1 s2.",
+                DefaultValue = "230:12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 frame model: Lm/Isat/Rc off the frame's VA/B-H envelope; DCR and leakage follow the copper window. Past ~1.75x rated primary volts the insulation punctures; hot windings fail open at the class ceiling. Lm 1.8 H, Isat 0.30 A, R1 260 ohm, R2 3.2 ohm, Rc 150k (P0 ~0.35 W).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ei38-3va",
+                Name = "EI38 3VA 230:24 V",
+                Category = "Power",
+                Designator = "T",
+                Description = "EI38 laminate power transformer, 3 VA, 230 V to 24 V. Pins p1 p2 s1 s2.",
+                DefaultValue = "230:24",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 frame model: Lm/Isat/Rc off the frame's VA/B-H envelope; DCR and leakage follow the copper window. Past ~1.75x rated primary volts the insulation punctures; hot windings fail open at the class ceiling. Lm 2.8 H, Isat 0.38 A, R1 150 ohm, R2 5.5 ohm, Rc 115k.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ei48-5va",
+                Name = "EI48 5VA 230:12 V",
+                Category = "Power",
+                Designator = "T",
+                Description = "EI48 laminate power transformer, 5 VA, 230 V to 12 V (0.42 A). Pins p1 p2 s1 s2.",
+                DefaultValue = "230:12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 frame model: Lm/Isat/Rc off the frame's VA/B-H envelope; DCR and leakage follow the copper window. Past ~1.75x rated primary volts the insulation punctures; hot windings fail open at the class ceiling. Lm 6 H, Isat 0.22 A, R1 55 ohm, R2 0.28 ohm, Rc 66k (P0 ~0.8 W).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ei66-20va",
+                Name = "EI66 20VA 230:24 V",
+                Category = "Power",
+                Designator = "T",
+                Description = "EI66 laminate power transformer, 20 VA, 230 V to 24 V (0.83 A). Pins p1 p2 s1 s2.",
+                DefaultValue = "230:24",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 frame model: Lm/Isat/Rc off the frame's VA/B-H envelope; DCR and leakage follow the copper window. Past ~1.75x rated primary volts the insulation punctures; hot windings fail open at the class ceiling. Lm 12 H, Isat 0.85 A, R1 18 ohm, R2 0.45 ohm, Rc 40k.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ei86-50va",
+                Name = "EI86 50VA 230:24 V",
+                Category = "Power",
+                Designator = "T",
+                Description = "EI86 laminate power transformer, 50 VA, 230 V to 24 V (2.1 A). Pins p1 p2 s1 s2.",
+                DefaultValue = "230:24",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 frame model: Lm/Isat/Rc off the frame's VA/B-H envelope; DCR and leakage follow the copper window. Past ~1.75x rated primary volts the insulation punctures; hot windings fail open at the class ceiling. Lm 18 H, Isat 1.6 A, R1 6.5 ohm, R2 0.16 ohm, Rc 26k (P0 ~2 W), class F.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ee16-pulse",
+                Name = "EE16 pulse 1:1",
+                Category = "Power",
+                Designator = "T",
+                Description = "EE16/8/5 ferrite pulse transformer, 1:1, interleaved (leakage ~6 uH). For gate drives and 1:1 isolation. Pins p1 p2 s1 s2.",
+                DefaultValue = "1:1",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 ferrite frame model: Lm 2.2 mH, Isat 1.2 A, R1=R2=0.8 ohm, Rc 2.2k core loss, Cp 25 pF per winding. The volt-second budget saturates the core exactly like the hardware.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ee25-flyback",
+                Name = "EE25 flyback 62:4",
+                Category = "Power",
+                Designator = "T",
+                Description = "EE25 gapped ferrite flyback transformer (off-line SMPS class, ~80 W): Np 62 / Ns 4, Lm 1.1 mH. Pins p1 p2 s1 s2.",
+                DefaultValue = "62:4",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 gapped-ferrite model: Lm 1.1 mH, Isat knee 2.5 A (the gap sets the energy), R1 0.9 ohm, leakage 15 uH primary-referred. Drive it GAP-D for flyback: Im integrates the on-time volts and collapses Lm/(1+(Im/Isat)^2) when over-fluxed.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "tx-ee42-flyback",
+                Name = "EE42 flyback 68:6",
+                Category = "Power",
+                Designator = "T",
+                Description = "EE42 gapped ferrite flyback transformer (~150 W class): Np 68 / Ns 6, Lm 2.4 mH. Pins p1 p2 s1 s2.",
+                DefaultValue = "68:6",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 gapped-ferrite model: Lm 2.4 mH, Isat knee 5 A, R1 0.3 ohm, R2 15 mohm, leakage 28 uH.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "choke-cm-10mh",
+                Name = "Common-mode choke 2x10 mH",
+                Category = "Power",
+                Designator = "T",
+                Description = "Common-mode choke: two 10 mH windings. Wire p1 -> circuit -> s2 with s1 dotted to p2's side (series-aiding): CM sees ~20 mH, differential the 25 uH leakage. Pins p1 p2 s1 s2.",
+                DefaultValue = "2x10mH",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-69 CMC model: n=1, Lm 10 mH (common-mode magnetizing), leakage 25 uH (the differential inductance), R 0.35 ohm per winding. Dots: p1 and s1 are the dotted ends.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("p1", "p1", -4, -2, PinElectricalType.Passive),
+                    new PartPin("p2", "p2", -4, 2, PinElectricalType.Passive),
+                    new PartPin("s1", "s1", 4, -2, PinElectricalType.Passive),
+                    new PartPin("s2", "s2", 4, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-4, -2, -1.5, -2),
+                    SymbolPrimitive.Line(-4, 2, -1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        -1.5, -2, -2.136, -1.75, -2.4, -1.5, -2.136, -1.25, -1.5, -1,
+                        -2.136, -0.75, -2.4, -0.5, -2.136, -0.25, -1.5, 0,
+                        -2.136, 0.25, -2.4, 0.5, -2.136, 0.75, -1.5, 1,
+                        -2.136, 1.25, -2.4, 1.5, -2.136, 1.75, -1.5, 2),
+                    SymbolPrimitive.Line(4, -2, 1.5, -2),
+                    SymbolPrimitive.Line(4, 2, 1.5, 2),
+                    SymbolPrimitive.Polyline(
+                        1.5, -2, 2.136, -1.75, 2.4, -1.5, 2.136, -1.25, 1.5, -1,
+                        2.136, -0.75, 2.4, -0.5, 2.136, -0.25, 1.5, 0,
+                        2.136, 0.25, 2.4, 0.5, 2.136, 0.75, 1.5, 1,
+                        2.136, 1.25, 2.4, 1.5, 2.136, 1.75, 1.5, 2),
+                    SymbolPrimitive.Line(-0.4, -2.4, -0.4, 2.4),
+                    SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse",
+                Name = "Fuse (generic T1A)",
+                Category = "Protection",
+                Designator = "F",
+                Description = "Glass fuse, slow-blow 1 A, 250 V (IEC box symbol). Edit In / F-vs-T / voltage in Properties. Pins 1 2.",
+                DefaultValue = "0.09",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse-5x20-f05a",
+                Name = "Fuse 5x20 F0.5A",
+                Category = "Protection",
+                Designator = "F",
+                Description = "Glass cartridge fuse 5x20 mm, FAST 0.5 A, 250 V. Pins 1 2.",
+                DefaultValue = "0.168",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only. Fast band: 5x melts in ~50 ms, 2.5x in ~0.3 s.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse-5x20-f1a",
+                Name = "Fuse 5x20 F1A",
+                Category = "Protection",
+                Designator = "F",
+                Description = "Glass cartridge fuse 5x20 mm, FAST 1 A, 250 V. Pins 1 2.",
+                DefaultValue = "0.09",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only. Fast band: 10x in ~20 ms, 2x in ~0.55 s, never at 1.25x.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse-5x20-t1a",
+                Name = "Fuse 5x20 T1A (slow)",
+                Category = "Protection",
+                Designator = "F",
+                Description = "Glass cartridge fuse 5x20 mm, TIME-LAG (slow-blow) 1 A, 250 V — rides motor inrush. Pins 1 2.",
+                DefaultValue = "0.09",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only. Slow band: 2x in ~8 s, 5x in ~1 s; inrush survives, overload melts.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse-5x20-t5a",
+                Name = "Fuse 5x20 T5A (slow)",
+                Category = "Protection",
+                Designator = "F",
+                Description = "Glass cartridge fuse 5x20 mm, TIME-LAG (slow-blow) 5 A, 250 V. Pins 1 2.",
+                DefaultValue = "0.0211",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only. Slow band scaled to the 5 A frame (tau grows as In^0.35).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "fuse-1206-1a",
+                Name = "Fuse 1206 F1A SMD",
+                Category = "Protection",
+                Designator = "F",
+                Description = "SMD chip fuse 1206, FAST 1 A, 125 V. Pins 1 2.",
+                DefaultValue = "0.09",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "Round-69 element law: I^2 heating toward the IEC time-current band (fast F / slow T), copper tempco on the cold resistance, melt-open at 300 C. The deck exports the cold resistance only. Chip thermal mass is small: tau scales down with the frame.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.4, 0),
+                    SymbolPrimitive.Polyline(
+                        -1.4, -0.9, 1.4, -0.9, 1.4, 0.9, -1.4, 0.9, -1.4, -0.9),
+                    SymbolPrimitive.Line(1.4, 0, 3, 0)
                 }
             });
 

@@ -279,6 +279,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplyDiacDefaults(comp, part);
             ApplyLampDefaults(comp, part);
             ApplyOpampDefaults(comp, part);
+            ApplyXfmrDefaults(comp, part);
+            ApplyFuseDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
             ApplyVariableDefaults(comp, part);
             Components.Add(comp);
@@ -830,6 +832,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.OpIbiasA = 80e-9; comp.OpIqA = 1.7e-3;
                     comp.OpMinSupplyV = 10.0; comp.OpMaxSupplyV = 36.0;
                     comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    comp.OpVosV = 2e-3; comp.OpOpenCollector = false;
                     break;
                 case "lm358":
                     comp.OpGainAol = 100000.0; comp.OpGbxHz = 1.0e6;
@@ -839,6 +842,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.OpIbiasA = 45e-9; comp.OpIqA = 0.5e-3;
                     comp.OpMinSupplyV = 3.0; comp.OpMaxSupplyV = 32.0;
                     comp.OpCmHiDropV = 1.5; comp.OpCmLoDropV = 0.0;
+                    comp.OpVosV = 2e-3; comp.OpOpenCollector = false;
                     break;
                 case "ne5532":
                     comp.OpGainAol = 100000.0; comp.OpGbxHz = 10.0e6;
@@ -848,6 +852,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.OpIbiasA = 200e-9; comp.OpIqA = 4.0e-3;
                     comp.OpMinSupplyV = 10.0; comp.OpMaxSupplyV = 44.0;
                     comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    comp.OpVosV = 0.5e-3; comp.OpOpenCollector = false;
                     break;
                 case "tl072":
                     comp.OpGainAol = 100000.0; comp.OpGbxHz = 3.0e6;
@@ -857,6 +862,252 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.OpIbiasA = 65e-12; comp.OpIqA = 1.4e-3;
                     comp.OpMinSupplyV = 7.0; comp.OpMaxSupplyV = 36.0;
                     comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    comp.OpVosV = 3e-3; comp.OpOpenCollector = false;
+                    break;
+                case "op07":
+                    // TI OP07C datasheet typ: Aol 200k (106 dB),
+                    // GBW 0.6 MHz, SR 0.3 V/us, Vos typ 75 uV
+                    // (the precision talking point), swing to
+                    // ~12 V on +-15 into 10k, supply 6..36 V.
+                    comp.OpGainAol = 200000.0; comp.OpGbxHz = 0.6e6;
+                    comp.OpSlewVUs = 0.3;
+                    comp.OpSatHiDropV = 2.5; comp.OpSatLoDropV = 2.5;
+                    comp.OpRoOhm = 75.0; comp.OpRinOhm = 2.0e6;
+                    comp.OpIbiasA = 36e-9; comp.OpIqA = 1.8e-3;
+                    comp.OpMinSupplyV = 6.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 1.5; comp.OpCmLoDropV = 1.5;
+                    comp.OpVosV = 75e-6; comp.OpOpenCollector = false;
+                    break;
+                case "mcp6001":
+                    // Microchip MCP6001 datasheet typ: 1 MHz GBW,
+                    // SR 0.6 V/us, Iq 100 uA, RRIO over 1.8..6 V,
+                    // Vos typ ~1 mV (max 4.5 mV), CMOS inputs.
+                    comp.OpGainAol = 100000.0; comp.OpGbxHz = 1.0e6;
+                    comp.OpSlewVUs = 0.6;
+                    comp.OpSatHiDropV = 0.05; comp.OpSatLoDropV = 0.05;
+                    comp.OpRoOhm = 200.0; comp.OpRinOhm = 1.0e12;
+                    comp.OpIbiasA = 1e-12; comp.OpIqA = 100e-6;
+                    comp.OpMinSupplyV = 1.8; comp.OpMaxSupplyV = 6.0;
+                    comp.OpCmHiDropV = -0.2; comp.OpCmLoDropV = -0.2;
+                    comp.OpVosV = 1e-3; comp.OpOpenCollector = false;
+                    break;
+                case "lm339":
+                case "lm393":
+                    // TI LM339/LM393 datasheet typ: open-collector
+                    // comparator (the high state is an open
+                    // circuit — StampOpamp pulls OpOpenCollector
+                    // to 1 nS when the drive wants high), GBW
+                    // 1.3 MHz, CM to both rails, Vce(sat) ~150 mV.
+                    comp.OpGainAol = 200000.0; comp.OpGbxHz = 1.3e6;
+                    comp.OpSlewVUs = 1.0;
+                    comp.OpSatHiDropV = 0.1; comp.OpSatLoDropV = 0.12;
+                    comp.OpRoOhm = 50.0; comp.OpRinOhm = 1.0e6;
+                    comp.OpIbiasA = 25e-9;
+                    comp.OpIqA = part.Id == "lm339" ? 0.8e-3 : 0.4e-3;
+                    comp.OpMinSupplyV = 2.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 0.0; comp.OpCmLoDropV = 0.0;
+                    comp.OpVosV = 2e-3; comp.OpOpenCollector = true;
+                    break;
+                case "opa2134":
+                    // TI OPA2134 datasheet typ: FET-input audio
+                    // op-amp, GBW 8 MHz, SR 20 V/us, class-AB
+                    // output (2.5 V swing headroom is the honest
+                    // number), Iq ~3 mA per amplifier.
+                    comp.OpGainAol = 200000.0; comp.OpGbxHz = 8.0e6;
+                    comp.OpSlewVUs = 20.0;
+                    comp.OpSatHiDropV = 1.5; comp.OpSatLoDropV = 1.5;
+                    comp.OpRoOhm = 40.0; comp.OpRinOhm = 1.0e10;
+                    comp.OpIbiasA = 5e-12; comp.OpIqA = 3.0e-3;
+                    comp.OpMinSupplyV = 10.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 2.5; comp.OpCmLoDropV = 2.5;
+                    comp.OpVosV = 0.5e-3; comp.OpOpenCollector = false;
+                    break;
+                case "ca3140":
+                    // RCA CA3140 datasheet typ: MOS-input BiFET
+                    // classic, GBW 4.5 MHz, SR 9 V/us, Rin >1e12,
+                    // Vos typ ~6 mV, supply 5..36 V.
+                    comp.OpGainAol = 100000.0; comp.OpGbxHz = 4.5e6;
+                    comp.OpSlewVUs = 9.0;
+                    comp.OpSatHiDropV = 1.5; comp.OpSatLoDropV = 1.0;
+                    comp.OpRoOhm = 75.0; comp.OpRinOhm = 1.0e12;
+                    comp.OpIbiasA = 10e-12; comp.OpIqA = 4.0e-3;
+                    comp.OpMinSupplyV = 5.0; comp.OpMaxSupplyV = 36.0;
+                    comp.OpCmHiDropV = 3.0; comp.OpCmLoDropV = 3.0;
+                    comp.OpVosV = 6e-3; comp.OpOpenCollector = false;
+                    break;
+            }
+        }
+
+        /// <summary>Round-69 transformer/choke catalog defaults:
+        /// the frame values off each family's datasheet envelope
+        /// (EI laminate VA frames, EE ferrite pulse/flyback
+        /// frames, the CMC choke). Lm/Isat/Rc are the numbers the
+        /// saturation and core-loss physics reads; VA, DCR and
+        /// leakage follow the frame size.</summary>
+        private static void ApplyXfmrDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsXfmr)
+                return;
+            switch (part.Id)
+            {
+                case "transformer":
+                    comp.XfRatioN = 1.0; comp.XfLmH = 0.01;
+                    comp.XfIsatA = 1.0;
+                    comp.XfR1Ohm = 2.0; comp.XfR2Ohm = 2.0;
+                    comp.XfLlk1H = 100e-6; comp.XfRcOhm = 100000.0;
+                    comp.XfCp1F = 50e-12; comp.XfCp2F = 50e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 30.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EI48";
+                    comp.XfNp = 100.0; comp.XfNs = 100.0;
+                    break;
+                case "tx-ei30-2va":
+                    comp.XfRatioN = 12.0 / 230.0; comp.XfLmH = 1.8;
+                    comp.XfIsatA = 0.30;
+                    comp.XfR1Ohm = 260.0; comp.XfR2Ohm = 3.2;
+                    comp.XfLlk1H = 0.018; comp.XfRcOhm = 150000.0;
+                    comp.XfCp1F = 80e-12; comp.XfCp2F = 40e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 55.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EI30";
+                    comp.XfNp = 2300.0; comp.XfNs = 120.0;
+                    break;
+                case "tx-ei38-3va":
+                    comp.XfRatioN = 24.0 / 230.0; comp.XfLmH = 2.8;
+                    comp.XfIsatA = 0.38;
+                    comp.XfR1Ohm = 150.0; comp.XfR2Ohm = 5.5;
+                    comp.XfLlk1H = 0.028; comp.XfRcOhm = 115000.0;
+                    comp.XfCp1F = 100e-12; comp.XfCp2F = 60e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 45.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EI38";
+                    comp.XfNp = 1950.0; comp.XfNs = 204.0;
+                    break;
+                case "tx-ei48-5va":
+                    comp.XfRatioN = 12.0 / 230.0; comp.XfLmH = 6.0;
+                    comp.XfIsatA = 0.22;
+                    comp.XfR1Ohm = 55.0; comp.XfR2Ohm = 0.28;
+                    comp.XfLlk1H = 0.091; comp.XfRcOhm = 66000.0;
+                    comp.XfCp1F = 120e-12; comp.XfCp2F = 80e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 38.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EI48";
+                    comp.XfNp = 1550.0; comp.XfNs = 81.0;
+                    break;
+                case "tx-ei66-20va":
+                    comp.XfRatioN = 24.0 / 230.0; comp.XfLmH = 12.0;
+                    comp.XfIsatA = 0.85;
+                    comp.XfR1Ohm = 18.0; comp.XfR2Ohm = 0.45;
+                    comp.XfLlk1H = 0.22; comp.XfRcOhm = 40000.0;
+                    comp.XfCp1F = 180e-12; comp.XfCp2F = 120e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 22.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EI66";
+                    comp.XfNp = 1050.0; comp.XfNs = 110.0;
+                    break;
+                case "tx-ei86-50va":
+                    comp.XfRatioN = 24.0 / 230.0; comp.XfLmH = 18.0;
+                    comp.XfIsatA = 1.6;
+                    comp.XfR1Ohm = 6.5; comp.XfR2Ohm = 0.16;
+                    comp.XfLlk1H = 0.35; comp.XfRcOhm = 26000.0;
+                    comp.XfCp1F = 250e-12; comp.XfCp2F = 180e-12;
+                    comp.XfVratedV = 230.0;
+                    comp.XfRthCW = 16.0; comp.XfMaxTempC = 155.0;
+                    comp.XfmrBodyKind = "EI86";
+                    comp.XfNp = 820.0; comp.XfNs = 86.0;
+                    break;
+                case "tx-ee16-pulse":
+                    comp.XfRatioN = 1.0; comp.XfLmH = 2.2e-3;
+                    comp.XfIsatA = 1.2;
+                    comp.XfR1Ohm = 0.8; comp.XfR2Ohm = 0.8;
+                    comp.XfLlk1H = 6e-6; comp.XfRcOhm = 2200.0;
+                    comp.XfCp1F = 25e-12; comp.XfCp2F = 25e-12;
+                    comp.XfVratedV = 100.0;
+                    comp.XfRthCW = 45.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EE16";
+                    comp.XfNp = 30.0; comp.XfNs = 30.0;
+                    break;
+                case "tx-ee25-flyback":
+                    comp.XfRatioN = 4.0 / 62.0; comp.XfLmH = 1.1e-3;
+                    comp.XfIsatA = 2.5;
+                    comp.XfR1Ohm = 0.9; comp.XfR2Ohm = 0.04;
+                    comp.XfLlk1H = 15e-6; comp.XfRcOhm = 250000.0;
+                    comp.XfCp1F = 60e-12; comp.XfCp2F = 15e-12;
+                    comp.XfVratedV = 400.0;
+                    comp.XfRthCW = 25.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EE25";
+                    comp.XfNp = 62.0; comp.XfNs = 4.0;
+                    break;
+                case "tx-ee42-flyback":
+                    comp.XfRatioN = 6.0 / 68.0; comp.XfLmH = 2.4e-3;
+                    comp.XfIsatA = 5.0;
+                    comp.XfR1Ohm = 0.3; comp.XfR2Ohm = 0.015;
+                    comp.XfLlk1H = 28e-6; comp.XfRcOhm = 220000.0;
+                    comp.XfCp1F = 120e-12; comp.XfCp2F = 30e-12;
+                    comp.XfVratedV = 500.0;
+                    comp.XfRthCW = 14.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "EE42";
+                    comp.XfNp = 68.0; comp.XfNs = 6.0;
+                    break;
+                case "choke-cm-10mh":
+                    // Common-mode choke: two 10 mH windings in
+                    // series-aiding (dots on p1/s1): common-mode
+                    // current sees Lm, differential sees only
+                    // the 25 uH leakage. Wire p1->load->s2.
+                    comp.XfRatioN = 1.0; comp.XfLmH = 10e-3;
+                    comp.XfIsatA = 8.0;
+                    comp.XfR1Ohm = 0.35; comp.XfR2Ohm = 0.35;
+                    comp.XfLlk1H = 25e-6; comp.XfRcOhm = 1e9;
+                    comp.XfCp1F = 30e-12; comp.XfCp2F = 30e-12;
+                    comp.XfVratedV = 250.0;
+                    comp.XfRthCW = 20.0; comp.XfMaxTempC = 130.0;
+                    comp.XfmrBodyKind = "CMC";
+                    comp.XfNp = 2.0; comp.XfNs = 2.0;
+                    break;
+            }
+        }
+
+        /// <summary>Round-69 fuse catalog defaults: IEC 60127
+        /// glass 5x20 (F/T grades) and the 1206 chip fuse. In and
+        /// the F/T band are the datasheet pair the thermal law
+        /// reads; Rcold keeps the 0 = catalog-formula path.</summary>
+        private static void ApplyFuseDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsFuse)
+                return;
+            switch (part.Id)
+            {
+                case "fuse":
+                    comp.FuseInA = 1.0; comp.FuseSlowBlow = true;
+                    comp.FuseVratedV = 250.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "GLASS52";
+                    break;
+                case "fuse-5x20-f05a":
+                    comp.FuseInA = 0.5; comp.FuseSlowBlow = false;
+                    comp.FuseVratedV = 250.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "GLASS52";
+                    break;
+                case "fuse-5x20-f1a":
+                    comp.FuseInA = 1.0; comp.FuseSlowBlow = false;
+                    comp.FuseVratedV = 250.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "GLASS52";
+                    break;
+                case "fuse-5x20-t1a":
+                    comp.FuseInA = 1.0; comp.FuseSlowBlow = true;
+                    comp.FuseVratedV = 250.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "GLASS52";
+                    break;
+                case "fuse-5x20-t5a":
+                    comp.FuseInA = 5.0; comp.FuseSlowBlow = true;
+                    comp.FuseVratedV = 250.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "GLASS52";
+                    break;
+                case "fuse-1206-1a":
+                    comp.FuseInA = 1.0; comp.FuseSlowBlow = false;
+                    comp.FuseVratedV = 125.0; comp.FuseRcoldOhm = 0.0;
+                    comp.FuseMeltC = 300.0; comp.FuseBodyKind = "SMD1206";
                     break;
             }
         }

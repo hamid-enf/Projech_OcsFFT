@@ -68,7 +68,8 @@
             "VCAP", "NOISE", "PULSE", "INDX", "MTR", "BCB", "BCE",
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
-            "IGB", "TRI", "DIA", "LMP", "OPA", "OPB" };
+            "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
+            "OPH", "XFA", "FXB", "FUS" };
 
         public static string TitleOf(string id)
         {
@@ -108,6 +109,12 @@
             if (id == "DIA") return "Example — DB3 DIAC relaxation oscillator";
             if (id == "LMP") return "Example — incandescent lamp 12 V/21 W";
             if (id == "OPA") return "Example — uA741 voltage follower (AC)";
+            if (id == "OPF") return "Example — OP07C precision follower";
+            if (id == "OPG") return "Example — MCP6001 RRIO follower (5 V)";
+            if (id == "OPH") return "Example — LM339 comparator + pull-up";
+            if (id == "XFA") return "Example — EI48 transformer 230:12";
+            if (id == "FXB") return "Example — EE16 pulse transformer";
+            if (id == "FUS") return "Example — T1A slow-blow fuse";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -404,6 +411,54 @@
                     + "tied to GND (inputs swing to ground on this part). "
                     + "CH1 across the input, CH2 across the output. "
                     + "Output saturates ~1.5 V below the +12 V rail";
+            if (id == "OPF")
+                return "OP07C PRECISION FOLLOWER on +-15 V: 1.5 V + "
+                    + "0.5 Vpk in comes straight out — the 75 uV Vos "
+                    + "is why this part exists (the 741 in OPA sits "
+                    + "~2 mV off). CH1 across the input, CH2 across "
+                    + "the output. (Round-69.)";
+            if (id == "OPG")
+                return "MCP6001 RAIL-TO-RAIL FOLLOWER on a single "
+                    + "+5 V rail: the input swings 2..3 V (2.5 V + "
+                    + "0.5 Vpk) and the output follows to within "
+                    + "50 mV of either rail at 100 uA quiescent. "
+                    + "CH1 across the input, CH2 across the output. "
+                    + "(Round-69.)";
+            if (id == "OPH")
+                return "LM339 OPEN-COLLECTOR COMPARATOR: the sine "
+                    + "input (2.5 V +- 1.5 V at 100 Hz) crosses the "
+                    + "2.5 V reference twice a cycle; the output "
+                    + "can only SINK — a 10k pull-up to +5 V makes "
+                    + "the high state and the LED branch (out -> "
+                    + "LED -> 330 ohm -> GND) lights on the low "
+                    + "half. CH1 across the input, CH2 across the "
+                    + "output. (Round-69.)";
+            if (id == "XFA")
+                return "EI48 5 VA TRANSFORMER: 230 Vrms (325 Vpk, "
+                    + "50 Hz) on the primary, ~16 Vpk on the "
+                    + "secondary into 12 ohm — the voltage sags "
+                    + "under load through the winding resistances "
+                    + "and the 91 mH leakage. CH1 across the "
+                    + "primary, CH2 across the load. Overdrive "
+                    + "the source past ~400 Vrms and the "
+                    + "insulation punctures. (Round-69.)";
+            if (id == "FXB")
+                return "EE16 PULSE TRANSFORMER 1:1: a 10 kHz "
+                    + "0..12 V square drives the primary through "
+                    + "10 ohm; the secondary diode charges "
+                    + "100 uF to ~10.5 V for the 1k load. Mind "
+                    + "the volt-second budget — too long a pulse "
+                    + "saturates the EE16 and the primary current "
+                    + "explodes. CH1 across the drive, CH2 across "
+                    + "the reservoir. (Round-69.)";
+            if (id == "FUS")
+                return "T1A SLOW-BLOW FUSE on a 24 V rail into "
+                    + "4 ohm (6 A = 6x In): the element heats on "
+                    + "I^2 and melts open in about a second — "
+                    + "watch VM1 collapse and the ammeter fall "
+                    + "to zero. Swap in the F1A fast fuse (or "
+                    + "raise the rail) and it clears in tens of "
+                    + "milliseconds. (Round-69.)";
             if (id == "LMP")
                 return "Incandescent 12 V/21 W lamp on 6 V: a "
                     + "~14x switch-on surge settling to ~1.2 A / "
@@ -457,6 +512,12 @@
             if (id == "LMP") { BuildLmp(sheet); return; }
             if (id == "OPA") { BuildOpa(sheet); return; }
             if (id == "OPB") { BuildOpb(sheet); return; }
+            if (id == "OPF") { BuildOpf(sheet); return; }
+            if (id == "OPG") { BuildOpg(sheet); return; }
+            if (id == "OPH") { BuildOph(sheet); return; }
+            if (id == "XFA") { BuildXfa(sheet); return; }
+            if (id == "FXB") { BuildFxb(sheet); return; }
+            if (id == "FUS") { BuildFus(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2128,6 +2189,255 @@
             StubP(sheet, ch1, "2", vin, "neg");
             WireM(sheet, ch2, "1", u1, "out", 40, 0);
             WireM(sheet, ch2, "2", g3, "g", 40, 8);
+        }
+
+
+        /// <summary>OPF (round-69): OP07C precision follower —
+        /// OPA's follower geometry with the precision part and a
+        /// 1.5 V + 0.5 Vpk input. Vos typ 75 uV lives in the
+        /// model's diff law (round-69).</summary>
+        private static void BuildOpf(SchematicSheet sheet)
+        {
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent u1 = sheet.AddComponent("op07", 30, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
+            r1.Rotation = 90;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
+            ch2.Rotation = 90;
+            Dc(vp1, "15");
+            Dc(vn1, "15");
+            vin.Value = "SINE(1.5 0.5 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            r1.Value = "10k";
+
+            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "neg", g1, "g");
+            Wire(sheet, vn1, "pos", g1, "g");
+            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
+            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "neg", g2, "g");
+            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, r1, "2", g3, "g");
+            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            StubP(sheet, ch1, "1", vin, "pos");
+            StubP(sheet, ch1, "2", vin, "neg");
+            StubP(sheet, ch2, "1", u1, "out");
+            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+        }
+
+        /// <summary>OPG (round-69): MCP6001 rail-to-rail follower
+        /// on a single +5 V rail (v- grounded through its own
+        /// symbol): 2.5 V + 0.5 Vpk in, out follows rail-close at
+        /// 100 uA quiescent. Same named-ground geometry as OPA.</summary>
+        private static void BuildOpg(SchematicSheet sheet)
+        {
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent u1 = sheet.AddComponent("mcp6001", 30, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
+            r1.Rotation = 90;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
+            ch2.Rotation = 90;
+            Dc(vp1, "5");
+            Dc(vn1, "0");
+            vin.Value = "SINE(2.5 0.5 1000)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            r1.Value = "10k";
+
+            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "neg", g1, "g");
+            Wire(sheet, vn1, "pos", g1, "g");
+            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
+            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "neg", g2, "g");
+            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, r1, "2", g3, "g");
+            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            StubP(sheet, ch1, "1", vin, "pos");
+            StubP(sheet, ch1, "2", vin, "neg");
+            StubP(sheet, ch2, "1", u1, "out");
+            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+        }
+
+        /// <summary>OPH (round-69): LM339 open-collector
+        /// comparator — sine in (2.5 +- 1.5 V, 100 Hz) against a
+        /// 2.5 V reference; the 10k pull-up to +5 V makes the
+        /// high state (the output can only sink), and the LED
+        /// branch lights on each low half-cycle. CH1 across the
+        /// input source, CH2 across the output.</summary>
+        private static void BuildOph(SchematicSheet sheet)
+        {
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent vref = sheet.AddComponent("vsource", 6, 12);
+            SchematicComponent u1 = sheet.AddComponent("lm339", 30, 0);
+            SchematicComponent rpu = sheet.AddComponent("resistor", 44, -8);
+            SchematicComponent led1 = sheet.AddComponent("led", 44, 2);
+            SchematicComponent rled = sheet.AddComponent("resistor", 54, 2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 6, 18);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 30, 9);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 57, 8);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 34, 12);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
+            ch2.Rotation = 90;
+            Dc(vp1, "5");
+            Dc(vref, "2.5");
+            vin.Value = "SINE(2.5 1.5 100)";
+            vin.SourceNoise = 0.0;
+            vin.SourceRipple = 0.0;
+            rpu.Value = "10k";
+            rled.Value = "330";
+            rled.RatedPowerW = 1.0;
+
+            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "neg", g1, "g");
+            WireM(sheet, u1, "v+", rpu, "1", 30, -8, 41, -8);
+            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "neg", g2, "g");
+            WireM(sheet, vref, "pos", u1, "in-", 18, 9, 18, 2);
+            Wire(sheet, vref, "neg", g3, "g");
+            Wire(sheet, u1, "v-", g4, "g");
+            WireM(sheet, rpu, "2", u1, "out", 47, -8, 47, 0);
+            WireM(sheet, u1, "out", led1, "a", 34, 0, 41, 0);
+            Wire(sheet, led1, "k", rled, "1");
+            WireM(sheet, rled, "2", g5, "g", 57, 2);
+            StubP(sheet, ch1, "1", vin, "pos");
+            StubP(sheet, ch1, "2", vin, "neg");
+            StubP(sheet, ch2, "1", u1, "out");
+            Wire(sheet, ch2, "2", g6, "g");
+        }
+
+        /// <summary>XFA (round-69): EI48 230:12 mains transformer
+        /// — 325 Vpk at 50 Hz in, ~16 Vpk across the 12 ohm load
+        /// (regulation through DCR + leakage). The secondary
+        /// carries ~1.3 A: its wires are gauged to 40 mil
+        /// (round-68 law). CH1 across the primary, CH2 across
+        /// the load.</summary>
+        private static void BuildXfa(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 6, 0);
+            SchematicComponent t1 = sheet.AddComponent("tx-ei48-5va", 24, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 40, 2);
+            r1.Rotation = 90;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 20, 8);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 28, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 40, 8);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, -3);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 46, 2);
+            ch2.Rotation = 90;
+            v1.Value = "SINE(0 325 50)";
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
+            r1.Value = "12";
+            r1.RatedPowerW = 25.0;
+
+            WireM(sheet, v1, "pos", t1, "p1", 6, -3, 6, -8, 20, -8);
+            WireM(sheet, v1, "neg", t1, "p2", 6, 3, 6, 2);
+            WireM(sheet, t1, "p2", g1, "g", 20, 2, 20, 8);
+            WireM(sheet, t1, "s2", g2, "g", 28, 2, 28, 8);
+            Fat(WireM(sheet, t1, "s1", r1, "1", 28, -2, 34, -2, 34, -1), 40.0);
+            Fat(Wire(sheet, r1, "2", g3, "g"), 40.0);
+            WireM(sheet, v1, "pos", ch1, "1", 6, -3, 2, -3, 2, -6);
+            WireM(sheet, ch1, "2", v1, "neg", 0, 0, 4, 0, 4, 3);
+            StubP(sheet, ch2, "1", r1, "1");
+            StubP(sheet, ch2, "2", r1, "2");
+        }
+
+        /// <summary>FXB (round-69): EE16 pulse transformer 1:1 —
+        /// 10 kHz square through 10 ohm into the primary; the
+        /// secondary diode charges 100 uF for a 1k load. Primary
+        /// peaks run ~1 A: gauged 40 mil (round-68 law). CH1
+        /// across the drive, CH2 across the reservoir.</summary>
+        private static void BuildFxb(SchematicSheet sheet)
+        {
+            SchematicComponent pg = sheet.AddComponent("pulse", 6, 0);
+            SchematicComponent rs = sheet.AddComponent("resistor", 16, -2);
+            SchematicComponent t1 = sheet.AddComponent("tx-ee16-pulse", 30, 0);
+            SchematicComponent d1 = sheet.AddComponent("d-1n4148", 44, -2);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 56, -2);
+            SchematicComponent rl = sheet.AddComponent("resistor", 68, -2);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 26, 8);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 71, 4);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 34, 8);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 59, 6);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 53, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            ch1.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 53, 4);
+            ch2.Rotation = 90;
+            pg.Value = "SQUARE(0 12 10k 50)";
+            pg.SourceNoise = 0.0;
+            pg.SourceRipple = 0.0;
+            rs.Value = "10";
+            rs.RatedPowerW = 5.0;
+            c1.Value = "100u";
+            rl.Value = "1k";
+
+            Fat(WireM(sheet, pg, "pos", rs, "1", 6, -3, 6, -2), 40.0);
+            Fat(Wire(sheet, rs, "2", t1, "p1"), 40.0);
+            WireM(sheet, t1, "p2", g1, "g", 26, 2, 26, 8);
+            Wire(sheet, pg, "neg", g2, "g");
+            Fat(Wire(sheet, t1, "s1", d1, "a"), 40.0);
+            Fat(Wire(sheet, d1, "k", c1, "1"), 40.0);
+            Wire(sheet, c1, "2", rl, "1");
+            WireM(sheet, rl, "2", g3, "g", 71, -2, 71, 4);
+            WireM(sheet, t1, "s2", g4, "g", 34, 2, 34, 8);
+            WireM(sheet, c1, "2", g5, "g", 59, -2, 59, 6);
+            StubP(sheet, ch1, "1", pg, "pos");
+            StubP(sheet, ch1, "2", pg, "neg");
+            StubP(sheet, ch2, "1", c1, "1");
+            Wire(sheet, ch2, "2", g6, "g");
+        }
+
+        /// <summary>FUS (round-69): T1A slow-blow fuse on a 24 V
+        /// main rail into 4 ohm — 6 A through the element (6x
+        /// In) melts it open in about a second; VM1 across the
+        /// load and the main-rail ammeter tell the story
+        /// (the LMP meter geometry). At 6 A sustained every
+        /// wire in the loop is gauged to 200 mil (round-68
+        /// law); the load is a 200 W part.</summary>
+        private static void BuildFus(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 16, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 32, -14);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 32, -24);
+            Dc(v1, "24");
+            r1.Value = "4";
+            r1.RatedPowerW = 200.0;
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 200.0);
+            Fat(Wire(sheet, am1, "1", f1, "1", 0, -14), 200.0);
+            Fat(Wire(sheet, f1, "2", r1, "1"), 200.0);
+            Fat(Wire(sheet, r1, "2", g2, "g"), 200.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 200.0);
+            StubP(sheet, vm1, "1", r1, "1");
+            StubP(sheet, vm1, "2", r1, "2");
         }
 
         /// <summary>LMP (round-66): 12 V/21 W incandescent lamp
