@@ -2252,6 +2252,12 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCubeCamera()
         {
             if (_cubeCam == null) return;
+            // Round-69 follow-up: the clip planes follow the fit
+            // distance, so a huge frame (EI86) never clips and a
+            // 0402 keeps depth precision (the owner: big parts
+            // overflowed the zoom-out, small ones smeared).
+            _cubeCam.NearPlaneDistance = Math.Max(0.05, _cubeDist * 0.01);
+            _cubeCam.FarPlaneDistance = _cubeDist * 50.0 + 1000.0;
             _cubeCam.Position = new Point3D(0,
                 _cubeDist * 0.16, -_cubeDist);
             _cubeCam.LookDirection = new Vector3D(0,
@@ -2474,7 +2480,7 @@ namespace Enf.OcsFFT.App.Views
             double cz, double rr, double tube, double a0, double len,
             Brush color)
         {
-            const int segU = 28, segV = 10;
+            const int segU = 40, segV = 14;
             var mesh = new MeshGeometry3D();
             for (int i = 0; i <= segU; i++)
             {
@@ -2528,8 +2534,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 Brush ferrite = new SolidColorBrush(
                     Color.FromRgb(0x3B, 0x3B, 0x40));
-                double rr = 9.0, tube = 3.4;
-                double torCy = rr + tube + 1.4;
+                double rr = 9.0 * 0.42, tube = 3.4 * 0.42;
+                double torCy = rr + tube + 1.4 * 0.42;
                 body.Children.Add(TorusModel(0, torCy, 0,
                     rr, tube, 0.0, 2.0 * Math.PI, ferrite));
                 for (int k = 0; k < 4; k++)
@@ -2542,8 +2548,8 @@ namespace Enf.OcsFFT.App.Views
                 double[] pzs = { -rr * 0.55, rr * 0.55 };
                 for (int i = 0; i < pxs.Length; i++)
                     for (int j = 0; j < pzs.Length; j++)
-                        body.Children.Add(BoxModel(pxs[i], 1.1, pzs[j],
-                            0.9, 2.4, 1.4, tin));
+                        body.Children.Add(BoxModel(pxs[i], 0.46, pzs[j],
+                            0.38, 1.0, 0.59, tin));
                 return;
             }
             double w, h, d;
@@ -2556,7 +2562,12 @@ namespace Enf.OcsFFT.App.Views
             else if (kind == "EE25") { w = 25; h = 21; d = 13; }
             else if (kind == "EE42") { w = 42; h = 34; d = 20; }
             else { w = 48; h = 30; d = 24; } // EI48 + generic
-            double baseY = 2.2;
+            // Round-69 follow-up: the shared 0.42 visual scale
+            // (the STEP manifest's law) — at true mm an EI86
+            // dwarfed the cube; at 0.42 every body sits in the
+            // same visual family as the baked STEPs.
+            w *= 0.42; h *= 0.42; d *= 0.42;
+            double baseY = 2.2 * 0.42;
             double cy = baseY + h / 2.0;
             if (ee)
             {
@@ -2582,17 +2593,17 @@ namespace Enf.OcsFFT.App.Views
                 Brush lam = new SolidColorBrush(
                     Color.FromRgb(0x8E, 0x97, 0xA0));
                 body.Children.Add(BoxModel(0, cy, 0, w, h, d, lam));
-                body.Children.Add(BoxModel(0, cy, d / 2.0 + 0.9,
-                    w * 0.6, h * 0.74, 1.8, copper));
-                body.Children.Add(BoxModel(0, cy, -d / 2.0 - 0.9,
-                    w * 0.6, h * 0.74, 1.8, copper));
-                body.Children.Add(BoxModel(0, baseY + h + 0.35, 0,
-                    w * 0.68, 0.7, d * 0.68, Brushes.Bisque));
+                body.Children.Add(BoxModel(0, cy, d / 2.0 + 0.38,
+                    w * 0.6, h * 0.74, 0.76, copper));
+                body.Children.Add(BoxModel(0, cy, -d / 2.0 - 0.38,
+                    w * 0.6, h * 0.74, 0.76, copper));
+                body.Children.Add(BoxModel(0, baseY + h + 0.15, 0,
+                    w * 0.68, 0.29, d * 0.68, Brushes.Bisque));
             }
             double[] pinXs = { -w * 0.34, -w * 0.19, w * 0.19, w * 0.34 };
             for (int i = 0; i < pinXs.Length; i++)
-                body.Children.Add(BoxModel(pinXs[i], 1.1, 0,
-                    1.0, 2.2, d * 0.42, tin));
+                body.Children.Add(BoxModel(pinXs[i], 0.46, 0,
+                    0.42, 0.92, d * 0.42, tin));
         }
 
         /// <summary>Round-69: fuse bodies — the 5×20 glass
@@ -2609,27 +2620,28 @@ namespace Enf.OcsFFT.App.Views
             {
                 Brush ceramic = new SolidColorBrush(
                     Color.FromRgb(0xE8, 0xE6, 0xDF));
-                body.Children.Add(BoxModel(0, 0.95, 0,
-                    3.2, 1.9, 1.6, ceramic));
-                body.Children.Add(BoxModel(-1.45, 0.95, 0,
-                    0.5, 1.95, 1.65, tin));
-                body.Children.Add(BoxModel(1.45, 0.95, 0,
-                    0.5, 1.95, 1.65, tin));
+                body.Children.Add(BoxModel(0, 0.4, 0,
+                    1.34, 0.8, 0.67, ceramic));
+                body.Children.Add(BoxModel(-0.61, 0.4, 0,
+                    0.21, 0.82, 0.69, tin));
+                body.Children.Add(BoxModel(0.61, 0.4, 0,
+                    0.21, 0.82, 0.69, tin));
                 if (comp.Burned)
-                    body.Children.Add(BoxModel(0, 1.02, 0,
-                        1.5, 2.0, 1.2, Brushes.Black));
+                    body.Children.Add(BoxModel(0, 0.43, 0,
+                        0.63, 0.84, 0.5, Brushes.Black));
                 return;
             }
             Brush glass = new SolidColorBrush(
                 Color.FromRgb(0xC7, 0xDE, 0xE4));
             Brush capMetal = comp.Burned ? Brushes.DimGray : tin;
-            body.Children.Add(BandCylinder(-7.2, 7.2, 2.5, glass));
-            body.Children.Add(BandCylinder(-9.6, -7.2, 2.55, capMetal));
-            body.Children.Add(BandCylinder(7.2, 9.6, 2.55, capMetal));
-            body.Children.Add(BoxModel(-11.2, 0, 0, 3.2, 0.5, 0.9, tin));
-            body.Children.Add(BoxModel(11.2, 0, 0, 3.2, 0.5, 0.9, tin));
+            // 0.42 visual scale (the STEP manifest's law).
+            body.Children.Add(BandCylinder(-3.0, 3.0, 1.05, glass));
+            body.Children.Add(BandCylinder(-4.0, -3.0, 1.07, capMetal));
+            body.Children.Add(BandCylinder(3.0, 4.0, 1.07, capMetal));
+            body.Children.Add(BoxModel(-4.7, 0, 0, 1.34, 0.21, 0.38, tin));
+            body.Children.Add(BoxModel(4.7, 0, 0, 1.34, 0.21, 0.38, tin));
             if (comp.Burned)
-                body.Children.Add(BandCylinder(-1.1, 1.1, 2.53,
+                body.Children.Add(BandCylinder(-0.46, 0.46, 1.06,
                     Brushes.Black));
         }
 
@@ -3030,18 +3042,36 @@ namespace Enf.OcsFFT.App.Views
                 CubeHint.Text = "3D model: ChilaBoard import pending";
                 CubeHint.Visibility = Visibility.Visible;
             }
-            // Round-24: auto-frame — the camera distance fits the
-            // model's real extent (zoom steps stay fine around it).
+            // Round-69 follow-up: the standard per-part fit — a
+            // bounding-sphere/FOV law replaces the old
+            // largest*1.7+1 (capped at 60, which cropped every
+            // big body: EI86 overflowed the frame). The sphere
+            // radius comes from the body's own Bounds diagonal;
+            // the distance seats the whole sphere inside the
+            // tighter of the vertical/horizontal FOV (aspect-
+            // aware), so 0402 and EI86 alike start fully framed
+            // and the zoom wheel steps around that standard.
             Rect3D ext = body.Bounds;
             double largest = Math.Max(ext.SizeX,
                 Math.Max(ext.SizeY, ext.SizeZ));
-            // Round-26: the owner walked the fit back — ×2.6+2 put
-            // the camera too far out ("zoom out SMALLER, don't make
-            // the models bigger"): ×1.7+1 sits closer while keeping
-            // the round-25 start-framed behaviour.
             if (largest > 0.01)
-                _cubeFit = Math.Max(4.0,
-                    Math.Min(60.0, largest * 1.7 + 1.0));
+            {
+                double diag = Math.Sqrt(ext.SizeX * ext.SizeX
+                    + ext.SizeY * ext.SizeY + ext.SizeZ * ext.SizeZ);
+                double rad = Math.Max(0.5 * diag, 0.01);
+                double fovV = (_cubeCam != null
+                    ? _cubeCam.FieldOfView : 32.0) * Math.PI / 180.0;
+                double aspect = 1.6;
+                if (PartCube != null && PartCube.ActualHeight > 1.0
+                    && PartCube.ActualWidth > 1.0)
+                    aspect = PartCube.ActualWidth
+                        / PartCube.ActualHeight;
+                double fovH = 2.0 * Math.Atan(
+                    Math.Tan(fovV / 2.0) * aspect);
+                double fov = Math.Min(fovV, fovH);
+                double fitD = rad / Math.Sin(fov / 2.0) * 0.95;
+                _cubeFit = Math.Max(4.0, Math.Min(800.0, fitD));
+            }
             _cubeDist = _cubeFit;
             UpdateCubeCamera();
 
