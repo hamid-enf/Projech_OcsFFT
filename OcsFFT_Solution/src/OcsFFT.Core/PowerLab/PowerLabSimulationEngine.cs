@@ -225,6 +225,14 @@ namespace Enf.OcsFFT.Core.PowerLab
           // tau scan must skip it or 1 mOhm strangles the march
           // exactly like the round-66.6 diode-Rs poisoning.
           public bool IsGroundTie;
+          // Round-67 fix: the rating-scaled thermal law cached per
+          // element (recomputed only when its rating inputs move) —
+          // a hot sub-step must not re-derive Sqrt/divides or chase
+          // part-id strings (the 1 MHz cost bench caught it).
+          public bool ThLawInit;
+          public double ThLawPr, ThLawSetRth, ThLawSetTau;
+          public double ThRth, ThTau;
+          public bool ThIsMeter;
           // Round-30e: which throw of a multi-throw switch this
           // contact element carries (0 = common–A, 1 = common–B);
           // 0 for every ordinary resistor.
@@ -3507,8 +3515,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // short fixture would read mid-descent; inside the
                 // loop it lands in a couple of passes.
                 _marchConv = true;
+                // Round-67 fix: _ops join the gate — StampOpamp
+                // linearizes from the last solve (Volts), so
+                // single-shot it limit-cycles (OP-C read 22.0 V
+                // on a 12.5 V rail limit) instead of converging.
                 if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
-                    || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0)
+                    || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
+                    || _ops.Count > 0)
                 {
                     for (int n = 0; n < 14; n++)
                     {
@@ -7609,6 +7622,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 if (n == 0) sb.Append(" |NO-ElOp");
             }
+            if (c.IsSwitch)
+            {
+                int n = 0;
+                for (int i = 0; i < _rs.Count; i++)
+                {
+                    ElR er = _rs[i];
+                    if (er.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElRsw slot=").Append(er.SwitchSlot);
+                    sb.Append(" A=").Append(er.A).Append("(")
+                      .Append(_vertices[er.A].DisplayName ?? "?").Append(")");
+                    sb.Append(" B=").Append(er.B).Append("(")
+                      .Append(_vertices[er.B].DisplayName ?? "?").Append(")");
+                    sb.Append(" rowA=").Append(RowOf(er.A));
+                    sb.Append(" rowB=").Append(RowOf(er.B));
+                    sb.Append(" VA=").Append(Volts(er.A).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" VB=").Append(Volts(er.B).ToString("G6", CultureInfo.InvariantCulture));
+                    sb.Append(" Ohm=").Append(er.Ohm.ToString("G4", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElRsw");
+                sb.Append(" closed=").Append(c.SwitchClosed);
+                sb.Append(" closedB=").Append(c.SwitchClosedB);
+                sb.Append(" desired=").Append(c.SwitchDesired);
+                sb.Append(" weld=").Append(c.SwitchWelded);
+                sb.Append(" weldSlot=").Append(c.SwitchWeldedSlot);
+                sb.Append(" pos=").Append(c.SwitchPosition);
+                sb.Append(" posWant=").Append(c.SwitchPositionDesired);
+                sb.Append(" bounceEnd=").Append(c.SwitchBounceEndS.ToString("G5", CultureInfo.InvariantCulture));
+                sb.Append(" contactR=").Append(c.SwitchContactROhm.ToString("G4", CultureInfo.InvariantCulture));
+                sb.Append(" arcF=").Append(c.SwitchArcFactor.ToString("G4", CultureInfo.InvariantCulture));
+            }
             if (c.IsTriac)
             {
                 int n = 0;
@@ -8895,34 +8939,56 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // Round-67: rating-scaled body law (see ResRthCW).
                 // Varistors keep the fixed disc law; meters never
                 // thermally burn (round-26 instrument immunity).
+                // Round-67 fix: the law constants are CACHED per
+                // element (recomputed only when a rating input
+                // moves) — this block runs every sub-step.
                 double rthR = rth;
                 double stepR = step;
-                bool isMeter = c.PartId == "ammeter"
-                    || c.PartId == "voltmeter";
-                if (!c.IsVaristor && !isMeter)
+                bool isMeter = false;
+                if (!c.IsVaristor)
                 {
-                    double pr = c.RatedPowerW;
-                    if (c.ResRthCW > 0.0) rthR = c.ResRthCW;
-                    else if (pr > 0.0)
+                    if (!er.ThLawInit
+                        || er.ThLawPr != c.RatedPowerW
+                        || er.ThLawSetRth != c.ResRthCW
+                        || er.ThLawSetTau != c.ResTauS)
                     {
-                        rthR = 130.0 / pr;
-                        // Round-67 final: the clamp floor is a
-                        // numeric guard only (0.1) — a 2.0 floor
-                        // broke the 130 K-at-rating law above
-                        // 65 W (the IGB example's 500 W load
-                        // resistor thermally burned at its own
-                        // datasheet point after ~2 min).
-                        if (rthR < 0.1) rthR = 0.1;
-                        if (rthR > 800.0) rthR = 800.0;
+                        er.ThLawInit = true;
+                        er.ThLawPr = c.RatedPowerW;
+                        er.ThLawSetRth = c.ResRthCW;
+                        er.ThLawSetTau = c.ResTauS;
+                        er.ThIsMeter = c.PartId == "ammeter"
+                            || c.PartId == "voltmeter";
+                        double prL = c.RatedPowerW;
+                        double rthL = rth;
+                        if (c.ResRthCW > 0.0) rthL = c.ResRthCW;
+                        else if (prL > 0.0)
+                        {
+                            rthL = 130.0 / prL;
+                            // Round-67 final: the clamp floor is a
+                            // numeric guard only (0.1) — a 2.0 floor
+                            // broke the 130 K-at-rating law above
+                            // 65 W (the IGB example's 500 W load
+                            // resistor thermally burned at its own
+                            // datasheet point after ~2 min).
+                            if (rthL < 0.1) rthL = 0.1;
+                            if (rthL > 800.0) rthL = 800.0;
+                        }
+                        double tauL = c.ResTauS > 0.0 ? c.ResTauS
+                            : (prL > 0.0
+                                ? 8.0 * Math.Sqrt(prL / 0.25) : tau);
+                        if (tauL < 2.0) tauL = 2.0;
+                        if (tauL > 120.0) tauL = 120.0;
+                        er.ThRth = rthL;
+                        er.ThTau = tauL;
                     }
-                    double tauR = c.ResTauS > 0.0 ? c.ResTauS
-                        : (pr > 0.0
-                            ? 8.0 * Math.Sqrt(pr / 0.25) : tau);
-                    if (tauR < 2.0) tauR = 2.0;
-                    if (tauR > 120.0) tauR = 120.0;
-                    stepR = h / tauR;
-                    if (stepR > 1.0) stepR = 1.0;
-                    if (stepR < 0.0) stepR = 0.0;
+                    isMeter = er.ThIsMeter;
+                    if (!isMeter)
+                    {
+                        rthR = er.ThRth;
+                        stepR = h / er.ThTau;
+                        if (stepR > 1.0) stepR = 1.0;
+                        if (stepR < 0.0) stepR = 0.0;
+                    }
                 }
                 double target = AmbientTemperatureC + p * rthR;
                 c.ThermalTempC += (target - c.ThermalTempC) * stepR;

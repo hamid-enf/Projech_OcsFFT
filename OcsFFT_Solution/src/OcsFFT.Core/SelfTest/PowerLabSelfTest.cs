@@ -600,6 +600,12 @@ namespace Enf.OcsFFT.Core
                 vT.SourceNoise = 0.0;
                 vT.SourceRipple = 0.0;
                 rT.Value = "1000";
+                // Round-67: pin the law this mirror was built on
+                // (const Rth = 60 C/W, tau = 8 s) — TestCreate's
+                // 1000 W rating would scale Rth to 0.13 and the
+                // body would sit at ambient.
+                rT.ResRthCW = 60.0;
+                rT.ResTauS = 8.0;
                 shT.AddLabel("HA", 0, -3);
                 shT.AddLabel("HA", 3, 0);
                 shT.AddLabel("GA", 9, 0);
@@ -620,6 +626,8 @@ namespace Enf.OcsFFT.Core
                 vO.SourceNoise = 0.0;
                 vO.SourceRipple = 0.0;
                 rO.Value = "1000";
+                rO.ResRthCW = 60.0;
+                rO.ResTauS = 8.0;
                 shO.AddLabel("HA", 0, -3);
                 shO.AddLabel("HA", 3, 0);
                 shO.AddLabel("GA", 9, 0);
@@ -2500,7 +2508,7 @@ namespace Enf.OcsFFT.Core
             e.Step(0.005);
             double iClosed = e.ComponentCurrentA(r.Id);
             SelfTestHost.Check(iClosed > 0.95 && iClosed < 1.05,
-                "a closed switch passes the current (contact = mΩ)", detail: () => $"{SelfTestHost.V(() => iClosed)}");
+                "a closed switch passes the current (contact = mΩ)", detail: () => $"{SelfTestHost.V(() => iClosed)} {e.DeviceDebug(s.Id)} | {e.DumpCircuit()}");
 
             // (3) Break again: the gap isolates — no stamp, no path.
             s.SwitchDesired = false;
@@ -7530,6 +7538,10 @@ namespace Enf.OcsFFT.Core
             SchematicComponent d2v = dual.AddComponent("vsource", 40, 0);
             SchematicComponent d2r = dual.AddComponent("resistor", 50, 0);
             SchematicComponent d2g = dual.AddComponent("gnd", 40, 6);
+            // Round-67 named grounds: the second domain keeps its
+            // OWN reference by name (an unnamed second GND would
+            // now tie to the first — the SPICE node-0 law).
+            d2g.GroundName = "SGND";
             d2v.Value = "12";
             d2r.Value = "1000";
             SchematicComponent d2b = dual.AddComponent("resistor", 60, 0);
@@ -8419,6 +8431,10 @@ namespace Enf.OcsFFT.Core
             twin.Step(0.5);
             SelfTestHost.Check(!tr.Burned,
                 "a 100 W rating survives the same 14.4 W", detail: () => $"{SelfTestHost.V(() => tr.Burned)}");
+            // Round-67 law: Rth = 130/100 = 1.3 C/W (target +18.7 K)
+            // with tau clamped to 120 s — 0.5 s shows only +0.08 K,
+            // so march a minute of sim time to make the memory.
+            for (int kk = 0; kk < 60; kk++) twin.Step(1.0);
             SelfTestHost.Check(tr.ThermalTempC
                 > amb.TemperatureC + 5.0,
                 "the surviving body heats up (memory in the making, "
@@ -9935,8 +9951,8 @@ namespace Enf.OcsFFT.Core
 
             // ---- (5) catalogue honesty: parts the engine does
             // not simulate yet say so on their face; the MOSFETs
-            // ARE simulated since round-65, so they declare
-            // nothing and the op-amp carries the declaration ----
+            // ARE simulated since round-65 and the op-amp since
+            // round-67, so both declare nothing ----
             LibraryPart nmos = PowerLabLibrary.Find("nmos");
             LibraryPart pmos = PowerLabLibrary.Find("pmos");
             LibraryPart opamp = PowerLabLibrary.Find("opamp");
@@ -9944,10 +9960,10 @@ namespace Enf.OcsFFT.Core
                 && opamp != null
                 && string.IsNullOrEmpty(nmos.UnsupportedReason)
                 && string.IsNullOrEmpty(pmos.UnsupportedReason)
-                && !string.IsNullOrEmpty(opamp.UnsupportedReason),
+                && string.IsNullOrEmpty(opamp.UnsupportedReason),
                 "MOSFETs are simulated (round-65) and the op-amp "
-                + "plainly declares UnsupportedReason (no invented "
-                + "curves)",
+                + "is a real model now (round-67) — neither "
+                + "declares UnsupportedReason",
                 detail: () => $"{SelfTestHost.V(() => opamp == null ? "?" : opamp.UnsupportedReason)}");
         }
 
