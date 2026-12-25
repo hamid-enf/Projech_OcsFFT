@@ -518,7 +518,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "current adds its I*R2 term like the real "
                     + "part. Change R2 and the rail follows the "
                     + "floating-reference law. Starve the divider "
-                    "(no load at all) and the output creeps up — "
+                    + "(no load at all) and the output creeps up — "
                     + "the 3.5 mA minimum-load physics. (Round-71.)";
             if (id == "RBUCK")
                 return "LM2596-5.0 SWITCHING BUCK: 12 V in, "
