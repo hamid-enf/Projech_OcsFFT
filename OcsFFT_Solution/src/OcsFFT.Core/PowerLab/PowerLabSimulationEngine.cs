@@ -6287,7 +6287,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// temperature — copper's +0.4 %/degC climb (a fuse near
         /// melt is measurably resistive before it opens), floored
         /// at 80% of cold so a cold soak never goes negative.</summary>
-        private static double FuseResistance(SchematicComponent c)
+        private double FuseResistance(SchematicComponent c)  // instance: reads AmbientTemperatureC
         {
             double r0 = FuseColdResistance(c);
             double t = c != null ? c.ThermalTempC : AmbientTemperatureC;
