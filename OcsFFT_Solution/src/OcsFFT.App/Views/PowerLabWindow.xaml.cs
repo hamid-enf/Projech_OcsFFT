@@ -1643,6 +1643,12 @@ namespace Enf.OcsFFT.App.Views
                 RegTauBox.Text = component.RegTauS.ToString("0.#",
                     CultureInfo.InvariantCulture);
                 RegFoldBox.IsChecked = component.RegFoldback;
+                // Round-76: soft-start / UVLO / sync.
+                RegSoftBox.Text = component.RegSoftMs.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+                RegUvloBox.Text = component.RegVuvloV.ToString("0.##",
+                    CultureInfo.InvariantCulture);
+                RegSyncBox.IsChecked = component.RegSync;
                 SyncRegStateText(component);
             }
             // Round-67: the op-amp datasheet row (live fields).
@@ -4821,6 +4827,8 @@ namespace Enf.OcsFFT.App.Views
             else if (box == RegIscBox && d >= 0.0) comp.RegIscFloorA = d;
             else if (box == RegTcBox) comp.RegVoutTcV = d * 1e-3;
             else if (box == RegTauBox && d > 0.0) comp.RegTauS = d;
+            else if (box == RegSoftBox && d >= 0.0) comp.RegSoftMs = d;
+            else if (box == RegUvloBox && d >= 0.0) comp.RegVuvloV = d;
             else return;
             MarkDirty();
         }
@@ -4835,6 +4843,19 @@ namespace Enf.OcsFFT.App.Views
                 _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null || !comp.IsReg) return;
             comp.RegFoldback = RegFoldBox.IsChecked == true;
+            MarkDirty();
+        }
+
+        /// <summary>Round-76: the synchronous-rectifier toggle
+        /// of the deep regulator row.</summary>
+        private void OnRegSyncChanged(object sender,
+            System.Windows.RoutedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsReg) return;
+            comp.RegSync = RegSyncBox.IsChecked == true;
             MarkDirty();
         }
 

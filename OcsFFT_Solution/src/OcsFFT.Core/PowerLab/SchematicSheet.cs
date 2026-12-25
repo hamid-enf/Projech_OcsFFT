@@ -1097,6 +1097,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     isc = 1.0; ilim = 1.0; vdrop0 = 0.0;
                     rseries = 0.0; vdmax = 430.0; rout = 0.5;
                     softms = 30.0; rth = 35.0; fold = false; break;
+                case "uc3843-fly":
+                    // Round-76: flyback controller. RegIlimitA is
+                    // the CS-pin threshold in VOLTS for class 10.
+                    tclass = 10; vout = 2.5; vref = 2.5; iq = 15e-3;
+                    isc = 0.9; ilim = 0.9; vfb = 2.5;
+                    fsw = 65000.0; uvlo = 8.5; softms = 4.0;
+                    vdmax = 30.0; rout = 0.01; rth = 90.0;
+                    fold = false; break;
                 default:
                     break;
             }

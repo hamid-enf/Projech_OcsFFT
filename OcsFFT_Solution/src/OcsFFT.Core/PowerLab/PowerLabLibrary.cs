@@ -1414,6 +1414,38 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             parts.Add(new LibraryPart
             {
+                Id = "uc3843-fly",
+                Name = "UC3843 flyback controller",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI UC3843 current-mode flyback controller (65 kHz class). Pins vin fb gnd gate cs; wire an external MOSFET, transformer and secondary diode to make the converter.",
+                DefaultValue = "2.5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-76 flyback controller model (datasheet typ): GATE driven 0/10.5 V, voltage-mode PI on the raw FB pin (2.5 V ref, 48% max duty), CS peak truncation at 0.9 V into the sense resistor with frequency foldback, 8.5 V UVLO (gate held down, ~0.5 mA startup draw below it; ~15 mA running), 4 ms soft-start, 30 V abs-max burn. The FB divider may wire straight to the secondary for lab purposes — real boards cross the barrier with an optocoupler + TL431.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("vin", "VCC", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("gate", "GATE", 3, -2, PinElectricalType.Power),
+                    new PartPin("cs", "CS", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, -2, 3, -2),
+                    SymbolPrimitive.Line(1.2, 2, 3, 2),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 2.8),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, -2, 0.9, -2),
+                    SymbolPrimitive.Line(0.1, -0.5, 0.1, 0.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
                 Id = "vsource",
                 Name = "Voltage source",
                 Category = "Sources",

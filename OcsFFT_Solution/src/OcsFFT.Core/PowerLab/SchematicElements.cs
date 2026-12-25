@@ -415,6 +415,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 || partId == "b0505s-1w"
                 || partId == "icl7660"
                 || partId == "acdc-flyback-12"
+                || partId == "uc3843-fly"
                 || (partId != null
                     && (partId.StartsWith("lm78", StringComparison.Ordinal)
                         || partId.StartsWith("lm79", StringComparison.Ordinal)

@@ -726,6 +726,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
+            public int Cs = -1;      // round-76 CS sense pin (-1: none)
+            public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
         }
@@ -1265,6 +1267,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         pinIdsR = new string[] { "in", "gnd", "out", "ognd" };
                     else if (regCls == 9)
                         pinIdsR = new string[] { "l", "n", "out", "ognd" };
+                    else if (regCls == 10)
+                        pinIdsR = new string[] { "vin", "fb", "gnd", "gate" };
                     else
                         pinIdsR = new string[] { "in", "adj", "out" };
                     int[] pvR = new int[pinIdsR.Length];
@@ -1314,6 +1318,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                             eng._vertices[onOffV].Used = true;
                         }
                     }
+                    // Round-76: the flyback controller's CS
+                    // sense pin is optional (unwired = no peak
+                    // limit, open-loop duty only).
+                    int csV = -1;
+                    if (regCls == 10)
+                    {
+                        double cx, cy;
+                        if (comp.TryPinWorld(part, "cs",
+                                out cx, out cy))
+                        {
+                            csV = eng.VertexFor(
+                                PowerLabGeometry.Snap(cx, cy),
+                                comp.Id + ".cs");
+                            eng._vertices[csV].Used = true;
+                        }
+                    }
                     // Round-74: pin roles by class — 2/3 buck/boost
                     // (in/fb/sw/gnd), 4 inverting (in/gnd/out; Adj
                     // unused), 7 shunt (k/ref/a ride In/Adj/Out),
@@ -1326,10 +1346,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     else if (regCls == 4) { rGnd = pvR[1]; rAdj = 0; }
                     else if (regCls == 8 || regCls == 9)
                         { rGnd = pvR[1]; rAdj = pvR[3]; }
+                    else if (regCls == 10)
+                        { rGnd = pvR[2]; rOut = pvR[3]; }
                     eng._regs.Add(new ElReg
                     {
                         In = rIn, Adj = rAdj, Out = rOut, Gnd = rGnd,
-                        Comp = comp, FreqScale = 1.0, OnOff = onOffV
+                        Comp = comp, FreqScale = 1.0, OnOff = onOffV,
+                        Cs = csV
                     });
                     continue;
                 }
@@ -4133,7 +4156,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 SchematicComponent rc = _regs[i].Comp;
                 if (rc == null
                     || (rc.RegTopologyClass != 2
-                        && rc.RegTopologyClass != 3)
+                        && rc.RegTopologyClass != 3
+                        && rc.RegTopologyClass != 10)
                     || rc.Burned || rc.RegFswHz <= 0.0) continue;
                 double fs = _regs[i].FreqScale;
                 if (fs < 0.05) fs = 0.05;
@@ -7702,6 +7726,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampFlyReg(a, b, r, h);
                 return;
             }
+            if (c.RegTopologyClass == 10)
+            {
+                StampCtrlReg(a, b, r, h);
+                return;
+            }
             // Round-74: negative linear parts (79xx/LM337) run
             // the identical law mirrored about the return node —
             // every magnitude below is positive, and the Norton
@@ -8055,7 +8084,22 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.IadjLast = 0.0;
             double pCond = (r.SwOn && !r.Tripped)
                 ? isw * (vSat0 + isw * rSlope) : 0.0;
-            r.PLast = pCond + Math.Max(vinG, 0.0) * iqOp;
+            // Round-76: the synchronous LS-FET's conduction
+            // loss over the off fraction (inductor current
+            // estimated from the switch-current EMA).
+            double pLs = 0.0;
+            if (c.RegSync && !r.Tripped && !sdOff && vinG > 0.5)
+            {
+                double vLs = c.RegVsatLsV > 0.0
+                    ? c.RegVsatLsV : 0.18;
+                double rLs = 0.9 * vLs / 3.0;
+                if (rLs < 1e-4) rLs = 1e-4;
+                double iLest = r.IswAvg / Math.Max(r.Duty, 0.05);
+                double frac = 1.0 - r.Duty;
+                if (frac < 0.0) frac = 0.0;
+                pLs = frac * (0.1 * vLs * iLest + rLs * iLest * iLest);
+            }
+            r.PLast = pCond + pLs + Math.Max(vinG, 0.0) * iqOp;
             // ---- VIN abs-max puncture (burn) -------------------
             bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
             if (overVin)
@@ -8405,7 +8449,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             double pOut = c.RegVoutV * Math.Max(r.IoutLast, 0.0);
             double eta = 0.80;
             double pIn = pOut / eta + c.RegIqA * aVac;
-            double gin = pIn / Math.Max(vac * vac, 1.0);
+            // Round-76: capacitor-input crest shaping — the
+            // draw concentrates near the line peaks (tracked
+            // peak, normalized so cycle-average power stands).
+            double u = r.VacPeak > 1.0 ? aVac / r.VacPeak : 1.0;
+            double shape = (0.35 + 1.3 * u * u * u * u) / 0.84;
+            double gin = pIn * shape / Math.Max(vac * vac, 1.0);
             if (gin > 0.05) gin = 0.05;
             r.StampGin = gin;
             StampG(a, r.In, r.Gnd, gin);
@@ -8424,6 +8473,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double vac = vin - gndV;
             double aVac = Math.Abs(vac);
+            // Round-76: line-peak tracker (instant attack,
+            // ~2 s decay) feeding the crest shaping.
+            if (aVac > r.VacPeak) r.VacPeak = aVac;
+            else r.VacPeak -= (r.VacPeak - aVac)
+                * Math.Min(1.0, h * 0.5);
             double iout = r.StampHist - r.StampG * vout;
             r.IoutLast = iout;
             double eta = 0.80;
@@ -8458,6 +8512,156 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? c.RegTstartC : c.RegTshutdownC - 20.0;
                 if (tj <= tstart) r.Tripped = false;
             }
+        }
+
+        /// <summary>Round-76: the flyback controller stamp
+        /// (class 10, UC3843-class). The GATE pin is DRIVEN: a
+        /// stiff Norton to the return holding ~10.5 V in the on
+        /// state and 0 V off (the user's MOSFET gate is the only
+        /// load). Below the UVLO the gate stays pulled down and
+        /// the part draws its ~0.5 mA startup current; running,
+        /// RegIqA. The energy transfer itself lives in the
+        /// user's transformer + MOSFET + diode wiring.</summary>
+        private void StampCtrlReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double vgnd = Volts(r.Gnd);
+            double vinG = vin - vgnd;
+            double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
+            bool on = vinG >= uvloC && !r.Tripped && !c.Burned;
+            double gdrv = 2.0;
+            r.StampG = gdrv;
+            r.StampGin = 0.0;
+            StampG(a, r.Out, r.Gnd, gdrv);
+            if (on && r.SwOn)
+            {
+                r.StampHist = gdrv * 10.5;
+                AddRhs(b, r.Out, gdrv * 10.5);
+            }
+            else
+            {
+                r.StampHist = 0.0;
+            }
+            double iq = on ? c.RegIqA : 0.5e-3;
+            if (r.Tripped) iq = c.RegIqA * 0.2;
+            if (iq > 0.0 && r.Gnd != r.In)
+            {
+                double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            if (r.Adj != r.Gnd && r.Adj != r.Out)
+                StampG(a, r.Adj, r.Gnd, 1e-8);
+            _ = h;
+        }
+
+        /// <summary>Round-76: commit the flyback controller —
+        /// voltage-mode PI on FB (2.5 V ref, duty clamped at
+        /// 0.48 like the silicon's max-duty clamp) against the
+        /// raw FB pin; the CS sense truncates the cycle when
+        /// the peak threshold (RegIlimitA volts, 0.9 typ)
+        /// crosses, with the buck's frequency-foldback shape
+        /// behind it. Soft-start ramps the reference.</summary>
+        private void CommitCtrlReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vgate, double gndV)
+        {
+            double vinG = vin - gndV;
+            double vfb = Volts(r.Adj);
+            double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
+            bool alive = vinG >= uvloC && !r.Tripped && !c.Burned;
+            double softF = 1.0;
+            if (c.RegSoftMs > 0.0)
+            {
+                if (alive) r.SoftT += h;
+                else r.SoftT = 0.0;
+                softF = r.SoftT / (c.RegSoftMs * 1e-3);
+                if (softF > 1.0) softF = 1.0;
+                if (softF < 0.0) softF = 0.0;
+            }
+            double err = c.RegVfbV * softF - vfb;
+            if (!r.SwInit)
+            {
+                r.Integ = 0.2 * softF;
+                r.SwInit = true;
+            }
+            if (alive)
+            {
+                double ki = 1600.0 / Math.Max(vinG, 10.0);
+                r.Integ += ki * err * h;
+                if (r.Integ < 0.0) r.Integ = 0.0;
+                if (r.Integ > 0.48) r.Integ = 0.48;
+            }
+            double duty = r.Integ + 0.05 * err;
+            if (duty < 0.0) duty = 0.0;
+            if (duty > 0.48) duty = 0.48;
+            r.Duty = duty;
+            double vcs = 0.0;
+            if (r.Cs >= 0 && RowOf(r.Cs) >= 0)
+                vcs = Volts(r.Cs) - gndV;
+            double csLim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.9;
+            r.IswLast = vcs * 10.0;
+            if (vcs > csLim) r.CycTrip = true;
+            double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 65000.0;
+            double fsEff = r.FreqScale;
+            if (fsEff < 0.05) fsEff = 0.05;
+            if (fsEff > 1.0) fsEff = 1.0;
+            if (r.CycTrip)
+            {
+                double sevV = c.RegVfbV / Math.Max(vfb, 0.05);
+                double sevP = vcs / csLim;
+                sev = sevV > sevP ? sevV : sevP;
+                double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
+                if (target < 0.07) target = 0.07;
+                double pull = h * fsw0 * fsEff * 2.0;
+                if (pull > 1.0) pull = 1.0;
+                r.FreqScale += (target - r.FreqScale) * pull;
+            }
+            else
+            {
+                double rec = h * fsw0 * fsEff * 0.5;
+                if (rec > 1.0) rec = 1.0;
+                if (r.FreqScale < 1.0)
+                    r.FreqScale += (1.0 - r.FreqScale) * rec;
+                if (r.FreqScale > 1.0) r.FreqScale = 1.0;
+            }
+            r.IinLast = alive ? c.RegIqA : 0.5e-3;
+            r.IoutLast = 0.0;
+            r.IadjLast = 0.0;
+            r.PLast = Math.Max(vinG, 0.0) * r.IinLast;
+            bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
+            if (overVin)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+            double tj = c.ThermalTempC;
+            if (!r.Tripped && tj >= c.RegTshutdownC)
+                r.Tripped = true;
+            else if (r.Tripped)
+            {
+                double tstart = c.RegTstartC > 0.0
+                    ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                if (tj <= tstart) r.Tripped = false;
+            }
+            double fEff = fsw0 * fsEff;
+            r.Phase += h * fEff;
+            if (r.Phase >= 1.0)
+            {
+                r.Phase -= Math.Floor(r.Phase);
+                r.CycTrip = false;
+            }
+            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+            _ = vgate;
         }
 
         /// <summary>Round-71: the shutdown/dead stamp — the pass
@@ -8541,6 +8745,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (c.RegTopologyClass == 9)
                 {
                     CommitFlyReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                if (c.RegTopologyClass == 10)
+                {
+                    CommitCtrlReg(r, c, h, vin, vout, gndV);
                     continue;
                 }
                 // Round-74: negative linear readbacks mirror the
@@ -9572,6 +9781,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     n++;
                     sb.Append(" |ElReg vin=").Append(Volts(r.In).ToString("G5", CultureInfo.InvariantCulture));
                     string vlab = c.RegTopologyClass == 7 ? " vk="
+                        : c.RegTopologyClass == 10 ? " vgate="
                         : (c.RegTopologyClass == 2
                             || c.RegTopologyClass == 3) ? " vsw=" : " vout=";
                     double vdisp = c.RegTopologyClass == 7
@@ -9582,7 +9792,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" p=").Append(r.PLast.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" gin=").Append(r.StampGin.ToString("G3", CultureInfo.InvariantCulture));
                     if (c.RegTopologyClass == 2
-                        || c.RegTopologyClass == 3)
+                        || c.RegTopologyClass == 3
+                        || c.RegTopologyClass == 10)
                     {
                         sb.Append(" duty=").Append(r.Duty.ToString("G4", CultureInfo.InvariantCulture));
                         sb.Append(" sw=").Append(r.SwOn ? 1 : 0);
@@ -11270,7 +11481,8 @@ for (int i = 0; i < _ls.Count; i++)
             {
                 if (_regs[ri].Comp != null
                     && (_regs[ri].Comp.RegTopologyClass == 2
-                        || _regs[ri].Comp.RegTopologyClass == 3))
+                        || _regs[ri].Comp.RegTopologyClass == 3
+                        || _regs[ri].Comp.RegTopologyClass == 10))
                 { hasSwReg = true; break; }
             }
             if (!allow || _sheet == null || _sheetHasSwitch

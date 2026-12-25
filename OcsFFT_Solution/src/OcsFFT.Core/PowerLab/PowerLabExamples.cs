@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
             "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK",
-            "R2576", "R317I", "R15V", "RBOOST", "RFLY" };
+            "R2576", "R317I", "R15V", "RBOOST", "RFLY", "RFLYC" };
 
         public static string TitleOf(string id)
         {
@@ -126,6 +126,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R15V") return "Example — LM7815 15 V linear regulator";
             if (id == "RBOOST") return "Example — MT3608 boost 5 V to 12 V";
             if (id == "RFLY") return "Example — AC-DC flyback module 12 V";
+            if (id == "RFLYC") return "Example — UC3843 controller flyback";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -185,6 +186,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R15V") return "LM7815 — 18 V to 15 V linear";
             if (id == "RBOOST") return "MT3608 — 1.2 MHz boost";
             if (id == "RFLY") return "AC-DC flyback — 230 VAC to 12 V";
+            if (id == "RFLYC") return "UC3843 flyback — controller level";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -585,6 +587,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "SINE(0 100 50)) and the module refuses to "
                     + "start; push past ~430 Vpk and the input "
                     + "punctures. (Round-75.)";
+            if (id == "RFLYC")
+                return "UC3843 FLYBACK, CONTROLLER LEVEL: "
+                    + "230 VAC -> bridge -> 47 uF bulk -> "
+                    + "UC3843 + IRF540-class NMOS + 220 uH "
+                    + "8:1 transformer -> 1N5822 -> regulated "
+                    + "12 V / 1 A. The CS pin watches the 0.47 "
+                    + "ohm source sense resistor (0.9 V peak "
+                    + "limit, ~1.9 A); shorten the load toward "
+                    + "a short and watch the frequency fold "
+                    + "back. The transformer is the generic "
+                    + "part re-fielded for flyback duty (Lm "
+                    + "220 uH, ratio 1:8) — retune its fields "
+                    + "in Properties to taste. The FB divider "
+                    + "wires straight across the barrier for "
+                    + "the bench; production boards use an "
+                    + "optocoupler. (Round-76.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -662,6 +680,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R15V") { BuildRegFixed(sheet, "lm7815", "18", "47", 10.0); return; }
             if (id == "RBOOST") { BuildBoost(sheet); return; }
             if (id == "RFLY") { BuildFlyback(sheet); return; }
+            if (id == "RFLYC") { BuildFlybackCtrl(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2760,6 +2779,88 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
             StubP(sheet, vm1, "1", cout, "1");
             StubP(sheet, vm1, "2", g4, "g");
+        }
+
+        /// <summary>Round-76: controller-level flyback bench
+        /// (RFLYC) — bridge + bulk cap, UC3843 driving an
+        /// external NMOS through a re-fielded generic
+        /// transformer (Lm 220 uH, 8:1), 0.47 ohm CS sense,
+        /// Schottky secondary, 38k/10k divider on the 2.5 V FB.
+        /// The FB sense wire exits left from the controller
+        /// (vin/gnd sandwich it) and runs under the primary
+        /// to the secondary divider.</summary>
+        private static void BuildFlybackCtrl(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent brg = sheet.AddComponent("d-bridge", 16, -14);
+            SchematicComponent cbulk = sheet.AddComponent("cap-pol", 28, -14);
+            cbulk.Rotation = 270;
+            cbulk.Value = "47u";
+            SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 44, -14);
+            SchematicComponent q1 = sheet.AddComponent("nmos", 58, -14);
+            SchematicComponent rsense = sheet.AddComponent("resistor", 58, -6);
+            rsense.Value = "0.47";
+            SchematicComponent xf = sheet.AddComponent("transformer", 74, -14);
+            xf.Value = "8:1";
+            xf.XfRatioN = 0.125;
+            xf.XfLmH = 220e-6;
+            xf.XfIsatA = 2.5;
+            xf.XfR1Ohm = 0.35;
+            xf.XfR2Ohm = 0.02;
+            xf.XfLlk1H = 2e-6;
+            SchematicComponent d2 = sheet.AddComponent("d-1n5822", 86, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 94, -14);
+            cout.Value = "470u";
+            SchematicComponent rload = sheet.AddComponent("resistor", 102, -14);
+            rload.Value = "12";
+            rload.RatedPowerW = 25.0;
+            SchematicComponent rfb1 = sheet.AddComponent("resistor", 94, -8);
+            rfb1.Value = "38k";
+            SchematicComponent rfb2 = sheet.AddComponent("resistor", 94, 2);
+            rfb2.Value = "10k";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 18, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 58, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 97, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 108, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 78, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 94, -26);
+            v1.Value = "SINE(0 325 50)";
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
+            v1.SourceRpOhm = 0.0;
+            v1.SourceRnOhm = 0.0;
+            v1.SourceVarFreqHz = 50.0;
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", brg, "AC1", 6, -14), 60.0);
+            Wire(sheet, brg, "AC2", g2, "g");
+            Fat(Wire(sheet, brg, "P", cbulk, "1"), 60.0);
+            Wire(sheet, brg, "N", cbulk, "2");
+            WireM(sheet, cbulk, "2", g2, "g", 24, 14);
+            Fat(Wire(sheet, u1, "vin", cbulk, "1", 41, -20), 60.0);
+            Fat(WireM(sheet, xf, "p2", u1, "vin", 63, -20, 41, -20), 60.0);
+            Fat(WireM(sheet, q1, "d", xf, "p1", 70, -17), 60.0);
+            Wire(sheet, u1, "gate", q1, "g", 55, -16);
+            Wire(sheet, q1, "s", rsense, "1", 55, -11);
+            Wire(sheet, q1, "b", q1, "s", 64, -11);
+            WireM(sheet, rsense, "2", g3, "g", 61, 14);
+            WireM(sheet, u1, "cs", rsense, "1", 55, -12);
+            Fat(Wire(sheet, xf, "s1", d2, "A", 78, -14), 60.0);
+            Fat(Wire(sheet, d2, "K", cout, "1"), 60.0);
+            Wire(sheet, xf, "s2", g6, "g");
+            Fat(WireM(sheet, cout, "2", g4, "g", 97, 14), 60.0);
+            Fat(WireM(sheet, cout, "1", rload, "1", 94, -20, 102, -20), 60.0);
+            Fat(WireM(sheet, rload, "2", g5, "g", 108, 14), 60.0);
+            Wire(sheet, rfb1, "1", cout, "1");
+            Wire(sheet, rfb1, "2", rfb2, "1", 97, 2);
+            Wire(sheet, rfb2, "2", g4, "g");
+            WireM(sheet, u1, "fb", rfb2, "1", 36, -14, 36, -2, 91, -2);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", cout, "2");
         }
 
         private static void BuildRegFixed(SchematicSheet sheet,

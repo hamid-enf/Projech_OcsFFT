@@ -1575,6 +1575,29 @@
                                                           Unchecked="OnRegFoldChanged"
                                                           ToolTip="Constant-power foldback current limit (off = flat limit)." />
                                             </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Soft ms" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegSoftBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Soft-start ramp (ms); 0 = instant. TPS5430 8 ms, flyback module 30 ms." />
+                                                <TextBlock Text="UVLO V" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegUvloBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Undervoltage lockout (V); 0 = class default (buck 3.5, boost 2.0, controller 8.5)." />
+                                                <CheckBox x:Name="RegSyncBox" Content="sync rect"
+                                                          FontSize="10.5" VerticalAlignment="Center"
+                                                          Foreground="{DynamicResource Brush.Text}"
+                                                          Checked="OnRegSyncChanged"
+                                                          Unchecked="OnRegSyncChanged"
+                                                          ToolTip="Synchronous rectification: the low-side FET freewheels (no catch diode needed)." />
+                                            </StackPanel>
                                             <TextBlock x:Name="RegStateText"
                                                        FontSize="10.5" Margin="0,4,0,0"
                                                        TextWrapping="Wrap"
