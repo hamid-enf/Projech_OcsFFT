@@ -450,9 +450,9 @@
                     + "insulation punctures. (Round-69.)";
             if (id == "FXB")
                 return "EE16 PULSE TRANSFORMER 1:1: a 10 kHz "
-                    + "0..12 V square drives the primary through "
+                    + "+/-12 V square drives the primary through "
                     + "10 ohm; the secondary diode charges "
-                    + "100 uF to ~10.5 V for the 1k load. Mind "
+                    + "100 uF to ~12 V for the 1k load. Mind "
                     + "the volt-second budget — too long a pulse "
                     + "saturates the EE16 and the primary current "
                     + "explodes. CH1 across the drive, CH2 across "

@@ -1281,10 +1281,14 @@ namespace Enf.OcsFFT.Core
             // into 100 uF // 1k -> BE analysis peaks at 8.47 V;
             // PULSE's SQUARE is bipolar +/-5 V in the engine grammar
             // (tau = 1 ms) -> BE peak 1.32 V, not the unipolar 3.11.
+            // FXB likewise: SQUARE(0 12 ...) is bipolar +/-12 V, so
+            // the reservoir peak sits just under the 12 V edge peaks
+            // (owner-measured 11.99 V) — the R69 band ceiling of
+            // 11.2 V was derived from the mistaken unipolar reading.
             double[] peakLo = { 8.05, 7.9, 4.85, 1.75, 4.6, 9.6,
                 1.55, 8.0, 1.10, 14.0, 8.5, 1.88, 2.85 };
             double[] peakHi = { 8.85, 9.2, 5.45, 2.3, 5.9, 10.05,
-                2.05, 10.4, 1.50, 17.5, 11.2, 2.12, 3.15 };
+                2.05, 10.4, 1.50, 17.5, 12.4, 2.12, 3.15 };
             // Round-64.1: totals trimmed (owner: the run never
             // reached the end) — TVS 0.4 s at 20 us was 20k
             // Step calls of diode-march work; 0.25 s at 50 us
