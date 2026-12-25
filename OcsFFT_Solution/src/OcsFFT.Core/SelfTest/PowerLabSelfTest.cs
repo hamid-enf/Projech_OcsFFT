@@ -2690,6 +2690,43 @@ namespace Enf.OcsFFT.Core
                     + "(Vload " + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
+
+            // ---- SW-E: ON/OFF pin high shuts the converter down ---
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "5", 10.0,
+                    false, false, out u, out rl, out vm);
+                SchematicComponent lg = sheet.AddComponent("vsource", 0, -12);
+                lg.Value = "5";
+                sheet.AddLabel("LG", 0, -15);
+                sheet.AddLabel("GND", 0, -9);
+                sheet.AddLabel("LG", 15, -10);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > -0.5 && v < 0.5 && !u.Burned
+                    && dbg.Contains("sw=0"),
+                    "SW-E: LM2596 with ON/OFF at 5 V stays shut down "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-F: ON/OFF grounded regulates normally ---------
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "5", 10.0,
+                    false, false, out u, out rl, out vm);
+                sheet.AddLabel("GND", 15, -10);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.7 && v < 5.3 && !u.Burned,
+                    "SW-F: LM2596 with ON/OFF grounded regulates "
+                    + "(Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
         }
 
         private static void RegModelWorks()
@@ -2803,6 +2840,32 @@ namespace Enf.OcsFFT.Core
                     "RG-F: LM7805 at 45 V in (past the 35 V abs-max "
                     + "differential) burns open",
                     detail: () => $"{SelfTestHost.V(() => u.Burned)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-H: starved input clamps at ground; a reversed
+            // rail backfeeds through the pass body diode ------------
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "1", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -0.15 && v < 0.4,
+                    "RG-H1: LM7805 at 1 V in holds the output at "
+                    + "ground (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "-12", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > -11.6 && v < -9.8 && !u.Burned,
+                    "RG-H2: LM7805 on a reversed -12 V rail backfeeds "
+                    + "through the body diode (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
             // ---- RG-G: the catalog rows exist ----------------------

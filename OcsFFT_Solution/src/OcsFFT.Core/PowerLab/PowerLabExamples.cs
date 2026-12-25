@@ -518,8 +518,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "input draw). Drag VIN below ~7 V and the "
                     + "output falls through dropout; swap the "
                     + "load toward 1 ohm and the 4.5 A peak "
-                    + "limit folds the frequency back. "
-                    + "(Round-72.)";
+                    + "limit folds the frequency back. The "
+                    + "ON/OFF pin is left open, which TI defines "
+                    + "as ON — wire it to a logic high (1.3 V+) "
+                    + "to shut the converter down. (Round-72.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -2666,7 +2668,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
             WireM(sheet, cin, "2", g2, "g", 9, 14);
             WireM(sheet, u1, "fb", l1, "2", 18, -14, 18, -20, 30, -20);
-            WireM(sheet, u1, "gnd", g3, "g", 15, 14);
+            WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
             Fat(Wire(sheet, u1, "sw", l1, "1"), 60.0);
             Fat(Wire(sheet, d1, "K", u1, "sw"), 60.0);
             Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 60.0);

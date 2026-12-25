@@ -428,6 +428,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Fixed output voltage (V) for fixed parts
         /// (0 for adjustable).</summary>
         public double RegVoutV { get; set; } = 5.0;
+        /// <summary>Round-73: output-voltage temperature
+        /// coefficient (V/degC, typ) — the LM78xx datasheets
+        /// specify about -0.8 mV/degC output drift; the stamp
+        /// shifts the rail by Tc*(Tj-25). Zero = temperature-free
+        /// (the LDO/317 classes within their trimmed bands).</summary>
+        public double RegVoutTcV { get; set; } = 0.0;
         /// <summary>Reference voltage of the adjustable class
         /// (VREF between OUT and ADJ: LM317/LM1117 1.25 V).</summary>
         public double RegVrefV { get; set; } = 1.25;

@@ -726,6 +726,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public bool CycTrip;     // peak-limit latch this cycle
+            public int OnOff = -1;   // round-73 shutdown pin (-1: none)
         }
 
         /// <summary>Round-69: the fuse branch — two terminals and
@@ -1285,11 +1286,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                     }
                     if (regFail) continue;
+                    int onOffV = -1;
+                    if (regSw)
+                    {
+                        // Round-73: the ON/OFF pin is optional —
+                        // left unwired its vertex reads 0 V = ON,
+                        // exactly the datasheet's open-pin law.
+                        double ox, oy;
+                        if (comp.TryPinWorld(part, "onoff",
+                                out ox, out oy))
+                        {
+                            onOffV = eng.VertexFor(
+                                PowerLabGeometry.Snap(ox, oy),
+                                comp.Id + ".onoff");
+                            eng._vertices[onOffV].Used = true;
+                        }
+                    }
                     eng._regs.Add(new ElReg
                     {
                         In = pvR[0], Adj = pvR[1], Out = pvR[2],
                         Gnd = regSw ? pvR[3] : 0, Comp = comp,
-                        FreqScale = 1.0
+                        FreqScale = 1.0, OnOff = onOffV
                     });
                     continue;
                 }
@@ -7649,6 +7666,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampG(a, r.In, r.Out, 1e-6);
                 return;
             }
+            // Round-73: an adjustable part whose ADJ pin is
+            // wired nowhere (a real vertex with no row, not the
+            // datum) floats — the error amp rails and the output
+            // saturates toward the input (LM317 behaviour).
+            bool adjFloat = c.RegTopologyClass == 1
+                && r.Adj != 0 && RowOf(r.Adj) < 0;
             // ---- target rail ----------------------------------
             double vtarget;
             if (c.RegTopologyClass == 1
@@ -7688,10 +7711,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vceil = vin - vdrop;
             // ---- thermal shutdown gate (latched in commit) ----
             double vrefRail = vtarget;
+            // Round-73: rail tempco (78xx about -0.8 mV/degC)
+            // shifts the target with the junction temperature.
+            if (c.RegVoutTcV != 0.0 && c.RegTopologyClass == 0)
+                vrefRail += c.RegVoutTcV * (c.ThermalTempC - 25.0);
             if (r.Tripped)
             {
                 // Pass device OFF: only the Iq leakage path and
                 // the reverse diode speak.
+                StampRegOff(a, b, r, c, vin, voutPrev, gndV);
+                return;
+            }
+            // Round-73: deep reverse (the output driven >2 V
+            // above the input — reversed supply, backfeed) kills
+            // the loop; only the pass body diode speaks, exactly
+            // as the shutdown stamp drives it.
+            if (voutPrev - vin > 2.0)
+            {
                 StampRegOff(a, b, r, c, vin, voutPrev, gndV);
                 return;
             }
@@ -7707,6 +7743,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 vrefRail = vtarget + excess * 250.0;
                 if (vrefRail > vceil) vrefRail = vceil;
             }
+            // Round-73: floating ADJ saturates the pass (see the
+            // adjFloat declaration) — the rail becomes the
+            // dropout ceiling itself.
+            if (adjFloat) vrefRail = vceil;
             // ---- the Norton pair on OUT ------------------------
             // Regulation: Iout = (Vtarget(I) - Vout)/Rout through
             // the pass, capped by ilim; dropout: Vout tracks
@@ -7714,6 +7754,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             double rout = Math.Max(c.RegRoutOhm, 1e-4);
             double vtgt = vrefRail;
             if (vtgt > vceil) vtgt = vceil;
+            // Round-73: the ceiling must not drag the rail below
+            // the return — an unpowered 78xx output sits at
+            // ground through the load, never at -Vdrop held by
+            // the stiff Norton.
+            double vfloor = c.RegTopologyClass == 1 ? vadj - 0.7 : gndV;
+            if (vtgt < vfloor) vtgt = vfloor;
             double gOut = 1.0 / rout;
             double iHist = gOut * vtgt;
             // Current limit cap: if the Norton would push more
@@ -7820,9 +7866,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampG(a, r.In, r.Out, 1.25e-6);
                 return;
             }
+            // Round-73: ON/OFF pin above ~1.3 V shuts the
+            // converter down (datasheet threshold typ 1.32 V);
+            // the input then draws only standby (~80 uA, Fig 7-8).
+            bool sdOff = r.OnOff >= 0 && RowOf(r.OnOff) >= 0
+                && Volts(r.OnOff) > 1.3;
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
-            if (!r.SwOn || r.Tripped)
+            if (!r.SwOn || r.Tripped || sdOff)
             {
                 r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1.25e-6;
                 StampG(a, r.In, r.Out, 1.25e-6);
@@ -7836,7 +7887,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampG(a, r.In, r.Out, g);
                 AddRhs(b, r.Out, -g * vSat0);
             }
-            double iq = r.Tripped ? c.RegIqA * 0.2 : c.RegIqA;
+            double iq = sdOff ? 80e-6
+                : (r.Tripped ? c.RegIqA * 0.2 : c.RegIqA);
             if (iq > 0.0 && r.Gnd != r.In)
             {
                 double gq = iq / Math.Max(Math.Abs(vinG), 0.5);
@@ -7862,6 +7914,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double vinG = vin - gndV;
             double vfb = Volts(r.Adj);
+            bool sdOff = r.OnOff >= 0 && RowOf(r.OnOff) >= 0
+                && Volts(r.OnOff) > 1.3;
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
             // ---- switch current at the solved point ----------
@@ -7881,7 +7935,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (alpha > 1.0) alpha = 1.0;
             if (alpha < 0.0) alpha = 0.0;
             r.IswAvg += (isw - r.IswAvg) * alpha;
-            double iqOp = r.Tripped ? c.RegIqA * 0.2 : 0.0175;
+            double iqOp = sdOff ? 80e-6
+                : (r.Tripped ? c.RegIqA * 0.2 : 0.0175);
             r.IinLast = r.IswAvg + iqOp;
             r.IoutLast = r.IswAvg;
             r.IadjLast = 0.0;
@@ -7952,7 +8007,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             else vfbEff = c.RegVoutV > 0.0
                 ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
             double err = c.RegVfbV - vfbEff;
-            bool alive = vinG >= 3.5 && !r.Tripped && !c.Burned;
+            bool alive = vinG >= 3.5 && !r.Tripped && !c.Burned
+                && !sdOff;
             if (!r.SwInit)
             {
                 double ff;
@@ -8801,7 +8857,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (r.Comp != c) continue;
                     n++;
                     sb.Append(" |ElReg vin=").Append(Volts(r.In).ToString("G5", CultureInfo.InvariantCulture));
-                    sb.Append(" vout=").Append(Volts(r.Out).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(c.RegTopologyClass == 2 ? " vsw=" : " vout=").Append(Volts(r.Out).ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" iout=").Append(r.IoutLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" iin=").Append(r.IinLast.ToString("G5", CultureInfo.InvariantCulture));
                     sb.Append(" p=").Append(r.PLast.ToString("G4", CultureInfo.InvariantCulture));

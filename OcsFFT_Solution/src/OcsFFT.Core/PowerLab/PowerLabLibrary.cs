@@ -844,24 +844,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-3.3 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw onoff (left open = ON); external L, catch diode and divider complete the converter.",
                 DefaultValue = "3.3",
-                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
                 ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
                     new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
                     new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
-                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive)
                 },
                 Symbol = new SymbolPrimitive[]
                 {
                     SymbolPrimitive.Line(-3, -2, -1.2, -2),
                     SymbolPrimitive.Line(-3, 0, -1.2, 0),
                     SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4),
                     SymbolPrimitive.Line(1.2, 0, 3, 0),
-                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 4.8),
                     SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
                     SymbolPrimitive.Line(0.4, 0, 0.9, 0)
                 }
@@ -873,24 +875,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-5.0 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw onoff (left open = ON); external L, catch diode and divider complete the converter.",
                 DefaultValue = "5",
-                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
                 ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
                     new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
                     new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
-                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive)
                 },
                 Symbol = new SymbolPrimitive[]
                 {
                     SymbolPrimitive.Line(-3, -2, -1.2, -2),
                     SymbolPrimitive.Line(-3, 0, -1.2, 0),
                     SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4),
                     SymbolPrimitive.Line(1.2, 0, 3, 0),
-                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 4.8),
                     SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
                     SymbolPrimitive.Line(0.4, 0, 0.9, 0)
                 }
@@ -902,24 +906,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-12 buck 3 A",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw onoff (left open = ON); external L, catch diode and divider complete the converter.",
                 DefaultValue = "12",
-                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
                 ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
                     new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
                     new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
-                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive)
                 },
                 Symbol = new SymbolPrimitive[]
                 {
                     SymbolPrimitive.Line(-3, -2, -1.2, -2),
                     SymbolPrimitive.Line(-3, 0, -1.2, 0),
                     SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4),
                     SymbolPrimitive.Line(1.2, 0, 3, 0),
-                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 4.8),
                     SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
                     SymbolPrimitive.Line(0.4, 0, 0.9, 0)
                 }
@@ -931,24 +937,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Name = "LM2596-ADJ buck adjustable",
                 Category = "Regulators",
                 Designator = "U",
-                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter.",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw onoff (left open = ON); external L, catch diode and divider complete the converter.",
                 DefaultValue = "1.23",
-                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
                 ModelNote = "Round-72 switching model (datasheet typ): 150 kHz voltage-mode PWM buck — cycle-by-cycle 4.5 A peak limit with frequency foldback, Vsat(I) per Fig 7-4, PI loop on the FB pin (internal divider on fixed versions — tie FB to the output), conduction + quiescent losses into the thermal march. External L, catch Schottky and caps complete the converter; drag VIN toward dropout to watch it fall out of regulation.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
                     new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
                     new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
-                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive)
                 },
                 Symbol = new SymbolPrimitive[]
                 {
                     SymbolPrimitive.Line(-3, -2, -1.2, -2),
                     SymbolPrimitive.Line(-3, 0, -1.2, 0),
                     SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4),
                     SymbolPrimitive.Line(1.2, 0, 3, 0),
-                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 4.8),
                     SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
                     SymbolPrimitive.Line(0.4, 0, 0.9, 0)
                 }

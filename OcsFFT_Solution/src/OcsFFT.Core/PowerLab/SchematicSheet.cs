@@ -957,17 +957,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vdrop0 = 1.7, vdmax = 35.0, vinmax = 0.0;
             double rout = 0.009, rth = 50.0, tau = 8.0, tshut = 150.0;
             int tclass = 0; bool fold = true;
+            double tc = 0.0;
             double fsw = 0.0, vfb = 0.0, vsat = 0.0;
             switch (part.Id)
             {
                 case "lm7805":
-                    vout = 5.0; break;
+                    vout = 5.0; tc = -0.8e-3; break;
                 case "lm7809":
-                    vout = 9.0; vdmax = 27.0; break;
+                    vout = 9.0; vdmax = 27.0; tc = -0.8e-3; break;
                 case "lm7812":
-                    vout = 12.0; vdmax = 27.0; break;
+                    vout = 12.0; vdmax = 27.0; tc = -0.8e-3; break;
                 case "regulator":
-                    vout = 5.0; isc = 0.30; ilim = 1.5; break;
+                    vout = 5.0; isc = 0.30; ilim = 1.5; tc = -0.8e-3; break;
                 case "lm317":
                     tclass = 1; imin = 3.5e-3; iq = 5e-3;
                     isc = 2.2; ilim = 2.2; vdrop0 = 1.9;
@@ -1026,6 +1027,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             comp.RegTopologyClass = tclass;
             comp.RegVoutV = vout; comp.RegVrefV = vref;
+            comp.RegVoutTcV = tc;
             comp.RegIadjA = iadj; comp.RegIminLoadA = imin;
             comp.RegIqA = iq; comp.RegIscFloorA = isc;
             comp.RegIlimitA = ilim; comp.RegFoldback = fold;
