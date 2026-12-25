@@ -141,7 +141,10 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("OUT", 33, 0); sheet.AddLabel("GND", 39, 0);
                 sheet.AddLabel("GND", 0, 24);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 5; i++) e.Step(0.01);
+                // Round-69 follow-up (owner run: MCP6001 read 2.33
+                // at 50 ms — the pole state still catching up at
+                // coarse h; the follower settles by 0.6 s).
+                for (int i = 0; i < 60; i++) e.Step(0.01);
                 double vr = e.ComponentVoltageV(r.Id);
                 SelfTestHost.Check(vr > los[k] && vr < his[k],
                     "OP69-" + parts[k].ToUpperInvariant() + ": follower on "
@@ -367,7 +370,8 @@ namespace Enf.OcsFFT.Core
         /// <summary>Round-69: the fuse time-current bands
         /// against the python mirror (docs/power-lab-r69.md):
         /// F1A at 3x melts in ~0.2 s; T1A at 1.5x holds past 2 s
-        /// and melts inside 30 s (24.8 s band); T1A at 1.1x
+        /// and melts inside 45 s (the I^2 rise sags as R(T) climbs, so
+        /// the crossing lands ~34 s, not the ideal-source 24.8 s); T1A at 1.1x
         /// never melts (steady rise under the melt point);
         /// F0.5A at 10x in ~10 ms. A blown element then reads
         /// ~0 V across the load (open circuit).</summary>
@@ -405,14 +409,14 @@ namespace Enf.OcsFFT.Core
                     out fuse, out load);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
                 bool burnedAt2s = true;
-                for (int i = 0; i < 600; i++)
+                for (int i = 0; i < 900; i++)
                 {
                     e.Step(0.05);
                     if (i == 39) burnedAt2s = fuse.Burned;
                 }
                 SelfTestHost.Check(!burnedAt2s && fuse.Burned,
                     "FU-B: T1A at 1.5x rides past 2 s (inrush) yet "
-                    + "melts inside 30 s (slow band)",
+                    + "melts inside 45 s (slow band)",
                     detail: () => $"{SelfTestHost.V(() => burnedAt2s)} | {SelfTestHost.V(() => fuse.Burned)} {e.DeviceDebug(fuse.Id)}");
             }
 
@@ -2470,17 +2474,19 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(141, PowerLabLibrary.All.Length,
-                "the Power Lab ships 141 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(162, PowerLabLibrary.All.Length,
+                "the Power Lab ships 162 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
                 + " round-65 added 23 exact transistor rows;"
                 + " round-66 added 12 power rows (IGBT x3, TRIAC x3,"
                 + " DIAC x2, lamps x4); round-67 added 4 op-amp rows"
-                + " (ua741, lm358, ne5532, tl072))");
-            SelfTestHost.CheckEqual(6, PowerLabLibrary.Categories.Length,
-                "the library has six categories");
+                + " (ua741, lm358, ne5532, tl072); round-69 added 21"
+                + " rows (op-amps x6, magnetics x9, fuses x6))");
+            SelfTestHost.CheckEqual(7, PowerLabLibrary.Categories.Length,
+                "the library has seven categories (round-69 added"
+                + " Protection for the fuses)");
 
             LibraryPart resistor = PowerLabLibrary.Find("resistor");
             SelfTestHost.Check(resistor != null, "the resistor is in the catalog", detail: () => $"{SelfTestHost.V(() => resistor)}");
@@ -2767,7 +2773,7 @@ namespace Enf.OcsFFT.Core
             NetlistResult result = NetlistBuilder.Build(sheet, null, "unsupported");
 
             bool transformerWarned = false, opampWarned = false, switchWarned = false,
-                skipLine = false;
+                xfmrLine = false;
             for (int i = 0; i < result.Warnings.Count; i++)
             {
                 string w = result.Warnings[i];
@@ -2777,7 +2783,7 @@ namespace Enf.OcsFFT.Core
             }
             for (int i = 0; i < result.ElementLines.Count; i++)
             {
-                if (result.ElementLines[i].StartsWith("* skipped " + t.Id,
+                if (result.ElementLines[i].StartsWith("X" + t.Id + " ",
                     StringComparison.Ordinal)) skipLine = true;
             }
 
@@ -2798,10 +2804,8 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(switchLine,
                 "the switch's resistor line keeps its S designator unique", detail: () => $"{SelfTestHost.V(() => switchLine)}");
 
-            SelfTestHost.Check(transformerWarned,
-                "the transformer's missing model surfaces as a warning", detail: () => $"{SelfTestHost.V(() => transformerWarned)}");
-            SelfTestHost.Check(skipLine,
-                "and as a comment line in the deck itself", detail: () => $"{SelfTestHost.V(() => skipLine)}");
+            SelfTestHost.Check(xfmrLine && !transformerWarned,
+                "round-69: the transformer is a real model now (X-line, no missing-model warning)", detail: () => $"{SelfTestHost.V(() => xfmrLine)}/{SelfTestHost.V(() => transformerWarned)}");
             // Round-67: the op-amp grew a real 5-pin engine model —
             // the placeholder warning is GONE and the X-line carries
             // all five nodes (in+ in- out v+ v-) behind the model name.

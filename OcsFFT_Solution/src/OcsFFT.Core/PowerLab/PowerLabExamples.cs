@@ -158,6 +158,12 @@
             if (id == "DIA") return "DB3 DIAC — relaxation flasher";
             if (id == "LMP") return "Lamp 12 V/21 W — filament glow";
             if (id == "OPA") return "uA741 follower — real supply pins";
+            if (id == "OPF") return "OP07C follower — Vos 75 uV";
+            if (id == "OPG") return "MCP6001 follower — RRIO 5 V";
+            if (id == "OPH") return "LM339 comparator — open-collector";
+            if (id == "XFA") return "EI48 transformer — 230:12 V";
+            if (id == "FXB") return "EE16 pulse xfmr — 1:1 + diode";
+            if (id == "FUS") return "T1A fuse — slow-blow melt";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -2398,8 +2404,8 @@
             Fat(Wire(sheet, rs, "2", t1, "p1"), 40.0);
             WireM(sheet, t1, "p2", g1, "g", 26, 2, 26, 8);
             Wire(sheet, pg, "neg", g2, "g");
-            Fat(Wire(sheet, t1, "s1", d1, "a"), 40.0);
-            Fat(Wire(sheet, d1, "k", c1, "1"), 40.0);
+            Fat(Wire(sheet, t1, "s1", d1, "A"), 40.0);
+            Fat(Wire(sheet, d1, "K", c1, "1"), 40.0);
             Wire(sheet, c1, "2", rl, "1");
             WireM(sheet, rl, "2", g3, "g", 71, -2, 71, 4);
             WireM(sheet, t1, "s2", g4, "g", 34, 2, 34, 8);
