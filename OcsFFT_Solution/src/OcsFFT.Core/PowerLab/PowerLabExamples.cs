@@ -1,4 +1,4 @@
-﻿namespace Enf.OcsFFT.Core.PowerLab
+namespace Enf.OcsFFT.Core.PowerLab
 {
     /// <summary>Round-62: the built-in example circuits, REBUILT
     /// as REAL WIRED LOOPS (round-39 built them from net labels
@@ -69,7 +69,7 @@
             "BCC", "BCF", "BJCB", "BDAR", "PNP", "MCS", "MCSA",
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
-            "OPH", "XFA", "FXB", "FUS" };
+            "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ" };
 
         public static string TitleOf(string id)
         {
@@ -115,6 +115,10 @@
             if (id == "XFA") return "Example — EI48 transformer 230:12";
             if (id == "FXB") return "Example — EE16 pulse transformer";
             if (id == "FUS") return "Example — T1A slow-blow fuse";
+            if (id == "R5V") return "Example — LM7805 5 V linear regulator";
+            if (id == "R12V") return "Example — LM7812 12 V linear regulator";
+            if (id == "RLDO") return "Example — LM1117-3.3 low-dropout regulator";
+            if (id == "RADJ") return "Example — LM317 adjustable regulator";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -164,6 +168,10 @@
             if (id == "XFA") return "EI48 transformer — 230:12 V";
             if (id == "FXB") return "EE16 pulse xfmr — 1:1 + diode";
             if (id == "FUS") return "T1A fuse — slow-blow melt";
+            if (id == "R5V") return "LM7805 — 12 V to 5 V linear";
+            if (id == "R12V") return "LM7812 — 18 V to 12 V linear";
+            if (id == "RLDO") return "LM1117-3.3 — low-dropout LDO";
+            if (id == "RADJ") return "LM317 — adjustable floating ref";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -461,6 +469,42 @@
                     + "saturates the EE16 and the primary current "
                     + "explodes. CH1 across the drive, CH2 across "
                     + "the reservoir. (Round-69.)";
+            if (id == "R5V")
+                return "LM7805 5 V LINEAR REGULATOR on a 12 V rail "
+                    + "into 24 ohm (0.21 A): the pass device drops "
+                    + "7 V as heat (~1.5 W; the TO-220 junction law "
+                    + "runs near 100 C) and holds 5.0 V. Drag the "
+                    + "source below ~6.8 V and VM1 falls out of "
+                    + "regulation through the dropout knee; short "
+                    + "the load (try 1 ohm) and the current folds "
+                    + "back toward the 0.23 A floor. AM1 reads the "
+                    + "input (load + Iq), AM2 the load. (Round-71.)";
+            if (id == "R12V")
+                return "LM7812 12 V LINEAR REGULATOR on an 18 V rail "
+                    + "into 47 ohm (0.26 A, ~1.5 W of pass heat). "
+                    + "Same silicon family as the 7805: 2 V-class "
+                    + "dropout, foldback current limit, thermal "
+                    + "shutdown with restart hysteresis at 150 C — "
+                    + "starve it slowly (2.2 ohm) and watch the "
+                    + "output cycle as the junction trips and "
+                    + "cools. (Round-71.)";
+            if (id == "RLDO")
+                return "LM1117-3.3 LOW-DROPOUT REGULATOR: 5 V in, "
+                    + "3.3 V out at 0.33 A (10 ohm). Only ~1.1 V of "
+                    + "dropout — drag the source toward 4.4 V and "
+                    + "the output starts following the input down "
+                    + "the knee. The SOT-223 junction (62 C/W) "
+                    + "runs warm; push the load toward 3 ohm and "
+                    + "thermal shutdown cycles the rail. (Round-71.)";
+            if (id == "RADJ")
+                return "LM317 ADJUSTABLE REGULATOR: 240 ohm OUT-ADJ "
+                    + "and 1.5k ADJ-GND set 1.25*(1+1500/240) = "
+                    + "9.1 V from a 15 V rail; the 50 uA adjust "
+                    + "current adds its I*R2 term like the real "
+                    + "part. Change R2 and the rail follows the "
+                    + "floating-reference law. Starve the divider "
+                    "(no load at all) and the output creeps up — "
+                    + "the 3.5 mA minimum-load physics. (Round-71.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -528,6 +572,10 @@
             if (id == "XFA") { BuildXfa(sheet); return; }
             if (id == "FXB") { BuildFxb(sheet); return; }
             if (id == "FUS") { BuildFus(sheet); return; }
+            if (id == "R5V") { BuildRegFixed(sheet, "lm7805", "12", "24", 10.0); return; }
+            if (id == "R12V") { BuildRegFixed(sheet, "lm7812", "18", "47", 10.0); return; }
+            if (id == "RLDO") { BuildRegFixed(sheet, "lm1117-3.3", "5", "10", 5.0); return; }
+            if (id == "RADJ") { BuildRegAdj(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2480,6 +2528,85 @@
             Fat(Wire(sheet, v1, "neg", g1, "g"), 200.0);
             StubP(sheet, vm1, "1", r1, "1");
             StubP(sheet, vm1, "2", r1, "2");
+        }
+
+        /// <summary>Round-71 (R5V/R12V/RLDO): a fixed linear
+        /// regulator on a straight top rail — source, input
+        /// ammeter, the part (adj tied to ground), output
+        /// ammeter, reservoir cap and load, all loads dropping
+        /// vertically to the ground row. VM1 reads the output
+        /// straight off the part's own pins. 11 parts.</summary>
+        private static void BuildRegFixed(SchematicSheet sheet,
+            string partId, string vin, string rload, double rWatts)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent u1 = sheet.AddComponent(partId, 18, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 27, -14);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 36, -14);
+            c1.Value = "100u";
+            SchematicComponent r1 = sheet.AddComponent("resistor", 45, -14);
+            r1.Value = rload;
+            r1.RatedPowerW = rWatts;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 15, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
+            Dc(v1, vin);
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(Wire(sheet, u1, "out", am2, "1"), 40.0);
+            Fat(Wire(sheet, am2, "2", c1, "1"), 40.0);
+            Fat(WireM(sheet, c1, "2", g3, "g", 39, 14), 40.0);
+            Fat(Wire(sheet, c1, "2", r1, "1"), 40.0);
+            Fat(WireM(sheet, r1, "2", g2, "g", 48, 14), 40.0);
+            WireM(sheet, u1, "adj", g4, "g", 15, 14);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
+            StubP(sheet, vm1, "1", u1, "out");
+            StubP(sheet, vm1, "2", u1, "adj");
+        }
+
+        /// <summary>Round-71 (RADJ): the LM317 floating-reference
+        /// divider — R1 (240 ohm) OUT-ADJ, R2 (1.5k) ADJ-GND,
+        /// output cap + 100 ohm load on the same straight rail.
+        /// VM1 reads the true output against ground. 12 parts.</summary>
+        private static void BuildRegAdj(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent u1 = sheet.AddComponent("lm317", 18, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 27, -12);
+            r1.Value = "240";
+            SchematicComponent r2 = sheet.AddComponent("resistor", 15, 0);
+            r2.Value = "1.5k";
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 30, -14);
+            c1.Value = "100u";
+            SchematicComponent rload = sheet.AddComponent("resistor", 39, -14);
+            rload.Value = "100";
+            rload.RatedPowerW = 10.0;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 42, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 33, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 18, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
+            Dc(v1, "15");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Wire(sheet, u1, "adj", r1, "1");
+            WireM(sheet, u1, "adj", r2, "1", 12, -12);
+            WireM(sheet, r2, "2", g4, "g", 18, 14);
+            WireM(sheet, r1, "2", u1, "out", 30, -14);
+            Fat(WireM(sheet, c1, "2", g3, "g", 33, 14), 40.0);
+            Fat(Wire(sheet, c1, "2", rload, "1"), 40.0);
+            Fat(WireM(sheet, rload, "2", g2, "g", 42, 14), 40.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
+            StubP(sheet, vm1, "1", u1, "out");
+            StubP(sheet, vm1, "2", g4, "g");
         }
 
         /// <summary>LMP (round-66): 12 V/21 W incandescent lamp

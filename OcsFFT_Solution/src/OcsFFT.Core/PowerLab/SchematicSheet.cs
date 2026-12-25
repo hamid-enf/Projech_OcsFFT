@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / SchematicSheet.cs
 // ---------------------------------------------------------------------
 // The editable sheet: components, wires, labels, and the operations the
@@ -279,6 +279,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplyDiacDefaults(comp, part);
             ApplyLampDefaults(comp, part);
             ApplyOpampDefaults(comp, part);
+            ApplyRegDefaults(comp, part);
             ApplyXfmrDefaults(comp, part);
             ApplyFuseDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
@@ -944,7 +945,99 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// frames, the CMC choke). Lm/Isat/Rc are the numbers the
         /// saturation and core-loss physics reads; VA, DCR and
         /// leakage follow the frame size.</summary>
-        private static void ApplyXfmrDefaults(
+                /// <summary>Round-71: datasheet-typ regulator fields at
+        /// placement (the library row is the catalog; the sheet
+        /// instance carries the editable copy).</summary>
+        private static void ApplyRegDefaults(SchematicComponent comp,
+            LibraryPart part)
+        {
+            if (comp == null || part == null || !comp.IsReg) return;
+            double vout = 5.0, vref = 1.25, iadj = 50e-6, imin = 0.0;
+            double iq = 5e-3, isc = 0.23, ilim = 1.6, rseries = 0.30;
+            double vdrop0 = 1.7, vdmax = 35.0, vinmax = 0.0;
+            double rout = 0.009, rth = 50.0, tau = 8.0, tshut = 150.0;
+            int tclass = 0; bool fold = true;
+            double fsw = 0.0, vfb = 0.0, vsat = 0.0;
+            switch (part.Id)
+            {
+                case "lm7805":
+                    vout = 5.0; break;
+                case "lm7809":
+                    vout = 9.0; vdmax = 27.0; break;
+                case "lm7812":
+                    vout = 12.0; vdmax = 27.0; break;
+                case "regulator":
+                    vout = 5.0; isc = 0.30; ilim = 1.5; break;
+                case "lm317":
+                    tclass = 1; imin = 3.5e-3; iq = 5e-3;
+                    isc = 2.2; ilim = 2.2; vdrop0 = 1.9;
+                    rseries = 0.35; vdmax = 40.0; fold = false;
+                    rout = 0.013; break;
+                case "regulator-adj":
+                    tclass = 1; imin = 3.5e-3; isc = 2.2; ilim = 2.2;
+                    vdrop0 = 1.9; rseries = 0.35; vdmax = 40.0;
+                    fold = false; rout = 0.013; break;
+                case "lm1117-3.3":
+                case "lm1117-5.0":
+                    vout = part.Id == "lm1117-5.0" ? 5.0 : 3.3;
+                    iq = 5e-3; isc = 0.80; ilim = 1.20;
+                    vdrop0 = 1.00; rseries = 0.25;
+                    vdmax = 40.0; rout = 0.019;
+                    rth = 61.6; break;
+                case "lm1117-adj":
+                    tclass = 1; imin = 1.7e-3; iq = 5e-3;
+                    isc = 0.80; ilim = 1.20; vdrop0 = 1.00;
+                    rseries = 0.25; vdmax = 40.0; fold = true;
+                    rout = 0.019; rth = 61.6; break;
+                case "ams1117-3.3":
+                    vout = 3.3; iq = 5e-3; isc = 0.90;
+                    ilim = 1.10; vdrop0 = 0.95; rseries = 0.20;
+                    vdmax = 15.0; vinmax = 15.0; rout = 0.020;
+                    rth = 61.6; break;
+                case "mcp1700-33":
+                case "mcp1700-50":
+                    vout = part.Id == "mcp1700-50" ? 5.0 : 3.3;
+                    iq = 1.6e-6; isc = 0.408; ilim = 0.30;
+                    vdrop0 = 0.10; rseries = 0.30; vdmax = 6.0;
+                    vinmax = 6.0; rout = 0.010; rth = 230.0;
+                    tau = 3.0; break;
+                case "lm2596-3.3":
+                    tclass = 2; vout = 3.3; iq = 5e-3; isc = 4.5;
+                    ilim = 4.5; vfb = 1.23; fsw = 150000.0;
+                    vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
+                    vdmax = 45.0; rout = 0.01; fold = false; break;
+                case "lm2596-5.0":
+                    tclass = 2; vout = 5.0; iq = 5e-3; isc = 4.5;
+                    ilim = 4.5; vfb = 1.23; fsw = 150000.0;
+                    vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
+                    vdmax = 45.0; rout = 0.01; fold = false; break;
+                case "lm2596-12":
+                    tclass = 2; vout = 12.0; iq = 5e-3; isc = 4.5;
+                    ilim = 4.5; vfb = 1.23; fsw = 150000.0;
+                    vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
+                    vdmax = 45.0; rout = 0.01; fold = false; break;
+                case "lm2596-adj":
+                    tclass = 2; vout = 1.23; vref = 1.23; iq = 5e-3;
+                    isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 150000.0;
+                    vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
+                    vdmax = 45.0; rout = 0.01; fold = false; break;
+                default:
+                    break;
+            }
+            comp.RegTopologyClass = tclass;
+            comp.RegVoutV = vout; comp.RegVrefV = vref;
+            comp.RegIadjA = iadj; comp.RegIminLoadA = imin;
+            comp.RegIqA = iq; comp.RegIscFloorA = isc;
+            comp.RegIlimitA = ilim; comp.RegFoldback = fold;
+            comp.RegRoutOhm = rout; comp.RegRseriesOhm = rseries;
+            comp.RegVdrop0V = vdrop0; comp.RegVdmaxV = vdmax;
+            comp.RegVinAbsMaxV = vinmax;
+            comp.RegTshutdownC = tshut; comp.RegTstartC = tshut - 20.0;
+            comp.RegRthJA = rth; comp.RegTauS = tau;
+            comp.RegFswHz = fsw; comp.RegVfbV = vfb;
+            comp.RegVsatV = vsat;
+        }
+private static void ApplyXfmrDefaults(
             SchematicComponent comp, LibraryPart part)
         {
             if (comp == null || part == null || !comp.IsXfmr)

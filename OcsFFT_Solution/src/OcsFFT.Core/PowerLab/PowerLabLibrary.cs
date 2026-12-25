@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / PowerLabLibrary.cs
 // ---------------------------------------------------------------------
 // The Power Lab's INITIAL component catalog — phase 1 of the pivot:
@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // — the operator drops a supply and immediately grabs
             // its readouts — then the rest of the shelf.
             "Sources", "Meters", "Passives", "Semiconductors",
-            "Amplifiers", "Power", "Protection"
+            "Amplifiers", "Power", "Protection", "Regulators"
         };
 
         public static readonly LibraryPart[] All = SeedTree();
@@ -137,6 +137,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id.StartsWith("d-")) return "Standard diodes";
             if (id == "diode") return "Standard diodes";
             if (id == "led") return "LEDs";
+            if (id == "regulator" || id == "regulator-adj"
+                || id.StartsWith("lm78", StringComparison.Ordinal)
+                || id.StartsWith("lm1117", StringComparison.Ordinal)
+                || id.StartsWith("ams1117", StringComparison.Ordinal)
+                || id.StartsWith("mcp1700", StringComparison.Ordinal)
+                || id.StartsWith("lm2596", StringComparison.Ordinal))
+                return "Voltage regulators";
             if (id == "opamp" || id == "ua741" || id == "lm358"
                 || id == "ne5532" || id == "tl072" || id == "op07"
                 || id == "mcp6001" || id == "lm339" || id == "lm393"
@@ -482,6 +489,471 @@ namespace Enf.OcsFFT.Core.PowerLab
             });
 
             // ---------------------------------------------------------- sources
+
+            parts.Add(new LibraryPart
+            {
+                Id = "regulator",
+                Name = "Regulator 5 V",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Generic fixed linear regulator, 5 V out. Pins in adj out (adj left open is fine).",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 generic linear model: 5 V fixed rail, 2 V-class dropout, 1.5 A peak limit folding to 0.3 A, 5 mA Iq, reverse diode, thermal shutdown + burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "regulator-adj",
+                Name = "Regulator adjustable",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Generic adjustable linear regulator (LM317 class). Pins in adj out; divider OUT-ADJ sets the voltage.",
+                DefaultValue = "1.25",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 generic adjustable model: floating 1.25 V reference, 50 uA adjust bias, 3.5 mA min load, 2.2 A limit, thermal shutdown + burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, 0, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, -0.15, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, 0.15, 0.7, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7805",
+                Name = "LM7805 5 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI/onsemi LM7805 fixed 5 V linear regulator, 1 A class (TO-220). Pins in adj out.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 linear model (datasheet typ): fixed rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7809",
+                Name = "LM7809 9 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "LM7809 fixed 9 V linear regulator, 1 A class. Pins in adj out.",
+                DefaultValue = "9",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 linear model (datasheet typ): fixed rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm7812",
+                Name = "LM7812 12 V 1 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "LM7812 fixed 12 V linear regulator, 1 A class. Pins in adj out.",
+                DefaultValue = "12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 linear model (datasheet typ): fixed rail, dropout knee + series slope, constant-power foldback current limit to the short-circuit floor, Iq ground draw, reverse protection diode, thermal shutdown with restart hysteresis, junction thermal march and burn. 1 A class, TO-220.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm317",
+                Name = "LM317 adjustable 1.5 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM317 adjustable 1.25-37 V, 1.5 A class. Pins in adj out; R1 OUT-ADJ, R2 ADJ-GND.",
+                DefaultValue = "1.25",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 floating-regulator model (datasheet typ): VOUT = VREF(1+R2/R1) + Iadj*R2 from the OUT-ADJ divider, 50 uA adjust bias, 3.5 mA minimum load, flat 2.2 A current limit (no foldback), reverse diode, thermal shutdown + burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, 0, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, -0.15, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, 0.15, 0.7, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm1117-3.3",
+                Name = "LM1117-3.3 800 mA LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM1117-3.3 fixed 3.3 V LDO, 800 mA class (SOT-223). Pins in adj out.",
+                DefaultValue = "3.3",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 LDO model (datasheet typ): low dropout knee, closed-loop output resistance, foldback to the short-circuit floor, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm1117-5.0",
+                Name = "LM1117-5.0 800 mA LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM1117-5.0 fixed 5 V LDO, 800 mA class. Pins in adj out.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 LDO model (datasheet typ): low dropout knee, closed-loop output resistance, foldback to the short-circuit floor, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm1117-adj",
+                Name = "LM1117-ADJ adjustable LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM1117-ADJ adjustable LDO, 800 mA class. Pins in adj out; divider sets 1.25 V up.",
+                DefaultValue = "1.25",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 floating-regulator model (datasheet typ): VOUT = VREF(1+R2/R1) + Iadj*R2 from the OUT-ADJ divider, 50 uA adjust bias, 3.5 mA minimum load, flat 2.2 A current limit (no foldback), reverse diode, thermal shutdown + burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, 0, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, -0.15, 0.7, 0),
+                    SymbolPrimitive.Line(0.55, 0.15, 0.7, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ams1117-3.3",
+                Name = "AMS1117-3.3 1 A LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "AMS1117-3.3 fixed 3.3 V LDO, 1 A class (the dev-board staple). Pins in adj out.",
+                DefaultValue = "3.3",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 LDO model (datasheet typ): low dropout knee, closed-loop output resistance, foldback to the short-circuit floor, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "mcp1700-33",
+                Name = "MCP1700-3302 3.3 V 250 mA LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Microchip MCP1700-3302 fixed 3.3 V CMOS LDO, 250 mA, 1.6 uA Iq (SOT-23). Pins in adj out.",
+                DefaultValue = "3.3",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 LDO model (datasheet typ): low dropout knee, closed-loop output resistance, foldback to the short-circuit floor, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "mcp1700-50",
+                Name = "MCP1700-5002 5.0 V 250 mA LDO",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Microchip MCP1700-5002 fixed 5 V CMOS LDO, 250 mA, 1.6 uA Iq. Pins in adj out.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "Round-71 LDO model (datasheet typ): low dropout knee, closed-loop output resistance, foldback to the short-circuit floor, quiescent draw, reverse diode, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "ADJ", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2),
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4),
+                    SymbolPrimitive.Line(0.2, -0.4, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.55, 0.7, -0.4),
+                    SymbolPrimitive.Line(0.35, -0.25, 0.7, -0.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm2596-3.3",
+                Name = "LM2596-3.3 buck 3 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                DefaultValue = "3.3",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm2596-5.0",
+                Name = "LM2596-5.0 buck 3 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                DefaultValue = "5",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm2596-12",
+                Name = "LM2596-12 buck 3 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                DefaultValue = "12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lm2596-adj",
+                Name = "LM2596-ADJ buck adjustable",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2596 SIMPLE SWITCHER 150 kHz 3 A buck. Pins in fb gnd sw; external L, catch diode and divider complete the converter. Next-round switching stamp.",
+                DefaultValue = "1.23",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-71 switching INFRASTRUCTURE part: the element, fields and row exist now; the switching stamp (150 kHz PWM buck around the external L/C/D) lands next round — until then it regulates like a linear stage so benches still power up.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2),
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0),
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2),
+                    SymbolPrimitive.Line(1.2, 0, 3, 0),
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6),
+                    SymbolPrimitive.Polyline(-0.2, -0.8, 0.4, -0.8, 0.4, 0.8, -0.2, 0.8, -0.2, -0.8),
+                    SymbolPrimitive.Line(0.4, 0, 0.9, 0)
+                }
+            });
+
             parts.Add(new LibraryPart
             {
                 Id = "vsource",

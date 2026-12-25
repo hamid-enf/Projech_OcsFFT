@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / PowerLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // The Power Lab window: palette → sheet → properties/analysis, the
@@ -1616,6 +1616,24 @@ namespace Enf.OcsFFT.App.Views
                     SwitchPosBox.SelectedIndex = pi;
                 }
                 SyncSwitchStateText(component);
+            }
+            // Round-71: the regulator datasheet row.
+            bool isReg = component.IsReg;
+            RegRow.Visibility = isReg
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isReg)
+            {
+                RegKindText.Text = part != null
+                    ? part.Name : component.PartId;
+                RegVoutBox.Text = component.RegVoutV.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                RegRthBox.Text = component.RegRthJA.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+                RegIlimBox.Text = component.RegIlimitA.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                RegVdropBox.Text = component.RegVdrop0V.ToString("0.##",
+                    CultureInfo.InvariantCulture);
+                SyncRegStateText(component);
             }
             // Round-67: the op-amp datasheet row (live fields).
             bool isOpamp = component.IsOpamp;
@@ -4771,6 +4789,51 @@ namespace Enf.OcsFFT.App.Views
             }
             FuseStateText.Text = "element: " + s
                 + (comp.Burned ? " · BLOWN (element open)" : "");
+        }
+
+        private void OnRegFieldChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsReg) return;
+            var box = sender as System.Windows.Controls.TextBox;
+            if (box == null) return;
+            double d;
+            if (!double.TryParse(box.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out d)) return;
+            if (box == RegVoutBox && d > 0.0) comp.RegVoutV = d;
+            else if (box == RegRthBox && d > 0.0) comp.RegRthJA = d;
+            else if (box == RegIlimBox && d > 0.0) comp.RegIlimitA = d;
+            else if (box == RegVdropBox && d >= 0.0) comp.RegVdrop0V = d;
+            else return;
+            MarkDirty();
+        }
+
+        /// <summary>Round-71: the selected regulator's live
+        /// junction line (Vin/Vout/Iout, dissipation, thermal
+        /// shutdown latch).</summary>
+        private void SyncRegStateText(SchematicComponent comp)
+        {
+            if (comp == null || RegStateText == null) return;
+            if (_simEngine == null)
+            {
+                RegStateText.Text = "junction: run the sim — Vin/Vout/Iout and dissipation appear here";
+                return;
+            }
+            string dbg = _simEngine.DeviceDebug(comp.Id);
+            string s = "—";
+            int k = dbg.IndexOf("|ElReg ", StringComparison.Ordinal);
+            if (k >= 0)
+            {
+                s = dbg.Substring(k);
+                int m = s.IndexOf(" march=", StringComparison.Ordinal);
+                if (m > 0) s = s.Substring(0, m);
+                s = s.Trim();
+            }
+            RegStateText.Text = "junction: " + s
+                + (comp.Burned ? " · BURNED (pass open)" : "");
         }
 
         private void OnMosChanged(object sender,

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / PowerLabSelfTest.cs
 // ---------------------------------------------------------------------
 // The Power Lab's own battery: catalog integrity, placement/designator
@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Core
             TransistorLawsRound65();
             OpampModelWorks();
             OpampCatalogWorks();
+            RegModelWorks();
             XfmrWorks();
             FuseWorks();
             ResistorParasiticsAreModelDriven();
@@ -1393,7 +1394,8 @@ namespace Enf.OcsFFT.Core
             // oscillation is a waveform, so its probes stay.
             string[] dcIds = { "ZNR", "LED", "BJT", "BCB", "BCC",
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
-                "INDX", "IGB", "TRI", "LMP", "FUS" };
+                "INDX", "IGB", "TRI", "LMP", "FUS", "R5V", "R12V",
+                "RLDO", "RADJ" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;
@@ -2516,12 +2518,171 @@ namespace Enf.OcsFFT.Core
             return PowerLabSimulationEngine.Create(sheet, ambient, deck);
         }
 
+        /// <summary>Round-71: a label-net test sheet for a linear
+        /// regulator — source on INP/GND, the part at (18,-14)
+        /// (in=(15,-16), adj=(15,-12), out=(21,-14)), a load
+        /// resistor at (36,-14). Fixed parts tie adj to GND.</summary>
+        private static SchematicSheet RegTestSheet(string partId,
+            string vin, string loadVal,
+            out SchematicComponent u, out SchematicComponent rl)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            u = sheet.AddComponent(partId, 18, -14);
+            rl = sheet.AddComponent("resistor", 36, -14);
+            sheet.AddComponent("gnd", 0, 14);
+            v1.Value = vin;
+            rl.Value = loadVal;
+            sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("INP", 15, -16);
+            sheet.AddLabel("GND", 15, -12);
+            sheet.AddLabel("OUT", 21, -14);
+            sheet.AddLabel("OUT", 33, -14);
+            sheet.AddLabel("GND", 39, -14);
+            sheet.AddLabel("GND", 0, 14);
+            return sheet;
+        }
+
+        private static void RegModelWorks()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- RG-A: 7805 regulates 12 V -> 5.00 V into 24 ohm --
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "12", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.85 && v < 5.05
+                    && dbg.Contains("|ElReg "),
+                    "RG-A: LM7805 holds 5 V rail from 12 V (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- RG-B: dropout — 6 V in, the knee pulls it down ---
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "6", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 3.9 && v < 4.55,
+                    "RG-B: LM7805 drops out of regulation at 6 V in "
+                    + "(Vload " + v.ToString("G4", ic) + ", knee ~4.24 V)",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-C: short circuit folds back to the floor ------
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "12", "1", out u, out rl);
+                rl.RatedPowerW = 5.0;
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 0.02 && v < 0.8,
+                    "RG-C: LM7805 short-circuit current folds toward "
+                    + "the 230 mA floor (Vload " + v.ToString("G4", ic)
+                    + " into 1 ohm)",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-D: LM317 floating divider sets ~9.1 V ---------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("lm317", 18, -14);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 27, -12);
+                SchematicComponent r2 = sheet.AddComponent("resistor", 15, 0);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "15"; r1.Value = "240"; r2.Value = "1.5k";
+                rl.Value = "100"; rl.RatedPowerW = 10.0;
+                sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("INP", 15, -16);
+                sheet.AddLabel("ADJ", 15, -12);
+                sheet.AddLabel("OUT", 21, -14);
+                sheet.AddLabel("OUT", 24, -12);
+                sheet.AddLabel("ADJ", 30, -12);
+                sheet.AddLabel("ADJ", 12, 0);
+                sheet.AddLabel("GND", 18, 0);
+                sheet.AddLabel("OUT", 33, -14);
+                sheet.AddLabel("GND", 39, -14);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 8.8 && v < 9.5,
+                    "RG-D: LM317 divider 240/1.5k sets ~9.1 V from "
+                    + "15 V (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-E: thermal shutdown cycles, part survives -----
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "20", "4.7", out u, out rl);
+                rl.RatedPowerW = 5.0;
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double maxT = 0.0;
+                bool sawTrip = false;
+                for (int i = 0; i < 40; i++)
+                {
+                    e.Step(0.5);
+                    if (u.ThermalTempC > maxT) maxT = u.ThermalTempC;
+                    if (e.DeviceDebug(u.Id).Contains("trip=True"))
+                        sawTrip = true;
+                }
+                SelfTestHost.Check(maxT >= 140.0 && sawTrip && !u.Burned,
+                    "RG-E: LM7805 thermal shutdown trips and restarts "
+                    + "(maxT " + maxT.ToString("G4", ic)
+                    + " C, burned=" + u.Burned + ")",
+                    detail: () => $"{SelfTestHost.V(() => maxT)} | {SelfTestHost.V(() => sawTrip)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-F: over-differential puncture burns the part --
+            {
+                SchematicComponent u, rl;
+                var sheet = RegTestSheet("lm7805", "45", "24", out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.01);
+                SelfTestHost.Check(u.Burned,
+                    "RG-F: LM7805 at 45 V in (past the 35 V abs-max "
+                    + "differential) burns open",
+                    detail: () => $"{SelfTestHost.V(() => u.Burned)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-G: the catalog rows exist ----------------------
+            {
+                string[] ids = { "lm7805", "lm7809", "lm7812", "lm317",
+                    "lm1117-3.3", "lm1117-5.0", "lm1117-adj", "ams1117-3.3",
+                    "mcp1700-33", "mcp1700-50", "lm2596-3.3", "lm2596-5.0",
+                    "lm2596-12", "lm2596-adj", "regulator", "regulator-adj" };
+                bool allFound = true;
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    LibraryPart lp = PowerLabLibrary.Find(ids[i]);
+                    if (lp == null || lp.Category != "Regulators"
+                        || !SchematicComponent.IsRegPartId(ids[i]))
+                        allFound = false;
+                }
+                SelfTestHost.Check(allFound,
+                    "RG-G: all 16 regulator rows are catalogued in the "
+                    + "Regulators category",
+                    detail: () => $"{SelfTestHost.V(() => allFound)}");
+            }
+        }
+
         // -------------------------------------------------------------- 1
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(162, PowerLabLibrary.All.Length,
-                "the Power Lab ships 162 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(178, PowerLabLibrary.All.Length,
+                "the Power Lab ships 178 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
@@ -2529,10 +2690,15 @@ namespace Enf.OcsFFT.Core
                 + " round-66 added 12 power rows (IGBT x3, TRIAC x3,"
                 + " DIAC x2, lamps x4); round-67 added 4 op-amp rows"
                 + " (ua741, lm358, ne5532, tl072); round-69 added 21"
-                + " rows (op-amps x6, magnetics x9, fuses x6))");
-            SelfTestHost.CheckEqual(7, PowerLabLibrary.Categories.Length,
-                "the library has seven categories (round-69 added"
-                + " Protection for the fuses)");
+                + " (op-amps x6, magnetics x9, fuses x6);"
+                + " round-71 added 16 regulator rows (2 generic,"
+                + " lm7805/09/12, lm317, lm1117 x3, ams1117,"
+                + " mcp1700 x2, lm2596 x4 — linear modeled, buck"
+                + " infrastructure))");
+            SelfTestHost.CheckEqual(8, PowerLabLibrary.Categories.Length,
+                "the library has eight categories (round-69 added"
+                + " Protection for the fuses; round-71 added"
+                + " Regulators)");
 
             LibraryPart resistor = PowerLabLibrary.Find("resistor");
             SelfTestHost.Check(resistor != null, "the resistor is in the catalog", detail: () => $"{SelfTestHost.V(() => resistor)}");

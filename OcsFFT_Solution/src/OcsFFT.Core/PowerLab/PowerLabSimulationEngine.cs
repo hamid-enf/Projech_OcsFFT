@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // PowerLabSimulationEngine — the simulation engine round.
 //
 // What this is: the Power Lab's transient engine. The owner's contract
@@ -692,6 +692,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool Powered;    // last advance: rails alive
         }
 
+        /// <summary>Round-71: the linear regulator branch — the
+        /// pass device between IN and OUT with an ADJ sense pin
+        /// (fixed parts leave it open/unwired) and a ground
+        /// return for Iq. No extra MNA row: the output side is a
+        /// Norton (g, ihist) pair evaluated at the previous
+        /// solve, replayed through the committed state — the
+        /// op-amp/xfmr elimination discipline. Committed state:
+        /// State = pass headroom (Vdrop state, the memory),
+        /// Tripped = thermal-shutdown latch (hysteresis),
+        /// Iin/Iout = terminal currents, PLast = dissipation.</summary>
+        private sealed class ElReg
+        {
+            public int In, Out, Adj, Gnd;
+            public SchematicComponent Comp;
+            public double State;     // over-differential hold timer (s)
+            public double StampG;    // output Norton conductance
+            public double StampHist; // output Norton history (A)
+            public double StampGin;  // input pass conductance (S)
+            public double IinLast;   // input current (A, into IN)
+            public double IoutLast;  // output current (A, out of OUT)
+            public double IadjLast;  // adjust current (A, out of ADJ)
+            public double PLast;     // pass dissipation (W)
+            public bool Tripped;     // thermal shutdown latch
+        }
+
         /// <summary>Round-69: the fuse branch — two terminals and
         /// the committed element current. The element temperature
         /// lives on the component (ThermalTempC, degC); the melt
@@ -855,6 +880,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElOp> _ops = new List<ElOp>();
         private readonly List<ElFuse> _fuses = new List<ElFuse>();
         private readonly List<ElXf> _xfs = new List<ElXf>();
+        private readonly List<ElReg> _regs = new List<ElReg>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -1200,6 +1226,59 @@ namespace Enf.OcsFFT.Core.PowerLab
                         A1 = pvX[0], B1 = pvX[1],
                         A2 = pvX[2], B2 = pvX[3],
                         Comp = comp
+                    });
+                    continue;
+                }
+                if (comp.IsReg)
+                {
+                    // Round-71: the linear regulator intercepts
+                    // BEFORE the template dispatch (its deck line
+                    // is an X call; the engine law is StampReg).
+                    // Pins resolved by id: in / adj / out for the
+                    // linear parts (ground return = node 0); the
+                    // switching-infrastructure parts (class 2)
+                    // resolve in / fb / sw / gnd and ride the same
+                    // law as a fixed/floating stand-in until the
+                    // switching stamp lands next round.
+                    bool regSw = comp.RegTopologyClass == 2;
+                    string[] pinIdsR = regSw
+                        ? new string[] { "in", "fb", "sw", "gnd" }
+                        : new string[] { "in", "adj", "out" };
+                    int[] pvR = new int[pinIdsR.Length];
+                    bool regFail = false;
+                    for (int pi = 0; pi < pinIdsR.Length; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, pinIdsR[pi],
+                                out px, out py))
+                        {
+                            regFail = true;
+                            break;
+                        }
+                        pvR[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + pinIdsR[pi]);
+                        eng._vertices[pvR[pi]].Used = true;
+                    }
+                    if (regFail) continue;
+                    for (int pi = 1; pi < pvR.Length; pi++)
+                    {
+                        // in==out is a dead short on the bench;
+                        // adj may share the OUT cell on fixed
+                        // parts (the classic SOT-223 pinout ties
+                        // them), so only in/out are checked.
+                        if (pvR[2] == pvR[0])
+                        {
+                            eng.Warnings.Add(comp.Id + ": in and out"
+                                + " land on the same cell — skipped");
+                            regFail = true;
+                        }
+                    }
+                    if (regFail) continue;
+                    eng._regs.Add(new ElReg
+                    {
+                        In = pvR[0], Adj = pvR[1], Out = pvR[2],
+                        Gnd = regSw ? pvR[3] : 0, Comp = comp
                     });
                     continue;
                 }
@@ -3722,6 +3801,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 AdvanceThermal(hStep);
                 AdvanceComponentThermals(hStep);
                 CommitOpamps(hStep);
+                CommitReg(hStep);
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
@@ -4416,6 +4496,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampFuse(a, b, _fuses[i], h);
             for (int i = 0; i < _xfs.Count; i++)
                 StampXfmr(a, b, _xfs[i], h);
+            for (int i = 0; i < _regs.Count; i++)
+                StampReg(a, b, _regs[i], h);
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
@@ -7490,6 +7572,311 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// same one the WirePanel displays). The hottest sub-segment
         /// drives each wire: a wire fails where it is worst loaded.
         /// A melt opens the wire; the run KEEPS GOING.</summary>
+
+        /// <summary>Round-71: one linear-regulator stamp. The
+        /// part is a pass device IN -> OUT whose output side
+        /// obeys the datasheet law evaluated at the PREVIOUS
+        /// solve (Volts() reads _lastX inside the march — the
+        /// op-amp discipline): target rail from the fixed value
+        /// or the floating reference against the ADJ divider,
+        /// dropout-limited by (Vin - Vseries(I)), current-
+        /// limited (flat or folded), minimum-load raised,
+        /// thermal-shutdown gated. Stamped as a Norton pair on
+        /// OUT (g, ihist) plus the input pass conductance and
+        /// the Iq ground draw; CommitReg integrates the
+        /// headroom memory and the terminal readbacks.</summary>
+        private void StampReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vin = Volts(r.In);
+            double voutPrev = Volts(r.Out);
+            double vadj = Volts(r.Adj);
+            double gndV = Volts(r.Gnd);
+            double vinG = vin - gndV;
+            // Dead part: open pass, no draw (the fuse semantics).
+            if (c.Burned) { r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 0.0; return; }
+            // Absolute-maximum differential puncture: a sustained
+            // over-voltage past the datasheet limit kills the
+            // silicon (the commit owns the thermal trip; here the
+            // pass simply stops conducting).
+            double vd = vin - voutPrev;
+            if (c.RegVdmaxV > 0.0 && vd > c.RegVdmaxV + 2.0)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Out, 1e-6);
+                return;
+            }
+            if (c.RegVinAbsMaxV > 0.0 && vinG > c.RegVinAbsMaxV + 1.0)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Out, 1e-6);
+                return;
+            }
+            // ---- target rail ----------------------------------
+            double vtarget;
+            if (c.RegTopologyClass == 1
+                || (c.RegTopologyClass == 2 && c.PartId == "lm2596-adj"))
+            {
+                // Floating reference: Vout = Vadj + VREF, and the
+                // ADJ pin carries Iadj (the divider current).
+                vtarget = vadj + c.RegVrefV;
+            }
+            else
+            {
+                vtarget = gndV + c.RegVoutV;
+            }
+            // ---- required output current (previous solve) -----
+            // The load current is what the output node already
+            // drew last solve; approximate it from the output
+            // Norton itself: Iload ≈ max(0, (vtarget-voutPrev)/Rout
+            // ...) is circular, so use the committed readback —
+            // the state the circuit actually carried.
+            double iload = r.IoutLast;
+            if (iload < 0.0) iload = 0.0;
+            // ---- current limit (flat or folded) --------------
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 1e9;
+            double iscF = c.RegIscFloorA > 0.0 ? c.RegIscFloorA : ilim;
+            if (c.RegFoldback && vd > 0.5)
+            {
+                // Constant-power crop toward the short-circuit
+                // floor: Ilim(dVd) interpolates between the peak
+                // limit and the floor over the differential.
+                double t = (vd - 0.5) / 10.0;
+                if (t > 1.0) t = 1.0;
+                ilim = ilim + (iscF - ilim) * t;
+                if (ilim < iscF) ilim = iscF;
+            }
+            // ---- dropout ceiling ------------------------------
+            double vdrop = c.RegVdrop0V + iload * c.RegRseriesOhm;
+            double vceil = vin - vdrop;
+            // ---- thermal shutdown gate (latched in commit) ----
+            double vrefRail = vtarget;
+            if (r.Tripped)
+            {
+                // Pass device OFF: only the Iq leakage path and
+                // the reverse diode speak.
+                StampRegOff(a, b, r, c, vin, voutPrev, gndV);
+                return;
+            }
+            // ---- minimum load: an unloaded LM317 floats UP ----
+            if (iload < c.RegIminLoadA && c.RegTopologyClass == 1)
+            {
+                // The divider starved: the ADJ bias current has
+                // nowhere to go but the load node, so the output
+                // rises until the load (or the divider) takes it.
+                // Modeled as a raised target: the excess bias
+                // current flows into Rout.
+                double excess = c.RegIminLoadA - iload;
+                vrefRail = vtarget + excess * 250.0;
+                if (vrefRail > vceil) vrefRail = vceil;
+            }
+            // ---- the Norton pair on OUT ------------------------
+            // Regulation: Iout = (Vtarget(I) - Vout)/Rout through
+            // the pass, capped by ilim; dropout: Vout tracks
+            // Vin - Vdrop(I) with the series slope.
+            double rout = Math.Max(c.RegRoutOhm, 1e-4);
+            double vtgt = vrefRail;
+            if (vtgt > vceil) vtgt = vceil;
+            double gOut = 1.0 / rout;
+            double iHist = gOut * vtgt;
+            // Current limit cap: if the Norton would push more
+            // than ilim into the previous output voltage, bend
+            // the pair so that it passes through (voutPrev, ilim)
+            // with the same slope.
+            double iAtPrev = gOut * (vtgt - voutPrev);
+            if (iAtPrev > ilim)
+            {
+                iHist = ilim + gOut * voutPrev;
+            }
+            // Reverse diode: Vout above Vin (+0.7) conducts back
+            // through the pass body diode (the datasheet's
+            // reverse-protection note — parts survive it, some
+            // demand the diode).
+            double back = voutPrev - vin;
+            if (back > 0.7)
+            {
+                double gr = 0.02 * Math.Exp((back - 0.7) * 4.0);
+                if (gr > 5.0) gr = 5.0;
+                // Fold into the Norton pair: extra conductance
+                // toward vin.
+                gOut += gr;
+                iHist += gr * vin;
+            }
+            r.StampG = gOut;
+            r.StampHist = iHist;
+            // Output side: current injected INTO out = g*Vout - ihist
+            // leaves OUT toward the load... sign book: StampG adds
+            // g to (out,out) and the rhs gets -ihist at out, i.e.
+            // the branch current INTO the part's OUT pin is
+            // g*(vout - vtgt). Stamp it as a conductance + source
+            // toward the target rail.
+            if (_stampMatrix)
+            {
+                int rOutD = RowOf(r.Out);
+                if (rOutD >= 0) a[rOutD, rOutD] += gOut;
+            }
+            AddRhs(b, r.Out, iHist);
+            // Input side: the pass current IS the output
+            // current (the Norton above already delivers it);
+            // stamping a parallel IN->OUT conductance would
+            // double-count it (a shorted part would read twice
+            // its foldback floor). The input therefore draws
+            // only Iq from the matrix; IinLast in the commit is
+            // the honest readback (Iout + Iq + Iadj).
+            r.StampGin = 0.0;
+            // Iq: ground-pin draw from IN (goes through the part
+            // to its ground return).
+            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            {
+                double gq = c.RegIqA / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            // ADJ bias: on adjustable parts Iadj flows OUT->ADJ;
+            // on fixed parts the ADJ pin is the sense return and
+            // carries ~Iq/… — modeled as a small draw to ground
+            // through the pin when it is wired anywhere real.
+            if (c.RegTopologyClass == 1 && c.RegIadjA > 0.0
+                && r.Adj != r.Out)
+            {
+                double ga = c.RegIadjA / Math.Max(Math.Abs(voutPrev - vadj), 0.1);
+                if (ga > 0.01) ga = 0.01;
+                StampG(a, r.Adj, r.Out, ga);
+            }
+        }
+
+        /// <summary>Round-71: the shutdown/dead stamp — the pass
+        /// is open; only Iq leakage and the reverse diode
+        /// remain so the board still loads the input honestly.</summary>
+        private void StampRegOff(double[] a, double[] b, ElReg r,
+            SchematicComponent c, double vin, double voutPrev, double gndV)
+        {
+            r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+            StampG(a, r.In, r.Out, 1e-6);
+            if (c.RegIqA > 0.0 && r.Gnd != r.In)
+            {
+                double vinG = vin - gndV;
+                double gq = c.RegIqA * 0.1 / Math.Max(Math.Abs(vinG), 0.5);
+                StampG(a, r.In, r.Gnd, gq);
+            }
+            double back = voutPrev - vin;
+            if (back > 0.7)
+            {
+                double gr = 0.02 * Math.Exp((back - 0.7) * 4.0);
+                if (gr > 5.0) gr = 5.0;
+                StampG(a, r.In, r.Out, gr);
+            }
+        }
+
+        /// <summary>Round-71: commit the regulator state from
+        /// the SOLVED voltages — terminal currents (the
+        /// readbacks the thermal law and DeviceDebug judge),
+        /// the headroom memory (Iadj/thermal companions join
+        /// the thermal advance), the over-differential burn
+        /// trip, and the thermal-shutdown latch transitions
+        /// (trip at RegTshutdownC, release at RegTstartC — the
+        /// hysteresis is the part's thermal memory).</summary>
+        private void CommitReg(double h)
+        {
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                SchematicComponent c = r.Comp;
+                if (c == null) continue;
+                double vin = Volts(r.In);
+                double vout = Volts(r.Out);
+                double gndV = Volts(r.Gnd);
+                if (c.Burned || c.FailedShort)
+                {
+                    r.IinLast = 0.0; r.IoutLast = 0.0;
+                    r.IadjLast = 0.0; r.PLast = 0.0;
+                    continue;
+                }
+                // Output current out of OUT: the Norton pair
+                // says the part PUSHES g*(vtgt - vout); evaluate
+                // from the committed stamp against the solved Vout.
+                double iout = r.StampHist - r.StampG * vout;
+                // The input pass current follows the output plus
+                // the paths that return through the ground pin.
+                double iin = iout + c.RegIqA;
+                if (c.RegTopologyClass == 1)
+                    iin += c.RegIadjA;
+                if (iin < 0.0 && iout < 0.0) iin = iout;
+                r.IoutLast = iout;
+                r.IinLast = iin;
+                r.IadjLast = c.RegTopologyClass == 1 ? c.RegIadjA : 0.0;
+                // Pass dissipation: (Vin - Vout) * Iout when the
+                // pass is forward; the ground-pin Iq burns
+                // Vin * Iq.
+                double pPass = Math.Max(0.0, vin - vout) * Math.Max(iout, 0.0);
+                double pQ = Math.Max(0.0, vin - gndV) * c.RegIqA;
+                r.PLast = pPass + pQ;
+                // ---- over-differential puncture (burn) -------
+                double vd = vin - vout;
+                bool overD = c.RegVdmaxV > 0.0 && vd > c.RegVdmaxV;
+                bool overVin = c.RegVinAbsMaxV > 0.0
+                    && (vin - gndV) > c.RegVinAbsMaxV;
+                if (overD || overVin)
+                {
+                    r.State += h;
+                    if (r.State > 0.010)
+                    {
+                        c.Burned = true;
+                        _pendingBurned.Add(c.Id);
+                        r.State = 10.0;
+                    }
+                }
+                else if (r.State <= 10.0)
+                {
+                    r.State = Math.Max(0.0, r.State - h * 0.5);
+                }
+                // ---- thermal shutdown latch -------------------
+                double tj = c.ThermalTempC;
+                if (!r.Tripped && tj >= c.RegTshutdownC)
+                    r.Tripped = true;
+                else if (r.Tripped)
+                {
+                    double tstart = c.RegTstartC > 0.0
+                        ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                    if (tj <= tstart) r.Tripped = false;
+                }
+            }
+        }
+
+        /// <summary>Round-71: the junction thermal march for
+        /// linear regulators — P = (Vin-Vout)*Iout + Vin*Iq into
+        /// the package RθJA toward ambient at the part's tau;
+        /// sustained past the shutdown trip the latch cycles
+        /// (CommitReg owns the latch), and past the trip ceiling
+        /// the junction burns open (default ceiling 175 °C:
+        /// thermal shutdown protects to ~150, beyond is death).</summary>
+        private void AdvanceRegThermals(double h)
+        {
+            if (_sheet == null || _regs.Count == 0) return;
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                SchematicComponent c = r.Comp;
+                if (c == null || c.Burned) continue;
+                double tauR = c.RegTauS > 0.0 ? c.RegTauS : 8.0;
+                double stR = h / tauR;
+                if (stR > 1.0) stR = 1.0;
+                if (stR <= 0.0) continue;
+                double rthR = c.RegRthJA > 0.0 ? c.RegRthJA : 50.0;
+                double target = AmbientTemperatureC + r.PLast * rthR;
+                double capT = c.RegTshutdownC + 60.0;
+                if (capT < 175.0) capT = 175.0;
+                if (target > capT) target = capT;
+                c.ThermalTempC += (target - c.ThermalTempC) * stR;
+                if (c.ThermalTempC >= 175.0)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                }
+            }
+        }
+
+
         private void AdvanceThermal(double h)
         {
             if (_sheet == null) return;
@@ -8154,6 +8541,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" T=").Append(c.ThermalTempC.ToString("G6", CultureInfo.InvariantCulture));
                 }
                 if (n == 0) sb.Append(" |NO-ElXf");
+            }
+            if (c.IsReg)
+            {
+                int n = 0;
+                for (int i = 0; i < _regs.Count; i++)
+                {
+                    ElReg r = _regs[i];
+                    if (r.Comp != c) continue;
+                    n++;
+                    sb.Append(" |ElReg vin=").Append(Volts(r.In).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" vout=").Append(Volts(r.Out).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" iout=").Append(r.IoutLast.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" iin=").Append(r.IinLast.ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" p=").Append(r.PLast.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" gin=").Append(r.StampGin.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" trip=").Append(r.Tripped);
+                    sb.Append(" over=").Append(r.State.ToString("G3", CultureInfo.InvariantCulture));
+                }
+                if (n == 0) sb.Append(" |NO-ElReg");
             }
             if (c.IsFuse)
             {
@@ -9716,7 +10122,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     _pendingBurned.Add(c.Id);
                 }
             }
-            for (int i = 0; i < _ls.Count; i++)
+                        AdvanceRegThermals(h);
+for (int i = 0; i < _ls.Count; i++)
             {
                 // Round-25: the winding heats on i²·DCR — copper's
                 // +3900 ppm/°C makes DCR grow with heat (the real

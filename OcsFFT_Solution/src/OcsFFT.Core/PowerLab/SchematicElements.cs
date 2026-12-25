@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / SchematicElements.cs
 // ---------------------------------------------------------------------
 // The four editable things on a Power Lab sheet: a component instance,
@@ -390,6 +390,112 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>3D body kind: GLASS52 (5×20 mm glass tube) or
         /// SMD1206 (chip fuse).</summary>
         public string FuseBodyKind { get; set; }
+
+        /// <summary>The regulator gate (round-71): the generic
+        /// parts and the datasheet-modeled series (lm78xx,
+        /// lm317, lm1117, ams1117, mcp1700) plus the switching
+        /// infrastructure parts (lm2596 family — behavior lands
+        /// in the next round; the element exists so placement,
+        /// persistence and the row are complete now). Field
+        /// meaning by topology class (RegTopologyClass): LINEAR
+        /// fixed/adjustable reads the datasheet straight; the
+        /// physics lives in StampReg + the thermal advance.</summary>
+        public static bool IsRegPartId(string partId)
+        {
+            return partId == "regulator"
+                || partId == "regulator-adj"
+                || partId == "lm2596"
+                || (partId != null
+                    && (partId.StartsWith("lm78", StringComparison.Ordinal)
+                        || partId.StartsWith("lm1117", StringComparison.Ordinal)
+                        || partId.StartsWith("ams1117", StringComparison.Ordinal)
+                        || partId.StartsWith("mcp1700", StringComparison.Ordinal)
+                        || partId.StartsWith("lm2596-", StringComparison.Ordinal)));
+        }
+
+        [JsonIgnore]
+        public bool IsReg
+        {
+            get { return IsRegPartId(PartId); }
+        }
+
+        // ---- Regulator datasheet fields (round-71) ---------------
+        /// <summary>Topology class: 0 = linear fixed, 1 = linear
+        /// adjustable (floating reference; ADJ pin steers the
+        /// output), 2 = switching buck infrastructure (the stamp
+        /// is a placeholder regulator until the switching round).</summary>
+        public int RegTopologyClass { get; set; } = 0;
+        /// <summary>Fixed output voltage (V) for fixed parts
+        /// (0 for adjustable).</summary>
+        public double RegVoutV { get; set; } = 5.0;
+        /// <summary>Reference voltage of the adjustable class
+        /// (VREF between OUT and ADJ: LM317/LM1117 1.25 V).</summary>
+        public double RegVrefV { get; set; } = 1.25;
+        /// <summary>Adjust-pin bias current (A): LM317 typ 50 µA
+        /// flows OUT -> ADJ and adds Iadj·R2 to the output.</summary>
+        public double RegIadjA { get; set; } = 0.0;
+        /// <summary>Minimum load current (A) the part needs to
+        /// hold regulation (LM317 3.5 mA typ; LDOs 0).</summary>
+        public double RegIminLoadA { get; set; } = 0.0;
+        /// <summary>Quiescent ground current (A) at no load
+        /// (78xx 5 mA, LM1117 5 mA, MCP1700 1.6 µA).</summary>
+        public double RegIqA { get; set; } = 0.0;
+        /// <summary>Long/short-circuit foldback FLOOR (A) — the
+        /// shorted-output current the datasheet specifies
+        /// (lm7805 230 mA @ 35 V; lm1117 cont. 800 mA min /
+        /// 1.2 A typ; lm317 cont. folded 2.2 A typ; MCP1700
+        /// 408 mA). The limit CROPS from RegIlimitA toward this
+        /// floor as VIN-VOUT grows (the 78xx constant-power
+        /// foldback shape); adjustable parts hold flat.</summary>
+        public double RegIscFloorA { get; set; } = 0.0;
+        /// <summary>Current limit at small differentials (A):
+        /// lm7805 peaks ~1.6 A then folds; lm317 2.2 A typ.</summary>
+        public double RegIlimitA { get; set; } = 0.0;
+        /// <summary>Foldback on/off: fixed 78xx/LDO parts fold,
+        /// adjustable parts hold the flat limit
+        /// (RegIscFloorA == RegIlimitA then).</summary>
+        public bool RegFoldback { get; set; }
+        /// <summary>Closed-loop output resistance (ohm): the
+        /// load-regulation slope (lm1117 15 mV/0.8A ≈ 19 mΩ,
+        /// lm7805 9 mV typ over 1 A ≈ 9 mΩ; lm317 ~13 mΩ).</summary>
+        public double RegRoutOhm { get; set; } = 0.01;
+        /// <summary>Series pass resistance (ohm): the dropout
+        /// slope — Vdrop(I) ≈ Vdrop0 + I·Rseries once the pass
+        /// device saturates (lm1117 1.2 V @ 0.8 A).</summary>
+        public double RegRseriesOhm { get; set; } = 0.3;
+        /// <summary>Dropout voltage at ZERO load (V): the
+        /// saturation knee of the pass device (lm1117 ≈ 1.0 V,
+        /// lm7805 ≈ 1.7 V, MCP1700 ≈ 0.1 V).</summary>
+        public double RegVdrop0V { get; set; } = 1.0;
+        /// <summary>Absolute-maximum input-to-output differential
+        /// (V): past it the silicon punctures and the part dies
+        /// (lm7805 35 V, lm1117/lm317 40 V, MCP1700 6 V).</summary>
+        public double RegVdmaxV { get; set; } = 40.0;
+        /// <summary>Absolute-maximum input voltage to ground
+        /// (V, 0 = no separate limit beyond the differential).</summary>
+        public double RegVinAbsMaxV { get; set; } = 0.0;
+        /// <summary>Shutdown (thermal) trip temperature (°C):
+        /// the junction shuts the pass device OFF here and
+        /// restarts ~20 K below (hysteresis memory state);
+        /// sustained past the ceiling the part burns.</summary>
+        public double RegTshutdownC { get; set; } = 150.0;
+        /// <summary>Thermal shutdown restart temperature (°C) —
+        /// the hysteresis memory: output returns here after a
+        /// trip (0 = Tshutdown - 20).</summary>
+        public double RegTstartC { get; set; } = 0.0;
+        /// <summary>Package junction-to-ambient thermal
+        /// resistance (°C/W) and the junction time constant
+        /// (s) of the thermal march (TO-220 free-air ≈ 50,
+        /// SOT-223 ≈ 62, SOT-23 ≈ 230-336).</summary>
+        public double RegRthJA { get; set; } = 50.0;
+        public double RegTauS { get; set; } = 8.0;
+        /// <summary>Switching infrastructure: oscillator
+        /// frequency (Hz, LM2596 150 kHz), feedback voltage
+        /// (1.23 V) and switch saturation (the next round's
+        /// stamp reads these; the fields exist now).</summary>
+        public double RegFswHz { get; set; } = 0.0;
+        public double RegVfbV { get; set; } = 0.0;
+        public double RegVsatV { get; set; } = 0.0;
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN

@@ -1,4 +1,4 @@
-﻿<Window x:Class="Enf.OcsFFT.App.Views.PowerLabWindow"
+<Window x:Class="Enf.OcsFFT.App.Views.PowerLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
@@ -1491,6 +1491,58 @@
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource Brush.TextDim}"
                                                        Text="element: —" />
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="RegRow"
+                                                    Visibility="Collapsed"
+                                                    Margin="0,5,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="REGULATOR"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <TextBlock x:Name="RegKindText"
+                                                           FontSize="10.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Vout" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegVoutBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Fixed output voltage (V). For adjustable parts this is the ADJ reference set by the divider." />
+                                                <TextBlock Text="Rth °C/W" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegRthBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Junction-to-ambient thermal resistance (degC/W) — heatsink it down for more power." />
+                                                <TextBlock Text="Ilim A" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegIlimBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Current limit (A) at small differentials; folds toward the short-circuit floor on fixed parts." />
+                                                <TextBlock Text="Vdrop0 V" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegVdropBox" Width="52"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Zero-load dropout knee (V) — the pass device saturation voltage." />
+                                            </StackPanel>
+                                            <TextBlock x:Name="RegStateText"
+                                                       FontSize="10.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="junction: —" />
                                         </StackPanel>
 
                                         <StackPanel x:Name="DiodeRow"
