@@ -8889,17 +8889,40 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double vd = Volts(r.A) - Volts(r.K);
             double nv = 2.0 * 0.02585;
-            double vlin = vd;
-            if (vlin > 2.5) vlin = 2.5;
-            if (vlin < -5.0) vlin = -5.0;
-            double e = Math.Exp(vlin / nv);
-            double iled = 1e-13 * (e - 1.0);
-            double gled = 1e-13 * e / nv + 1e-9;
-            double v0eq = vlin - iled / gled;
-            r.StampGled = gled;
-            r.StampHistLed = gled * v0eq;
-            StampG(a, r.A, r.K, gled);
-            AddRhs(b, r.K, -gled * v0eq);
+            // The same conditioned companion the diode law uses
+            // (StampDiode): exponent cap ln(1e6/Is) keeps the
+            // clamp current and conductance in a conditioned class
+            // instead of stranding the exponent at a fixed 2.5 V.
+            double xcap = Math.Log(1e6 / 1e-13);   // ≈ 43.7
+            double vcap = xcap * nv;               // ≈ 2.26 V
+            if (vd > -6.0)
+            {
+                double vlin = vd > vcap ? vcap : vd;
+                double e = Math.Exp(vlin / nv);
+                double iled = 1e-13 * (e - 1.0);
+                double gled = 1e-13 * e / nv + 1e-9;
+                double v0eq = vlin - iled / gled;
+                r.StampGled = gled;
+                r.StampHistLed = gled * v0eq;
+                StampG(a, r.A, r.K, gled);
+                AddRhs(b, r.K, -gled * v0eq);
+            }
+            else
+            {
+                // Round-79 audit: the PC817's reverse abs-max is
+                // 6 V (rev. of the LED). Past it the diode breaks
+                // down — piecewise-linear clamp with the engine's
+                // default 5 Ω dynamic, same law as StampDiode's bv
+                // region. Sustained >50 mA still burns in the
+                // commit (the 50 mA LED law applies either way).
+                const double bv = 6.0, rdyn = 5.0;
+                double iled = -1e-13 + (vd + bv) / rdyn;
+                double gled = 1.0 / rdyn;
+                r.StampGled = gled;
+                r.StampHistLed = gled * (vd - iled / gled);
+                StampG(a, r.A, r.K, gled);
+                AddRhs(b, r.K, -gled * (vd - iled / gled));
+            }
             double vcePrev = Volts(r.C) - Volts(r.E);
             double ctr = c.OptoCtr > 0.0 ? c.OptoCtr : 1.0;
             double icolDes = ctr * Math.Max(r.IledLast, 0.0);
@@ -8941,7 +8964,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double vce = Volts(r.C) - Volts(r.E);
                 r.IledLast = r.StampGled * vled - r.StampHistLed;
                 r.IcolLast = r.StampGo * vce - r.StampHistO;
-                if (r.IledLast > 0.05 && !c.Burned)
+                if (Math.Abs(r.IledLast) > 0.05 && !c.Burned)
                 {
                     r.State += h;
                     if (r.State > 0.010)

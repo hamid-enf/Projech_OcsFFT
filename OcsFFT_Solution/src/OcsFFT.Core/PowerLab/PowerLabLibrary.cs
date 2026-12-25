@@ -1453,7 +1453,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "PC817 phototransistor optocoupler (CTR 100% typ rank). Pins a k c e: LED pair in, transistor pair out — the feedback barrier for isolated converters.",
                 DefaultValue = "1",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-77 optocoupler model (datasheet typ): LED input as an exponential junction (Vf ~1.2 V at a few mA, 50 mA abs-max burn), output transistor as a CTR-controlled sink (typ 100%, edit OptoCtr in Properties for the rank spread 50-600%) with a 0.3 V saturation knee. Pair with the TL431 on the secondary for isolated loop feedback (see RG-S).",
+                ModelNote = "Round-77 optocoupler model (datasheet typ): LED input as an exponential junction (Vf ~1.2 V at a few mA, 50 mA abs-max burn, 6 V reverse breakdown), output transistor as a CTR-controlled sink (typ 100%, edit OptoCtr in Properties for the rank spread 50-600%) with a 0.3 V saturation knee. Pair with the TL431 on the secondary for isolated loop feedback (see RG-S).",
                 Pins = new PartPin[]
                 {
                     new PartPin("a", "A", -3, -2, PinElectricalType.Input),
