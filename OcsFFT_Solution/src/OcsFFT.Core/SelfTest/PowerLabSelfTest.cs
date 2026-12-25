@@ -1343,6 +1343,48 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}" + (fault == null ? "" : " | " + fault));
             }
 
+            // Round-70: the transformer examples' secondary
+            // grounds are ISOLATED domains (SGND) — the deck must
+            // keep them off the common node 0 so the owner can
+            // test the isolation for real (the primary ground is
+            // node 0; every SGND glyph sits on the SGND net).
+            foreach (string isoId in new[] { "XFA", "FXB" })
+            {
+                string isoFault = null;
+                bool isoOk = false;
+                try
+                {
+                    var isoSheet = new SchematicSheet();
+                    PowerLabExamples.Populate(isoId, isoSheet);
+                    NetlistResult isoDeck = NetlistBuilder.Build(
+                        isoSheet, null, isoId.ToLowerInvariant());
+                    string secNode = null, priNode = null;
+                    for (int ci = 0; ci < isoSheet.Components.Count; ci++)
+                    {
+                        SchematicComponent gc = isoSheet.Components[ci];
+                        if (!gc.IsGround) continue;
+                        string node;
+                        if (!isoDeck.NodeByPin.TryGetValue(
+                                gc.Id + ".g", out node)) continue;
+                        if (string.Equals(
+                                gc.GroundNameNormalized, "SGND",
+                                StringComparison.OrdinalIgnoreCase))
+                            secNode = node;
+                        else priNode = node;
+                    }
+                    isoOk = secNode == "SGND"
+                        && priNode != null && priNode != secNode;
+                }
+                catch (Exception ex)
+                {
+                    isoFault = ex.GetType().Name + ": " + ex.Message;
+                }
+                SelfTestHost.Check(isoOk,
+                    isoId + " secondary ground is an isolated SGND "
+                    + "domain (not the common GND)",
+                    detail: () => isoFault ?? "SGND check");
+            }
+
             // Round-67 (the owner's DC-instrumentation law): a
             // steady-DC example reads on voltmeters + a
             // main-rail ammeter, never on scope channels (the

@@ -445,14 +445,18 @@
                     + "secondary into 12 ohm — the voltage sags "
                     + "under load through the winding resistances "
                     + "and the 91 mH leakage. CH1 across the "
-                    + "primary, CH2 across the load. Overdrive "
+                    + "primary, CH2 across the load. The secondary "
+                    + "floats on its own SGND — galvanically "
+                    + "isolated from the primary ground. Overdrive "
                     + "the source past ~400 Vrms and the "
                     + "insulation punctures. (Round-69.)";
             if (id == "FXB")
                 return "EE16 PULSE TRANSFORMER 1:1: a 10 kHz "
                     + "+/-12 V square drives the primary through "
                     + "10 ohm; the secondary diode charges "
-                    + "100 uF to ~12 V for the 1k load. Mind "
+                    + "100 uF to ~12 V for the 1k load. The "
+                    + "secondary floats on its own SGND, isolated "
+                    + "from the primary ground. Mind "
                     + "the volt-second budget — too long a pulse "
                     + "saturates the EE16 and the primary current "
                     + "explodes. CH1 across the drive, CH2 across "
@@ -927,7 +931,7 @@
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;   // main-rail current (round-67 DC meters)
-            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -7);
             r1.Rotation = 90;    // divider column, vertical
             SchematicComponent r2 = sheet.AddComponent("resistor", 16, 2);
             r2.Rotation = 270;
@@ -953,7 +957,7 @@
             WireM(sheet, am1, "1", r1, "1", 0, -14, 16, -14);
             WireM(sheet, am1, "1", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
-            WireM(sheet, r1, "2", q1, "b", 33, -3);
+            Wire(sheet, r1, "2", q1, "b");
             Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
             Wire(sheet, re, "1", g3, "g");
@@ -986,7 +990,7 @@
             SchematicComponent g3 = sheet.AddComponent("gnd", 16, 14);
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 20, 2);
             vm1.Rotation = 270;  // tip to the grounded end, clip to the collector
-            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 20, -8);
+            SchematicComponent vm2 = sheet.AddComponent("voltmeter", 20, -9);
             vm2.Rotation = 270;  // tip to the collector, clip to the emitter
             Dc(vcc, "12");
             Dc(vbb, "5");
@@ -1005,7 +1009,7 @@
             Wire(sheet, vcc, "neg", g1, "g");
             StubP(sheet, vm1, "1", rc, "1");
             StubP(sheet, vm1, "2", rc, "2");
-            Wire(sheet, vm2, "1", q1, "c", 20, -6);
+            Wire(sheet, vm2, "1", q1, "c");
             Wire(sheet, vm2, "2", q1, "e", 20, -10);
         }
 
@@ -1292,7 +1296,7 @@
             SchematicComponent g5 = sheet.AddComponent("gnd", 74, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -7);
             r1.Rotation = 90;    // divider column, vertical
             SchematicComponent r2 = sheet.AddComponent("resistor", 16, 2);
             r2.Rotation = 270;
@@ -1323,7 +1327,7 @@
             WireM(sheet, vdd, "pos", r1, "1", 0, -14, 16, -14);
             WireM(sheet, vdd, "pos", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
-            WireM(sheet, r1, "2", q1, "b", 33, -3);
+            Wire(sheet, r1, "2", q1, "b");
             Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
             Wire(sheet, re, "1", g3, "g");
@@ -1359,7 +1363,7 @@
             SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
-            SchematicComponent rb1 = sheet.AddComponent("resistor", 16, -12);
+            SchematicComponent rb1 = sheet.AddComponent("resistor", 16, -13);
             rb1.Rotation = 90;   // divider column, vertical
             SchematicComponent rb2 = sheet.AddComponent("resistor", 16, -4);
             rb2.Rotation = 270;
@@ -1400,7 +1404,7 @@
             WireM(sheet, vdd, "pos", rb1, "1", 0, -20, 16, -20);
             Wire(sheet, rc, "2", q1, "c", 35, -20);
             Wire(sheet, rb1, "2", rb2, "2");
-            WireM(sheet, rb1, "2", q1, "b", 29, -9);
+            Wire(sheet, rb1, "2", q1, "b");
             Wire(sheet, rb2, "1", g2, "g");
             WireM(sheet, q1, "e", re, "2", 41, -8);
             Wire(sheet, re, "1", g3, "g");
@@ -1435,7 +1439,7 @@
             SchematicComponent g5 = sheet.AddComponent("gnd", 74, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 16, -7);
             r1.Rotation = 90;    // divider column, vertical
             SchematicComponent r2 = sheet.AddComponent("resistor", 16, 2);
             r2.Rotation = 270;
@@ -1466,7 +1470,7 @@
             WireM(sheet, vdd, "pos", r1, "1", 0, -14, 16, -14);
             WireM(sheet, vdd, "pos", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
-            WireM(sheet, r1, "2", q1, "b", 33, -3);
+            Wire(sheet, r1, "2", q1, "b");
             Wire(sheet, r2, "1", g2, "g");
             Wire(sheet, q1, "e", re, "2");
             Wire(sheet, re, "1", g3, "g");
@@ -1634,7 +1638,7 @@
             SchematicComponent g5 = sheet.AddComponent("gnd", 67, 14);
             SchematicComponent vin = sheet.AddComponent("vsource", 8, 10);
             SchematicComponent cin = sheet.AddComponent("cap", 16, 10);
-            SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -12);
+            SchematicComponent rg1 = sheet.AddComponent("resistor", 16, -13);
             rg1.Rotation = 90;   // divider column, vertical
             SchematicComponent rg2 = sheet.AddComponent("resistor", 16, -4);
             rg2.Rotation = 270;
@@ -1669,7 +1673,7 @@
             WireM(sheet, vdd, "pos", rg1, "1", 0, -20, 16, -20);
             WireM(sheet, rd, "2", m1, "d", 32, -20);
             Wire(sheet, rg1, "2", rg2, "2");
-            WireM(sheet, rg1, "2", m1, "g", 29, -9);
+            Wire(sheet, rg1, "2", m1, "g");
             Wire(sheet, rg2, "1", g2, "g");
             WireM(sheet, m1, "b", m1, "s", 38, -10, 38, -7);
             Wire(sheet, m1, "s", rs, "2");
@@ -1697,6 +1701,11 @@
         /// </summary>
         private static void BuildPmosa(SchematicSheet sheet)
         {
+            // Round-70 layout: one shared +12 rail (the divider top
+            // and the source tap the same straight run), the input
+            // cap stands directly under the gate pin (one straight
+            // vertical), and every ground sits just below its pin
+            // instead of on a far shared row.
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent rup = sheet.AddComponent("resistor", 16, -6);
             rup.Rotation = 90;   // divider column, vertical
@@ -1707,17 +1716,17 @@
             SchematicComponent m1 = sheet.AddComponent("m-ao3401", 32, -8);
             m1.Rotation = 180;
             m1.Mirrored = true;  // s up to the rail, d down to rd, g left
-            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 26);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 26);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 48, 26);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 80, 26);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 8);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 16, 10);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 77, -9);
             SchematicComponent vin = sheet.AddComponent("vsource", 0, 20);
-            SchematicComponent cin = sheet.AddComponent("cap", 16, 20);
+            SchematicComponent cin = sheet.AddComponent("cap", 26, 20);
             SchematicComponent cout = sheet.AddComponent("cap-pol", 64, -14);
-            SchematicComponent rl = sheet.AddComponent("resistor", 77, -14);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 28, -6);
+            SchematicComponent rl = sheet.AddComponent("resistor", 74, -14);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 24, -6);
             ch1.Rotation = 90;   // turned to face the vertical divider
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 77, -24);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 74, -24);
 
             Dc(vdd, "12");
             vin.Value = "SINE(0 0.005 1000)";
@@ -1735,18 +1744,18 @@
             rl.RatedPowerW = 0.5;
 
             WireM(sheet, vdd, "pos", rup, "1", 0, -14, 16, -14);
-            WireM(sheet, vdd, "pos", m1, "s", 0, -20, 32, -20);
+            WireM(sheet, vdd, "pos", m1, "s", 0, -14, 32, -14);
             Wire(sheet, rup, "2", rdn, "2");
             WireM(sheet, rup, "2", m1, "g", 29, -3);
             Wire(sheet, rdn, "1", g2, "g");
-            WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -14, 32, -14);
+            WireM(sheet, m1, "b", m1, "s", 36, -8, 36, -11);
             WireM(sheet, m1, "d", rd, "1", 48, -5);
             Wire(sheet, rd, "2", g3, "g");
-            WireM(sheet, vdd, "neg", g1, "g", -6, 3, -6, 26);
-            Wire(sheet, vin, "neg", g1, "g", 0, 26);
-            Wire(sheet, vin, "pos", cin, "1", 0, 20);
-            WireM(sheet, cin, "2", m1, "g", 19, -8);
-            WireM(sheet, m1, "d", cout, "1", 58, -5, 58, -14, 61, -14);
+            Wire(sheet, vdd, "neg", g1, "g");
+            WireM(sheet, vin, "neg", g1, "g", -6, 23, -6, 8);
+            WireM(sheet, vin, "pos", cin, "1", 0, 20);
+            Wire(sheet, cin, "2", m1, "g");
+            WireM(sheet, m1, "d", cout, "1", 58, -5, 58, -14);
             Wire(sheet, cout, "2", rl, "1");
             Wire(sheet, rl, "2", g5, "g");
             StubP(sheet, ch1, "1", rup, "1");
@@ -2011,7 +2020,7 @@
             // stress 0.44 Ok; the 10-mil default melts in seconds).
             Fat(Wire(sheet, vcc, "pos", am1, "2"), 700.0);
             Fat(Wire(sheet, am1, "1", rl, "1", 0, -14), 700.0);
-            Fat(WireM(sheet, rl, "2", q1, "c", 19, -17, 35, -17), 700.0);   // jogs over the gate pin cell
+            Fat(WireM(sheet, rl, "2", q1, "c", 19, -16, 35, -16), 700.0);   // jogs over the gate pin cell
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
             Fat(Wire(sheet, q1, "e", g2, "g"), 700.0);
@@ -2035,7 +2044,7 @@
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;   // main-rail current (round-67 DC meters)
-            SchematicComponent rl = sheet.AddComponent("resistor", 16, -14);
+            SchematicComponent rl = sheet.AddComponent("resistor", 16, -15);
             SchematicComponent q1 = sheet.AddComponent("tr-bta16-600b", 32, -12);
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
@@ -2056,8 +2065,8 @@
             // sustained — 40 mil (2.3 A rating, stress 0.19); the
             // 10-mil default melts (stress target 1.41).
             Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", rl, "1", 0, -14), 40.0);
-            Fat(Wire(sheet, rl, "2", q1, "mt2", 32, -14), 40.0);
+            Fat(Wire(sheet, am1, "1", rl, "1", 0, -15), 40.0);
+            Fat(Wire(sheet, rl, "2", q1, "mt2"), 40.0);
             Fat(Wire(sheet, q1, "mt1", g2, "g"), 40.0);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
@@ -2120,19 +2129,21 @@
         /// the output into a 10k load.</summary>
         private static void BuildOpa(SchematicSheet sheet)
         {
-            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
-            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
-            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
-            SchematicComponent u1 = sheet.AddComponent("ua741", 30, 0);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
+            // Round-70 layout: every rail is a straight run — the
+            // +15 V top rail, the input line and the output line sit
+            // exactly on their pin rows (no corner hops).
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 15, 0);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 15, 12);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 1);
+            SchematicComponent u1 = sheet.AddComponent("ua741", 32, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 44, 3);
             r1.Rotation = 90;   // vertical load: "1" up, "2" down
-            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 15, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 44, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 1);
             ch1.Rotation = 90;   // turned to face the input source
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
-            ch2.Rotation = 90;   // turned to face the output pin
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -7);
             Dc(vp1, "15");
             Dc(vn1, "15");   // pos grounded: the neg terminal sits at -15 V
             vin.Value = "SINE(2 1 1000)";
@@ -2140,19 +2151,19 @@
             vin.SourceRipple = 0.0;
             r1.Value = "10k";
 
-            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "pos", u1, "v+");
             Wire(sheet, vp1, "neg", g1, "g");
             Wire(sheet, vn1, "pos", g1, "g");
-            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
-            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            WireM(sheet, vn1, "neg", u1, "v-", 32, 15);
+            Wire(sheet, vin, "pos", u1, "in+");
             Wire(sheet, vin, "neg", g2, "g");
-            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, u1, "out", r1, "1");
             Wire(sheet, r1, "2", g3, "g");
-            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            WireM(sheet, u1, "out", u1, "in-", 39, 0, 39, 8, 29, 8);
             StubP(sheet, ch1, "1", vin, "pos");
             StubP(sheet, ch1, "2", vin, "neg");
-            StubP(sheet, ch2, "1", u1, "out");
-            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+            StubP(sheet, ch2, "1", r1, "1");
+            WireM(sheet, ch2, "2", g3, "g", 47, 10);
         }
 
         /// <summary>OPB (round-67): LM358 non-inverting amplifier
@@ -2161,20 +2172,22 @@
         /// in at 1 kHz; CH1 across the input, CH2 across the output.</summary>
         private static void BuildOpb(SchematicSheet sheet)
         {
-            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
-            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
-            SchematicComponent u1 = sheet.AddComponent("lm358", 30, 0);
-            SchematicComponent rf = sheet.AddComponent("resistor", 34, -7);
-            SchematicComponent rg = sheet.AddComponent("resistor", 27, 10);
+            // Round-70 layout: straight rails; Rf stands on top with
+            // its right drop landing exactly on the output pin
+            // column and its left drop one cell clear of in+.
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 15, 0);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 1);
+            SchematicComponent u1 = sheet.AddComponent("lm358", 32, 0);
+            SchematicComponent rf = sheet.AddComponent("resistor", 33, -7);
+            SchematicComponent rg = sheet.AddComponent("resistor", 29, 10);
             rg.Rotation = 90;   // vertical divider leg: "1" up, "2" down
-            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 30, 8);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 27, 16);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 15, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 32, 8);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 29, 17);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 1);
             ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, 0);
-            ch2.Rotation = 90;
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 40, -7);
             Dc(vp1, "12");
             vin.Value = "SINE(0 0.1 1000)";
             vin.SourceNoise = 0.0;
@@ -2182,19 +2195,19 @@
             rf.Value = "10k";
             rg.Value = "1k";
 
-            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "pos", u1, "v+");
             Wire(sheet, vp1, "neg", g1, "g");
-            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            Wire(sheet, vin, "pos", u1, "in+");
             Wire(sheet, vin, "neg", g2, "g");
             Wire(sheet, u1, "v-", g3, "g");
-            WireM(sheet, u1, "out", rf, "2", 37, 0, 37, -7);
-            WireM(sheet, rf, "1", u1, "in-", 31, 2);
+            Wire(sheet, u1, "out", rf, "2");
+            WireM(sheet, rf, "1", u1, "in-", 30, 2);
             Wire(sheet, u1, "in-", rg, "1");
             Wire(sheet, rg, "2", g4, "g");
             StubP(sheet, ch1, "1", vin, "pos");
             StubP(sheet, ch1, "2", vin, "neg");
-            WireM(sheet, ch2, "1", u1, "out", 40, 0);
-            WireM(sheet, ch2, "2", g3, "g", 40, 8);
+            StubP(sheet, ch2, "1", rf, "2");
+            WireM(sheet, ch2, "2", g3, "g", 43, 8);
         }
 
 
@@ -2204,39 +2217,40 @@
         /// model's diff law (round-69).</summary>
         private static void BuildOpf(SchematicSheet sheet)
         {
-            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
-            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
-            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
-            SchematicComponent u1 = sheet.AddComponent("op07", 30, 0);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
-            r1.Rotation = 90;
-            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
-            ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
-            ch2.Rotation = 90;
+            // Round-70 layout: same straight-rail follower sheet as
+            // OPA (the precision OP07C follower).
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 15, 0);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 15, 12);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 1);
+            SchematicComponent u1 = sheet.AddComponent("op07", 32, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 44, 3);
+            r1.Rotation = 90;   // vertical load: "1" up, "2" down
+            SchematicComponent g1 = sheet.AddComponent("gnd", 15, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 44, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 1);
+            ch1.Rotation = 90;   // turned to face the input source
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -7);
             Dc(vp1, "15");
-            Dc(vn1, "15");
+            Dc(vn1, "15");   // pos grounded: the neg terminal sits at -15 V
             vin.Value = "SINE(1.5 0.5 1000)";
             vin.SourceNoise = 0.0;
             vin.SourceRipple = 0.0;
             r1.Value = "10k";
 
-            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "pos", u1, "v+");
             Wire(sheet, vp1, "neg", g1, "g");
             Wire(sheet, vn1, "pos", g1, "g");
-            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
-            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            WireM(sheet, vn1, "neg", u1, "v-", 32, 15);
+            Wire(sheet, vin, "pos", u1, "in+");
             Wire(sheet, vin, "neg", g2, "g");
-            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, u1, "out", r1, "1");
             Wire(sheet, r1, "2", g3, "g");
-            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            WireM(sheet, u1, "out", u1, "in-", 39, 0, 39, 8, 29, 8);
             StubP(sheet, ch1, "1", vin, "pos");
             StubP(sheet, ch1, "2", vin, "neg");
-            StubP(sheet, ch2, "1", u1, "out");
-            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+            StubP(sheet, ch2, "1", r1, "1");
+            WireM(sheet, ch2, "2", g3, "g", 47, 10);
         }
 
         /// <summary>OPG (round-69): MCP6001 rail-to-rail follower
@@ -2245,19 +2259,21 @@
         /// 100 uA quiescent. Same named-ground geometry as OPA.</summary>
         private static void BuildOpg(SchematicSheet sheet)
         {
-            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
-            SchematicComponent vn1 = sheet.AddComponent("vsource", 14, 11);
-            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
-            SchematicComponent u1 = sheet.AddComponent("mcp6001", 30, 0);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 42, 4);
-            r1.Rotation = 90;
-            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 42, 10);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
-            ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
-            ch2.Rotation = 90;
+            // Round-70 layout: same straight-rail follower sheet as
+            // OPA (the single-rail MCP6001 follower; the negative
+            // source sits at 0 V so v- rests on ground).
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 15, 0);
+            SchematicComponent vn1 = sheet.AddComponent("vsource", 15, 12);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 1);
+            SchematicComponent u1 = sheet.AddComponent("mcp6001", 32, 0);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 44, 3);
+            r1.Rotation = 90;   // vertical load: "1" up, "2" down
+            SchematicComponent g1 = sheet.AddComponent("gnd", 15, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 44, 10);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 1);
+            ch1.Rotation = 90;   // turned to face the input source
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, -7);
             Dc(vp1, "5");
             Dc(vn1, "0");
             vin.Value = "SINE(2.5 0.5 1000)";
@@ -2265,19 +2281,19 @@
             vin.SourceRipple = 0.0;
             r1.Value = "10k";
 
-            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "pos", u1, "v+");
             Wire(sheet, vp1, "neg", g1, "g");
             Wire(sheet, vn1, "pos", g1, "g");
-            WireM(sheet, vn1, "neg", u1, "v-", 14, 16, 30, 16);
-            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            WireM(sheet, vn1, "neg", u1, "v-", 32, 15);
+            Wire(sheet, vin, "pos", u1, "in+");
             Wire(sheet, vin, "neg", g2, "g");
-            Wire(sheet, u1, "out", r1, "1", 42, 0);
+            Wire(sheet, u1, "out", r1, "1");
             Wire(sheet, r1, "2", g3, "g");
-            WireM(sheet, u1, "out", u1, "in-", 36, 0, 36, 8, 27, 8);
+            WireM(sheet, u1, "out", u1, "in-", 39, 0, 39, 8, 29, 8);
             StubP(sheet, ch1, "1", vin, "pos");
             StubP(sheet, ch1, "2", vin, "neg");
-            StubP(sheet, ch2, "1", u1, "out");
-            WireM(sheet, ch2, "2", g3, "g", 34, 10);
+            StubP(sheet, ch2, "1", r1, "1");
+            WireM(sheet, ch2, "2", g3, "g", 47, 10);
         }
 
         /// <summary>OPH (round-69): LM339 open-collector
@@ -2288,22 +2304,27 @@
         /// input source, CH2 across the output.</summary>
         private static void BuildOph(SchematicSheet sheet)
         {
-            SchematicComponent vp1 = sheet.AddComponent("vsource", 14, -2);
-            SchematicComponent vin = sheet.AddComponent("vsource", 6, 0);
+            // Round-70 layout: the input source and its reference
+            // stack on the left (vref rises one clean column to in-),
+            // the pull-up stands vertical at the output pin, and
+            // the LED branch runs straight out to ground.
+            SchematicComponent vp1 = sheet.AddComponent("vsource", 15, 0);
+            SchematicComponent vin = sheet.AddComponent("vsource", 6, 1);
             SchematicComponent vref = sheet.AddComponent("vsource", 6, 12);
-            SchematicComponent u1 = sheet.AddComponent("lm339", 30, 0);
-            SchematicComponent rpu = sheet.AddComponent("resistor", 44, -8);
-            SchematicComponent led1 = sheet.AddComponent("led", 44, 2);
-            SchematicComponent rled = sheet.AddComponent("resistor", 54, 2);
-            SchematicComponent g1 = sheet.AddComponent("gnd", 14, 6);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 6);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 6, 18);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 30, 9);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 57, 8);
-            SchematicComponent g6 = sheet.AddComponent("gnd", 34, 12);
-            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
+            SchematicComponent u1 = sheet.AddComponent("lm339", 32, 0);
+            SchematicComponent rpu = sheet.AddComponent("resistor", 40, -3);
+            rpu.Rotation = 90;   // vertical pull-up: "1" up to +5, "2" down to out
+            SchematicComponent led1 = sheet.AddComponent("led", 46, 0);
+            SchematicComponent rled = sheet.AddComponent("resistor", 55, 0);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 15, 6);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 6, 19);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 32, 8);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 58, 6);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 44, 15);
+            SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 1);
             ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 34, 6);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 44, 8);
             ch2.Rotation = 90;
             Dc(vp1, "5");
             Dc(vref, "2.5");
@@ -2314,21 +2335,21 @@
             rled.Value = "330";
             rled.RatedPowerW = 1.0;
 
-            WireM(sheet, vp1, "pos", u1, "v+", 14, -8, 30, -8);
+            Wire(sheet, vp1, "pos", u1, "v+");
             Wire(sheet, vp1, "neg", g1, "g");
-            WireM(sheet, u1, "v+", rpu, "1", 30, -8, 41, -8);
-            WireM(sheet, vin, "pos", u1, "in+", 24, -3, 24, -2);
+            WireM(sheet, u1, "v+", rpu, "1", 40, -3);
+            Wire(sheet, vin, "pos", u1, "in+");
             Wire(sheet, vin, "neg", g2, "g");
             WireM(sheet, vref, "pos", u1, "in-", 18, 9, 18, 2);
             Wire(sheet, vref, "neg", g3, "g");
             Wire(sheet, u1, "v-", g4, "g");
-            WireM(sheet, rpu, "2", u1, "out", 47, -8, 47, 0);
-            WireM(sheet, u1, "out", led1, "a", 34, 0, 41, 0);
+            Wire(sheet, rpu, "2", u1, "out");
+            Wire(sheet, u1, "out", led1, "a");
             Wire(sheet, led1, "k", rled, "1");
-            WireM(sheet, rled, "2", g5, "g", 57, 2);
+            Wire(sheet, rled, "2", g5, "g");
             StubP(sheet, ch1, "1", vin, "pos");
             StubP(sheet, ch1, "2", vin, "neg");
-            StubP(sheet, ch2, "1", u1, "out");
+            StubP(sheet, ch2, "1", led1, "a");
             Wire(sheet, ch2, "2", g6, "g");
         }
 
@@ -2340,16 +2361,23 @@
         /// the load.</summary>
         private static void BuildXfa(SchematicSheet sheet)
         {
-            SchematicComponent v1 = sheet.AddComponent("vsource", 6, 0);
+            // Round-70: straight primary/secondary runs (the arch
+            // is gone), and the secondary return grounds (g2, g3)
+            // are named SGND — an ISOLATED reference domain, as a
+            // real transformer secondary floats. Only the primary
+            // ground is the common node 0.
+            SchematicComponent v1 = sheet.AddComponent("vsource", 6, 1);
             SchematicComponent t1 = sheet.AddComponent("tx-ei48-5va", 24, 0);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 40, 2);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 40, 1);
             r1.Rotation = 90;
             SchematicComponent g1 = sheet.AddComponent("gnd", 20, 8);
             SchematicComponent g2 = sheet.AddComponent("gnd", 28, 8);
             SchematicComponent g3 = sheet.AddComponent("gnd", 40, 8);
+            g2.GroundName = "SGND";   // isolated secondary reference
+            g3.GroundName = "SGND";
             SchematicComponent ch1 = sheet.AddComponent("ch1", 0, -3);
             ch1.Rotation = 90;
-            SchematicComponent ch2 = sheet.AddComponent("ch2", 46, 2);
+            SchematicComponent ch2 = sheet.AddComponent("ch2", 46, 1);
             ch2.Rotation = 90;
             v1.Value = "SINE(0 325 50)";
             v1.SourceNoise = 0.0;
@@ -2357,14 +2385,14 @@
             r1.Value = "12";
             r1.RatedPowerW = 25.0;
 
-            WireM(sheet, v1, "pos", t1, "p1", 6, -3, 6, -8, 20, -8);
-            WireM(sheet, v1, "neg", t1, "p2", 6, 3, 6, 2);
-            WireM(sheet, t1, "p2", g1, "g", 20, 2, 20, 8);
-            WireM(sheet, t1, "s2", g2, "g", 28, 2, 28, 8);
-            Fat(WireM(sheet, t1, "s1", r1, "1", 28, -2, 34, -2, 34, -1), 40.0);
+            Wire(sheet, v1, "pos", t1, "p1");
+            WireM(sheet, v1, "neg", t1, "p2", 6, 2);
+            Wire(sheet, t1, "p2", g1, "g");
+            Wire(sheet, t1, "s2", g2, "g");
+            Fat(Wire(sheet, t1, "s1", r1, "1"), 40.0);
             Fat(Wire(sheet, r1, "2", g3, "g"), 40.0);
-            WireM(sheet, v1, "pos", ch1, "1", 6, -3, 2, -3, 2, -6);
-            WireM(sheet, ch1, "2", v1, "neg", 0, 0, 4, 0, 4, 3);
+            WireM(sheet, v1, "pos", ch1, "1", 2, -2, 2, -6);
+            WireM(sheet, ch1, "2", v1, "neg", 4, 0, 4, 4);
             StubP(sheet, ch2, "1", r1, "1");
             StubP(sheet, ch2, "2", r1, "2");
         }
@@ -2376,7 +2404,7 @@
         /// across the drive, CH2 across the reservoir.</summary>
         private static void BuildFxb(SchematicSheet sheet)
         {
-            SchematicComponent pg = sheet.AddComponent("pulse", 6, 0);
+            SchematicComponent pg = sheet.AddComponent("pulse", 6, 1);
             SchematicComponent rs = sheet.AddComponent("resistor", 16, -2);
             SchematicComponent t1 = sheet.AddComponent("tx-ee16-pulse", 30, 0);
             SchematicComponent d1 = sheet.AddComponent("d-1n4148", 44, -2);
@@ -2388,6 +2416,14 @@
             SchematicComponent g4 = sheet.AddComponent("gnd", 34, 8);
             SchematicComponent g5 = sheet.AddComponent("gnd", 59, 6);
             SchematicComponent g6 = sheet.AddComponent("gnd", 53, 10);
+            // Round-70: the secondary return grounds are named
+            // SGND — an isolated reference domain (the primary
+            // grounds g1/g2 stay the common node 0), so the EE16's
+            // isolation is real on the sheet, not just in the text.
+            g3.GroundName = "SGND";
+            g4.GroundName = "SGND";
+            g5.GroundName = "SGND";
+            g6.GroundName = "SGND";
             SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
             ch1.Rotation = 90;
             SchematicComponent ch2 = sheet.AddComponent("ch2", 53, 4);
@@ -2400,7 +2436,7 @@
             c1.Value = "100u";
             rl.Value = "1k";
 
-            Fat(WireM(sheet, pg, "pos", rs, "1", 6, -3, 6, -2), 40.0);
+            Fat(Wire(sheet, pg, "pos", rs, "1"), 40.0);
             Fat(Wire(sheet, rs, "2", t1, "p1"), 40.0);
             WireM(sheet, t1, "p2", g1, "g", 26, 2, 26, 8);
             Wire(sheet, pg, "neg", g2, "g");
