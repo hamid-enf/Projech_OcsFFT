@@ -1197,7 +1197,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "TI TPS5430 SWIFT 500 kHz 3 A step-down, adjustable (1.221 V VSENSE). Pins in fb gnd sw (PH); external divider, L and catch diode complete the converter. ENA omitted (internal pull-up = on).",
                 DefaultValue = "1.221",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-74 switching model (datasheet typ): 500 kHz adjustable buck — 5 A typ cycle peak limit (hiccup in silicon; modeled as cycle limit + frequency foldback), 100 mOhm HS-FET drop in the Vsat law, 5.3 V UVLO, PI loop on the raw VSENSE pin — an external divider sets the rail. Slow bench: 500 kHz forces ~83 ns steps.",
+                ModelNote = "Round-74 switching model (datasheet typ): 500 kHz adjustable buck — 5 A typ cycle peak limit (hiccup in silicon; modeled as cycle limit + frequency foldback), 100 mOhm HS-FET drop in the Vsat law, 5.3 V UVLO, 8 ms soft-start ramp, PI loop on the raw VSENSE pin — an external divider sets the rail. Slow bench: 500 kHz forces ~83 ns steps.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -1225,7 +1225,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Description = "MPS MP1584EN 1.4 MHz 3 A synchronous step-down, adjustable (0.8 V FB). Pins in fb gnd sw; external divider, L and output cap complete the converter. EN omitted (tied on).",
                 DefaultValue = "0.8",
                 SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
-                ModelNote = "Round-74 switching model (datasheet typ): 1.4 MHz synchronous buck on the async stamp with a low Vsat (sync rectification lumped), ~3.8 A peak limit with frequency foldback, PI loop on the raw FB (0.8 V) — an external divider sets the rail. Very slow bench: 1.4 MHz forces ~30 ns steps.",
+                ModelNote = "Round-74 switching model (datasheet typ): 1.4 MHz synchronous buck — HS PWM stamp plus a real low-side FET stamp in the off interval (no catch diode needed; one wired externally simply idles), ~3.8 A peak limit with frequency foldback, 2 ms soft-start, ~3.8 A peak limit with frequency foldback, PI loop on the raw FB (0.8 V) — an external divider sets the rail. Very slow bench: 1.4 MHz forces ~30 ns steps.",
                 Pins = new PartPin[]
                 {
                     new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
@@ -1379,6 +1379,36 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(-1.4, 0, -0.45, 0),
                     SymbolPrimitive.Line(0.45, 0, 1.4, 0),
                     SymbolPrimitive.Line(-0.2, -0.5, -0.2, 0.5)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "acdc-flyback-12",
+                Name = "AC-DC flyback module 12 V",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "Isolated offline flyback AC-DC module (HLK-PM12 class): 85-265 VAC in to a regulated 12 V / 1 A out. Pins l n out ognd; the output pair floats free of the mains pair.",
+                DefaultValue = "12",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-75 isolated flyback module model (datasheet typ): universal 85-265 VAC input, regulated 12 V behind ~0.5 ohm of droop, 1 A class limit, eta ~80% in the input readback (constant-power draw over the line cycle; pulse crest factor not modeled), below ~85 VAC startup the output rests, 30 ms soft-start, sustained over-voltage past ~430 Vpk burns. Wire the output pair anywhere (even on top of another rail) — nothing crosses the barrier.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("l", "L", -3, -2, PinElectricalType.Power),
+                    new PartPin("n", "N", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "+VO", 3, -2, PinElectricalType.Power),
+                    new PartPin("ognd", "-VO", 3, 2, PinElectricalType.Passive)
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.4, -2),
+                    SymbolPrimitive.Line(-3, 2, -1.4, 2),
+                    SymbolPrimitive.Line(1.4, -2, 3, -2),
+                    SymbolPrimitive.Line(1.4, 2, 3, 2),
+                    SymbolPrimitive.Rectangle(-1.4, -2.6, 1.4, 2.6),
+                    SymbolPrimitive.Polyline(-1.0, 0.0, -0.5, -0.6, 0.0, 0.6, 0.5, -0.6, 1.0, 0.0),
+                    SymbolPrimitive.Line(-1.4, 0, -1.1, 0),
+                    SymbolPrimitive.Line(1.1, 0, 1.4, 0)
                 }
             });
 

@@ -1397,7 +1397,7 @@ namespace Enf.OcsFFT.Core
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
                 "INDX", "IGB", "TRI", "LMP", "FUS", "R5V", "R12V",
                 "RLDO", "RADJ", "RBUCK", "R2576", "R317I", "R15V",
-                "RBOOST" };
+                "RBOOST", "RFLY" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;
@@ -2661,6 +2661,52 @@ namespace Enf.OcsFFT.Core
             return sheet;
         }
 
+        /// <summary>Round-75: label-net test sheet for the
+        /// MP1584EN synchronous buck WITHOUT a catch diode —
+        /// the low-side FET stamp carries the freewheel.</summary>
+        private static SchematicSheet SyncTestSheet(
+            out SchematicComponent u, out SchematicComponent rl)
+        {
+            var sheet = new SchematicSheet();
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "470u";
+            u = sheet.AddComponent("mp1584", 18, -14);
+            SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
+            l1.Value = "47u";
+            l1.IndDcrOhm = 0.05;
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 36, -14);
+            cout.Value = "220u";
+            rl = sheet.AddComponent("resistor", 45, -14);
+            rl.Value = "10";
+            rl.RatedPowerW = 10.0;
+            SchematicComponent rt = sheet.AddComponent("resistor", 51, -20);
+            rt.Value = "3k";
+            SchematicComponent rb = sheet.AddComponent("resistor", 51, -8);
+            rb.Value = "1k";
+            sheet.AddComponent("gnd", 0, 14);
+            v1.Value = "12";
+            sheet.AddLabel("INP", 0, -3); sheet.AddLabel("GND", 0, 3);
+            sheet.AddLabel("INP", 9, -5); sheet.AddLabel("GND", 9, 1);
+            sheet.AddLabel("INP", 15, -16);
+            sheet.AddLabel("FB", 15, -14);
+            sheet.AddLabel("GND", 15, -12);
+            sheet.AddLabel("SW", 21, -14);
+            sheet.AddLabel("SW", 24, -14);
+            sheet.AddLabel("OUT", 30, -14);
+            sheet.AddLabel("OUT", 33, -14);
+            sheet.AddLabel("GND", 39, -14);
+            sheet.AddLabel("OUT", 42, -14);
+            sheet.AddLabel("GND", 48, -14);
+            sheet.AddLabel("OUT", 48, -20);
+            sheet.AddLabel("FB", 54, -20);
+            sheet.AddLabel("FB", 48, -8);
+            sheet.AddLabel("GND", 54, -8);
+            sheet.AddLabel("GND", 0, 14);
+            return sheet;
+        }
+
         private static void SwRegWorks()
         {
             AmbientConditions amb = AmbientConditions.CreateStandard();
@@ -2795,13 +2841,13 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
 
-            // ---- SW-H: TPS5430 adjustable, divider sets rail --
+            // ---- SW-H: TPS5430 adjustable (8 ms soft-start) --
             {
                 SchematicComponent u, rl, vm;
                 var sheet = SwTestSheet("tps5430", "12", "10", 10.0,
                     true, false, out u, out rl, out vm);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 6; i++) e.Step(0.001);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
                 double v = e.ComponentVoltageV(rl.Id);
                 string dbg = e.DeviceDebug(u.Id);
                 SelfTestHost.Check(v > 4.3 && v < 5.4 && !u.Burned,
@@ -2830,7 +2876,7 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent u, rl;
                 var sheet = BoostTestSheet("5", "24", out u, out rl);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 4; i++) e.Step(0.001);
+                for (int i = 0; i < 6; i++) e.Step(0.001);
                 double v = e.ComponentVoltageV(rl.Id);
                 string dbg = e.DeviceDebug(u.Id);
                 SelfTestHost.Check(v > 9.5 && v < 14.0 && !u.Burned
@@ -2851,6 +2897,39 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(v > 10.6 && v < 12.6 && !u.Burned,
                     "SW-K: MT3608 at 12 V in passes through near "
                     + "12 V (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+            // ---- SW-L: TPS5430 soft-start ramp ----------------
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("tps5430", "12", "10", 10.0,
+                    true, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 2; i++) e.Step(0.001);
+                double vEarly = e.ComponentVoltageV(rl.Id);
+                for (int i = 0; i < 10; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(vEarly > -0.5 && vEarly < 2.8
+                    && v > 4.3 && v < 5.4 && !u.Burned,
+                    "SW-L: TPS5430 climbs its 8 ms soft-start "
+                    + "(V@2ms " + vEarly.ToString("G4", ic)
+                    + ", V@12ms " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-M: MP1584 synchronous, no catch diode -----
+            {
+                SchematicComponent u, rl;
+                var sheet = SyncTestSheet(out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 3; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned,
+                    "SW-M: MP1584EN regulates ~3.2 V with no catch "
+                    + "diode (LS-FET freewheel) (Vload "
+                    + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
         }
@@ -3183,6 +3262,42 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
+            // ---- RG-Q: AC-DC flyback module -------------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("acdc-flyback-12", 18, -14);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "12";
+                rl.RatedPowerW = 25.0;
+                SchematicComponent rb = sheet.AddComponent("resistor", 36, 2);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "SINE(0 325 50)";
+                v1.SourceNoise = 0.0;
+                v1.SourceRipple = 0.0;
+                v1.SourceRpOhm = 0.0;
+                v1.SourceRnOhm = 0.0;
+                v1.SourceVarFreqHz = 50.0;
+                sheet.AddLabel("L", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("L", 15, -16);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("OUT", 21, -16);
+                sheet.AddLabel("OGND", 21, -12);
+                sheet.AddLabel("OUT", 33, -14);
+                sheet.AddLabel("OGND", 39, -14);
+                sheet.AddLabel("OGND", 33, 2);
+                sheet.AddLabel("GND", 39, 2);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.005);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 10.8 && v < 12.2 && !u.Burned,
+                    "RG-Q: AC-DC flyback module holds ~12 V from "
+                    + "230 VAC mains (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
             // ---- RG-G: the catalog rows exist ----------------------
             {
                 string[] ids = { "lm7805", "lm7809", "lm7812", "lm317",
@@ -3192,7 +3307,7 @@ namespace Enf.OcsFFT.Core
                     "lm7806", "lm7815", "lm7824", "ams1117-5.0",
                     "lm7905", "lm7912", "lm337", "lm2576-5.0",
                     "tps5430", "mp1584", "mt3608", "xl6009",
-                    "icl7660", "tl431", "b0505s-1w" };
+                    "icl7660", "tl431", "b0505s-1w", "acdc-flyback-12" };
                 bool allFound = true;
                 for (int i = 0; i < ids.Length; i++)
                 {
@@ -3202,7 +3317,7 @@ namespace Enf.OcsFFT.Core
                         allFound = false;
                 }
                 SelfTestHost.Check(allFound,
-                    "RG-G: all 31 regulator rows are catalogued in the "
+                    "RG-G: all 32 regulator rows are catalogued in the "
                     + "Regulators category",
                     detail: () => $"{SelfTestHost.V(() => allFound)}");
             }
@@ -3212,8 +3327,8 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(193, PowerLabLibrary.All.Length,
-                "the Power Lab ships 193 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(194, PowerLabLibrary.All.Length,
+                "the Power Lab ships 194 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
@@ -3229,7 +3344,9 @@ namespace Enf.OcsFFT.Core
                 + " rows (lm7806/15/24, ams1117-5.0, lm7905/12,"
                 + " lm337, lm2576-5.0, tps5430, mp1584, mt3608,"
                 + " xl6009, icl7660, tl431, b0505s-1w — boost,"
-                + " negative, shunt, isolated and pump classes))");
+                + " negative, shunt, isolated and pump classes;"
+                + " round-75 added the acdc-flyback-12 module"
+                + " (and soft-start + synchronous stamps))");
             SelfTestHost.CheckEqual(8, PowerLabLibrary.Categories.Length,
                 "the library has eight categories (round-69 added"
                 + " Protection for the fuses; round-71 added"

@@ -1534,9 +1534,46 @@
                                                            Margin="0,0,4,0" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource Brush.Text}" />
                                                 <TextBox x:Name="RegVdropBox" Width="52"
-                                                         Padding="4,3" FontSize="11"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
                                                          TextChanged="OnRegFieldChanged"
                                                          ToolTip="Zero-load dropout knee (V) — the pass device saturation voltage." />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Iq mA" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegIqBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Quiescent current (mA) drawn from the input at no load." />
+                                                <TextBlock Text="Isc floor A" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegIscBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Foldback short-circuit floor (A) — the current limit collapses toward this at small differentials." />
+                                                <TextBlock Text="Tc mV/°C" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegTcBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Output tempco (mV/°C); −0.8 on the 78xx family, 0 where the datasheet does not state one." />
+                                                <TextBlock Text="τ s" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RegTauBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRegFieldChanged"
+                                                         ToolTip="Junction thermal time constant (s) of the thermal march." />
+                                                <CheckBox x:Name="RegFoldBox" Content="foldback"
+                                                          FontSize="10.5" VerticalAlignment="Center"
+                                                          Foreground="{DynamicResource Brush.Text}"
+                                                          Checked="OnRegFoldChanged"
+                                                          Unchecked="OnRegFoldChanged"
+                                                          ToolTip="Constant-power foldback current limit (off = flat limit)." />
                                             </StackPanel>
                                             <TextBlock x:Name="RegStateText"
                                                        FontSize="10.5" Margin="0,4,0,0"

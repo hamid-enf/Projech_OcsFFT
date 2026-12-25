@@ -725,6 +725,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double IswLast;   // switch current last commit (A)
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
+            public double SoftT;     // round-75 soft-start timer (s)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
         }
@@ -1262,6 +1263,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         pinIdsR = new string[] { "k", "ref", "a" };
                     else if (regCls == 8)
                         pinIdsR = new string[] { "in", "gnd", "out", "ognd" };
+                    else if (regCls == 9)
+                        pinIdsR = new string[] { "l", "n", "out", "ognd" };
                     else
                         pinIdsR = new string[] { "in", "adj", "out" };
                     int[] pvR = new int[pinIdsR.Length];
@@ -1321,7 +1324,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     int rGnd = 0;
                     if (regCls == 2 || regCls == 3) rGnd = pvR[3];
                     else if (regCls == 4) { rGnd = pvR[1]; rAdj = 0; }
-                    else if (regCls == 8) { rGnd = pvR[1]; rAdj = pvR[3]; }
+                    else if (regCls == 8 || regCls == 9)
+                        { rGnd = pvR[1]; rAdj = pvR[3]; }
                     eng._regs.Add(new ElReg
                     {
                         In = rIn, Adj = rAdj, Out = rOut, Gnd = rGnd,
@@ -7693,6 +7697,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampIsoReg(a, b, r, h);
                 return;
             }
+            if (c.RegTopologyClass == 9)
+            {
+                StampFlyReg(a, b, r, h);
+                return;
+            }
             // Round-74: negative linear parts (79xx/LM337) run
             // the identical law mirrored about the return node —
             // every magnitude below is positive, and the Norton
@@ -7947,8 +7956,34 @@ namespace Enf.OcsFFT.Core.PowerLab
             SwVsatModel(c, out vSat0, out rSlope);
             if (!r.SwOn || r.Tripped || sdOff)
             {
-                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1.25e-6;
-                StampG(a, r.In, r.Out, 1.25e-6);
+                if (c.RegSync && !r.Tripped && !sdOff)
+                {
+                    // Round-75: synchronous rectification — the
+                    // low-side FET holds SW to the return through
+                    // its drop in the off interval (a Norton
+                    // SW->GND with the LS offset), so no catch
+                    // diode is needed; one wired externally
+                    // simply idles. LS conduction loss is not in
+                    // the dissipation readback (second-order).
+                    double vLs = c.RegVsatLsV > 0.0
+                        ? c.RegVsatLsV : 0.18;
+                    double rLs = 0.9 * vLs / 3.0;
+                    if (rLs < 1e-4) rLs = 1e-4;
+                    double v0Ls = 0.1 * vLs;
+                    double gls = 1.0 / rLs;
+                    r.StampG = gls;
+                    r.StampHist = gls * v0Ls;
+                    r.StampGin = 0.0;
+                    StampG(a, r.Out, r.Gnd, gls);
+                    AddRhs(b, r.Out, gls * v0Ls);
+                    _ = vgnd;
+                }
+                else
+                {
+                    r.StampG = 0.0; r.StampHist = 0.0;
+                    r.StampGin = 1.25e-6;
+                    StampG(a, r.In, r.Out, 1.25e-6);
+                }
             }
             else
             {
@@ -8084,10 +8119,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (adjSw) vfbEff = vfb;
             else vfbEff = c.RegVoutV > 0.0
                 ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
-            double err = c.RegVfbV - vfbEff;
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 3.5;
             bool alive = vinG >= uvloB && !r.Tripped && !c.Burned
                 && !sdOff;
+            // Round-75: soft-start — the reference ramps over
+            // RegSoftMs from power-up (TPS5430 slow-start 8 ms
+            // typ); until it arrives the loop regulates to the
+            // ramped fraction of the target, and the FF seed
+            // below is scaled with it so the rail climbs the
+            // ramp instead of overshooting it.
+            double softF = 1.0;
+            if (c.RegSoftMs > 0.0)
+            {
+                if (alive) r.SoftT += h;
+                else r.SoftT = 0.0;
+                softF = r.SoftT / (c.RegSoftMs * 1e-3);
+                if (softF > 1.0) softF = 1.0;
+                if (softF < 0.0) softF = 0.0;
+            }
+            double err = c.RegVfbV * softF - vfbEff;
             if (!r.SwInit)
             {
                 double ff;
@@ -8095,6 +8145,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ff = 4.0 * Math.Max(vfb, 0.0) / Math.Max(vinG, 0.5);
                 else
                     ff = c.RegVoutV / Math.Max(vinG, 0.5);
+                ff *= softF;
                 r.Integ = ff < 0.0 ? 0.0 : (ff > 0.95 ? 0.95 : ff);
                 r.SwInit = true;
             }
@@ -8265,12 +8316,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                     r.FreqScale += (1.0 - r.FreqScale) * rec;
                 if (r.FreqScale > 1.0) r.FreqScale = 1.0;
             }
-            double err = c.RegVfbV - vfb;
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 2.0;
             bool alive = vinG >= uvloB && !r.Tripped && !c.Burned;
+            // Round-75: soft-start ramp on the reference (the
+            // MT3608's internal soft-start), integrator seed
+            // scaled with it.
+            double softF = 1.0;
+            if (c.RegSoftMs > 0.0)
+            {
+                if (alive) r.SoftT += h;
+                else r.SoftT = 0.0;
+                softF = r.SoftT / (c.RegSoftMs * 1e-3);
+                if (softF > 1.0) softF = 1.0;
+                if (softF < 0.0) softF = 0.0;
+            }
+            double err = c.RegVfbV * softF - vfb;
             if (!r.SwInit)
             {
-                r.Integ = 0.35;
+                r.Integ = 0.35 * softF;
                 r.SwInit = true;
             }
             if (alive)
@@ -8293,6 +8356,108 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.IswPeak = 0.0;
             }
             r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+        }
+
+        /// <summary>Round-75: the isolated AC-DC flyback module
+        /// stamp (class 9; pins L/N/OUT/OGND ride In/Gnd/Out/Adj).
+        /// Below ~60 V instantaneous line the module has not
+        /// started and only leakage speaks; above it the output
+        /// Norton (soft-start ramped) holds the rail across the
+        /// barrier and the input draws a constant-power
+        /// conductance L->N from the previous commit's output
+        /// estimate — an SMPS input draws roughly constant
+        /// power over the line cycle (crest-factor shaping of
+        /// the pulse current is not modeled). The output stamp
+        /// rests during the zero crossings, where the user's
+        /// output cap carries the rail, as in hardware.</summary>
+        private void StampFlyReg(double[] a, double[] b, ElReg r, double h)
+        {
+            SchematicComponent c = r.Comp;
+            if (c == null) return;
+            double vac = Volts(r.In) - Volts(r.Gnd);
+            double vog = Volts(r.Adj);
+            double voPrev = Volts(r.Out);
+            double aVac = Math.Abs(vac);
+            if (aVac < 60.0 || r.Tripped)
+            {
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
+                StampG(a, r.In, r.Gnd, 1e-6);
+                return;
+            }
+            double softF = 1.0;
+            if (c.RegSoftMs > 0.0)
+            {
+                softF = r.SoftT / (c.RegSoftMs * 1e-3);
+                if (softF > 1.0) softF = 1.0;
+                if (softF < 0.0) softF = 0.0;
+            }
+            double g = 1.0 / Math.Max(c.RegRoutOhm, 1e-3);
+            double vtgt = vog + c.RegVoutV * softF;
+            double iHist = g * vtgt;
+            double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 1.0;
+            double injPrev = iHist - g * voPrev;
+            if (injPrev > ilim) iHist = ilim + g * voPrev;
+            r.StampG = g;
+            r.StampHist = iHist;
+            r.StampGin = 0.0;
+            StampG(a, r.Out, r.Adj, g);
+            AddRhs(b, r.Out, iHist - g * vog);
+            double pOut = c.RegVoutV * Math.Max(r.IoutLast, 0.0);
+            double eta = 0.80;
+            double pIn = pOut / eta + c.RegIqA * aVac;
+            double gin = pIn / Math.Max(vac * vac, 1.0);
+            if (gin > 0.05) gin = 0.05;
+            r.StampGin = gin;
+            StampG(a, r.In, r.Gnd, gin);
+            _ = h;
+        }
+
+        /// <summary>Round-75: flyback readbacks — output
+        /// current from the Norton, input current as the
+        /// constant-power draw at the instantaneous line
+        /// voltage, losses as the η gap, the soft-start timer
+        /// advance once line peaks appear, the sustained
+        /// over-voltage burn (|VAC| past abs-max, the 10 ms
+        /// law) and the thermal latch.</summary>
+        private void CommitFlyReg(ElReg r, SchematicComponent c,
+            double h, double vin, double vout, double gndV)
+        {
+            double vac = vin - gndV;
+            double aVac = Math.Abs(vac);
+            double iout = r.StampHist - r.StampG * vout;
+            r.IoutLast = iout;
+            double eta = 0.80;
+            double pOut = c.RegVoutV * Math.Max(iout, 0.0);
+            double pIn = pOut / eta + c.RegIqA * aVac;
+            r.IinLast = aVac > 1.0 ? pIn / aVac : 0.0;
+            r.IadjLast = 0.0;
+            r.PLast = Math.Max(0.0, pIn - pOut);
+            if (aVac > 60.0 && !r.Tripped && !c.Burned)
+                r.SoftT += h;
+            bool overVac = c.RegVdmaxV > 0.0 && aVac > c.RegVdmaxV;
+            if (overVac)
+            {
+                r.State += h;
+                if (r.State > 0.010)
+                {
+                    c.Burned = true;
+                    _pendingBurned.Add(c.Id);
+                    r.State = 10.0;
+                }
+            }
+            else if (r.State <= 10.0)
+            {
+                r.State = Math.Max(0.0, r.State - h * 0.5);
+            }
+            double tj = c.ThermalTempC;
+            if (!r.Tripped && tj >= c.RegTshutdownC)
+                r.Tripped = true;
+            else if (r.Tripped)
+            {
+                double tstart = c.RegTstartC > 0.0
+                    ? c.RegTstartC : c.RegTshutdownC - 20.0;
+                if (tj <= tstart) r.Tripped = false;
+            }
         }
 
         /// <summary>Round-71: the shutdown/dead stamp — the pass
@@ -8371,6 +8536,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (c.RegTopologyClass == 8)
                 {
                     CommitIsoReg(r, c, h, vin, vout, gndV);
+                    continue;
+                }
+                if (c.RegTopologyClass == 9)
+                {
+                    CommitFlyReg(r, c, h, vin, vout, gndV);
                     continue;
                 }
                 // Round-74: negative linear readbacks mirror the
@@ -9667,7 +9837,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                         ElReg rr = _regs[i];
                         if (qc.RegTopologyClass == 7)
                             return Volts(rr.In) - Volts(rr.Out);
-                        if (qc.RegTopologyClass == 8)
+                        if (qc.RegTopologyClass == 8
+                            || qc.RegTopologyClass == 9)
                             return Volts(rr.Out) - Volts(rr.Adj);
                         return Volts(rr.Out) - Volts(rr.Gnd);
                     }

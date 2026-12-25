@@ -961,6 +961,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             double fsw = 0.0, vfb = 0.0, vsat = 0.0;
             bool neg = false;
             double uvlo = 0.0, iqop = 0.0;
+            double softms = 0.0, vsatls = 0.0;
+            bool sync = false;
             switch (part.Id)
             {
                 case "lm7805":
@@ -1053,12 +1055,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
                     fsw = 500000.0; vsat = 0.33; uvlo = 5.3;
+                    softms = 8.0;
                     vdrop0 = 0.3; rseries = 0.11; vdmax = 36.0;
                     rout = 0.01; fold = false; break;
                 case "mp1584":
                     tclass = 2; vout = 0.8; vref = 0.8; iq = 2e-3;
                     iqop = 0.004; isc = 3.8; ilim = 3.8; vfb = 0.8;
                     fsw = 1400000.0; vsat = 0.35; uvlo = 2.7;
+                    softms = 2.0; sync = true; vsatls = 0.18;
                     vdrop0 = 0.35; rseries = 0.10; vdmax = 28.0;
                     rout = 0.01; fold = false; break;
                 case "mt3608":
@@ -1066,7 +1070,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     iqop = 2.2e-3; isc = 4.0; ilim = 4.0; vfb = 0.6;
                     fsw = 1200000.0; vsat = 0.24; uvlo = 2.0;
                     vdmax = 26.0; rout = 0.01; fold = false;
-                    rth = 200.0; tshut = 155.0; break;
+                    rth = 200.0; tshut = 155.0; softms = 4.0; break;
                 case "xl6009":
                     tclass = 3; vout = 1.25; vref = 1.25; iq = 3.5e-3;
                     iqop = 0.004; isc = 4.0; ilim = 4.0; vfb = 1.25;
@@ -1088,6 +1092,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ilim = 0.25; vdrop0 = 0.0; rseries = 0.0;
                     vdmax = 9.0; uvlo = 4.0; rout = 0.8;
                     rth = 60.0; tau = 15.0; fold = false; break;
+                case "acdc-flyback-12":
+                    tclass = 9; vout = 12.0; iq = 5e-3;
+                    isc = 1.0; ilim = 1.0; vdrop0 = 0.0;
+                    rseries = 0.0; vdmax = 430.0; rout = 0.5;
+                    softms = 30.0; rth = 35.0; fold = false; break;
                 default:
                     break;
             }
@@ -1106,6 +1115,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegVsatV = vsat;
             comp.RegNegative = neg;
             comp.RegVuvloV = uvlo; comp.RegIqOpA = iqop;
+            comp.RegSoftMs = softms; comp.RegSync = sync;
+            comp.RegVsatLsV = vsatls;
         }
 private static void ApplyXfmrDefaults(
             SchematicComponent comp, LibraryPart part)

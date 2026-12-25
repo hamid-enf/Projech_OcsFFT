@@ -414,6 +414,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 || partId == "tl431"
                 || partId == "b0505s-1w"
                 || partId == "icl7660"
+                || partId == "acdc-flyback-12"
                 || (partId != null
                     && (partId.StartsWith("lm78", StringComparison.Ordinal)
                         || partId.StartsWith("lm79", StringComparison.Ordinal)
@@ -524,6 +525,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the switching commit accounting; 0 = legacy 17.5 mA
         /// (the LM2596 operating point, Fig 7-7).</summary>
         public double RegIqOpA { get; set; } = 0.0;
+        // Round-75: soft-start ramp (ms; 0 = none / instant).
+        public double RegSoftMs { get; set; } = 0.0;
+        // Round-75: synchronous-rectifier low-side FET stamp.
+        public bool RegSync { get; set; }
+        // Round-75: LS-FET drop at 3 A for the sync stamp (V).
+        public double RegVsatLsV { get; set; } = 0.0;
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN

@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
             "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK",
-            "R2576", "R317I", "R15V", "RBOOST" };
+            "R2576", "R317I", "R15V", "RBOOST", "RFLY" };
 
         public static string TitleOf(string id)
         {
@@ -125,6 +125,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R317I") return "Example — LM317 constant-current source";
             if (id == "R15V") return "Example — LM7815 15 V linear regulator";
             if (id == "RBOOST") return "Example — MT3608 boost 5 V to 12 V";
+            if (id == "RFLY") return "Example — AC-DC flyback module 12 V";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
             return "Example RC";
         }
@@ -183,6 +184,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R317I") return "LM317 — constant-current source";
             if (id == "R15V") return "LM7815 — 18 V to 15 V linear";
             if (id == "RBOOST") return "MT3608 — 1.2 MHz boost";
+            if (id == "RFLY") return "AC-DC flyback — 230 VAC to 12 V";
             if (id == "OPB") return "LM358 non-inverting amp x11";
             return "RC — low-pass at fc";
         }
@@ -571,6 +573,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "input passes straight through L+diode, "
                     + "and the current limit fold the frequency "
                     + "back into a short. (Round-74.)";
+            if (id == "RFLY")
+                return "ISOLATED AC-DC FLYBACK MODULE: 230 VAC "
+                    + "mains (SINE 325 Vpk / 50 Hz) into the "
+                    + "HLK-PM12-class module, regulated 12 V at "
+                    + "1 A into 12 ohm on the floating output "
+                    + "pair. The input ammeter shows the "
+                    + "constant-power draw breathing with the "
+                    + "line cycle; VM1 reads the calm 12 V rail. "
+                    + "Feed it from below ~85 VAC (try "
+                    + "SINE(0 100 50)) and the module refuses to "
+                    + "start; push past ~430 Vpk and the input "
+                    + "punctures. (Round-75.)";
             if (id == "FUS")
                 return "T1A SLOW-BLOW FUSE on a 24 V rail into "
                     + "4 ohm (6 A = 6x In): the element heats on "
@@ -647,6 +661,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "R317I") { BuildLm317Current(sheet); return; }
             if (id == "R15V") { BuildRegFixed(sheet, "lm7815", "18", "47", 10.0); return; }
             if (id == "RBOOST") { BuildBoost(sheet); return; }
+            if (id == "RFLY") { BuildFlyback(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2704,6 +2719,47 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
             StubP(sheet, vm1, "1", cout, "1");
             StubP(sheet, vm1, "2", g5, "g");
+        }
+
+        /// <summary>Round-75: isolated AC-DC flyback module bench
+        /// (RFLY) — 230 VAC mains (325 Vpk sine) into the module,
+        /// 12 V / 1 A on the floating output pair. The output
+        /// return ties to a lab ground term only so the meters
+        /// have a datum; electrically the pair floats.</summary>
+        private static void BuildFlyback(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent u1 = sheet.AddComponent("acdc-flyback-12", 24, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 40, -14);
+            cout.Value = "470u";
+            SchematicComponent rload = sheet.AddComponent("resistor", 52, -14);
+            rload.Value = "12";
+            rload.RatedPowerW = 25.0;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 27, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 43, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 58, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 40, -26);
+            v1.Value = "SINE(0 325 50)";
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
+            v1.SourceRpOhm = 0.0;
+            v1.SourceRnOhm = 0.0;
+            v1.SourceVarFreqHz = 50.0;
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", u1, "l", 12, -16), 60.0);
+            Fat(WireM(sheet, v1, "neg", u1, "n", 12, 6), 60.0);
+            Fat(Wire(sheet, u1, "out", cout, "1", 33, -16), 60.0);
+            WireM(sheet, u1, "ognd", g3, "g", 33, 14);
+            Fat(WireM(sheet, cout, "2", g4, "g", 43, 14), 60.0);
+            Fat(WireM(sheet, cout, "1", rload, "1", 40, -20, 52, -20), 60.0);
+            Fat(WireM(sheet, rload, "2", g5, "g", 58, 14), 60.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", g4, "g");
         }
 
         private static void BuildRegFixed(SchematicSheet sheet,

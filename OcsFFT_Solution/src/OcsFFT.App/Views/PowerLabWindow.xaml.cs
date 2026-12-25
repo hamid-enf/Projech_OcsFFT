@@ -1633,6 +1633,16 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture);
                 RegVdropBox.Text = component.RegVdrop0V.ToString("0.##",
                     CultureInfo.InvariantCulture);
+                // Round-75: the deep fields row.
+                RegIqBox.Text = (component.RegIqA * 1000.0).ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                RegIscBox.Text = component.RegIscFloorA.ToString("0.###",
+                    CultureInfo.InvariantCulture);
+                RegTcBox.Text = (component.RegVoutTcV * 1000.0).ToString("0.##",
+                    CultureInfo.InvariantCulture);
+                RegTauBox.Text = component.RegTauS.ToString("0.#",
+                    CultureInfo.InvariantCulture);
+                RegFoldBox.IsChecked = component.RegFoldback;
                 SyncRegStateText(component);
             }
             // Round-67: the op-amp datasheet row (live fields).
@@ -4807,7 +4817,24 @@ namespace Enf.OcsFFT.App.Views
             else if (box == RegRthBox && d > 0.0) comp.RegRthJA = d;
             else if (box == RegIlimBox && d > 0.0) comp.RegIlimitA = d;
             else if (box == RegVdropBox && d >= 0.0) comp.RegVdrop0V = d;
+            else if (box == RegIqBox && d >= 0.0) comp.RegIqA = d * 1e-3;
+            else if (box == RegIscBox && d >= 0.0) comp.RegIscFloorA = d;
+            else if (box == RegTcBox) comp.RegVoutTcV = d * 1e-3;
+            else if (box == RegTauBox && d > 0.0) comp.RegTauS = d;
             else return;
+            MarkDirty();
+        }
+
+        /// <summary>Round-75: the foldback toggle of the deep
+        /// regulator row.</summary>
+        private void OnRegFoldChanged(object sender,
+            System.Windows.RoutedEventArgs e)
+        {
+            if (_syncingPanel || _selectedComponentId == null) return;
+            SchematicComponent comp =
+                _doc.Sheet.FindComponent(_selectedComponentId);
+            if (comp == null || !comp.IsReg) return;
+            comp.RegFoldback = RegFoldBox.IsChecked == true;
             MarkDirty();
         }
 
