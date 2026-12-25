@@ -2529,13 +2529,13 @@ namespace Enf.OcsFFT.App.Views
                 Brush ferrite = new SolidColorBrush(
                     Color.FromRgb(0x3B, 0x3B, 0x40));
                 double rr = 9.0, tube = 3.4;
-                double cy = rr + tube + 1.4;
-                body.Children.Add(TorusModel(0, cy, 0,
+                double torCy = rr + tube + 1.4;
+                body.Children.Add(TorusModel(0, torCy, 0,
                     rr, tube, 0.0, 2.0 * Math.PI, ferrite));
                 for (int k = 0; k < 4; k++)
                 {
                     double a0 = k * Math.PI / 2.0 + 0.35;
-                    body.Children.Add(TorusModel(0, cy, 0,
+                    body.Children.Add(TorusModel(0, torCy, 0,
                         rr, tube + 0.28, a0, 0.85, copper));
                 }
                 double[] pxs = { -(tube + 1.2), tube + 1.2 };
