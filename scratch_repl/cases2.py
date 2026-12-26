@@ -97,8 +97,10 @@ def sw_o(swo_fix=False, hdt=1.0):
         ilim=3.8, vfb=0.8, vout=3.2, fsw=1.4e6, vsat=0.35, iq=2e-3,
         iqop=4e-3, adjSw=True, sync=True, vsatls=0.18, burstDuty=0.02,
         kiMult=8.0, uvlo=2.7, uvloHys=0.33, softms=2.0, swo_fix=swo_fix))
+    ind = inductor(s, 'SWN', 'OUTL', 47e-6, dcr=0.05)
+    u.p['swL_state'] = ind['state']   # R82.6: true-iL ZCD latch
     s.add(u)
-    s.add(inductor(s, 'SWN', 'OUTL', 47e-6, dcr=0.05))
+    s.add(ind)
     s.add(cap(s, 'OUTL', 'GN4', 220e-6))
     s.add(resistor(s, 'OUTL', 'GN5', 220.0))
     s.add(resistor(s, 'OUTL', 'FBM', 3000.0))

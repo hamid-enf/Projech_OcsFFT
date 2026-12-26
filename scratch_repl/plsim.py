@@ -132,7 +132,7 @@ def inductor(sim, a, b, L, dcr=0.0, i0=0.0):
         dcr2 = dcr
         v = x[i] - x[j]
         st['iprev'] = (h * v + L * st['iprev']) / (L + h * dcr2)
-    return {'stamp': stamp, 'commit': commit}
+    return {'stamp': stamp, 'commit': commit, 'state': st}
 
 
 def diode(sim, a, k, Is=1e-12, n=1.0, rs=0.0, cj0=0.0, vj0=0.75, mexp=0.33,
@@ -224,6 +224,14 @@ class SwReg:
         self.UvloOn = False; self.BurstOn = True; self.FaultT = 0.0
         self.LsI = 0.0            # solved LS freewheel current (into SW)
         self._hs_stamped = False; self._ls_stamped = False
+        # R82.6: the ZCD latch keys on the SW-Net INDUCTOR's own
+        # committed current (exact series current). Keying on the LS
+        # branch current (LsI) carries the IN-leakage shift
+        # (LsI = iL - I_leak ~ 15-26 uA) and opens the latch ~26 uA
+        # BEFORE the true zero — the positive residual then dives the
+        # SW node through the same leakage at -(iL/gLeak) = -9 V,
+        # decaying over ~20 substeps (the owner's snapshot).
+        self._swL = p.get('swL_state', None)
         self.HiccupT = 0.0; self.Phase = 0.0; self.CycTrip = False
         self.Tripped = False; self.Tj = 25.0
         self.IinLast = 0.0; self.IoutLast = 0.0; self.PLast = 0.0
@@ -272,12 +280,25 @@ class SwReg:
                 vLs = p.get('vsatls', 0.18)
                 rLs = max(0.9 * vLs / 3.0, 1e-4)
                 gls = 1.0 / rLs
-                if (not p.get('swo_fix', False)) or self.LsI > 0.0:
+                il_ok = (self._swL['iprev'] > 0.0 if self._swL is not None
+                         else self.LsI > 0.0)
+                if (not p.get('swo_fix', False)) or il_ok:
                     self._ls_stamped = True
                     self.g_stamp = gls; self.hist = gls * (0.1 * vLs)
                     self.gin = 0.0
                     s.stamp_g(G, self.Out, self.Gnd, gls)
                     bb[self.Out] += gls * 0.1 * vLs
+                else:
+                    # R82.6: latched open (pure). The true-iL latch
+                    # opens exactly at the magnetizing zero — the BE L
+                    # flip lands the residual NEGATIVE (the L then
+                    # injects into SW), so the node floats to ~vOUT
+                    # through the L companion (DCM) and no dive occurs.
+                    # (An exp-diode companion here is fragile in
+                    # single-shot: its reverse linearization is ~1 nS,
+                    # so the first dive sub-step runs wild.)
+                    self.g_stamp = self.hist = 0.0; self.gin = 1.25e-6
+                    s.stamp_g(G, self.In, self.Out, 1.25e-6)
             else:
                 self.g_stamp = self.hist = 0.0; self.gin = 1.25e-6
                 s.stamp_g(G, self.In, self.Out, 1.25e-6)

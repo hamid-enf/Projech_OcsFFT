@@ -740,6 +740,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double LsI;       // R82.3: solved LS freewheel current (A, into SW)
             public bool LsStamped;   // R82.3: the LS Norton was this stamp's branch
             public bool HsStamped;   // R82.5: the HS Norton was this stamp's branch
+            public ElL SwL;          // R82.6: the SW-net inductor (the true-iL
+                                     // ZCD latch source; null for non-buck regs)
+            public bool SwLChecked;  // R82.6: the lazy SwL lookup ran once
+            public int SwLSign;      // R82.6: +1/-1 — the freewheel direction
+                                     // in the coil's own current convention,
+                                     // learned from the first HS pulse (the
+                                     // netlist may register the coil either
+                                     // way round; the freewheel always
+                                     // follows an HS pulse, so its sign IS
+                                     // the freewheel direction)
         }
 
         /// <summary>Round-77: the optocoupler branch — LED pair
@@ -1422,12 +1432,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                         { rGnd = pvR[1]; rAdj = pvR[3]; }
                     else if (regCls == 10)
                         { rGnd = pvR[2]; rOut = pvR[3]; }
-                    eng._regs.Add(new ElReg
+                    ElReg swReg = new ElReg
                     {
                         In = rIn, Adj = rAdj, Out = rOut, Gnd = rGnd,
                         Comp = comp, FreqScale = 1.0, OnOff = onOffV,
                         Cs = csV
-                    });
+                    };
+                    // R82.6: the SW-net inductor is resolved LAZILY at
+                    // the first stamp (SheetLFor below) — the sheet may
+                    // wire the coil after the part, so the element lists
+                    // are not complete at registration time.
+                    eng._regs.Add(swReg);
                     continue;
                 }
                 if (string.IsNullOrEmpty(part.SpiceTemplate))
@@ -8153,8 +8168,30 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the silicon's diode emulation.
                 r.LsStamped = false;
                 r.HsStamped = false;
+                // R82.6: the ZCD latch keys on the SW inductor's own
+                // committed current (exact series current) when wired;
+                // the LS branch current carries the IN-leakage shift
+                // (LsI = iL - I_leak) and opened the latch ~26 uA
+                // before the true zero — the positive residual dived
+                // SW through the same leakage at -(iL/gLeak) = -9 V,
+                // decaying over ~20 substeps (the -8.998 snapshot).
+                if (r.SwL == null && !r.SwLChecked)
+                {
+                    r.SwLChecked = true;
+                    foreach (ElL cand in _ls)
+                    {
+                        if (cand.A == r.Out || cand.B == r.Out)
+                        {
+                            r.SwL = cand;
+                            break;
+                        }
+                    }
+                }
+                bool ilFree = r.SwL == null || r.SwLSign == 0
+                    ? r.LsI > 0.0
+                    : r.SwL.Iprev * r.SwLSign > 0.0;
                 if (c.RegSync && !r.Tripped && !sdOff
-                    && r.HiccupT <= 0.0 && r.LsI > 0.0)
+                    && r.HiccupT <= 0.0 && ilFree)
                 {
                     // Round-75: synchronous rectification — the
                     // low-side FET holds SW to the return through
@@ -8259,6 +8296,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.LsI = r.LsStamped
                 ? r.StampHist - r.StampG * vsw
                 : (r.HsStamped ? 1.0 : 0.0);
+            if (r.HsStamped && r.SwL != null && r.SwLSign == 0
+                && r.SwL.Iprev != 0.0)
+                r.SwLSign = r.SwL.Iprev > 0.0 ? 1 : -1;
             double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 150000.0;
             double fsEff = r.FreqScale;
             if (fsEff < 0.05) fsEff = 0.05;

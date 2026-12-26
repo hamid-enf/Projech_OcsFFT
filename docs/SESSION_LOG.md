@@ -10631,3 +10631,14 @@ RG-S بن‌بستِ startupِ FB-high دارد (TL431 خاموش → opto خا�
 فقط off-open صفر می‌نویسد. رپلیکا 3.1912 ✓ با دینامیک واقعی؛ stab.py all-green. RG-R/S:
 تشخیص کامل در R82.4 ثبت است (d=251.9 نوسان ElXf/ElD؛ بن‌بست startup FB-high در RG-S نیازمند
 تصمیم مالک: فیکسچر یا قانونِ startup).
+
+## R82.6 — ۲۰۲۶-۱۲-۲۶ — SW-O: لچ ZCD روی iL واقعی (شیفتِ نشتی ریشه بود)
+
+مالک (R82.5): 4/3 — SW-O=0.169 با vsw=−8.9983. مکانیزم: LsI = iL − I_leak (نشتی IN→SW
+~15-26µA) → لچ 26µA قبل از صفرِ واقعی باز → residual مثبت → dive از خودِ نشتی به
+−(iL/g_leak) = −9V دقیق، decay ~20 زیرگام (snapshot وسط dive) → flip → isw spike → trip →
+hiccup → فروپاشی. مسیرهای ردشده: دیود exp (معکوس 1nS در single-shot)، g=i/nv منفی در معکوس
+(انفجار +100kV)، شنت 5mS (لبهٔ band در dt/2). فیکس: `ElReg.SwL` (resolve lazy + یادگیریِ جهت
+از اولین HS) — لچ روی `SwL.Iprev·SwLSign > 0`. رپلیکا 3.1827/sawBurst ✓ در هر دو dt؛
+stab.py all-green. RG-R/S: همان تشخیص R82.4 (d=251.9 مرحلهٔ قدرت؛ RG-S بن‌بست startup
+نیازمند تصمیم مالک).
