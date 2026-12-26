@@ -251,6 +251,8 @@ class SwReg:
         on = self.SwOn and not self.Tripped and self.HiccupT <= 0.0
         if on:
             self.g_stamp = g; self.hist = g * (vin - v0); self.gin = g
+            self._ls_stamped = False
+            self.LsI = 1.0        # arm the freewheel for the off-slot
             s.stamp_g(G, self.In, self.Out, g)
             bb[self.Out] += -g * v0
         else:
@@ -267,7 +269,7 @@ class SwReg:
                 vLs = p.get('vsatls', 0.18)
                 rLs = max(0.9 * vLs / 3.0, 1e-4)
                 gls = 1.0 / rLs
-                if (not p.get('swo_fix', False)) or self.LsI >= 0.0:
+                if (not p.get('swo_fix', False)) or self.LsI > 0.0:
                     self._ls_stamped = True
                     self.g_stamp = gls; self.hist = gls * (0.1 * vLs)
                     self.gin = 0.0

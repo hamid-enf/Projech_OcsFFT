@@ -10611,3 +10611,13 @@ IswPeak=4.476 vs ilim=4.5، TripFrac≈0.002، قانونِ قبلی fscale=0.99
 SW-O 3.1846+sawBurst ✓، SW-C 2.2413/fscale=0.07 ✓، stab.py all-green. RG-R/S باز:
 d=251.9 = نوسانِ march مرحلهٔ قدرت (ElQ+ElXf+ElD، pre-existing از R84) — نوبت بعد رپلیکای
 stage.
+
+## R82.4 — ۲۰۲۶-۱۲-۲۶ — SW-O با ZCD latch؛ RG-R/S تشخیص کامل
+
+مالک (R82.3): 4/3 — SW-C بسته. SW-O=1.33: gate قبلی در iL≈0 chatter می‌زد (LsI=0 هنگامِ باز
+هنوز ≥0 بود) و جریانِ معکوس را می‌ریخت. فیکس نهایی: **ZCD latch** — HS-on مسلح می‌کند
+(LsI=1.0)، گِیتِ LS سخت‌گیریزی (LsI>0)، باز→صفر→latched تا پالسِ بعد. رپلیکا 3.4509 ✓
+(dt/2: 3.371 ✓)؛ stab.py all-green. RG-R/S: vgate=0 فقط snapshot-stale است (کنترلر می‌راند)؛
+d=251.9 = حلقهٔ حدِ march در ElXf/ElD حتی با FET خاموش (RG-S) → نوبت بعد رپلیکای stage؛
+RG-S بن‌بستِ startupِ FB-high دارد (TL431 خاموش → opto خاموش → FB=12 → duty=0 دائمی) —
+نیاز به تصمیمِ مالک: فیکسچر یا قانونِ startup.

@@ -8152,7 +8152,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the silicon's diode emulation.
                 r.LsStamped = false;
                 if (c.RegSync && !r.Tripped && !sdOff
-                    && r.HiccupT <= 0.0 && r.LsI >= 0.0)
+                    && r.HiccupT <= 0.0 && r.LsI > 0.0)
                 {
                     // Round-75: synchronous rectification — the
                     // low-side FET holds SW to the return through
@@ -8188,6 +8188,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.StampG = g;
                 r.StampHist = g * (vin - vSat0);
                 r.StampGin = g;
+                // R82.4: arm the freewheel — the coming off-slot may
+                // conduct the LS (diode emulation) from a positive
+                // start, exactly like the silicon's ZCD circuit.
+                r.LsI = 1.0;
+                r.LsStamped = false;
                 StampG(a, r.In, r.Out, g);
                 AddRhs(b, r.Out, -g * vSat0);
             }
