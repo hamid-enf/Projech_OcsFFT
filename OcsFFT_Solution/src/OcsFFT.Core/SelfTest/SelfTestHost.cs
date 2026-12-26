@@ -78,6 +78,10 @@ namespace Enf.OcsFFT.Core
             // netlist builder — a domain like the Circuit Lab 3D's, before
             // the R286 instrument section that has to stay last on purpose.
             PowerLabSection,
+            // Round-82: the active-fix gates — the currently failing RG/SW
+            // family. The targeted run focuses here in seconds; the master
+            // run carries both Power Lab cases.
+            PowerLabErrorsSection,
             // R286 (his order): the simulated ENF board is its own section, so
             // a run of the simulator never requires the 9,000-case master
             // suite. It sits LAST because its subject is an INSTRUMENT, not a
@@ -95,6 +99,14 @@ namespace Enf.OcsFFT.Core
         /// filter, the window's combo and the Sections array cannot drift
         /// apart (the R286 lesson).</summary>
         public const string PowerLabSection = "Power Lab";
+
+        /// <summary>Round-82: the Power Lab active-fix section — the
+        /// currently failing RG/SW family, split out of the master case
+        /// so the targeted run (R213) exercises just the new gates in
+        /// seconds instead of the ~29-minute master case. Gates
+        /// graduate back into the master case once they hold on the
+        /// owner build. Named in one place like its siblings.</summary>
+        public const string PowerLabErrorsSection = "Power Lab errors";
 
         /// <summary>The R286 section's name, in one place: the App registers
         /// its battery with it, the window's combo lists it, and a static
@@ -1084,6 +1096,13 @@ namespace Enf.OcsFFT.Core
             Area(PowerLabSection);
             RunCase("the Power Lab catalog, placement, netlist and document",
                 PowerLabSelfTest.Run);
+            // Round-82: the active fix gates — the currently failing RG/SW
+            // family, in their own section so the targeted run (R213)
+            // focuses on just the new gates in seconds. The master run
+            // (no filter) carries both cases, so nothing loses coverage.
+            Area(PowerLabErrorsSection);
+            RunCase("the Power Lab active fix gates (RG-J/Q/R/S, SW-A/C/O)",
+                PowerLabSelfTest.ActiveFixGates);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

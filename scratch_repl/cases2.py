@@ -148,6 +148,29 @@ def sw_c(swc_fix=False, hdt=1.0, steps=12):
                 cyc=u.CycTrip, tj=round(u.Tj, 1))
 
 
+# --------------------------------------------------------------- RG-J
+def rg_j(march=True):
+    """AMS1117-5.0 dropout knee: 5.6 V in, 10-ohm load, ilim 1 A.
+    Owner R82 build: vout rockets to 10.92 with march=14 d=6.318 —
+    suspected crop<->live limit cycle under the extended march gate."""
+    s = Sim()
+    s.hmax = 0.01
+    s.march = march
+    s.add(vsource_dc(s, 'VP', 'GN', 5.6))
+    s.add(resistor(s, 'OUTL', 'GN2', 10.0))
+    u = LinReg(s, 'INP', 'GN3', 'OUTL', dict(
+        vout=5.0, ilim=1.10, vdrop0=0.95, rseries=0.20, rout=0.020,
+        iq=5e-3))
+    s.add(u)
+    join(s, 'INP', ['VP', 'INP'])
+    anchor_gnd(s, ['GN', 'GN2', 'GN3'])
+    for i in range(30):
+        s.step(0.01)
+    v = s.x[s.key2node['OUTL']] - s.x[s.key2node['GN2']]
+    return dict(v=round(v, 4), iout=round(u.IoutLast, 4),
+                march=s.march)
+
+
 # --------------------------------------------------------------- RG-Q
 def rg_q(cap_uf=0.0, adj_fix=False):
     s = Sim()

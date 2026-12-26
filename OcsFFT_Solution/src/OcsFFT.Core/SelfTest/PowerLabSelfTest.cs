@@ -2716,35 +2716,6 @@ namespace Enf.OcsFFT.Core
             AmbientConditions amb = AmbientConditions.CreateStandard();
             var ic = System.Globalization.CultureInfo.InvariantCulture;
 
-            // ---- SW-A: 12 V -> 5.0 V at 1 A, SW pin really pulses -
-            {
-                SchematicComponent u, rl, vm;
-                var sheet = SwTestSheet("lm2596-5.0", "12", "5", 10.0,
-                    false, true, out u, out rl, out vm);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                double vmax = -1e9, vmin = 1e9;
-                for (int i = 0; i < 12; i++)
-                {
-                    e.Step(0.001);
-                    if (i >= 3)
-                    {
-                        double sw = e.ComponentVoltageV(vm.Id);
-                        if (sw > vmax) vmax = sw;
-                        if (sw < vmin) vmin = sw;
-                    }
-                }
-                double v = e.ComponentVoltageV(rl.Id);
-                string dbg = e.DeviceDebug(u.Id);
-                SelfTestHost.Check(v > 4.7 && v < 5.3
-                    && vmax > 9.5 && vmin < 0.3
-                    && dbg.Contains("duty=0.") && !u.Burned,
-                    "SW-A: LM2596-5.0 bucks 12 V to 5 V at 1 A with a "
-                    + "pulsing SW pin (Vload " + v.ToString("G4", ic)
-                    + ", SW [" + vmin.ToString("G3", ic) + ".."
-                    + vmax.ToString("G3", ic) + "])",
-                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
-            }
-
             // ---- SW-B: dropout — 5.5 V in cannot hold the 5 V rail -
             {
                 SchematicComponent u, rl, vm;
@@ -2758,23 +2729,6 @@ namespace Enf.OcsFFT.Core
                     && dbg.Contains("duty=1"),
                     "SW-B: LM2596 falls through dropout at 5.5 V in "
                     + "(Vload " + v.ToString("G4", ic) + ", duty pinned)",
-                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
-            }
-
-            // ---- SW-C: 1 ohm load trips the peak limit + foldback -
-            {
-                SchematicComponent u, rl, vm;
-                var sheet = SwTestSheet("lm2596-5.0", "12", "1", 25.0,
-                    false, false, out u, out rl, out vm);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 12; i++) e.Step(0.001);
-                double v = e.ComponentVoltageV(rl.Id);
-                string dbg = e.DeviceDebug(u.Id);
-                SelfTestHost.Check(v > 0.2 && v < 3.6 && !u.Burned
-                    && dbg.Contains("fscale=0"),
-                    "SW-C: LM2596 into 1 ohm current-limits and folds "
-                    + "the frequency back (Vload "
-                    + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
 
@@ -2958,6 +2912,81 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
 
+            // ---- SW-M: MP1584 synchronous, no catch diode -----
+            {
+                SchematicComponent u, rl;
+                var sheet = SyncTestSheet(out u, out rl);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 3; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned,
+                    "SW-M: MP1584EN regulates ~3.2 V with no catch "
+                    + "diode (LS-FET freewheel) (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+        }
+
+        /// <summary>Round-82: the active fix gates — the currently
+        /// failing RG/SW family, split out of the master Power Lab
+        /// case into their own section ("Power Lab errors") so a
+        /// section-filtered run exercises just this family in seconds
+        /// instead of the ~29-minute master case. The master case
+        /// keeps everything that already passes; a gate graduates
+        /// back into RegModelWorks/SwRegWorks once it holds on the
+        /// owner build.</summary>
+        public static void ActiveFixGates()
+        {
+            AmbientConditions amb = AmbientConditions.CreateStandard();
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- SW-A: 12 V -> 5.0 V at 1 A, SW pin really pulses -
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "5", 10.0,
+                    false, true, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                double vmax = -1e9, vmin = 1e9;
+                for (int i = 0; i < 12; i++)
+                {
+                    e.Step(0.001);
+                    if (i >= 3)
+                    {
+                        double sw = e.ComponentVoltageV(vm.Id);
+                        if (sw > vmax) vmax = sw;
+                        if (sw < vmin) vmin = sw;
+                    }
+                }
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 4.7 && v < 5.3
+                    && vmax > 9.5 && vmin < 0.3
+                    && dbg.Contains("duty=0.") && !u.Burned,
+                    "SW-A: LM2596-5.0 bucks 12 V to 5 V at 1 A with a "
+                    + "pulsing SW pin (Vload " + v.ToString("G4", ic)
+                    + ", SW [" + vmin.ToString("G3", ic) + ".."
+                    + vmax.ToString("G3", ic) + "])",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
+            // ---- SW-C: 1 ohm load trips the peak limit + foldback -
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2596-5.0", "12", "1", 25.0,
+                    false, false, out u, out rl, out vm);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 12; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                string dbg = e.DeviceDebug(u.Id);
+                SelfTestHost.Check(v > 0.2 && v < 3.6 && !u.Burned
+                    && dbg.Contains("fscale=0"),
+                    "SW-C: LM2596 into 1 ohm current-limits and folds "
+                    + "the frequency back (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+            }
+
             // ---- SW-O: MP1584 PFM burst at light load ---------
             {
                 SchematicComponent u, rl;
@@ -2984,20 +3013,226 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
             }
 
-            // ---- SW-M: MP1584 synchronous, no catch diode -----
+            // ---- RG-J: AMS1117-5.0 dropout knee ---------------
             {
                 SchematicComponent u, rl;
-                var sheet = SyncTestSheet(out u, out rl);
+                var sheet = RegTestSheet("ams1117-5.0", "5.6", "10", out u, out rl);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 3; i++) e.Step(0.001);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
                 double v = e.ComponentVoltageV(rl.Id);
-                string dbg = e.DeviceDebug(u.Id);
-                SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned,
-                    "SW-M: MP1584EN regulates ~3.2 V with no catch "
-                    + "diode (LS-FET freewheel) (Vload "
-                    + v.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => v)} {dbg}");
+                SelfTestHost.Check(v > 4.15 && v < 4.75 && !u.Burned,
+                    "RG-J: AMS1117-5.0 at 5.6 V in drops out near "
+                    + "4.5 V (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
+
+            // ---- RG-Q: AC-DC flyback module -------------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent u = sheet.AddComponent("acdc-flyback-12", 18, -14);
+                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
+                rl.Value = "12";
+                rl.RatedPowerW = 25.0;
+                SchematicComponent rb = sheet.AddComponent("resistor", 36, 2);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "SINE(0 325 50)";
+                v1.SourceNoise = 0.0;
+                v1.SourceRipple = 0.0;
+                v1.SourceRpOhm = 0.0;
+                v1.SourceRnOhm = 0.0;
+                v1.SourceVarFreqHz = 50.0;
+                sheet.AddLabel("L", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("L", 15, -16);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("OUT", 21, -16);
+                sheet.AddLabel("OGND", 21, -12);
+                sheet.AddLabel("OUT", 33, -14);
+                sheet.AddLabel("OGND", 39, -14);
+                sheet.AddLabel("OGND", 33, 2);
+                sheet.AddLabel("GND", 39, 2);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.005);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 10.8 && v < 12.2 && !u.Burned,
+                    "RG-Q: AC-DC flyback module holds ~12 V from "
+                    + "230 VAC mains (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-R: UC3843 controller flyback ---------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
+                cb.Value = "47u";
+                SchematicComponent u = sheet.AddComponent("uc3843-fly", 18, -14);
+                SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
+                SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
+                rs.Value = "0.47";
+                SchematicComponent xf = sheet.AddComponent("transformer", 39, -14);
+                xf.Value = "8:1";
+                xf.XfRatioN = 0.125;
+                xf.XfLmH = 220e-6;
+                xf.XfIsatA = 2.5;
+                xf.XfR1Ohm = 0.35;
+                xf.XfR2Ohm = 0.02;
+                xf.XfLlk1H = 2e-6;
+                SchematicComponent d2 = sheet.AddComponent("d-1n5822", 48, -14);
+                SchematicComponent co = sheet.AddComponent("cap-pol", 54, -14);
+                co.Value = "220u";
+                SchematicComponent rl = sheet.AddComponent("resistor", 63, -14);
+                rl.Value = "12";
+                rl.RatedPowerW = 25.0;
+                SchematicComponent r1 = sheet.AddComponent("resistor", 60, -8);
+                r1.Value = "38k";
+                SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
+                r2.Value = "10k";
+                SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
+                rb.Value = "10000000";
+                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "150";
+                vcc.Value = "12";
+                sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
+                sheet.AddLabel("BUS", 6, -14);
+                sheet.AddLabel("GND", 12, -14);
+                // round-82: the UC3843's VCC pin sat on the 150 V BUS
+                // (abs-max 30 V); RG-S feeds it from a dedicated 12 V
+                // rail — same wiring here.
+                sheet.AddLabel("VCC12", 15, -16);
+                sheet.AddLabel("FB", 15, -14);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("GATE", 21, -16);
+                sheet.AddLabel("SRC", 21, -12);
+                sheet.AddLabel("GATE", 24, -14);
+                sheet.AddLabel("DRAIN", 27, -17);
+                sheet.AddLabel("SRC", 27, -11);
+                sheet.AddLabel("SRC", 30, -14);
+                sheet.AddLabel("SRC", 24, -6);
+                sheet.AddLabel("GND", 30, -6);
+                sheet.AddLabel("DRAIN", 35, -16);
+                sheet.AddLabel("BUS", 35, -12);
+                sheet.AddLabel("SEC", 43, -16);
+                sheet.AddLabel("OGND", 43, -12);
+                sheet.AddLabel("SEC", 45, -14);
+                sheet.AddLabel("OUT", 51, -14);
+                sheet.AddLabel("OGND", 57, -14);
+                sheet.AddLabel("OUT", 60, -14);
+                sheet.AddLabel("OGND", 66, -14);
+                sheet.AddLabel("OUT", 57, -8);
+                sheet.AddLabel("FB", 63, -8);
+                sheet.AddLabel("FB", 57, 2);
+                sheet.AddLabel("GND", 63, 2);
+                sheet.AddLabel("OGND", 60, 8);
+                sheet.AddLabel("GND", 66, 8);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 10.5 && v < 13.5
+                    && !u.Burned && !q1.Burned,
+                    "RG-R: UC3843 flyback holds ~12 V from a 150 V "
+                    + "bus (Vload " + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
+            }
+
+            // ---- RG-S: UC3843 flyback, opto-isolated feedback --
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
+                SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
+                cb.Value = "47u";
+                SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 18, -14);
+                SchematicComponent rpu = sheet.AddComponent("resistor", 9, -8);
+                rpu.Value = "10k";
+                SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
+                SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
+                rs.Value = "0.47";
+                SchematicComponent xf = sheet.AddComponent("transformer", 39, -14);
+                xf.Value = "8:1";
+                xf.XfRatioN = 0.125;
+                xf.XfLmH = 220e-6;
+                xf.XfIsatA = 2.5;
+                xf.XfR1Ohm = 0.35;
+                xf.XfR2Ohm = 0.02;
+                xf.XfLlk1H = 2e-6;
+                SchematicComponent d2 = sheet.AddComponent("d-1n5822", 48, -14);
+                SchematicComponent co = sheet.AddComponent("cap-pol", 54, -14);
+                co.Value = "220u";
+                SchematicComponent rl = sheet.AddComponent("resistor", 63, -14);
+                rl.Value = "12";
+                rl.RatedPowerW = 25.0;
+                SchematicComponent r1 = sheet.AddComponent("resistor", 60, -8);
+                r1.Value = "38k";
+                SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
+                r2.Value = "10k";
+                SchematicComponent rled = sheet.AddComponent("resistor", 36, -8);
+                rled.Value = "1k";
+                SchematicComponent u2 = sheet.AddComponent("tl431", 45, -2);
+                SchematicComponent u3 = sheet.AddComponent("pc817-opto", 27, 4);
+                SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
+                rb.Value = "10000000";
+                sheet.AddComponent("gnd", 0, 14);
+                v1.Value = "150";
+                vcc.Value = "12";
+                sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
+                sheet.AddLabel("BUS", 6, -14);
+                sheet.AddLabel("GND", 12, -14);
+                sheet.AddLabel("VCC12", 15, -16);
+                sheet.AddLabel("FB", 15, -14);
+                sheet.AddLabel("GND", 15, -12);
+                sheet.AddLabel("GATE", 21, -16);
+                sheet.AddLabel("SRC", 21, -12);
+                sheet.AddLabel("VCC12", 6, -8);
+                sheet.AddLabel("FB", 12, -8);
+                sheet.AddLabel("GATE", 24, -14);
+                sheet.AddLabel("DRAIN", 27, -17);
+                sheet.AddLabel("SRC", 27, -11);
+                sheet.AddLabel("SRC", 30, -14);
+                sheet.AddLabel("SRC", 24, -6);
+                sheet.AddLabel("GND", 30, -6);
+                sheet.AddLabel("DRAIN", 35, -16);
+                sheet.AddLabel("BUS", 35, -12);
+                sheet.AddLabel("SEC", 43, -16);
+                sheet.AddLabel("OGND", 43, -12);
+                sheet.AddLabel("SEC", 45, -14);
+                sheet.AddLabel("OUT", 51, -14);
+                sheet.AddLabel("OGND", 57, -14);
+                sheet.AddLabel("OUT", 60, -14);
+                sheet.AddLabel("OGND", 66, -14);
+                sheet.AddLabel("OUT", 57, -8);
+                sheet.AddLabel("REF", 63, -8);
+                sheet.AddLabel("REF", 57, 2);
+                sheet.AddLabel("OGND", 63, 2);
+                sheet.AddLabel("OUT", 33, -8);
+                sheet.AddLabel("ALED", 39, -8);
+                sheet.AddLabel("LK", 42, -4);
+                sheet.AddLabel("REF", 42, 0);
+                sheet.AddLabel("OGND", 48, -2);
+                sheet.AddLabel("ALED", 24, 2);
+                sheet.AddLabel("LK", 24, 6);
+                sheet.AddLabel("FB", 30, 2);
+                sheet.AddLabel("GND", 30, 6);
+                sheet.AddLabel("OGND", 60, 8);
+                sheet.AddLabel("GND", 66, 8);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 20; i++) e.Step(0.001);
+                double v = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(v > 10.5 && v < 13.5
+                    && !u1.Burned && !q1.Burned && !u3.Burned,
+                    "RG-S: UC3843 flyback regulates ~12 V through "
+                    + "the TL431+PC817 isolated loop (Vload "
+                    + v.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u1.Id)}");
+            }
+
         }
 
         private static void RegModelWorks()
@@ -3172,19 +3407,6 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
-            // ---- RG-J: AMS1117-5.0 dropout knee ---------------
-            {
-                SchematicComponent u, rl;
-                var sheet = RegTestSheet("ams1117-5.0", "5.6", "10", out u, out rl);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 30; i++) e.Step(0.01);
-                double v = e.ComponentVoltageV(rl.Id);
-                SelfTestHost.Check(v > 4.15 && v < 4.75 && !u.Burned,
-                    "RG-J: AMS1117-5.0 at 5.6 V in drops out near "
-                    + "4.5 V (Vload " + v.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
-            }
-
             // ---- RG-K: LM7905 fixed negative rail -------------
             {
                 SchematicComponent u, rl;
@@ -3334,120 +3556,6 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
             }
 
-            // ---- RG-Q: AC-DC flyback module -------------------
-            {
-                var sheet = new SchematicSheet();
-                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-                SchematicComponent u = sheet.AddComponent("acdc-flyback-12", 18, -14);
-                SchematicComponent rl = sheet.AddComponent("resistor", 36, -14);
-                rl.Value = "12";
-                rl.RatedPowerW = 25.0;
-                SchematicComponent rb = sheet.AddComponent("resistor", 36, 2);
-                rb.Value = "10000000";
-                sheet.AddComponent("gnd", 0, 14);
-                v1.Value = "SINE(0 325 50)";
-                v1.SourceNoise = 0.0;
-                v1.SourceRipple = 0.0;
-                v1.SourceRpOhm = 0.0;
-                v1.SourceRnOhm = 0.0;
-                v1.SourceVarFreqHz = 50.0;
-                sheet.AddLabel("L", 0, -3); sheet.AddLabel("GND", 0, 3);
-                sheet.AddLabel("L", 15, -16);
-                sheet.AddLabel("GND", 15, -12);
-                sheet.AddLabel("OUT", 21, -16);
-                sheet.AddLabel("OGND", 21, -12);
-                sheet.AddLabel("OUT", 33, -14);
-                sheet.AddLabel("OGND", 39, -14);
-                sheet.AddLabel("OGND", 33, 2);
-                sheet.AddLabel("GND", 39, 2);
-                sheet.AddLabel("GND", 0, 14);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 20; i++) e.Step(0.005);
-                double v = e.ComponentVoltageV(rl.Id);
-                SelfTestHost.Check(v > 10.8 && v < 12.2 && !u.Burned,
-                    "RG-Q: AC-DC flyback module holds ~12 V from "
-                    + "230 VAC mains (Vload " + v.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
-            }
-
-            // ---- RG-R: UC3843 controller flyback ---------------
-            {
-                var sheet = new SchematicSheet();
-                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-                SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
-                cb.Value = "47u";
-                SchematicComponent u = sheet.AddComponent("uc3843-fly", 18, -14);
-                SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
-                SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
-                rs.Value = "0.47";
-                SchematicComponent xf = sheet.AddComponent("transformer", 39, -14);
-                xf.Value = "8:1";
-                xf.XfRatioN = 0.125;
-                xf.XfLmH = 220e-6;
-                xf.XfIsatA = 2.5;
-                xf.XfR1Ohm = 0.35;
-                xf.XfR2Ohm = 0.02;
-                xf.XfLlk1H = 2e-6;
-                SchematicComponent d2 = sheet.AddComponent("d-1n5822", 48, -14);
-                SchematicComponent co = sheet.AddComponent("cap-pol", 54, -14);
-                co.Value = "220u";
-                SchematicComponent rl = sheet.AddComponent("resistor", 63, -14);
-                rl.Value = "12";
-                rl.RatedPowerW = 25.0;
-                SchematicComponent r1 = sheet.AddComponent("resistor", 60, -8);
-                r1.Value = "38k";
-                SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
-                r2.Value = "10k";
-                SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
-                rb.Value = "10000000";
-                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
-                sheet.AddComponent("gnd", 0, 14);
-                v1.Value = "150";
-                vcc.Value = "12";
-                sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
-                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
-                sheet.AddLabel("BUS", 6, -14);
-                sheet.AddLabel("GND", 12, -14);
-                // round-82: the UC3843's VCC pin sat on the 150 V BUS
-                // (abs-max 30 V); RG-S feeds it from a dedicated 12 V
-                // rail — same wiring here.
-                sheet.AddLabel("VCC12", 15, -16);
-                sheet.AddLabel("FB", 15, -14);
-                sheet.AddLabel("GND", 15, -12);
-                sheet.AddLabel("GATE", 21, -16);
-                sheet.AddLabel("SRC", 21, -12);
-                sheet.AddLabel("GATE", 24, -14);
-                sheet.AddLabel("DRAIN", 27, -17);
-                sheet.AddLabel("SRC", 27, -11);
-                sheet.AddLabel("SRC", 30, -14);
-                sheet.AddLabel("SRC", 24, -6);
-                sheet.AddLabel("GND", 30, -6);
-                sheet.AddLabel("DRAIN", 35, -16);
-                sheet.AddLabel("BUS", 35, -12);
-                sheet.AddLabel("SEC", 43, -16);
-                sheet.AddLabel("OGND", 43, -12);
-                sheet.AddLabel("SEC", 45, -14);
-                sheet.AddLabel("OUT", 51, -14);
-                sheet.AddLabel("OGND", 57, -14);
-                sheet.AddLabel("OUT", 60, -14);
-                sheet.AddLabel("OGND", 66, -14);
-                sheet.AddLabel("OUT", 57, -8);
-                sheet.AddLabel("FB", 63, -8);
-                sheet.AddLabel("FB", 57, 2);
-                sheet.AddLabel("GND", 63, 2);
-                sheet.AddLabel("OGND", 60, 8);
-                sheet.AddLabel("GND", 66, 8);
-                sheet.AddLabel("GND", 0, 14);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 20; i++) e.Step(0.001);
-                double v = e.ComponentVoltageV(rl.Id);
-                SelfTestHost.Check(v > 10.5 && v < 13.5
-                    && !u.Burned && !q1.Burned,
-                    "RG-R: UC3843 flyback holds ~12 V from a 150 V "
-                    + "bus (Vload " + v.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
-            }
-
             // ---- RG-T: PC817 transfer — LED pulls C down -------
             {
                 var sheet = new SchematicSheet();
@@ -3477,99 +3585,6 @@ namespace Enf.OcsFFT.Core
                     + "the output transistor (Vce "
                     + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u.Id)}");
-            }
-
-            // ---- RG-S: UC3843 flyback, opto-isolated feedback --
-            {
-                var sheet = new SchematicSheet();
-                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
-                SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
-                cb.Value = "47u";
-                SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 18, -14);
-                SchematicComponent rpu = sheet.AddComponent("resistor", 9, -8);
-                rpu.Value = "10k";
-                SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
-                SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
-                rs.Value = "0.47";
-                SchematicComponent xf = sheet.AddComponent("transformer", 39, -14);
-                xf.Value = "8:1";
-                xf.XfRatioN = 0.125;
-                xf.XfLmH = 220e-6;
-                xf.XfIsatA = 2.5;
-                xf.XfR1Ohm = 0.35;
-                xf.XfR2Ohm = 0.02;
-                xf.XfLlk1H = 2e-6;
-                SchematicComponent d2 = sheet.AddComponent("d-1n5822", 48, -14);
-                SchematicComponent co = sheet.AddComponent("cap-pol", 54, -14);
-                co.Value = "220u";
-                SchematicComponent rl = sheet.AddComponent("resistor", 63, -14);
-                rl.Value = "12";
-                rl.RatedPowerW = 25.0;
-                SchematicComponent r1 = sheet.AddComponent("resistor", 60, -8);
-                r1.Value = "38k";
-                SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
-                r2.Value = "10k";
-                SchematicComponent rled = sheet.AddComponent("resistor", 36, -8);
-                rled.Value = "1k";
-                SchematicComponent u2 = sheet.AddComponent("tl431", 45, -2);
-                SchematicComponent u3 = sheet.AddComponent("pc817-opto", 27, 4);
-                SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
-                rb.Value = "10000000";
-                sheet.AddComponent("gnd", 0, 14);
-                v1.Value = "150";
-                vcc.Value = "12";
-                sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
-                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
-                sheet.AddLabel("BUS", 6, -14);
-                sheet.AddLabel("GND", 12, -14);
-                sheet.AddLabel("VCC12", 15, -16);
-                sheet.AddLabel("FB", 15, -14);
-                sheet.AddLabel("GND", 15, -12);
-                sheet.AddLabel("GATE", 21, -16);
-                sheet.AddLabel("SRC", 21, -12);
-                sheet.AddLabel("VCC12", 6, -8);
-                sheet.AddLabel("FB", 12, -8);
-                sheet.AddLabel("GATE", 24, -14);
-                sheet.AddLabel("DRAIN", 27, -17);
-                sheet.AddLabel("SRC", 27, -11);
-                sheet.AddLabel("SRC", 30, -14);
-                sheet.AddLabel("SRC", 24, -6);
-                sheet.AddLabel("GND", 30, -6);
-                sheet.AddLabel("DRAIN", 35, -16);
-                sheet.AddLabel("BUS", 35, -12);
-                sheet.AddLabel("SEC", 43, -16);
-                sheet.AddLabel("OGND", 43, -12);
-                sheet.AddLabel("SEC", 45, -14);
-                sheet.AddLabel("OUT", 51, -14);
-                sheet.AddLabel("OGND", 57, -14);
-                sheet.AddLabel("OUT", 60, -14);
-                sheet.AddLabel("OGND", 66, -14);
-                sheet.AddLabel("OUT", 57, -8);
-                sheet.AddLabel("REF", 63, -8);
-                sheet.AddLabel("REF", 57, 2);
-                sheet.AddLabel("OGND", 63, 2);
-                sheet.AddLabel("OUT", 33, -8);
-                sheet.AddLabel("ALED", 39, -8);
-                sheet.AddLabel("LK", 42, -4);
-                sheet.AddLabel("REF", 42, 0);
-                sheet.AddLabel("OGND", 48, -2);
-                sheet.AddLabel("ALED", 24, 2);
-                sheet.AddLabel("LK", 24, 6);
-                sheet.AddLabel("FB", 30, 2);
-                sheet.AddLabel("GND", 30, 6);
-                sheet.AddLabel("OGND", 60, 8);
-                sheet.AddLabel("GND", 66, 8);
-                sheet.AddLabel("GND", 0, 14);
-                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 20; i++) e.Step(0.001);
-                double v = e.ComponentVoltageV(rl.Id);
-                SelfTestHost.Check(v > 10.5 && v < 13.5
-                    && !u1.Burned && !q1.Burned && !u3.Burned,
-                    "RG-S: UC3843 flyback regulates ~12 V through "
-                    + "the TL431+PC817 isolated loop (Vload "
-                    + v.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u1.Id)}");
             }
 
             // ---- RG-G: the catalog rows exist ----------------------

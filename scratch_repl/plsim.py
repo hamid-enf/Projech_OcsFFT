@@ -658,7 +658,14 @@ class LinReg:
         gOut = 1.0 / rout
         iHist = gOut * vtgt
         iAtPrev = gOut * (vtgt - voutPrev)
-        if iAtPrev > ilim:
+        if iAtPrev > ilim and voutPrev <= vtgt:
+            # R82.1 FIX: a current-limited pass cannot lift its output
+            # above the dropout ceiling (the input rail caps it) — the
+            # flat ilim companion only applies UNDER the ceiling; above
+            # it the saturated Norton speaks. Without the gate the flat
+            # 1 mS source into a light load solves to ilim/Gload ~ 11 V
+            # (owner RG-J read 10.92 V, march=14 d=6.3 = crop<->live
+            # flip-flop) and the march never converges.
             gOut = min(gOut, 1e-3)
             iHist = ilim + gOut * voutPrev
         back = voutPrev - vin

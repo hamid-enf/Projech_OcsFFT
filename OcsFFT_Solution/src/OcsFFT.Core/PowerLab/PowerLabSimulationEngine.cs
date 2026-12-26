@@ -3862,7 +3862,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // on a 12.5 V rail limit) instead of converging.
                 if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
                     || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
-                    || _ops.Count > 0 || _regs.Count > 0
+                    || _ops.Count > 0 || SheetHasIsolatedRegMarch()
                     || _optos.Count > 0)   // round-82: reg/opto Norton
                     // stamps linearize from the last solve too —
                     // single-shot RG-O read 3.74 V where the march
@@ -7961,7 +7961,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             // lets Newton land on the fold manifold in one jump;
             // the branch re-decides on the next pass anyway.
             double iAtPrev = gOut * (vtgt - voutPrev);
-            if (iAtPrev > ilim)
+            // R82.1: a current-limited pass cannot lift its output above
+            // the dropout ceiling — the input rail caps it. The flat ilim
+            // companion only applies UNDER the ceiling; above it the
+            // saturated Norton speaks. Without the gate the flat 1 mS
+            // source into a light load solves to ilim/Gload ~ 11 V
+            // (RG-J read 10.92 V with march=14 d=6.3 — the crop<->live
+            // pair flip-flopped under per-pass re-decision) and a
+            // startup stamp overvolted every light-load fixture for a
+            // sub-step. Shorts keep the crop: their fixed point
+            // (ilim/Gload, far below the ceiling) is untouched.
+            if (iAtPrev > ilim && voutPrev <= vtgt)
             {
                 gOut = Math.Min(gOut, 1e-3);
                 iHist = ilim + gOut * voutPrev;
@@ -8065,6 +8075,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 rs = 0.44 * vs / 3.0;
             }
             if (rs < 1e-4) rs = 1e-4;
+        }
+
+        /// <summary>R82.1: which regulator sheets need the nonlinear
+        /// march. Only the Norton stamps that reference an ISOLATED
+        /// return — shunt (7), isolated (8), flyback (9) — actually
+        /// settle off-target single-shot (RG-O read 3.74 V where the
+        /// march solves land at 4.845). Class 0/1/2 sheets keep the
+        /// single-shot cadence: their crop/live branch pair flip-flops
+        /// under per-pass re-decision (RG-J marched at march=14,
+        /// d=6.3, vout=10.9 V) and their single-shot map was already
+        /// convergent — the march there is 14 wasted solves per
+        /// sub-step on every linear fixture.</summary>
+        private bool SheetHasIsolatedRegMarch()
+        {
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                SchematicComponent c = _regs[i].Comp;
+                if (c != null && c.RegTopologyClass >= 7) return true;
+            }
+            return false;
         }
 
         /// <summary>Round-72: one switching-buck stamp. The

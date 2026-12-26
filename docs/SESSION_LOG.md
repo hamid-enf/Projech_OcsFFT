@@ -10570,3 +10570,21 @@ A/C-RHS؛ StampIsoReg/StampFlyReg Adj-RHS؛ StampRegOff exp-diode + گِیت 2.0
 
 **سند فارسی:** `POWERLAB_RG_SW_FIX_R82_FA.md`. **تأییدنشده:** هیچ C# کامپایل نشده — بیلدِ
 ویندوزِ مالک اوراکل است؛ پنجره‌های assert RG-O/RG-H2 روی خودش چک کند.
+
+## R82.1 — ۲۰۲۶-۱۲-۲۶ — بیلدِ مالک: ۵ گیت بسته، رگرسیونِ RG-J ریشه‌یابی و رفع، تقسیمِ سلف‌تست
+
+**بیلدِ مالک پس از R82: 783/7** — RG-H2/M/O/T و DIA بسته شدند. باقی‌مانده: RG-J (رگرسیونِ جدید)،
+RG-Q/R/RG-S، SW-A/C/O (نیم‌رفع: SW-A v✓ ولی SW-pin منجمد؛ SW-O v✓ ولی snapshot burst؛ SW-C
+fscale=0.998 چون iswِ engine فقط به ilim می‌گراید و TripFrac≈0 می‌ماند).
+
+**ریشهٔ RG-J (با اثباتِ رپلیکا):** شاخهٔ cropِ Round-80 (منبعِ flatِ ilim روی gOut=1mS) در بارِ سبز
+به ilim/Gload≈۱۰.۹V حل می‌شود — بالای سقفِ dropout — و march بین crop↔live flip-flop می‌زند
+(d=6.318=10.92−4.60). فیکس دوبله: (۱) گِیتِ سقف `voutPrev <= vtgt` در crop (منبع جریان‌محدود
+نمی‌تواند از rail بالاتر برود؛ کوت‌ها دست‌نخورده)؛ (۲) march gate فقط کلاس‌های ۷/۸/۹ + optos
+(`SheetHasIsolatedRegMarch`) — کلاس 0/1/2 به تک‌گلوله‌ای برمی‌گردد. رپلیکا با پارامترهای واقعی
+ams1117-5.0: هر دو حالت 4.5483 ✓؛ رگرسیونِ stab.py all-green.
+
+**تقسیمِ سلف‌تست:** section جدید **"Power Lab errors"** با case «the Power Lab active fix gates
+(RG-J/Q/R/S, SW-A/C/O)» = `ActiveFixGates()` — ۷ بلاک از RegModelWorks/SwRegWorks جدا شد؛ case
+اصلی بقیه را دارد؛ فیلترِ R213 با "Power Lab errors" فقط همین خانواده را در چند ثانیه اجرا می‌کند؛
+master بدون فیلتر هر دو case — بدون افتِ پوشش. فارغ‌التحصیلیِ گیت‌ها به case اصلی پس از سبزشدن.

@@ -120,3 +120,40 @@ K/A/C/Adj، fold، و LS-sleep** را می‌بندد؛ هیچ هم‌پوشان
 هیچ C# ای در sandbox کامپایل نشده (dotnet نیست) — بیلدِ ویندوزِ مالک اوراکل است. پنجرهٔ assert
 RG-O و RG-H2 را مالک روی خودش تأیید می‌کند؛ اگر چیدمانِ label در فیکسچر RG-M/RG-R نزدیک‌ترین
 vertex را عوض کند، فقط فیکسچر است و اعدادِ engine بی‌تغییر می‌مانند.
+
+---
+
+## الحاقیهٔ R82.1 — ۲۰۲۶-۱۲-۲۶ — نتایج بیلدِ ویندوزِ مالک + اصلاحِ رگرسیون + تقسیمِ سلف‌تست
+
+### ۱. نتیجهٔ بیلدِ مالک پس از R82 (۷۷۹/۱۱ → **۷۸۳/۷**)
+
+**پنج گیت بسته شد:** RG-H2، RG-M، RG-O، RG-T، DIA ✓ از لیستِ خطا حذف شدند.
+
+**هفت گیتِ باقی‌مانده با شواهدِ debug** (کپی‌شده از کنسولِ مالک):
+
+| گیت | وضعیت | خوانشِ debug | ریشهٔ بعدی |
+|---|---|---|---|
+| RG-J | **رگرسیونِ جدیدِ R82** | vout=10.921, iout=1.0835, march=14, **d=6.318** | شاخهٔ crop (منبعِ flatِ ilim در gOut=1mS) در بارِ سبز به ilim/Gload≈۱۰.۹V می‌رسد — بالای سقفِ dropout؛ march بین crop↔live flip-flop می‌زند. **در R82.1 حل شد.** |
+| SW-A | نیم‌رفع | v=4.958 ✓ ولی SW pin [−0.388..−0.385] هرگز high نمی‌زند؛ isw=0/EMA 0.46 | پنجرهٔ SW-pin — iterate در بخشِ errors |
+| SW-C | نیم‌رفع | v=4.751، fscale=0.998 (fold بی‌اثر!)، isw=4.476<ilim=4.5 | iswِ engine فقط به ilim می‌گراید → TripFrac≈0 → قانونِ fold روشن نمی‌شود — iterate |
+| SW-O | نیم‌رفع | v=3.109 ✓ (پنجره 2.6–3.8 ✓) ولی snapshotِ burst=1 (char-check می‌خواهد sleeping) | timingِ snapshot — iterate |
+| RG-Q | باز | v=7.3e-9 منجمد، gin=1e-6 (شاخهٔ OFF در snapshot)، vin=−5.1 (لحظهٔ AC) | شارژ نشدنِ ثانویه — iterate |
+| RG-R | باز | vin=12.001 ✓ (فیکسِ VCC کار کرد!)، duty=0.48 ولی vgate=0، **march=14 d=251.9** | gate-drive کنترلر + نوسانِ march — iterate |
+| RG-S | باز | duty=0، sw=0، همان d=251.9 | حلقهٔ TL431+PC817 — iterate |
+
+### ۲. پچ‌های R82.1 (رگرسیونِ RG-J + بهداشتِ march)
+
+1. **گِیتِ سقفِ crop** (StampReg): `if (iAtPrev > ilim && voutPrev <= vtgt)` — منبعِ جریان‌محدود نمی‌تواند خروجی را بالای سقفِ rail ببرد؛ بالای سقف Nortonِ اشباع حرف می‌زند. کوت‌ها دست‌نخورده (نقطهٔ تعادلِ آن‌ها زیر سقف است). رپلیکا: RG-J با پارامترهای واقعِ ams1117-5.0 (ilim=1.10, vdrop0=0.95, rseries=0.20, rout=0.020، بدون COUT، بار 10Ω) → هر دو حالتِ march/one-shot = 4.5483 ✓ در پنجره (4.15,4.75).
+2. **تنگ‌کردنِ march gate** به شواهد: `SheetHasIsolatedRegMarch()` — فقط کلاس‌های ۷/۸/۹ (شانت/iso/flyback) + `_optos` در march می‌مانند (شواهد: RG-O). کلاس‌های 0/1/2 به cadence تک‌گلوله‌ایِ قبل از R82 برمی‌گردند (RG-J و بقیهٔ فیکسچرهای خطی pass می‌شدند؛ 14 حل‌و‌فصلِ اضافه در هر زیرگام هم حذف شد).
+
+**رگرسیونِ رپلیکا پس از R82.1: all-green** (`stab.py` — RG-M/T/O/Q/H2 با اعدادِ دست‌نخورده + SW-A/C/O در dt/2).
+
+### ۳. تقسیمِ سلف‌تست (خواستهٔ مالک)
+
+- **Case اصلی** «the Power Lab catalog, placement, netlist and document» — همهٔ چیزهایی که تاکنون pass بوده‌اند، سرِ جای خودشان (فقط ۷ بلاکِ خانوادهٔ خطا از RegModelWorks/SwRegWorks جدا شد).
+- **Case و section جدید**: `"Power Lab errors"` — case «the Power Lab active fix gates (RG-J/Q/R/S, SW-A/C/O)» = `PowerLabSelfTest.ActiveFixGates()` — **بعد از بسته‌شدن، هر گیت فارغ‌التحصیل به case اصلی برمی‌گردد.**
+- **اجرا:** فیلترِ بخش R213 با مقدارِ دقیق **`Power Lab errors`** → فقط همین خانواده در چند ثانیه. اجرای master (بدون فیلتر) هر دو case را دارد — هیچ پوششی از دست نمی‌رود. ثابتِ `PowerLabErrorsSection` یک‌جا تعریف شده (درسِ R286) و case-mapِ R213 خودکار سازگار است.
+
+### ۴. یادداشتِ ویندوز
+
+هیچ C# ای در sandbox کامپایل نشده — بیلدِ مالک اوراکل است. ترتیبِ پیشنهادیِ iteration روی بخشِ errors: RG-J (باید فوری بسته شود) → SW-A/SW-O (نیم‌رفع) → SW-C (قانونِ isw/TripFrac) → RG-R/S (gate-drive + حلقهٔ ایزوله) → RG-Q.
