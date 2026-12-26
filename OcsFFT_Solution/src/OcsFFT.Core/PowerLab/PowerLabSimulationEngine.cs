@@ -10432,6 +10432,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" burst=").Append(r.BurstOn ? 1 : 0);
                     sb.Append(" hic=").Append(r.HiccupT.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" over=").Append(r.State.ToString("G3", CultureInfo.InvariantCulture));
+                    // R82.7.2: the loop's belief + the engine clock.
+                    // vfb/integ/soft discriminate every remaining stall
+                    // hypothesis; tsec/fault expose a mid-run FAULT
+                    // freeze (Step() no-ops after it — a frozen
+                    // ramp-tracking state looks like a 42 ms soft-start).
+                    sb.Append(" vfb=").Append(Volts(r.Adj).ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" integ=").Append(r.Integ.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" soft=").Append(r.SoftT.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" tsec=").Append(TimeSeconds.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" fault=").Append(Faulted);
+                    if (Faulted && !string.IsNullOrEmpty(FailureDetail))
+                        sb.Append(" fltd=").Append(FailureDetail);
                 }
                 if (n == 0) sb.Append(" |NO-ElReg");
             }
