@@ -240,3 +240,24 @@ all-green. این سومین و باوراستانه‌ترین نسخهٔ قا�
    pull-up 10k به VCC12 روی 12V → err=−9.5 → duty=0 دائمی → خروجی هرگز بالا نمی‌آید →
    حلقه هرگز بسته نمی‌شود. این یا تصمیمِ فیکسچرِ مالک است (pull-down/pull-upِ دیگر در FB)
    یا قانونِ startup در CommitCtrlReg (FB>rail → رفتارِ راه‌اندازی). **نیاز به تصمیمِ مالک.**
+
+---
+
+## الحاقیهٔ R82.5 — ۲۰۲۶-۱۲-۲۶ — ریشهٔ واقعیِ SW-O: arm باید از commitِ HS جان سالم به در بَرَد
+
+رانِ مالک (R82.4): **4 pass / 3 fail** — SW-O بدتر شد (0.156، vsw=−2.65، duty=0.056). زنجیرهٔ
+علّیِ کامل: commitِ R82.4 بعد از هر پالسِ HS مقدارِ arm را پاک می‌کرد (`LsStamped=false →
+LsI=0`) → LS هرگز بعد از HS gated in نمی‌شد → freewheel مجبور بود از گرهٔ SW عبور کند →
+dive منفی (−2.65 = iL·L/h با leakage) → HS بعدی isw=282A می‌خواند → ilim trip → fold → کف →
+faultNow → **hiccup تکراری 16ms** (SwInit=false → seed صفر → duty=0.056 ✓ دقیقاً snapshot) →
+COUT بین hiccupها تخلیه → vout=0.156 ✓ توضیحِ کاملِ همهٔ اعداد.
+
+**فیکس (R82.5):** فیلدِ `HsStamped` — شاخهٔ HS خودش را mark می‌کند و commitِ HS مقدارِ arm را
+**نگه می‌دارد**؛ فقط commitِ «LS بازِ latched» صفر می‌نویسد. زنجیرهٔ حالت‌ها: HS → arm=1 زنده →
+off-slot: LS هدایت می‌کند → commitِ LS جریانِ حل‌شده را می‌نویسد → تا DCM ادامه → در iL≤0 latch
+باز → off-open benign (با iL≈0 و leakage، v_ind≈0 → dive نداریم).
+
+رپلیکا: **SW-O 3.1912 ✓ (هدفِ واقعی 3.2V!) + sawBurst ✓** — این بار با دینامیکِ buck واقعی
+(integ=0.2646 سالم؛ نسخهٔ 3.45 قبلی با arm پاک‌شده اتفاقی بود). stab.py all-green (dt/2 هم).
+نسخهٔ نهاییِ قانونِ LS (چهارمین و کامل): دوطرفه → حذفِ خواب → emulation با chatter →
+**emulation با ZCD latch + armِ پایدار**.

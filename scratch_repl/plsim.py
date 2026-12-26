@@ -223,6 +223,7 @@ class SwReg:
         self.SwOn = False; self.SwInit = False; self.SoftT = 0.0
         self.UvloOn = False; self.BurstOn = True; self.FaultT = 0.0
         self.LsI = 0.0            # solved LS freewheel current (into SW)
+        self._hs_stamped = False; self._ls_stamped = False
         self.HiccupT = 0.0; self.Phase = 0.0; self.CycTrip = False
         self.Tripped = False; self.Tj = 25.0
         self.IinLast = 0.0; self.IoutLast = 0.0; self.PLast = 0.0
@@ -252,6 +253,7 @@ class SwReg:
         if on:
             self.g_stamp = g; self.hist = g * (vin - v0); self.gin = g
             self._ls_stamped = False
+            self._hs_stamped = True
             self.LsI = 1.0        # arm the freewheel for the off-slot
             s.stamp_g(G, self.In, self.Out, g)
             bb[self.Out] += -g * v0
@@ -265,6 +267,7 @@ class SwReg:
             # (freewheel direction); at iL = 0 the FET opens and the
             # output holds — exactly the silicon's diode emulation.
             self._ls_stamped = False
+            self._hs_stamped = False
             if p.get('sync') and not self.Tripped and self.HiccupT <= 0.0:
                 vLs = p.get('vsatls', 0.18)
                 rLs = max(0.9 * vLs / 3.0, 1e-4)
@@ -303,9 +306,18 @@ class SwReg:
         iqOp = p.get('iqop', 0.0175)
         self.IinLast = self.IswAvg + iqOp
         self.IoutLast = self.IswAvg
+        # R82.5: the arm written by the HS stamp must SURVIVE the HS
+        # commit — wiping it (the R82.4 bug) meant the LS never gated
+        # in after a pulse, the freewheel dove the SW node, the next
+        # HS read a huge isw, and the fixture spiralled into repeated
+        # hiccups (owner vout 0.156, duty reseeded to 0.056). HS -> the
+        # arm lives until the off-slot uses it; a conducting LS commit
+        # writes the solved current; a latched-open LS commit writes 0.
         if self._ls_stamped:
             vswN = x[self.Out] - x[self.Gnd]
             self.LsI = self.hist - self.g_stamp * vswN
+        elif self._hs_stamped:
+            pass   # keep the arm
         else:
             self.LsI = 0.0
         pCond = isw * (v0 + isw * rs) if (self.SwOn and not self.Tripped) else 0.0

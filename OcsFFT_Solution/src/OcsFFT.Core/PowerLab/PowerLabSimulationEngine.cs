@@ -739,6 +739,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double TripFrac;  // round-82: trip duty fraction (per cycle)
             public double LsI;       // R82.3: solved LS freewheel current (A, into SW)
             public bool LsStamped;   // R82.3: the LS Norton was this stamp's branch
+            public bool HsStamped;   // R82.5: the HS Norton was this stamp's branch
         }
 
         /// <summary>Round-77: the optocoupler branch — LED pair
@@ -8151,6 +8152,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // iL = 0 the FET opens and the output holds — exactly
                 // the silicon's diode emulation.
                 r.LsStamped = false;
+                r.HsStamped = false;
                 if (c.RegSync && !r.Tripped && !sdOff
                     && r.HiccupT <= 0.0 && r.LsI > 0.0)
                 {
@@ -8191,8 +8193,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // R82.4: arm the freewheel — the coming off-slot may
                 // conduct the LS (diode emulation) from a positive
                 // start, exactly like the silicon's ZCD circuit.
+                // R82.5: the arm must SURVIVE this sub-step's commit —
+                // wiping it here (the R82.4 bug) meant the LS never
+                // gated in after a pulse, the freewheel dove the SW
+                // node through the leakage, the next HS read a huge
+                // isw and the fixture spiralled into repeated hiccups
+                // (owner: vout 0.156 V, duty reseeded to 0.056).
                 r.LsI = 1.0;
                 r.LsStamped = false;
+                r.HsStamped = true;
                 StampG(a, r.In, r.Out, g);
                 AddRhs(b, r.Out, -g * vSat0);
             }
@@ -8242,10 +8251,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             r.IswLast = isw;
             if (isw > r.IswPeak) r.IswPeak = isw;
-            // R82.3: the solved LS branch current (freewheel, INTO the
-            // SW node) gates the next stamp's diode emulation.
+            // R82.5: the solved LS branch current (freewheel, INTO the
+            // SW node) gates the next stamp's diode emulation. The arm
+            // written by an HS stamp survives its own commit (only a
+            // latched-open LS commit writes zero) — wiping it made the
+            // LS never gate in after a pulse (R82.4 regression).
             r.LsI = r.LsStamped
-                ? r.StampHist - r.StampG * vsw : 0.0;
+                ? r.StampHist - r.StampG * vsw
+                : (r.HsStamped ? 1.0 : 0.0);
             double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 150000.0;
             double fsEff = r.FreqScale;
             if (fsEff < 0.05) fsEff = 0.05;

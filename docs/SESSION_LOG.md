@@ -10621,3 +10621,13 @@ stage.
 d=251.9 = حلقهٔ حدِ march در ElXf/ElD حتی با FET خاموش (RG-S) → نوبت بعد رپلیکای stage؛
 RG-S بن‌بستِ startupِ FB-high دارد (TL431 خاموش → opto خاموش → FB=12 → duty=0 دائمی) —
 نیاز به تصمیمِ مالک: فیکسچر یا قانونِ startup.
+
+## R82.5 — ۲۰۲۶-۱۲-۲۶ — SW-O: arm از commitِ HS جان سالم به در می‌برد
+
+مالک (R82.4): 4/3 — SW-O=0.156. زنجیره: commit بعد از HS مقدار arm را پاک می‌کرد → LS هرگز
+بعد از پالس هدایت نمی‌کرد → freewheel از SW عبور می‌کرد (dive −2.65 = iL·L/h) → isw بعدی
+282A → trip → fold → hiccup تکراری (seed صفر → duty=0.056، COUT بین hiccupها تخلیه → 0.156 —
+همهٔ اعدادِ snapshot توضیح داده شد). فیکس: `HsStamped` — commitِ HS مقدار arm را نگه می‌دارد؛
+فقط off-open صفر می‌نویسد. رپلیکا 3.1912 ✓ با دینامیک واقعی؛ stab.py all-green. RG-R/S:
+تشخیص کامل در R82.4 ثبت است (d=251.9 نوسان ElXf/ElD؛ بن‌بست startup FB-high در RG-S نیازمند
+تصمیم مالک: فیکسچر یا قانونِ startup).
