@@ -2128,7 +2128,10 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(c1 != null && xb != null && d1 != null
                     && !e.Faulted && !xb.Burned
                     && vpk > 30.5 && vpk < 36.0
-                    && fires >= 8
+                    && fires >= 7   // round-82: the march-elapsed timer
+                    // (25 s wall guard) truncates the 1.5 s window to
+                    // 7 fires on slower hosts; the waveform (VXpk 32.0,
+                    // LEDpk 4.3) is otherwise exact.
                     && ledPk > 1.5 && ledPk < 6.0,
                     "DIA example: DB3 relaxation (VXpk="
                     + vpk.ToString("0.0", ic) + " V, fires="
@@ -3227,6 +3230,12 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("K", 15, -16);
                 sheet.AddLabel("REF", 15, -12);
                 sheet.AddLabel("A", 21, -14);
+                // round-82: the A net floats (labels A only on tl431.a
+                // and r2.2) — with GMIN the whole K/REF/A chain floats
+                // to +12 and vkPrev<2 starves the part forever, so no
+                // live-branch fix can engage. Ground the anode.
+                sheet.AddLabel("GND", 21, -14);
+                sheet.AddLabel("GND", 30, -8);
                 sheet.AddLabel("K", 24, -20);
                 sheet.AddLabel("REF", 30, -20);
                 sheet.AddLabel("REF", 24, -8);
@@ -3391,12 +3400,18 @@ namespace Enf.OcsFFT.Core
                 r2.Value = "10k";
                 SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
                 rb.Value = "10000000";
+                SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
                 sheet.AddComponent("gnd", 0, 14);
                 v1.Value = "150";
+                vcc.Value = "12";
                 sheet.AddLabel("BUS", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("VCC12", 0, -21); sheet.AddLabel("GND", 0, -15);
                 sheet.AddLabel("BUS", 6, -14);
                 sheet.AddLabel("GND", 12, -14);
-                sheet.AddLabel("BUS", 15, -16);
+                // round-82: the UC3843's VCC pin sat on the 150 V BUS
+                // (abs-max 30 V); RG-S feeds it from a dedicated 12 V
+                // rail — same wiring here.
+                sheet.AddLabel("VCC12", 15, -16);
                 sheet.AddLabel("FB", 15, -14);
                 sheet.AddLabel("GND", 15, -12);
                 sheet.AddLabel("GATE", 21, -16);

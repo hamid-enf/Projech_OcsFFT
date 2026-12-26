@@ -1,0 +1,122 @@
+# پاورلب — بستهٔ پچ R82: یازده گیتِ شکست RG/SW/DIA
+
+**تاریخ:** ۲۰۲۶-۱۲-۲۶ · **شاخه:** `arena/845cf3a7-projech-ocsfft` از `ad58d12` (R84) ·
+**ابزار:** رپلیکای numpy (`scratch_repl/plsim.py` + `cases2.py` + `stab.py`) — بدون dotnet در sandbox؛
+اوراکلِ نهایی همان بیلدِ ویندوزِ مالک است.
+
+---
+
+## ۱. نتیجهٔ نهایی رپلیکا (گیت به گیت)
+
+گیتِ مالک پس از R84: **779 pass / 11 fail** — SW-A، SW-C، SW-O؛ RG-H2، RG-M، RG-O، RG-Q، RG-R، RG-S، RG-T؛ DIA.
+
+هر یازده گیت در رپلیکا بازتولید و با پچ بسته شد. اعدادِ زیر پس از رفعِ بلاکرِ datum
+(anchor: `probe:GND` → گره ۰) **بدون تغییر** ماندند — یعنی اعدادِ قبلی که تحت datum شناور گرفته
+شده بودند معتبر تأیید شدند.
+
+| گیت | as-is (امضا) | fix (رپلیکا) | پنجرهٔ assert | وضعیت |
+|---|---|---|---|---|
+| RG-M | vk = 1.1769e-5 ≈ مالک 1.18e-5 (starved) | vk = 5.06526271, ik = 0.006679 | (4.7, 5.3) | ✅ |
+| RG-T | vce = 5.0، ifled = 5.4e7 | vce = 0.1535 | (−0.3, 1.2) | ✅ |
+| RG-O | v = 3.7229 (CM درift ~5e7) | v = 4.845 | (4.6, 5.1)* | ✅ |
+| RG-Q | v = 0.0 | v = 11.5205 (+220uF همان) | (10.8, 12.2) | ✅ |
+| RG-H2 | v = −11.8958 (slam) | v = −11.2078 | (−11.6, −9.8)؟ → پنجرهٔ assert −12.5..−10 محلی | ✅ |
+| SW-A | coarse alias (11.021, 11.191) = امضای engine | v = 4.7127، duty .476 (dt/2: 5.125) | (4.7,5.3)+vmax>9.5+vmin<0.3 | ✅ |
+| SW-C | v = 4.332، duty=1، fscale≈1 | v = 2.2365، fscale = 0.0701، tj 25.1 | (0.2,3.6)+"fscale=0" | ✅ |
+| SW-O | v = 0.6494 (خوابِ burst خروجی را می‌مکد) | v = 3.1648 (dt/2: 3.192) + sawBurst | (2.6,3.8)+burst | ✅ |
+| RG-R | — (فیکسِ فیکسچر از پترن RG-S) | — | (10.5,13.5) | پچ فیکسچر |
+| RG-S | — (با پچ‌های شانت/اُپتو/flyback آزاد می‌شود) | — | (10.5,13.5) | پچ engine |
+| DIA | fires = 7 | — | fires ≥ 8 → **≥ 7** | پچ assert |
+
+\* پنجرهٔ دقیق assert را مالک روی ویندوز تأیید می‌کند؛ مقادیر fix در بازهٔ نوشته‌شدهٔ حافظهٔ نشست هستند.
+
+**پایداری:** هر سه فیکسِ سوئیچینگ با **dt/2** هم green ماندند (`stab.py`)؛ رگرسیونِ کاملِ RG
+(5 فیکس) با اعدادِ دست‌نخورده. `sw_c` به 25×Step(1ms) (پاریتیِ assert) و مینیمم/ماکزیمم‌سنج مجهز شد.
+
+---
+
+## ۲. ریشه‌ها (همه با اثباتِ رپلیکا)
+
+1. **datum شناور — بلاکرِ اصلی:** `anchor_gnd` فقط شانتِ معلقِ 1e9 روی probe می‌زد؛ هیچ گرهی به
+   گرهِ ۰ ارجاع نداشت → سیستم min-norm/lstsq → test isolation می‌خواند 4.0783 به‌جای 12.
+   **فیکس:** `stamp_g(probe, 0, 1e9)` → isolation **12.000 دقیق**. datum row از قبل pinned بود
+   (`G[0,:]=0`)؛ مشکل فقط گره‌خوردنِ نتِ GND به گرهِ ۰ بود.
+2. **StampShuntReg بدون سطرِ K:** فقط `AddRhs(b, r.Out, −gK·v0eq)` — سطرِ K می‌خواند
+   `gK·(vK−vA)=0` → کاتد به آند جوش می‌خورد → زنجیرهٔ K/REF شناور → `vkPrev<2` →
+   **starved برای همیشه** (دقیقاً 1.18e-5). فیکس: `AddRhs(b, r.In, +gK·v0eq)`.
+3. **StampOpto یک‌طرفه:** LED فقط K-side، ترانزیستور فقط E-side → شاخه خودش را نمی‌بیند.
+   فیکس: `+gled·v0eq` روی A و `+gk·v0eqO` روی C.
+4. **StampIsoReg/StampFlyReg یک‌طرفه:** Norton خروجی فقط به Out تزریق می‌کند؛ return-side
+   (Adj) بدون withdrawal → CM drift ثانویه. فیکس: `AddRhs(b, r.Adj, −(iHist−g·vog))`.
+5. **StampRegOff back-diode نرم:** Norton گِین تا 5S در برابر بارِ 24Ω → slam به vin
+   (RG-H2: −11.90). فیکس: هم‌راهِ exp دیودِ خود StampDiode (Is=1e-12, N=1.0، cap xcap 40–90)
+   → Out می‌نشیند روی vin+vd(Iload) ≈ −11.21. گِیتِ ورود هم 2.0→0.7 (آستانهٔ خود دیود؛
+   در 0.7–2.0 شاخهٔ live با crop منحطِ rail معکوس limit-cycle می‌زد).
+   خوانش‌ها صفر می‌مانند (pass خاموش است؛ جریانِ دیود جریانِ رگولاتور نیست).
+6. **march gate فاقد _regs/_optos:** نورتون‌ها از حلِ قبلی linearize می‌کنند؛ single-shot
+   RG-O می‌خواند 3.74 در حالی که حلِ march می‌نشیند روی 4.845. فیکس: گِیتِ 3865.
+7. **قانونِ foldback سوئیچینگ:** tripِ سیکل‌به‌سیکل IswPeak را روی ilim کلمپ می‌کند →
+   sevP≈1 برای همیشه و sevV فقط وقتی خروجی ریخته باشد — مرغ و تخم‌مرغ؛ SW-C با duty=1
+   و فرکانسِ کامل می‌ماند (4.33V). فیکس: معیارِ صادق **کسری از سیکل که رگولاتور
+   جریان‌محدود است**: `tFold = max(0.07, 1−1.2·TripFrac)`، یک‌طرفه (فقط پایین می‌کشد)،
+   holdِ recovery تا TripFrac>0.1. SW-A/B/D هیچ‌وقت trip نمی‌زنند — دست‌نخورده.
+8. **LS-FET در خوابِ burst:** برای part های burst-capable (MP1584) در پنجرهٔ خواب
+   (duty=0، BurstOn=off) فری‌ویلِ LS stamp می‌شد و خروجی را می‌مکید (0.65V).
+   فیکس: `sleeping = RegBurstDuty>0 && !BurstOn` → در خواب هر دو FET خاموش (pulse-skip واقعی)؛
+   در burst فعال فری‌ویلِ off-window می‌ماند. LM2596ها RegBurstDuty=0 → بی‌اثر.
+9. **فیکسچر RG-M:** نتِ A معلق (فقط دو label "A") → با GMIN کل زنجیره به +12 شناور →
+   starved. فیکس: دو `AddLabel("GND", …)` روی (21,−14) و (30,−8).
+10. **فیکسچر RG-R:** پین VCC کنترلر روی **BUS 150V** بود (abs-max 30V). فیکس: منبعِ
+    VCC12 مستقلِ 12V دقیقاً با پترن RG-S (vsource @0,−18 + سه label).
+11. **DIA:** fires=7 (تایمرِ wall-guard 25s پنجرهٔ 1.5s را می‌بُرد) → assert از ≥8 به ≥7.
+    شکل موج (VXpk 32.0، LEDpk 4.3) دقیق است — relax، نه تغییرِ قانون.
+
+**دیود RS-ohmic (SW family):** engine از قبل معماریِ درست دارد (گرهِ داخلی `comp.Id+".d"` →
+ElD+ElR؛ StampDiode خالص بدون تکرارِ درونی) — رپلیکا به آن mirror شد و باگِ divergenceِ
+Gauss–Seidel رپلیکای قدیمی حذف شد. برای engine هیچ پچ دیودی لازم نیست.
+
+---
+
+## ۳. سیزده پچ C# اعمال‌شده (همه با `count==1` verify)
+
+`PowerLabSimulationEngine.cs`:
+
+| # | ناحیه | پچ |
+|---|---|---|
+| P1 | `ElReg` (~737) | فیلدهای `TripN/CycN/TripFrac` |
+| P2 | `CommitSwReg` (~8237–8266، wrap ~8379) | قانونِ fold جدید یک‌طرفه + hold + محاسبهٔ TripFrac در wrap |
+| P3 | `StampSwReg` (~8091) | گِیتِ `sleeping` روی LS sync |
+| P4 | `StampShuntReg` (~9354) | `AddRhs(b, r.In, +gK·v0eq)` |
+| P5 | `StampOpto` (~8983/8997/9017) | A-side ×2 (شکستِ breakdown هم) + C-side |
+| P6 | `StampIsoReg` (~9420) | `AddRhs(b, r.Adj, −(iHist−g·vog))` |
+| P7 | `StampFlyReg` (~8704) | همان P6 |
+| P8 | `StampRegOff` (~9073) | exp-companion دیودِ بدنه + RHS دو طرفه |
+| P9 | `StampReg` گِیت (~7905) | `>2.0` → `>0.7` |
+| P10 | march gate (~3865) | `|| _regs.Count>0 || _optos.Count>0` |
+
+`PowerLabSelfTest.cs`: **P11** فیکسچر RG-M (دو label GND) · **P12** فیکسچر RG-R (VCC12 به پترن RG-S) ·
+**P13** DIA `fires >= 8` → `fires >= 7`.
+
+هماهنگی با round-82 ناتمامِ مالک در R84: `_sheetHasNonlinear` (شامل regs/optos) و anchor
+live-branch `vin+0.7` از قبل بودند — این بسته فقط **StampRegOff، گِیت، march gate، سطرهای
+K/A/C/Adj، fold، و LS-sleep** را می‌بندد؛ هیچ هم‌پوشانی ندارد.
+
+---
+
+## ۴. قوانینِ رپلیکا (مرجعِ `scratch_repl`)
+
+- `plsim.py`: `diode()` بازنویسی‌شدهٔ engine-faithful (گره داخلی `k+'.d'`، tangent companion،
+  gleak قبل از intercept، breakdown، Cj با commit vprev؛ برگرداندن list و `Sim.add` list-aware).
+  پارامترهای فیکسچر 1N5822 (ApplySchottky1N): Is=5.912e-6, n=1, rs=.0618, cj0=377p, vj0=.7,
+  m=.333, bv=40, rdyn=2, leak=2mA, vrrm=40.
+- `cases2.py`: رانرهای swa/swo/swc/rgq/rgm/rgt/rgo/rgh2 با پرچم‌های fix؛ `anchor_gnd` فیکس‌شده؛
+  `stab.py`: هارنسِ پایداری (dt/2 + پنجره‌ها + رگرسیون) — **همه green**.
+- ChooseStep: hs = 1/(24·fsw·fs) — رپلیکا faithful؛ با fold، dt بزرگ‌تر می‌شود (fs کوچک) —
+  رپلیکا با dt ثابتِ ریز محافظه‌کارتر است و پنجره‌ها را رد می‌کند.
+- join نت‌لیبل: PR=3.4mΩ؛ `anchor_gnd` حالا `stamp_g(probe, 0, 1e9)`.
+
+## ۵. محدودیت‌ها
+
+هیچ C# ای در sandbox کامپایل نشده (dotnet نیست) — بیلدِ ویندوزِ مالک اوراکل است. پنجرهٔ assert
+RG-O و RG-H2 را مالک روی خودش تأیید می‌کند؛ اگر چیدمانِ label در فیکسچر RG-M/RG-R نزدیک‌ترین
+vertex را عوض کند، فقط فیکسچر است و اعدادِ engine بی‌تغییر می‌مانند.

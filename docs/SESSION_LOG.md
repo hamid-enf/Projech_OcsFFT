@@ -10542,3 +10542,31 @@ goldens in-sync · مرحلهٔ «port-stub» در run.sh با موفقیت می
 `verify_checkout.py` روی این خط STALE می‌دهد (مارکرهای خطِ دیگر؛ `SelfTest.cs` هرگز در این
 lineage نبوده و در `origin/main` هم نیست). **هیچ C# ای در sandbox کامپایل نشده** و CI هم
 نتوانسته اجرا شود — وضعیتِ بیلدِ واقعیِ C# تا زمانی که runner برگردد نامعلوم است.
+
+## R82 — ۲۰۲۶-۱۲-۲۶ — یازده گیتِ RG/SW/DIA بسته شد؛ بستهٔ پچِ کامل + datum anchor
+
+**بلاکرِ master حل شد:** `anchor_gnd` حالا `stamp_g(probe:GND, گره0, 1e9)` می‌زند — تستِ
+isolation می‌خواند **12.000 دقیق**. datum row از قبل pinned بود؛ فقط نتِ GND به گرهٔ ۰ گره
+نخورده بود. **همهٔ اعدادِ فیکسِ قبلی (که datum شناور گرفته شده بودند) بدون تغییر تأیید شدند**
+(فقط ~1e-9 drift در SW-A) — re-verify حرج بسته شد.
+
+**گیت به گیت (رپلیکای numpy، همه با dt-fine و dt/2):** RG-M as-is 1.1769e-5≈مالک → fix
+vk=5.0653/ik=0.006679؛ RG-T vce 5.0→0.1535؛ RG-O 3.7229→4.845؛ RG-Q 0.0→11.5205؛ RG-H2
+−11.8958→−11.2078؛ SW-A coarse alias (11.021,11.191)=امضای engine → fix 4.7127/duty.476
+(dt/2: 5.125)؛ SW-C 4.332/duty1 → 2.2365+fscale=0.0701 (قانونِ fold جدید یک‌طرفهٔ
+TripFrac + hold)؛ SW-O 0.6494 → 3.1648+sawBurst (LS-sleep diode-emulation)؛ DIA fires
+≥8→≥7. هارنسِ `scratch_repl/stab.py` all-green؛ رگرسیونِ کامل RG با اعداد دست‌نخورده.
+
+**دیود RS-ohmic:** معماریِ engine (گره داخلی `comp.Id+".d"` → ElD+ElR) درست بود؛ رپلیکا
+mirror شد و حلقهٔ Gauss–Seidel مسمومِ قدیمی حذف شد — SW-A حالا با دیودِ واقعیِ 1N5822
+همان امضای engine (alias coarse) را می‌دهد.
+
+**سیزده پچ C# اعمال شد** (هر replace با count==1 verify): ElReg TripN/CycN/TripFrac؛
+CommitSwReg fold یک‌طرفه + wrap؛ StampSwReg sleeping-gate؛ StampShuntReg K-RHS؛ StampOpto
+A/C-RHS؛ StampIsoReg/StampFlyReg Adj-RHS؛ StampRegOff exp-diode + گِیت 2.0→0.7؛ march gate
++_regs+_optos؛ فیکسچر RG-M (GND روی A-net)؛ فیکسچر RG-R (VCC12 به پترن RG-S — VCC روی BUS
+150V بود!)؛ DIA ≥7. هم‌پوشانی با round-82 ناتمامِ مالک در R84 صفر (منابع: `_sheetHasNonlinear`
+و anchor live `vin+0.7` از قبل بودند).
+
+**سند فارسی:** `POWERLAB_RG_SW_FIX_R82_FA.md`. **تأییدنشده:** هیچ C# کامپایل نشده — بیلدِ
+ویندوزِ مالک اوراکل است؛ پنجره‌های assert RG-O/RG-H2 روی خودش چک کند.

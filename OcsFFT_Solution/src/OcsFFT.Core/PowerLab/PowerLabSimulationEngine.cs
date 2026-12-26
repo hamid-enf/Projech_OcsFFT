@@ -734,6 +734,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
+            public int TripN;        // round-82: substeps over ilim this cycle
+            public int CycN;         // round-82: substeps this cycle
+            public double TripFrac;  // round-82: trip duty fraction (per cycle)
         }
 
         /// <summary>Round-77: the optocoupler branch — LED pair
@@ -3859,7 +3862,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // on a 12.5 V rail limit) instead of converging.
                 if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
                     || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
-                    || _ops.Count > 0)
+                    || _ops.Count > 0 || _regs.Count > 0
+                    || _optos.Count > 0)   // round-82: reg/opto Norton
+                    // stamps linearize from the last solve too —
+                    // single-shot RG-O read 3.74 V where the march
+                    // solves settle at 4.845.
                 {
                     for (int n = 0; n < 14; n++)
                     {
@@ -7896,11 +7903,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 StampRegOff(a, b, r, c, vin, voutPrev, gndV);
                 return;
             }
-            // Round-73: deep reverse (the output driven >2 V
-            // above the input — reversed supply, backfeed) kills
-            // the loop; only the pass body diode speaks, exactly
-            // as the shutdown stamp drives it.
-            if (voutPrev - vin > 2.0)
+            // Round-73: deep reverse (the output driven above the
+            // input — reversed supply, backfeed) kills the loop; only
+            // the pass body diode speaks, exactly as the shutdown
+            // stamp drives it. Round-82: gate at the body diode's own
+            // threshold (0.7 V) — once the diode companion clamps Out
+            // at vin+vd the 2.0 gate re-opened the live branch, whose
+            // vtgt crop is degenerate on a reversed rail, and the
+            // march limit-cycled off<->live.
+            if (voutPrev - vin > 0.7)
             {
                 StampRegOff(a, b, r, c, vin, voutPrev, gndV);
                 return;
@@ -8090,7 +8101,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             SwVsatModel(c, out vSat0, out rSlope);
             if (!r.SwOn || r.Tripped || sdOff || r.HiccupT > 0.0)
             {
-                if (c.RegSync && !r.Tripped && !sdOff && r.HiccupT <= 0.0)
+                // Round-82: while a burst-capable part SLEEPS (the
+                // burst latch off, duty forced 0) the LS FET must
+                // diode-emulate — stamping the LS freewheel through
+                // the sleep window actively sinks the output (MP1584
+                // light-load read 0.65 V; the real part pulse-skips
+                // with BOTH fets off). During active bursting the
+                // off-window freewheel stays.
+                bool sleeping = c.RegBurstDuty > 0.0 && !r.BurstOn;
+                if (c.RegSync && !r.Tripped && !sdOff
+                    && r.HiccupT <= 0.0 && !sleeping)
                 {
                     // Round-75: synchronous rectification — the
                     // low-side FET holds SW to the return through
@@ -8234,33 +8254,41 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             // ---- cycle-by-cycle peak limit + freq foldback -----
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.5;
-            if (isw > ilim) r.CycTrip = true;
+            if (isw > ilim) { r.CycTrip = true; r.TripN++; }
+            r.CycN++;
             if (r.CycTrip && r.IswPeak > ilim)
             {
-                // Severity = how far the output has collapsed
-                // below its target (the peak only just grazes
-                // the limit by construction of the fast trip):
-                // a hard short folds hardest, per sec 7.9 note 3.
-                double vSenseOut = adjSw
-                    ? vfb * 4.0
-                    : (c.RegVoutV > 0.0 && c.RegVfbV > 0.0
-                        ? vfb * (c.RegVoutV / c.RegVfbV) : vfb);
-                double vTgt = adjSw
-                    ? Math.Max(vSenseOut, 0.5) : c.RegVoutV;
-                double sevV = vTgt / Math.Max(vSenseOut, 0.05);
-                double sevP = r.IswPeak / ilim;
-                double sev = sevV > sevP ? sevV : sevP;
-                double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
-                if (target < 0.07) target = 0.07;
-                double pull = h * fsw0 * fsEff * 2.0;
-                if (pull > 1.0) pull = 1.0;
-                r.FreqScale += (target - r.FreqScale) * pull;
+                // Round-82: the honest overload measure is HOW MUCH
+                // OF THE CYCLE the regulator spends current-limited.
+                // The old severity law never engaged on the current
+                // side alone — the cycle-by-cycle trip clamps IswPeak
+                // at ilim, so sevP ~= 1.0 forever, and sevV needs the
+                // output already collapsed (SW-C held duty=1 at full
+                // frequency and read 4.3 V on a 5 V part). The fold
+                // target follows the trip fraction monotonically and
+                // only ever pulls DOWN while the overload persists;
+                // a soft load never trips, never folds (SW-A/B/D
+                // untouched — they never trip).
+                double tFold = 1.0 - 1.2 * r.TripFrac;
+                if (tFold < 0.07) tFold = 0.07;
+                if (tFold < r.FreqScale)
+                {
+                    double pull = h * fsw0 * fsEff * 2.0;
+                    if (pull > 1.0) pull = 1.0;
+                    r.FreqScale += (tFold - r.FreqScale) * pull;
+                }
             }
             else
             {
                 double rec = h * fsw0 * fsEff * 0.5;
                 if (rec > 1.0) rec = 1.0;
-                if (r.FreqScale < 1.0)
+                if (r.TripFrac > 0.1)
+                {
+                    // Round-82: still current-limited from the last
+                    // cycle — honest recovery must not climb while
+                    // the trip keeps firing; hold the fold.
+                }
+                else if (r.FreqScale < 1.0)
                     r.FreqScale += (1.0 - r.FreqScale) * rec;
                 if (r.FreqScale > 1.0) r.FreqScale = 1.0;
             }
@@ -8377,6 +8405,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (r.Phase >= 1.0)
             {
                 r.Phase -= Math.Floor(r.Phase);
+                r.TripFrac = r.CycN > 0
+                    ? (double)r.TripN / r.CycN : 0.0;
+                r.TripN = 0; r.CycN = 0;
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
             }
@@ -8681,6 +8712,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.StampGin = 0.0;
             StampG(a, r.Out, r.Adj, g);
             AddRhs(b, r.Out, iHist - g * vog);
+            AddRhs(b, r.Adj, -(iHist - g * vog));  // round-82: return-side
+            // withdrawal (see StampIsoReg) — RG-Q's secondary needs the
+            // Norton referenced to OGND through the regulated window.
             double pOut = c.RegVoutV * Math.Max(r.IoutLast, 0.0);
             double eta = 0.80;
             double pIn = pOut / eta + c.RegIqA * aVac;
@@ -8972,6 +9006,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.StampHistLed = gled * v0eq;
                 StampG(a, r.A, r.K, gled);
                 AddRhs(b, r.K, -gled * v0eq);
+                AddRhs(b, r.A, gled * v0eq);  // round-82: A-side injection —
+                // a one-sided Norton leaves the LED row reading gled*(vA-vK)=0
+                // whenever the K side is anchored elsewhere, so the LED
+                // never sees its own branch and the loop starves.
             }
             else
             {
@@ -8988,6 +9026,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.StampHistLed = gled * (vd - iled / gled);
                 StampG(a, r.A, r.K, gled);
                 AddRhs(b, r.K, -gled * (vd - iled / gled));
+                AddRhs(b, r.A, gled * (vd - iled / gled));  // round-82
             }
             double vcePrev = Volts(r.C) - Volts(r.E);
             double ctr = c.OptoCtr > 0.0 ? c.OptoCtr : 1.0;
@@ -9012,6 +9051,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.StampHistO = gk * v0eqO;
             StampG(a, r.C, r.E, gk);
             AddRhs(b, r.E, -gk * v0eqO);
+            AddRhs(b, r.C, gk * v0eqO);   // round-82: C-side withdrawal —
+            // the sink Norton must pull current OUT of the collector,
+            // not inject it at the emitter only (RG-T held Vce = rail).
             _ = h;
         }
 
@@ -9069,9 +9111,24 @@ namespace Enf.OcsFFT.Core.PowerLab
             double back = voutPrev - vin;
             if (back > 0.7)
             {
-                double gr = 0.02 * Math.Exp((back - 0.7) * 4.0);
-                if (gr > 5.0) gr = 5.0;
-                StampG(a, r.In, r.Out, gr);
+                // Round-82: the reverse rail is a real body diode, not
+                // a soft Norton — the StampDiode exp companion
+                // (DiodeIs=1e-12, N=1.0) anchors Out at vin+vd(Iload)
+                // instead of slamming the node to vin (the 5 S Norton
+                // overpowered a 24-ohm load and RG-H2 read -11.90 V).
+                // Readbacks stay zero: the pass is off, the diode
+                // current is not the regulator's.
+                double xcapB = Math.Log(1e6 / 1e-12);
+                if (xcapB < 40.0) xcapB = 40.0;
+                if (xcapB > 90.0) xcapB = 90.0;
+                double vlinB = back < xcapB * 0.02585
+                    ? back : xcapB * 0.02585;
+                double iOpB = 1e-12 * (Math.Exp(vlinB / 0.02585) - 1.0);
+                double gB = iOpB / 0.02585 + 1e-9;
+                double vdOpB = vlinB - iOpB / gB;
+                StampG(a, r.In, r.Out, gB);
+                AddRhs(b, r.Out, gB * vdOpB);
+                AddRhs(b, r.In, -gB * vdOpB);
             }
         }
 
@@ -9345,6 +9402,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.StampGin = gK;
             StampG(a, r.In, r.Out, gK);
             AddRhs(b, r.Out, -gK * v0eq);
+            AddRhs(b, r.In, gK * v0eq);   // round-82: K-side withdrawal —
+            // without it the K row reads gK*(vK-vA)=0 and the cathode
+            // fuses to the anode; the RG-M K/REF chain then floats and
+            // the part starves at vkPrev<2 forever (Vk = 1.18e-5).
             StampG(a, r.Adj, r.Out, 2e-6);
             _ = h;
         }
@@ -9415,6 +9476,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             r.StampGin = 0.0;
             StampG(a, r.Out, r.Adj, g);
             AddRhs(b, r.Out, iHist - g * vog);
+            AddRhs(b, r.Adj, -(iHist - g * vog));  // round-82: return-side
+            // withdrawal — the isolated output Norton references the
+            // part's OWN output return; injecting at Out only ties the
+            // secondary to the primary's datum (RG-O CM drift).
             if (c.RegIqA > 0.0 && r.Gnd != r.In)
             {
                 double gq = c.RegIqA / Math.Max(Math.Abs(vinG), 0.5);
