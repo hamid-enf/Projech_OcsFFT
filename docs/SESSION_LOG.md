@@ -10599,3 +10599,15 @@ master بدون فیلتر هر دو case — بدون افتِ پوشش. فار
 SW-A رپلیکا 4.962≈owner 4.958. stab.py all-green. SW-O باز ماند: BurstOn هرگز false نمی‌شود —
 SyncTestSheet/قانونِ burst نوبت بعد. RG-R/S باز: d=251.9 نوسانِ march در stage قدرت (pre-existing)
 و بن‌بستِ FB-highِ RG-S (pull-up 10k به VCC12 با opto خاموش → duty=0 دائمی) — نوبت بعد.
+
+## R82.3 — ۲۰۲۶-۱۲-۲۶ — SW-O diode-emulation واقعی، SW-C تریگرِ اشباع
+
+مالک (R82.2): 3/4 — SW-A و RG-Q بسته. SW-O: هر دو گِیتِ قبلی غلط بودند — LS نورتونِ دوطرفه
+بعد از reversal می‌مکد (0.65V) و حذفِ کامل در خواب SW را شناور می‌گذارد که از طریق سلف شیر
+می‌رود و ریل را می‌ریزد (2.77V). فیکس نهایی: **diode emulation بر اساس علامتِ جریانِ
+حل‌شده** (ElReg.LsI/LsStamped؛ commit `LsI=StampHist−StampG·vsw`؛ stamp فقط با LsI≥0).
+SW-C: تریگرِ اشباع `Duty≥0.98 && TripFrac>0.001` → fold مستقیم به کف 0.07 (graze:
+IswPeak=4.476 vs ilim=4.5، TripFrac≈0.002، قانونِ قبلی fscale=0.998 می‌خواند). رپلیکا:
+SW-O 3.1846+sawBurst ✓، SW-C 2.2413/fscale=0.07 ✓، stab.py all-green. RG-R/S باز:
+d=251.9 = نوسانِ march مرحلهٔ قدرت (ElQ+ElXf+ElD، pre-existing از R84) — نوبت بعد رپلیکای
+stage.

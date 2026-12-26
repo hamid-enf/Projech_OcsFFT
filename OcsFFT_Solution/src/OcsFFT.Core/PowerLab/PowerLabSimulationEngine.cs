@@ -737,6 +737,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int TripN;        // round-82: substeps over ilim this cycle
             public int CycN;         // round-82: substeps this cycle
             public double TripFrac;  // round-82: trip duty fraction (per cycle)
+            public double LsI;       // R82.3: solved LS freewheel current (A, into SW)
+            public bool LsStamped;   // R82.3: the LS Norton was this stamp's branch
         }
 
         /// <summary>Round-77: the optocoupler branch — LED pair
@@ -8138,9 +8140,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // light-load read 0.65 V; the real part pulse-skips
                 // with BOTH fets off). During active bursting the
                 // off-window freewheel stays.
-                bool sleeping = c.RegBurstDuty > 0.0 && !r.BurstOn;
+                // R82.3: the LS FET diode-emulates. The bidirectional
+                // Norton sinks the output once the freewheel current
+                // reverses (MP1584 light-load sagged to 0.65 V), while
+                // fully removing it lets the floating SW node dive and
+                // crash the rail through the inductor (vout sagged to
+                // 2.77 V). The honest law: conduct ONLY while the
+                // solved LS current flows INTO the SW node (freewheel
+                // direction, tracked in r.LsI by the commit); at
+                // iL = 0 the FET opens and the output holds — exactly
+                // the silicon's diode emulation.
+                r.LsStamped = false;
                 if (c.RegSync && !r.Tripped && !sdOff
-                    && r.HiccupT <= 0.0 && !sleeping)
+                    && r.HiccupT <= 0.0 && r.LsI >= 0.0)
                 {
                     // Round-75: synchronous rectification — the
                     // low-side FET holds SW to the return through
@@ -8158,6 +8170,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     r.StampG = gls;
                     r.StampHist = gls * v0Ls;
                     r.StampGin = 0.0;
+                    r.LsStamped = true;
                     StampG(a, r.Out, r.Gnd, gls);
                     AddRhs(b, r.Out, gls * v0Ls);
                     _ = vgnd;
@@ -8224,6 +8237,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             r.IswLast = isw;
             if (isw > r.IswPeak) r.IswPeak = isw;
+            // R82.3: the solved LS branch current (freewheel, INTO the
+            // SW node) gates the next stamp's diode emulation.
+            r.LsI = r.LsStamped
+                ? r.StampHist - r.StampG * vsw : 0.0;
             double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 150000.0;
             double fsEff = r.FreqScale;
             if (fsEff < 0.05) fsEff = 0.05;
@@ -8286,7 +8303,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.5;
             if (isw > ilim) { r.CycTrip = true; r.TripN++; }
             r.CycN++;
-            if (r.CycTrip && r.IswPeak > ilim)
+            // R82.3: the loop saturated AND the switch current-limited
+            // — the part cannot reach its rail (SW-C's 1-ohm load
+            // grazes ilim at duty = 1, IswPeak 4.48 vs 4.5, TripFrac
+            // ~0.002, so the trip-fraction law read it as healthy).
+            bool satOverload = r.Duty >= 0.98 && r.TripFrac > 0.001;
+            if ((r.CycTrip && r.IswPeak > ilim) || satOverload)
             {
                 // Round-82: the honest overload measure is HOW MUCH
                 // OF THE CYCLE the regulator spends current-limited.
@@ -8300,6 +8322,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // a soft load never trips, never folds (SW-A/B/D
                 // untouched — they never trip).
                 double tFold = 1.0 - 1.2 * r.TripFrac;
+                if (satOverload)
+                {
+                    // R82.3: fold to the floor like the hard-short
+                    // case — the trip then caps the on-time and the
+                    // effective duty falls with the period.
+                    tFold = 0.07;
+                }
                 if (tFold < 0.07) tFold = 0.07;
                 if (tFold < r.FreqScale)
                 {

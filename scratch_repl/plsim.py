@@ -222,6 +222,7 @@ class SwReg:
         self.IswPeak = 0.0; self.IswAvg = 0.0; self.IswLast = 0.0
         self.SwOn = False; self.SwInit = False; self.SoftT = 0.0
         self.UvloOn = False; self.BurstOn = True; self.FaultT = 0.0
+        self.LsI = 0.0            # solved LS freewheel current (into SW)
         self.HiccupT = 0.0; self.Phase = 0.0; self.CycTrip = False
         self.Tripped = False; self.Tj = 25.0
         self.IinLast = 0.0; self.IoutLast = 0.0; self.PLast = 0.0
@@ -253,22 +254,25 @@ class SwReg:
             s.stamp_g(G, self.In, self.Out, g)
             bb[self.Out] += -g * v0
         else:
-            # SW-O FIX: while a burst-capable part SLEEPS (BurstOn off,
-            # duty forced 0) the LS FET must diode-emulate — stamping
-            # the LS freewheel through the sleep window actively sinks
-            # the output (vout -> ~0.65 V; the real MP1584 light-load
-            # pulse-skips with BOTH fets off). During active bursting
-            # (BurstOn on) the off-window freewheel stays.
-            sleeping = (p.get('swo_fix', False) and
-                        p.get('burstDuty', 0) > 0 and not self.BurstOn)
-            if p.get('sync') and not self.Tripped and self.HiccupT <= 0.0 \
-                    and not sleeping:
+            # SW-O FIX R82.3: the LS FET diode-emulates. The bidirectional
+            # Norton sinks the output once the freewheel current reverses
+            # (vout sagged to 0.65 V), while fully removing it lets the
+            # floating SW node dive and crash the rail through the
+            # inductor (vout sagged to 2.77 V). The honest law: conduct
+            # ONLY while the solved LS current flows INTO the SW node
+            # (freewheel direction); at iL = 0 the FET opens and the
+            # output holds — exactly the silicon's diode emulation.
+            self._ls_stamped = False
+            if p.get('sync') and not self.Tripped and self.HiccupT <= 0.0:
                 vLs = p.get('vsatls', 0.18)
                 rLs = max(0.9 * vLs / 3.0, 1e-4)
                 gls = 1.0 / rLs
-                self.g_stamp = gls; self.hist = gls * (0.1 * vLs); self.gin = 0.0
-                s.stamp_g(G, self.Out, self.Gnd, gls)
-                bb[self.Out] += gls * 0.1 * vLs
+                if (not p.get('swo_fix', False)) or self.LsI >= 0.0:
+                    self._ls_stamped = True
+                    self.g_stamp = gls; self.hist = gls * (0.1 * vLs)
+                    self.gin = 0.0
+                    s.stamp_g(G, self.Out, self.Gnd, gls)
+                    bb[self.Out] += gls * 0.1 * vLs
             else:
                 self.g_stamp = self.hist = 0.0; self.gin = 1.25e-6
                 s.stamp_g(G, self.In, self.Out, 1.25e-6)
@@ -297,6 +301,11 @@ class SwReg:
         iqOp = p.get('iqop', 0.0175)
         self.IinLast = self.IswAvg + iqOp
         self.IoutLast = self.IswAvg
+        if self._ls_stamped:
+            vswN = x[self.Out] - x[self.Gnd]
+            self.LsI = self.hist - self.g_stamp * vswN
+        else:
+            self.LsI = 0.0
         pCond = isw * (v0 + isw * rs) if (self.SwOn and not self.Tripped) else 0.0
         pLs = 0.0
         if p.get('sync') and not self.Tripped and vinG > 0.5:
@@ -311,6 +320,7 @@ class SwReg:
         if self.CycTrip: self._tripN += 1
         self._cycN += 1
         adjSw = p.get('adjSw', False)
+        satOverload = (self.Duty >= 0.98 and self.TripFrac > 0.001)
         if self.CycTrip and self.IswPeak > ilim:
             if p.get('swc_fix'):
                 # SW-C FIX: the cycle-by-cycle trip CLAMPS IswPeak at
@@ -325,6 +335,14 @@ class SwReg:
                 # trips on a large fraction of the substeps; a soft
                 # load never trips and never folds.
                 tFold = max(0.07, 1.0 - 1.2 * self.TripFrac)
+                if satOverload:
+                    # R82.3: the loop is saturated AND the switch is
+                    # current-limited — the part cannot reach its rail
+                    # (SW-C's 1-ohm load grazes ilim at duty=1). Fold to
+                    # the floor like the hard-short case: the trip then
+                    # caps the on-time and the effective duty falls with
+                    # the period.
+                    tFold = 0.07
                 if tFold < self.FreqScale:
                     pull = min(h * fsw0 * fsEff * 2.0, 1.0)
                     self.FreqScale += (tFold - self.FreqScale) * pull
