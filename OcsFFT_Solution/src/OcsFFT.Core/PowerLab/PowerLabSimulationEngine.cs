@@ -732,6 +732,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
+            // R82.7.3: lifetime loop-belief witnesses. The owner's
+            // R82.7.2 SW-O state (vout 1.53 = the DCM equilibrium of
+            // duty 0.1098, integ 0.08892, err +0.417, soft fully
+            // ramped, alive) is law-impossible — integ can only sit
+            // there if the loop's BELIEF (vfbEff/err/ki) differed
+            // from the printed endpoints. These four never reset:
+            // they separate "vout was high and collapsed late" from
+            // "the loop was CONTENT at vfb ~ 0.38" in one run.
+            public double FbHi;      // max vfbEff the commit ever saw
+            public double FbLo = 1e9; // min vfbEff the commit ever saw
+            public double ErrLast;   // last err fed to the integrator
+            public double KiLast;    // last ki actually used
             public bool UvloOn;      // round-77 UVLO hysteresis state
             public bool BurstOn = true; // round-78 burst latch
             public double FaultT;    // round-78 hiccup arm timer (s)
@@ -8492,6 +8504,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (softF < 0.0) softF = 0.0;
             }
             double err = c.RegVfbV * softF - vfbEff;
+            // R82.7.3: witnesses (after the err math, before any use)
+            if (vfbEff > r.FbHi) r.FbHi = vfbEff;
+            if (vfbEff < r.FbLo) r.FbLo = vfbEff;
+            r.ErrLast = err;
             if (!r.SwInit)
             {
                 double ff;
@@ -8513,6 +8529,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.Integ += ki * err * h;
                 if (r.Integ < 0.0) r.Integ = 0.0;
                 if (r.Integ > 1.05) r.Integ = 1.05;
+                r.KiLast = ki;
             }
             double duty = r.Integ + 0.05 * err;
             if (duty < 0.0) duty = 0.0;
@@ -10442,6 +10459,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" soft=").Append(r.SoftT.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" tsec=").Append(TimeSeconds.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" fault=").Append(Faulted);
+                    sb.Append(" fbHi=").Append(r.FbHi.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" fbLo=").Append(r.FbLo.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" errL=").Append(r.ErrLast.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" kiL=").Append(r.KiLast.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" vsms=").Append(c.RegSoftMs.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" vref=").Append(c.RegVfbV.ToString("G4", CultureInfo.InvariantCulture));
                     if (Faulted && !string.IsNullOrEmpty(FailureDetail))
                         sb.Append(" fltd=").Append(FailureDetail);
                 }

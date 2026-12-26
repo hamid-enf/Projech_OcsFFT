@@ -349,3 +349,33 @@ isw=0 iout=0.0014818 gin=1.25E-06 burst=1 hic=0 fscale=1 trip=False sw=0`.
 **ریسک ثبت‌شده:** شبیه‌ساز reg_sim پاوراستیجِ ساده دارد (بدون CIN-dip/lead/noise)؛
 تطبیق duty در مرز ±2% است — ولی استدلال freeze به تطبیق دقیق تکیه ندارد: مجموع‌های
 h-ناوابست (Integ) به‌تنهایی منحصربه‌فردند.
+
+## الحاقیهٔ R82.7.3 — ۲۰۲۶-۱۲-۲۶ — خواندن R82.7.2 freeze را مردود کرد؛ معمای Integ؛ شاهدان cumulative
+
+**خوانش ران R82.7.2:** `tsec=0.02 fault=False` → نه freeze نه fault — فرضیهٔ فریم‌زدگی مردود شد
+(خودِ readout کارش را کرد). `soft=0.02` → SoftT هر ۲۰ms جمع شده ⟹ alive در *همهٔ* زیرگام‌ها.
+`vfb=0.38259` = vout/4 دقیق. و **duty = integ + 0.05·err با اعداد مالک بند می‌آید**:
+0.08892 + 0.05×0.41741 = 0.10979 ≈ 0.1098 گزارشی ⟹ در commit آخر err واقعاً +0.417 بوده.
+
+**مopper معما:** نرخ整合 integrator = ki·err·h = 1066.67×0.417×29.75ns = 1.32e-5/زیرگام
+= 0.0445/ms. پس Integ(20ms)=0.0889 ⟹ Integ تا t≈18ms ≈ صفر بوده و فقط ۲ms آخر آزاد رشد کرده.
+با alive-دائم و err=+0.417 این طبق قانون غیرممکن است ⟹ **باورِ حلقه (vfbEff/err/ki) در طول ران
+با مقادیر لحظهٔ sample فرق داشته.** فقط دو کلاس سازگار:
+- (A) loop CONTENT در target≈0.38 (فساد RegSoftMs/RegVfbV روی instance؛ فیت عالی: vout=3.2×0.476=1.524)؛
+- (B) vout تا ~18ms بالای 3.2 بوده و بعد فرو ریخته (مکانیزم تخلیه نامشخص).
+
+**جست‌وجوی نویسندهٔ مخرب:** RegSoftMs/RegVfbV فقط در ApplyRegDefaults (mp1584: 2.0/0.8) و
+UI Properties نوشته می‌شوند — مسیر self-test تمیز. dispatch هم تمیز (class-2 → CommitSwReg).
+
+**R82.7.3 (فقط دیباگ):** چهار شاهدِ lifetime در ElReg + چاپشان:
+`fbHi=/fbLo=` (min/max vfbEff که commit دیده — هرگز reset نمی‌شوند)،
+`errL=` (آخرین err)، `kiL=` (آخرین ki)، و مقادیر instance: `vsms=` (RegSoftMs) و `vref=` (RegVfbV).
+خوانش ران بعد:
+- `fbHi ≥ 0.8` → vout بالای 3.2 بوده → collapse دیرهنگام (کلاس B) → دنبال تخلیهٔ COUT؛
+- `fbHi ≈ 0.40, errL ≈ 0, vsms=2, vref=0.8` → حلقه راضی در 0.38 با مقادیر سالم ⟹ corruption
+  در مسیر softF/vfbEff داخل commit — با خط بعدی همان را می‌یابیم؛
+- `errL بزرگ + fbHi کوچک` → گیتِ integrate خودش مشکل دارد؛
+- `vsms ≠ 2 یا vref ≠ 0.8` → کلاس (A) با سند مستقیم.
+
+RG-R/S: `march=14 d=251.9` هنوز مارچ را واگرا می‌گذارد (state عبوری معنای فیزیکی ندارد؛
+integ/vfbRG-R/S در این حالت قابل تفسیر نیستند) — طبق طرح مصوب، replica پاوراستیج.
