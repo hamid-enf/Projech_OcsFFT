@@ -284,3 +284,33 @@ off-slot: LS هدایت می‌کند → commitِ LS جریانِ حل‌شده
 جریان یک‌بار از اولین پالس HS یاد گرفته می‌شود (`SwLSign` — netlist ممکن است سلف را در هر
 جهتی ثبت کند؛ freewheel همیشه بعد از HS است)؛ fallback: مسیرِ LsI قبلی برای regهای بدون سلف.
 رپلیکا: **SW-O 3.1827 ✓ + sawBurst ✓** (dt/2: 3.1777 ✓ + sawBurst ✓) — stab.py all-green.
+
+## الحاقیهٔ R82.7 — ۲۰۲۶-۱۲-۲۶ — اثبات مکانیکی: lookup شبکه‌ای SwL؛ dive حذف شد
+
+**قرارداد جدید رعایت شد:** قبل از push، ترنسکریپتِ مکانیکیِ خط‌به‌خطِ مسیر engine
+برای فیکسچر SW-O ساخته شد (`scratch_repl/engine_sim.py` — سند کامل: `scratch_repl/DEBUG_R82_LOG.md`).
+شبکه با leadهای واقعی 19.77mΩ (هر لیبل یک سرب؛ ورتیکس جدا)، خازن TR-companion،
+LCompanion، برنچ منبع با علامت درست، و ترنسکریپت StampSwReg/CommitSwReg.
+
+**نتیجهٔ قطعی (دو سناریو × ۶۰ms + تزریق hiccup در t=5ms و بیداری DCM در t=21ms):**
+
+| | بدون lookup (R82.6 = وضعیت مالک) | lookup شبکه‌ای (R82.7 = فیکس) |
+|---|---|---|
+| swL / swSign | False / 0 (no-op ✓ مطابق ران مالک) | True / +1 |
+| dive در startup | minvsw −5995V | −0.010V |
+| بیداری DCM بعد از hiccup | dive −301V در iL=391µA → vout **0.199** (مالک: 0.169 — همان فروپاشی) | **صفر dive**، vout → 3.168 |
+| vout پایان / پنجره | 3.12 یا فروپاشی (trajectory-dependent) | **3.168 داخل (2.6..3.8) + sawBurst ✓** |
+
+**تغییرات C#:**
+1. `Vertex.Net` (R82.7) — شناسهٔ probe-bus هر ورتیکس؛ 0 = بدون نت لیبلی.
+2. در builder probe-bus (بخش 3b): bus و همهٔ اعضا tag می‌شوند (`eng._vertices[...].Net = bus`).
+3. `NetOf(int v)` — helper کنار SheetHasIsolatedRegMarch.
+4. lazy resolve سوئیچ به **match شبکه‌ای**: `cand.A/B == r.Out` (مسیر قدیم، برای joinهای
+   مستقیم) **یا** `NetOf(cand.A/B) == netO` — سلفِ buck که از طریق leadهای ~19.5mΩ به
+   نتِ SW وصل است حالا پیدا می‌شود؛ true-iL latch (R82.6) واقعاً درگیر می‌شود.
+
+**ریسک‌های ثبت‌شده:** R1..R7 در DEBUG_R82_LOG.md — مهم‌ترین: فاکتور «۲» در fallback
+شیفت‌دارِ ترنسکریپت است نه فرمول C#؛ مسیر غالبِ اثبات (true-iL latch) از آن مستقل است.
+دامنهٔ dive به فاز نمونه‌برداری وابسته است؛ معیار، علامتِ مکانیزم است نه عدد vsw.
+
+**انتظار از ران مالک:** `swL=1`، `swSign=±1`، بدون dive منفی؛ SW-O داخل پنجره + sawBurst.

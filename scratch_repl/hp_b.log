@@ -1,0 +1,16 @@
+label lead R = 19.77 mOhm
+probe buses: {'INP': 3, 'GND': 7, 'FB': 3, 'SW': 2, 'OUT': 4}
+--- case (b): net_aware=True ---
+t=   2.4ms vout=  3.156 vsw=    0.007 duty=0.2643 fs=1.000 burst=1 hic=  0.0ms minvsw=    -0.010 iL=211.9527mA swL=1 sign=1
+t=   4.9ms vout=  3.168 vsw=    0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=    -0.010 iL=-1.9830mA swL=1 sign=1
+[t=5.0ms] forced hiccup injected (HiccupT=16ms, SwInit=False)
+t=   7.4ms vout=  3.001 vsw=    3.001 duty=0.0000 fs=1.000 burst=0 hic= 13.5ms minvsw=    -0.010 iL= 0.0112mA swL=1 sign=1
+t=   9.9ms vout=  2.842 vsw=    2.842 duty=0.0000 fs=1.000 burst=0 hic= 11.0ms minvsw=    -0.010 iL= 0.0114mA swL=1 sign=1
+t=  12.4ms vout=  2.691 vsw=    2.692 duty=0.0000 fs=1.000 burst=0 hic=  8.5ms minvsw=    -0.010 iL= 0.0116mA swL=1 sign=1
+t=  14.9ms vout=  2.549 vsw=    2.549 duty=0.0000 fs=1.000 burst=0 hic=  6.0ms minvsw=    -0.010 iL= 0.0118mA swL=1 sign=1
+t=  17.4ms vout=  2.414 vsw=    2.414 duty=0.0000 fs=1.000 burst=0 hic=  3.5ms minvsw=    -0.010 iL= 0.0120mA swL=1 sign=1
+t=  19.9ms vout=  2.286 vsw=    2.286 duty=0.0000 fs=1.000 burst=0 hic=  1.0ms minvsw=    -0.010 iL= 0.0121mA swL=1 sign=1
+[t=21.0ms] hiccup expired -> DCM wake phase begins (vout=2.234)
+t=  22.4ms vout=  2.164 vsw=    0.018 duty=0.0066 fs=1.000 burst=1 hic=  0.0ms minvsw=    -0.010 iL=-1.3450mA swL=1 sign=1
+t=  24.9ms vout=  3.168 vsw=    0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=    -0.026 iL=-1.9830mA swL=1 sign=1
+RESULT: vout_end=3.1681 minvsw=-0.026 dive_events=0 fs_end=1.000

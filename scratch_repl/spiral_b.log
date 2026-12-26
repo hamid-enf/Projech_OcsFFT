@@ -1,0 +1,11 @@
+label lead R = 19.77 mOhm
+probe buses: {'INP': 3, 'GND': 7, 'FB': 3, 'SW': 2, 'OUT': 4}
+--- case (b): net_aware=True ---
+t=  10.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+t=  20.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+t=  30.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+t=  40.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+t=  50.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+t=  60.0ms vout=  3.168 vsw=   0.018 duty=0.0000 fs=1.000 burst=0 hic=  0.0ms minvsw=   -0.010 dives=0 hics=0 swL=True
+RESULT: vout_end=3.1681 minvsw=-0.010 dive_events=0 hiccup_events=0 sawBurst=True
+hiccup reseeds (t, duty, integ, vsw): []

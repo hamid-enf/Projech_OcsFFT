@@ -167,6 +167,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             public string Key;          // "x,y" cell key
             public string DisplayName;  // "R1.1" when a pin sits here
             public int Row = -1;        // matrix row (-1 = datum/unused)
+            public int Net;             // R82.7: probe-bus vertex this cell
+                                        // belongs to (0 = none) — label nets
+                                        // join through LEAD RESISTORS, so two
+                                        // pins on one label net are distinct
+                                        // vertices and a pin-vertex equality
+                                        // test misses the net's own elements.
             public bool Used;           // stamped by copper or a part
         }
 
@@ -2087,8 +2093,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                         DisplayName = "probe " + pg.Key,
                         Used = true
                     });
+                    eng._vertices[bus].Net = bus;   // R82.7: the bus too
                     for (int gi = 0; gi < pg.Value.Count; gi++)
                     {
+                        // R82.7: tag every member (and the bus) with the
+                        // net id — element lookups must match by NET, not
+                        // by pin vertex (the leads separate them).
+                        eng._vertices[pg.Value[gi]].Net = bus;
                         NetLabel lead = probeLeads[pg.Key][gi];
                         double leadR = PowerLabWirePhysics.ResistanceOhm(
                             lead.LengthMm, lead.DiameterMils,
@@ -8105,6 +8116,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// d=6.3, vout=10.9 V) and their single-shot map was already
         /// convergent — the march there is 14 wasted solves per
         /// sub-step on every linear fixture.</summary>
+        private int NetOf(int v)
+        {
+            return (uint)v < (uint)_vertices.Count ? _vertices[v].Net : 0;
+        }
+
         private bool SheetHasIsolatedRegMarch()
         {
             for (int i = 0; i < _regs.Count; i++)
@@ -8178,9 +8194,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (r.SwL == null && !r.SwLChecked)
                 {
                     r.SwLChecked = true;
+                    // R82.7: match by NET. The label-net join wires each
+                    // pin to its probe bus through a ~19 mOhm lead, so
+                    // the buck coil's vertex is NOT the reg's Out vertex
+                    // — the R82.6 pin-equality test never matched, the
+                    // latch fell back to the leakage-shifted LsI and the
+                    // SW-O dive stayed (owner vsw -9.0079 with
+                    // gin=1.25E-06: the off-open branch carrying a
+                    // ~11.6 mA magnetizing residual at -(iL/gLeak)).
+                    int netO = NetOf(r.Out);
                     foreach (ElL cand in _ls)
                     {
-                        if (cand.A == r.Out || cand.B == r.Out)
+                        if (cand.A == r.Out || cand.B == r.Out
+                            || (netO != 0
+                                && (NetOf(cand.A) == netO
+                                    || NetOf(cand.B) == netO)))
                         {
                             r.SwL = cand;
                             break;
