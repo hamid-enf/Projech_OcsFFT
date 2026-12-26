@@ -1,0 +1,21 @@
+  Determining projects to restore...
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting.Native\OcsFFT.Charting.Native.csproj (in 114 ms).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting.csproj (in 1.73 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj (in 1.73 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj (in 150 ms).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Transport\OcsFFT.Transport.csproj (in 6.71 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\tests\OcsFFT.Core.Tests\OcsFFT.Core.Tests.csproj (in 6.78 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.App\OcsFFT.App.csproj (in 4.62 sec).
+  OcsFFT.Charting.Native -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting.Native\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.Native.dll
+  OcsFFT.Core -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+  OcsFFT.Licensing -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Transport -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Transport\bin\Debug\net10.0\Enf.OcsFFT.Transport.dll
+  OcsFFT.Core.Tests -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\tests\OcsFFT.Core.Tests\bin\Debug\net10.0\Enf.OcsFFT.Core.Tests.dll
+  OcsFFT.Charting -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+  OcsFFT.App -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net10.0-windows\Enf.OcsFFT.App.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:23.87
