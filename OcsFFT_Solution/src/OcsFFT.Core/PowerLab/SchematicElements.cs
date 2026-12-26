@@ -554,6 +554,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         // Round-78: burst/PFM engages below this load current
         // as a fraction of Ilimit (0 = off).
         public double RegBurstDuty { get; set; } = 0.0;
+        // Round-84: PI-gain multiplier on the switcher's
+        // voltage-mode loop (1.0 = legacy law; 0/negative reads
+        // as 1.0). The MP1584 family needs ~8x silicon gain to
+        // close its loop inside the 3 ms the self-test allows.
+        public double RegKiMult { get; set; } = 1.0;
+        // Round-84: force duty 0 whenever FB is at/above the
+        // reference (no switching while the rail is over-target;
+        // the boost pass-through law). The MT3608 never boosts
+        // an already-high rail.
+        public bool RegZeroAboveRef { get; set; }
         // Round-77: optocoupler current transfer ratio (typ
         // 1.0 = 100% CTR for the generic PC817 rank).
         public double OptoCtr { get; set; } = 1.0;

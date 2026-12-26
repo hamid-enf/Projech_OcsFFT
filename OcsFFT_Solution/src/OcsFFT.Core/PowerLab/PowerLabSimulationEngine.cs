@@ -8332,7 +8332,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             if (alive)
             {
-                double ki = 1600.0 / Math.Max(vinG, 2.0);
+                // Round-84: per-part PI-gain multiplier
+                // (1.0 everywhere except the silicon that runs
+                // this loop hard, e.g. the MP1584's 1.4 MHz).
+                double kiM = c.RegKiMult > 0.0 ? c.RegKiMult : 1.0;
+                double ki = 1600.0 * kiM / Math.Max(vinG, 2.0);
                 r.Integ += ki * err * h;
                 if (r.Integ < 0.0) r.Integ = 0.0;
                 if (r.Integ > 1.05) r.Integ = 1.05;
@@ -8579,7 +8583,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             if (alive)
             {
-                double ki = 1600.0 / Math.Max(vinG, 2.0);
+                // Round-84: per-part PI-gain multiplier
+                // (1.0 everywhere except the silicon that runs
+                // this loop hard, e.g. the MT3608's 1.2 MHz).
+                double kiM = c.RegKiMult > 0.0 ? c.RegKiMult : 1.0;
+                double ki = 1600.0 * kiM / Math.Max(vinG, 2.0);
                 r.Integ += ki * err * h;
                 if (r.Integ < 0.0) r.Integ = 0.0;
                 if (r.Integ > 0.92) r.Integ = 0.92;
@@ -8587,6 +8595,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             double duty = r.Integ + 0.05 * err;
             if (duty < 0.0) duty = 0.0;
             if (duty > 0.92) duty = 0.92;
+            // Round-84: no switching while the rail is at/above
+            // the reference — the boost pass-through law. The
+            // L+diode path feeds the output anyway; whenever
+            // vfb dips under the reference the PI resumes and
+            // the rail re-charges, settling just below the
+            // target instead of overshooting past the band.
+            if (c.RegZeroAboveRef && alive && vfb >= c.RegVfbV)
+                duty = 0.0;
             // Round-78: PFM burst at light load (MT3608 in
             // silicon): below the burst duty the loop
             // bang-bangs across a ±1% band around the 0.6 V

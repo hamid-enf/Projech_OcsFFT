@@ -963,6 +963,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvlo = 0.0, iqop = 0.0;
             double softms = 0.0, vsatls = 0.0, uvloHys = 0.0;
             double hiccupMs = 0.0, burstDuty = 0.0;
+            double kiMult = 1.0; bool zeroAboveRef = false;
             bool sync = false;
             switch (part.Id)
             {
@@ -1064,7 +1065,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     iqop = 0.004; isc = 3.8; ilim = 3.8; vfb = 0.8;
                     fsw = 1400000.0; vsat = 0.35; uvlo = 2.7;
                     softms = 2.0; sync = true; vsatls = 0.18;
-                    burstDuty = 0.02;
+                    burstDuty = 0.02; kiMult = 8.0;
                     vdrop0 = 0.35; rseries = 0.10; vdmax = 28.0;
                     rout = 0.01; fold = false; break;
                 case "mt3608":
@@ -1073,7 +1074,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     fsw = 1200000.0; vsat = 0.24; uvlo = 2.0;
                     vdmax = 26.0; rout = 0.01; fold = false;
                     rth = 200.0; tshut = 155.0; softms = 4.0;
-                    burstDuty = 0.02; break;
+                    burstDuty = 0.02; kiMult = 4.0;
+                    zeroAboveRef = true; break;
                 case "xl6009":
                     tclass = 3; vout = 1.25; vref = 1.25; iq = 3.5e-3;
                     iqop = 0.004; isc = 4.0; ilim = 4.0; vfb = 1.25;
@@ -1129,6 +1131,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegVuvloV = uvlo; comp.RegIqOpA = iqop;
             comp.RegUvloHysV = uvloHys;
             comp.RegHiccupOffMs = hiccupMs; comp.RegBurstDuty = burstDuty;
+            comp.RegKiMult = kiMult; comp.RegZeroAboveRef = zeroAboveRef;
             comp.RegSoftMs = softms; comp.RegSync = sync;
             comp.RegVsatLsV = vsatls;
         }
