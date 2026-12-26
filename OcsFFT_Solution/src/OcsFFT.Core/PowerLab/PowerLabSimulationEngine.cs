@@ -10392,6 +10392,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                         sb.Append(" sw=").Append(r.SwOn ? 1 : 0);
                         sb.Append(" isw=").Append(r.IswLast.ToString("G4", CultureInfo.InvariantCulture));
                         sb.Append(" fscale=").Append(r.FreqScale.ToString("G3", CultureInfo.InvariantCulture));
+                        // R82.6 probe: is the true-iL ZCD latch wired?
+                        // swL=1 means the lazy lookup found the SW-net
+                        // coil; swSign is the learned freewheel direction
+                        // (0 = not learned yet -> the LsI fallback drives).
+                        sb.Append(" swL=").Append(r.SwL != null ? 1 : 0);
+                        sb.Append(" swSign=").Append(r.SwLSign);
+                        sb.Append(" lsI=").Append(r.LsI.ToString("G3", CultureInfo.InvariantCulture));
                     }
                     sb.Append(" trip=").Append(r.Tripped);
                     sb.Append(" burst=").Append(r.BurstOn ? 1 : 0);
