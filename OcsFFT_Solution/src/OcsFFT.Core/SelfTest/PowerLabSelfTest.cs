@@ -2948,9 +2948,15 @@ namespace Enf.OcsFFT.Core
                     false, true, out u, out rl, out vm);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
                 double vmax = -1e9, vmin = 1e9;
-                for (int i = 0; i < 12; i++)
+                // Round-82.2: 1 ms steps phase-lock to the 150 kHz
+                // switch (dt*fsw = 150 exactly), so every boundary
+                // sample landed on the same off-slot and the SW pin
+                // read flat -0.388 V. 1.05 ms walks frac(157.5k - 1/24)
+                // through the on/off slots alternately (replica: 11
+                // high / 10 low samples, vmax 11.2 / vmin -0.4).
+                for (int i = 0; i < 24; i++)
                 {
-                    e.Step(0.001);
+                    e.Step(0.00105);
                     if (i >= 3)
                     {
                         double sw = e.ComponentVoltageV(vm.Id);
@@ -2976,7 +2982,12 @@ namespace Enf.OcsFFT.Core
                 var sheet = SwTestSheet("lm2596-5.0", "12", "1", 25.0,
                     false, false, out u, out rl, out vm);
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
-                for (int i = 0; i < 12; i++) e.Step(0.001);
+                // Round-82.2: the fold needs the PI to saturate first
+                // (seed 0.417, ki=133/s -> duty hits the rail near
+                // step ~45, the trip fraction then floods and pulls
+                // the frequency to the floor inside ~15 more steps).
+                // The 12 ms window never reached the fold at all.
+                for (int i = 0; i < 100; i++) e.Step(0.001);
                 double v = e.ComponentVoltageV(rl.Id);
                 string dbg = e.DeviceDebug(u.Id);
                 SelfTestHost.Check(v > 0.2 && v < 3.6 && !u.Burned

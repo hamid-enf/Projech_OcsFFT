@@ -8718,7 +8718,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vog = Volts(r.Adj);
             double voPrev = Volts(r.Out);
             double aVac = Math.Abs(vac);
-            if (aVac < 60.0 || r.Tripped)
+            // Round-82.2: a line zero-crossing rests only the PRIMARY
+            // draw — the output Norton keeps regulating through it. A
+            // real flyback holds its rail across the crossing; the old
+            // whole-part off gate collapsed RG-Q's uncapped output to
+            // 0 V at every crossing and the 20x5 ms fixture samples
+            // exactly on one (t = 100 ms = 5.0 line cycles exactly).
+            // Only the thermal trip kills the secondary.
+            if (r.Tripped)
             {
                 r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
                 StampG(a, r.In, r.Gnd, 1e-6);
@@ -8755,6 +8762,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double shape = (0.35 + 1.3 * u * u * u * u) / 0.84;
             double gin = pIn * shape / Math.Max(vac * vac, 1.0);
             if (gin > 0.05) gin = 0.05;
+            if (aVac < 60.0) gin = 1e-6;   // round-82.2: the draw rests
             r.StampGin = gin;
             StampG(a, r.In, r.Gnd, gin);
             _ = h;

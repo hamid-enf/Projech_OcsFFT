@@ -18,11 +18,11 @@ def net(sim, members):
     return probe
 
 
-def join(sim, label, members):
+def join(sim, label, members, r=PR):
     """Create/reuse a probe node for `label` and tie each member node to it."""
     key = 'probe:' + label
     probe = sim.node(key)
-    g = 1.0 / PR
+    g = 1.0 / r
     for nm in members:
         i = sim.node(nm)
         def mk(i=i, probe=probe, g=g):
@@ -65,8 +65,8 @@ def sw_a(hdt=1.0):
     s.add(inductor(s, 'SWN', 'OUTL', 47e-6, dcr=0.05))
     s.add(cap(s, 'OUTL', 'GN4', 220e-6))
     s.add(resistor(s, 'OUTL', 'GN5', 5.0))
-    join(s, 'INP', ['VP', 'INP'])
-    join(s, 'FBOUT', ['FB', 'OUTL'])       # fixed part: FB tied to OUT
+    join(s, 'INP', ['VP', 'INP'], r=1e-7)
+    join(s, 'FBOUT', ['FB', 'OUTL'], r=1e-7)  # fixed part: FB tied to OUT
     g = anchor_gnd(s, ['GN', 'GN2', 'GN3', 'GN4', 'GN5', 'CGA'])
     vmax, vmin = -1e9, 1e9
     v = 0.0
@@ -103,8 +103,8 @@ def sw_o(swo_fix=False, hdt=1.0):
     s.add(resistor(s, 'OUTL', 'GN5', 220.0))
     s.add(resistor(s, 'OUTL', 'FBM', 3000.0))
     s.add(resistor(s, 'FBM', 'GN6', 1000.0))
-    join(s, 'INP', ['VP', 'INP'])
-    join(s, 'FB', ['FBM', 'FB'])
+    join(s, 'INP', ['VP', 'INP'], r=1e-7)
+    join(s, 'FB', ['FBM', 'FB'], r=1e-7)
     anchor_gnd(s, ['GN', 'GN2', 'GN3', 'GN4', 'GN5', 'GN6'])
     sawBurst = False; v = 0.0
     for i in range(200):
@@ -134,8 +134,8 @@ def sw_c(swc_fix=False, hdt=1.0, steps=12):
     s.add(inductor(s, 'SWN', 'OUTL', 47e-6, dcr=0.05))
     s.add(cap(s, 'OUTL', 'GN4', 220e-6))
     s.add(resistor(s, 'OUTL', 'GN5', 1.0))
-    join(s, 'INP', ['VP', 'INP'])
-    join(s, 'FBOUT', ['FB', 'OUTL'])
+    join(s, 'INP', ['VP', 'INP'], r=1e-7)
+    join(s, 'FBOUT', ['FB', 'OUTL'], r=1e-7)
     anchor_gnd(s, ['GN', 'GN2', 'GN3', 'GN4', 'GN5', 'CGA'])
     vmin = 1e9; vmax = -1e9
     for i in range(steps):

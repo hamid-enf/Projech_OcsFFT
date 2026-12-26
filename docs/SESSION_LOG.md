@@ -10588,3 +10588,14 @@ ams1117-5.0: هر دو حالت 4.5483 ✓؛ رگرسیونِ stab.py all-green.
 (RG-J/Q/R/S, SW-A/C/O)» = `ActiveFixGates()` — ۷ بلاک از RegModelWorks/SwRegWorks جدا شد؛ case
 اصلی بقیه را دارد؛ فیلترِ R213 با "Power Lab errors" فقط همین خانواده را در چند ثانیه اجرا می‌کند؛
 master بدون فیلتر هر دو case — بدون افتِ پوشش. فارغ‌التحصیلیِ گیت‌ها به case اصلی پس از سبزشدن.
+
+## R82.2 — ۲۰۲۶-۱۲-۲۶ — iterate بخشِ errors: پنجرهٔ SW-C، قفلِ فازِ SW-A، crossingِ RG-Q
+
+بخشِ "Power Lab errors" مالک: 1/6 — RG-J بسته. سه پچ: (۱) SW-C پنجره 12→100 گام (PI به اشباع
+~45 گام؛ fold بعدش)؛ (۲) SW-A نمونه‌برداری 24×1.05ms (قفلِ فاز dt·fsw=150 را می‌شکند؛
+11 high/10 low)؛ (۳) StampFlyReg: crossing فقط کشِ اولیه را resting می‌کند — Norton خروجی
+از عبورِ صفر عبور می‌کند (RG-Q: فیکسچر بی‌خازن روی t=100ms=دقیقاً crossing نمونه‌می‌گیرد).
+رپلیکا: join نت‌لیبل برای SWها سخت شد (engine ادغام می‌کند؛ PR قبلی seed را 0.95 می‌کرد) →
+SW-A رپلیکا 4.962≈owner 4.958. stab.py all-green. SW-O باز ماند: BurstOn هرگز false نمی‌شود —
+SyncTestSheet/قانونِ burst نوبت بعد. RG-R/S باز: d=251.9 نوسانِ march در stage قدرت (pre-existing)
+و بن‌بستِ FB-highِ RG-S (pull-up 10k به VCC12 با opto خاموش → duty=0 دائمی) — نوبت بعد.
