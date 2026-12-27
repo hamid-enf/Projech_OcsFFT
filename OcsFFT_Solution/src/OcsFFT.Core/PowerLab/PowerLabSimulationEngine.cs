@@ -1114,7 +1114,6 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _commitSkipN;
         private int _retryN;      // R82.8.1: h/2 retry depth this substep
         private int _retryTotalN; // R82.8.1: lifetime retry attempts
-        private double[] _walkSnap;
 
         /// <summary>R82.11 (owner bug 4): snapshot/restore the
         /// STAMP-MUTATED device state (the walk/linearization
@@ -1148,6 +1147,70 @@ namespace Enf.OcsFFT.Core.PowerLab
                 s[k++] = _gs[i].DiGd; s[k++] = _gs[i].IcLast;
             }
             return s;
+        }
+
+        private int _matBadN;
+        private int _matBadRow = -1;
+        private int _matBadCol = -1;
+        private double _matBadVal;
+        private double _matBadX;
+        private string _matBadWhere = "";
+        private double _matBadH;
+        private double _matBadT;
+        private string _matBadRowDump = "";
+        private bool _stampBadPass;
+
+        /// <summary>R82.11.1: scan the freshly stamped system for
+        /// NaN/infinite entries — DenseLu.SetMatrix throws an
+        /// ArgumentException on them that the march/retry machinery
+        /// cannot catch, and that UNCAUGHT throw killed the whole
+        /// gates case (RG-R: matrix entry [18,18]). Records where/
+        /// row/col/value + the linearization point and the bad row's
+        /// stamp structure; the caller routes the substep into the
+        /// retry ladder (hold + witnesses) instead of crashing.</summary>
+        private bool StampNonFinite(double[,] a, double[] b, int n,
+            double[] xs, string where, double hStep)
+        {
+            int br = -1, bc = -1;
+            double bv = 0.0;
+            for (int i = 0; i < n && br < 0; i++)
+            {
+                if (b != null && !double.IsFinite(b[i]))
+                {
+                    br = i; bc = -1; bv = b[i]; break;
+                }
+                for (int j = 0; j < n; j++)
+                {
+                    double v = a[i, j];
+                    if (!double.IsFinite(v))
+                    {
+                        br = i; bc = j; bv = v; break;
+                    }
+                }
+            }
+            if (br < 0) return false;
+            _matBadN++;
+            _matBadRow = br; _matBadCol = bc; _matBadVal = bv;
+            _matBadWhere = where; _matBadH = hStep;
+            _matBadT = TimeSeconds;
+            _matBadX = xs != null && br < xs.Length
+                ? xs[br] : double.NaN;
+            var d = new System.Text.StringBuilder();
+            int nz = 0;
+            for (int j = 0; j < n; j++)
+            {
+                double v = a[br, j];
+                if (v == 0.0) continue;
+                nz++;
+                if (nz <= 10)
+                    d.Append('c').Append(j).Append(':')
+                        .Append(v.ToString("G3",
+                            CultureInfo.InvariantCulture)).Append(' ');
+            }
+            d.Append("nz=").Append(nz);
+            _matBadRowDump = d.ToString();
+            _stampBadPass = true;
+            return true;
         }
 
         private void WalkRestore(double[] s)
@@ -3910,6 +3973,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     pieceGuard++;
                     int limitPass = 0;
                     bool solvedStep = false;
+                    _stampBadPass = false;
                     // R82.11 (owner bug 4): every attempt restores the
                     // pre-attempt walk/limiter state — the stamps
                     // MUTATE VdLin/VgsLin/... and a retry that kept
@@ -3957,6 +4021,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
                         Stamp(a, b, hStep);
+                        if (StampNonFinite(a, b, total, x, "main", hStep))
+                            break;   // R82.11.1: contained — route to
+                                     // the retry ladder, do NOT reach
+                                     // DenseLu.SetMatrix with NaN/inf
                         // Round-37: reuse the factorization while the
                         // stamped matrix is bit-identical to the one already
                         // factored. Within one Step h is fixed, so linear,
@@ -4068,6 +4136,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     phB = phSample
                         ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (Faulted) break;
+                    if (_stampBadPass)
+                        MarchDelta = 1e7;   // R82.11.1: a non-finite
+                        // stamp never reached the solver — route this
+                        // substep into the retry/fallback ladder.
                     // Round-26: a transistor sub-step iterates its own
                     // linearization to convergence BEFORE DetectBurns can
                     // see the transient. The single-shot map first
@@ -4103,6 +4175,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                             Array.Clear(b, 0, b.Length);
                             _lastX = x;   // StampBjt linearizes from the fresh solve
                             Stamp(a, b, hStep);
+                            if (StampNonFinite(a, b, total, x,
+                                "march", hStep))
+                                break;   // R82.11.1: abandon this pass;
+                                         // the commit gate routes below.
                             // Round-37: same reuse as the main pass — a
                             // converged linearization repeats its matrix.
                             if (!MatrixMatchesFactored(a, total))
@@ -11053,6 +11129,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" mMaxD=").Append(_marchMaxD.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" cSkip=").Append(_commitSkipN);
                     sb.Append(" rTry=").Append(_retryTotalN);
+                    // R82.11.1: the non-finite-stamp containment
+                    // witnesses — where/row/col/value, the row's
+                    // linearization point, the piece h and the row's
+                    // stamp structure (up to 10 entries).
+                    sb.Append(" matBad=").Append(_matBadN);
+                    if (_matBadRow >= 0)
+                    {
+                        sb.Append(" bad").Append(_matBadWhere)
+                          .Append(" r").Append(_matBadRow)
+                          .Append('c').Append(_matBadCol)
+                          .Append('=').Append(_matBadVal.ToString(
+                              "G4", CultureInfo.InvariantCulture));
+                        sb.Append(" badX=").Append(_matBadX.ToString(
+                            "G4", CultureInfo.InvariantCulture));
+                        sb.Append(" badH=").Append(_matBadH.ToString(
+                            "G3", CultureInfo.InvariantCulture));
+                        sb.Append(" badT=").Append(_matBadT.ToString(
+                            "G4", CultureInfo.InvariantCulture));
+                        sb.Append(" badRow=[").Append(_matBadRowDump)
+                          .Append(']');
+                    }
                     sb.Append(" nodeMn=").Append(_minNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" wildVout=").Append(r.WildVout.ToString("G4", CultureInfo.InvariantCulture));
