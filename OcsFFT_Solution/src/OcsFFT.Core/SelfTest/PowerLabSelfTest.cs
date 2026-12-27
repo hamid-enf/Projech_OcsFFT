@@ -3102,7 +3102,13 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent r2 = sheet.AddComponent("resistor", 60, 2);
                 r2.Value = "10k";
                 SchematicComponent rb = sheet.AddComponent("resistor", 63, 8);
-                rb.Value = "10000000";
+                // R82.11 (owner bug 1): RG-R is a NON-isolated flyback —
+                // the 10 M bleed isolated OGND from GND and the feedback
+                // divider's dc path ran OUT->38k->FB->10k->GND->10M->
+                // OGND->load->OUT (ratio ~1/1005, FB ~12 mV at 12 V out —
+                // the loop was open and the PI just railed). A 0.01 ohm
+                // bus tie makes OGND=GND and the divider honest.
+                rb.Value = "0.01";
                 SchematicComponent vcc = sheet.AddComponent("vsource", 0, -18);
                 sheet.AddComponent("gnd", 0, 14);
                 v1.Value = "150";

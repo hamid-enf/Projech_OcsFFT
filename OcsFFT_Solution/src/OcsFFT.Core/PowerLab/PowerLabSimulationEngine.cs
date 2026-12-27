@@ -1114,6 +1114,66 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _commitSkipN;
         private int _retryN;      // R82.8.1: h/2 retry depth this substep
         private int _retryTotalN; // R82.8.1: lifetime retry attempts
+        private double[] _walkSnap;
+
+        /// <summary>R82.11 (owner bug 4): snapshot/restore the
+        /// STAMP-MUTATED device state (the walk/linearization
+        /// points and the stamped Norton pairs). The stamps write
+        /// these every pass; a retry attempt that kept the polluted
+        /// points re-diverged forever. Controller/history state is
+        /// commit-time only and needs no restore.</summary>
+        private double[] WalkSnapshot()
+        {
+            var s = new double[2 * _ds.Count + 6 * _ms.Count
+                + 2 * _qs.Count + 6 * _gs.Count];
+            int k = 0;
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                s[k++] = _ds[i].VdLin; s[k++] = _ds[i].GStamp;
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                s[k++] = _ms[i].VgsLin; s[k++] = _ms[i].VdsLin;
+                s[k++] = _ms[i].VbdLin; s[k++] = _ms[i].DiIeq;
+                s[k++] = _ms[i].DiGd; s[k++] = _ms[i].IdLast;
+            }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                s[k++] = _qs[i].VbeLin; s[k++] = _qs[i].VbcLin;
+            }
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                s[k++] = _gs[i].VgeLin; s[k++] = _gs[i].VceLin;
+                s[k++] = _gs[i].VdLin; s[k++] = _gs[i].DiIeq;
+                s[k++] = _gs[i].DiGd; s[k++] = _gs[i].IcLast;
+            }
+            return s;
+        }
+
+        private void WalkRestore(double[] s)
+        {
+            int k = 0;
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                _ds[i].VdLin = s[k++]; _ds[i].GStamp = s[k++];
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                _ms[i].VgsLin = s[k++]; _ms[i].VdsLin = s[k++];
+                _ms[i].VbdLin = s[k++]; _ms[i].DiIeq = s[k++];
+                _ms[i].DiGd = s[k++]; _ms[i].IdLast = s[k++];
+            }
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                _qs[i].VbeLin = s[k++]; _qs[i].VbcLin = s[k++];
+            }
+            for (int i = 0; i < _gs.Count; i++)
+            {
+                _gs[i].VgeLin = s[k++]; _gs[i].VceLin = s[k++];
+                _gs[i].VdLin = s[k++]; _gs[i].DiIeq = s[k++];
+                _gs[i].DiGd = s[k++]; _gs[i].IcLast = s[k++];
+            }
+        }
         private double[] _stepPrev;
         private double[] _stepDamp;
         private double _minNodeV = double.PositiveInfinity;
@@ -3833,12 +3893,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // the branch below for the activation rationale.
                 bool committed = false;
                 long phB = 0, phC = 0;   // profile stamps (retry-scoped)
-                while (!committed && !Faulted)
+                // R82.11 (owner bug 3): the retry ladder now BISECTS
+                // the substep's span — every committed piece advances
+                // the clock by its own length and the pieces always
+                // sum to the full logical step. The old ladder
+                // committed h/8 and dropped the remaining 7/8 of each
+                // diverged substep, so 20x Step(0.001) covered only
+                // 5.008 ms (2*steps+16 commits x h/8 — the owner's
+                // exact math).
+                double spanLeft = hStep;
+                double advTotal = 0.0;
+                double[] walkSnap = WalkSnapshot();
+                int pieceGuard = 0;
+                while (!committed && !Faulted && pieceGuard < 12)
                 {
+                    pieceGuard++;
                     int limitPass = 0;
                     bool solvedStep = false;
-                    // R82.8.1 (owner fix 4): the pre-substep committed
-                    // state, for the damped-commit fallback below.
+                    // R82.11 (owner bug 4): every attempt restores the
+                    // pre-attempt walk/limiter state — the stamps
+                    // MUTATE VdLin/VgsLin/... and a retry that kept
+                    // the polluted points re-diverged forever.
+                    WalkRestore(walkSnap);
+                    ClearLimitFlags();
+                    // the pre-attempt committed state, for the
+                    // damped-commit fallback below.
                     Array.Copy(x, _stepPrev, total);
                     while (!solvedStep && !Faulted)
                     {
@@ -4134,7 +4213,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                         CommitOpamps(hStep);
                         CommitReg(hStep);
                         CommitOpto(hStep);
-                        committed = true;
+                        // R82.11 (owner bug 3): this piece is banked;
+                        // the remaining span (if any) solves next as
+                        // its own piece.
+                        advTotal += hStep;
+                        spanLeft -= hStep;
+                        _retryN = 0;
+                        walkSnap = WalkSnapshot();
+                        if (spanLeft < h * 1e-4) committed = true;
+                        else hStep = spanLeft;
                     }
                     else if (_retryN < 3)
                     {
@@ -4172,15 +4259,30 @@ namespace Enf.OcsFFT.Core.PowerLab
                         CommitOpto(hStep);
                         Array.Copy(_stepDamp, x, total);
                         _commitSkipN++;
-                        committed = true;
+                        advTotal += hStep;
+                        spanLeft -= hStep;
+                        _retryN = 0;
+                        walkSnap = WalkSnapshot();
+                        if (spanLeft < h * 1e-4) committed = true;
+                        else hStep = spanLeft;
                     }
                 }
                 _retryN = 0;
+                if (!committed && !Faulted)
+                {
+                    // R82.11: the piece guard exhausted (12 attempts)
+                    // — cover the remaining span honestly and move on.
+                    CommitHistory(x, spanLeft);
+                    advTotal += spanLeft;
+                    _commitSkipN++;
+                    committed = true;
+                }
                 if (!committed)
                 {
                     // Faulted mid-retry: stop this Step cleanly.
                     break;
                 }
+                hStep = advTotal;   // the tail's clock/burn accounting
 
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -6213,7 +6315,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             // lagged the terminals forever, _limEngaged latched,
             // march=14 d=251.9 on every substep). At least swing/14
             // per pass: 14 passes can now cross any swing.
-            double st = Math.Abs(d) / 14.0;
+            // R82.11 (owner bug 5): st = |d|/14 made the walk a
+            // GEOMETRIC 13/14 decay (tanh(|d|/st) saturates at 14),
+            // leaving (13/14)^14 = 35% of the swing after the 14-pass
+            // budget — _limEngaged never cleared and every RG substep
+            // exhausted the march (d~88 V residual). The walk now
+            // converges INSIDE the budget: st = 1.7|d| gives
+            // tanh(0.588)*1.7 = 0.90 of the remaining distance per
+            // pass -> factor 0.10 -> any swing is under 1e-7 in 10
+            // passes; the 0.75 V floor keeps small-swing smoothing.
+            double st = 1.7 * Math.Abs(d);
             if (st < 0.75) st = 0.75;
             _limEngaged = true;
             return vold + (d > 0.0 ? st : -st)
@@ -6359,9 +6470,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             int na = m.Nch ? m.B : m.D;
             int nk = m.Nch ? m.D : m.B;
             double vbd = Volts(na) - Volts(nk);
-            double xcap = Math.Log(1e6 / isB);
-            if (xcap < 40.0) xcap = 40.0;
-            else if (xcap > 90.0) xcap = 90.0;
+            // R82.11 (owner bug 5): the 100 A-class cap (the
+            // StampDiode law) — the 40-exponent floor here stamped
+            // gd ~9.1e7 S (MosBodyIs 1e-11) and wrecked the matrix.
+            double xcap = Math.Log(100.0 / isB);
+            if (xcap > 90.0) xcap = 90.0;
             // Round-65.1: the pnjlim walk (StampBjt's law) under
             // the exponent cap — vbd from a −2 V step otherwise
             // parks on the cap boundary with a ~1e6 A tangent
@@ -6591,9 +6704,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ? gc.IgDiodeIs : 1e-11;
             int na = g.E, nk = g.C;
             double vd = Volts(na) - Volts(nk);
-            double xcap = Math.Log(1e6 / isD);
-            if (xcap < 40.0) xcap = 40.0;
-            else if (xcap > 90.0) xcap = 90.0;
+            // R82.11 (owner bug 5): the 100 A-class cap, same as the
+            // MOSFET body diode above.
+            double xcap = Math.Log(100.0 / isD);
+            if (xcap > 90.0) xcap = 90.0;
             double vlim = PnjLimit(g.VdLin, vd, vt, isD);
             if (vlim > xcap * vt) { vlim = xcap * vt; _limEngaged = true; }
             g.VdLin = vlim;   // R82.8.1 (owner fix 1): the stamped point
@@ -9576,7 +9690,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.Phase -= Math.Floor(r.Phase);
                 r.CycTrip = false;
             }
-            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+            bool swNext = alive && !r.CycTrip && r.Phase < duty;
+            if (swNext && !r.SwOn)
+                r.BlankT = 300e-9;   // R82.11 (owner bug 2): the class-10
+                                     // controller never re-armed the CS
+                                     // blanking — the leakage spike
+                                     // tripped every cycle at substep 1
+                                     // (same law as CommitSwReg).
+            r.SwOn = swNext;
             _ = vgate;
         }
 
