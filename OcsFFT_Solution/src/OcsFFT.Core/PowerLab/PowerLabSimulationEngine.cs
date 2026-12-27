@@ -1237,7 +1237,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// Step).</summary>
         private int RowSafe(int v)
         {
-            return v >= 0 && v < _vertices.Length
+            return v >= 0 && v < _vertices.Count
                 ? _vertices[v].Row : -1;
         }
 
