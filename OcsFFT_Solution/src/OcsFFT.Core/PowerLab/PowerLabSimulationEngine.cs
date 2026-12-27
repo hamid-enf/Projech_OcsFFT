@@ -773,8 +773,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int WildHs;       // HsStamped then
             public int WildMarch;    // MarchIters of that substep
             public double WildDelta; // MarchDelta of that substep
+            // R82.7.6: the FB sub-network's own truth. wildVout is the
+            // RAIL (the coil's OUT-side vertex) at the wild moment and
+            // wildKcl the FB node's KCL residual under the SW-O
+            // fixture's 3k/1k divider: res = (vrail-vfb)/3k - vfb/1k
+            // - whisper*(vfb-vgnd). |res| ~ nA = healthy matrix (the
+            // RAIL itself dove); res ~ 10 uA = the FB matrix row is
+            // provably mis-stamped. fbRowA/fbRowB dump the solved
+            // matrix rows of the ADJ pin and the FB bus verbatim.
             public double OutMn = 1e9;  // Volts(r.Out) lifetime min
             public double OutMx = -1e9; // Volts(r.Out) lifetime max
+            public double WildVout = double.NaN; // RAIL at the wild moment
+            public double WildKcl = double.NaN;  // FB-node KCL residual
             public bool UvloOn;      // round-77 UVLO hysteresis state
             public bool BurstOn = true; // round-78 burst latch
             public double FaultT;    // round-78 hiccup arm timer (s)
@@ -8185,6 +8195,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             return (uint)v < (uint)_vertices.Count ? _vertices[v].Net : 0;
         }
 
+        /// <summary>R82.7.6: append a matrix row's nonzeros as
+        /// "c{col}:{g:G3}" pairs (|g| &gt; 1e-10) for the DeviceDebug
+        /// FB-row witness. a may be null before the first stamp.</summary>
+        private void AppendMatrixRow(System.Text.StringBuilder sb,
+            double[,] a, int row)
+        {
+            sb.Append(" [");
+            if (a != null && row >= 0 && row < a.GetLength(0))
+            {
+                bool any = false;
+                for (int c = 0; c < a.GetLength(1); c++)
+                {
+                    double g = a[row, c];
+                    if (Math.Abs(g) > 1e-10)
+                    {
+                        sb.Append(any ? " " : "").Append('c').Append(c)
+                            .Append(':').Append(g.ToString("G3",
+                                CultureInfo.InvariantCulture));
+                        any = true;
+                    }
+                }
+            }
+            sb.Append(']');
+        }
+
         private bool SheetHasIsolatedRegMarch()
         {
             for (int i = 0; i < _regs.Count; i++)
@@ -8590,6 +8625,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.WildHs = r.HsStamped ? 1 : 0;
                 r.WildMarch = MarchIters;
                 r.WildDelta = MarchDelta;
+                // R82.7.6: rail voltage + FB KCL residual (the SW-O
+                // fixture's 3k/1k divider; the whisper is the reg's
+                // 1e-8 ADJ bias). Decides "rail dove" vs "FB row broke".
+                if (r.SwL != null)
+                {
+                    double vrail = Volts(r.SwL.B);
+                    r.WildVout = vrail;
+                    r.WildKcl = (vrail - vfb) / 3000.0
+                        - vfb / 1000.0
+                        - 1e-8 * (vfb - Volts(r.Gnd));
+                }
             }
             r.ErrLast = err;
             if (!r.SwInit)
@@ -10574,6 +10620,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" mMaxD=").Append(_marchMaxD.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" nodeMn=").Append(_minNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildVout=").Append(r.WildVout.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildKcl=").Append(r.WildKcl.ToString("G3", CultureInfo.InvariantCulture));
+                    // R82.7.6: the solved matrix rows of the ADJ pin and
+                    // its probe bus, verbatim (col:g pairs, |g|>1e-10).
+                    // The factored workspace `a` still holds the last
+                    // sub-step's stamps when the dump runs.
+                    int rowAdj = RowOf(r.Adj);
+                    sb.Append(" rowAdj=").Append(rowAdj);
+                    AppendMatrixRow(sb, _stepA, rowAdj);
+                    int netAdj = NetOf(r.Adj);
+                    if (netAdj != 0 && netAdj != r.Adj)
+                    {
+                        sb.Append(" rowBus=").Append(RowOf(netAdj));
+                        AppendMatrixRow(sb, _stepA, RowOf(netAdj));
+                    }
                     if (Faulted && !string.IsNullOrEmpty(FailureDetail))
                         sb.Append(" fltd=").Append(FailureDetail);
                 }
