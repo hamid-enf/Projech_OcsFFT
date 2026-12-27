@@ -744,6 +744,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double FbLo = 1e9; // min vfbEff the commit ever saw
             public double ErrLast;   // last err fed to the integrator
             public double KiLast;    // last ki actually used
+            // R82.7.4: WHEN the extremes happened and what the loop
+            // was doing then — converts the law-impossible endpoint
+            // (integ 0.0902 + fbLo -0.4352 + alive-always) into a
+            // trajectory: early startup transient vs late collapse.
+            public double FbHiT = -1.0;  // engine time of the FbHi update
+            public double FbLoT = -1.0;  // engine time of the FbLo update
+            public double DutyLo;    // r.Duty at the FbLo moment
+            public int BurstLo;      // r.BurstOn at the FbLo moment
+            public int EdgesN;       // burst re-arm edge count (lifetime)
+            public double IlMn = 1e9; // SwL.Iprev min (coil reversal?)
+            public double IlMx = -1e9; // SwL.Iprev max
             public bool UvloOn;      // round-77 UVLO hysteresis state
             public bool BurstOn = true; // round-78 burst latch
             public double FaultT;    // round-78 hiccup arm timer (s)
@@ -8504,9 +8515,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (softF < 0.0) softF = 0.0;
             }
             double err = c.RegVfbV * softF - vfbEff;
-            // R82.7.3: witnesses (after the err math, before any use)
-            if (vfbEff > r.FbHi) r.FbHi = vfbEff;
-            if (vfbEff < r.FbLo) r.FbLo = vfbEff;
+            // R82.7.3/82.7.4: witnesses (after the err math, before use)
+            if (vfbEff > r.FbHi)
+            {
+                r.FbHi = vfbEff;
+                r.FbHiT = TimeSeconds;
+            }
+            if (vfbEff < r.FbLo)
+            {
+                r.FbLo = vfbEff;
+                r.FbLoT = TimeSeconds;
+                r.DutyLo = r.Duty;
+                r.BurstLo = r.BurstOn ? 1 : 0;
+            }
+            if (r.SwL != null)
+            {
+                if (r.SwL.Iprev > r.IlMx) r.IlMx = r.SwL.Iprev;
+                if (r.SwL.Iprev < r.IlMn) r.IlMn = r.SwL.Iprev;
+            }
             r.ErrLast = err;
             if (!r.SwInit)
             {
@@ -8549,6 +8575,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 else if (!r.BurstOn && vfbEff <= c.RegVfbV * 0.99)
                 {
                     r.BurstOn = true;
+                    r.EdgesN++;
                     double ffB = adjSw
                         ? 4.0 * Math.Max(vfb, 0.0) / Math.Max(vinG, 0.5)
                         : c.RegVoutV / Math.Max(vinG, 0.5);
@@ -10465,6 +10492,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" kiL=").Append(r.KiLast.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" vsms=").Append(c.RegSoftMs.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" vref=").Append(c.RegVfbV.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" fbHiT=").Append(r.FbHiT.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" fbLoT=").Append(r.FbLoT.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" dutyLo=").Append(r.DutyLo.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" burstLo=").Append(r.BurstLo);
+                    sb.Append(" edges=").Append(r.EdgesN);
+                    sb.Append(" ilMn=").Append(r.IlMn.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" ilMx=").Append(r.IlMx.ToString("G4", CultureInfo.InvariantCulture));
                     if (Faulted && !string.IsNullOrEmpty(FailureDetail))
                         sb.Append(" fltd=").Append(FailureDetail);
                 }
