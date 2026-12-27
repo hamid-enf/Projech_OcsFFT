@@ -1167,6 +1167,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _matBadFirstRow = -1;
         private string _matBadFirstDev = "";
         private double _matBadFirstVal;
+        private int _marchSingN;
+        private int _commitBadN;
+        private int _mTopR1 = -1, _mTopR2 = -1, _mTopR3 = -1;
+        private double _mTopV1, _mTopV2, _mTopV3;
+        private string _mTopDev = "";
 
         /// <summary>R82.11.1: scan the freshly stamped system for
         /// NaN/infinite entries — DenseLu.SetMatrix throws an
@@ -4269,6 +4274,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         for (int n = 0; n < 14; n++)
                         {
                             double delta = 0.0;
+                            _mTopV1 = _mTopV2 = _mTopV3 = 0.0;
                             _limEngaged = false;
                             Array.Clear(a, 0, a.Length);
                             Array.Clear(b, 0, b.Length);
@@ -4289,8 +4295,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 }
                                 catch (SingularMatrixException ex)
                                 {
-                                    Faulted = true;
-                                    FailureDetail = ex.Message;
+                                    // R82.11.6: a singular FACTORIZATION
+                                    // during a march pass is a divergence
+                                    // symptom (RG-R: finite values to
+                                    // 1e11, then pivot collapse killed
+                                    // the whole run) — abandon the PASS
+                                    // and let the ladder retry/hold;
+                                    // the MAIN solve's singular still
+                                    // faults the run honestly.
+                                    _marchSingN++;
+                                    MarchDelta = 1e7;
                                     break;
                                 }
                                 SaveFactoredMatrix(a, total);
@@ -4299,25 +4313,42 @@ namespace Enf.OcsFFT.Core.PowerLab
                             SolveCount++;
                             if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                             {
-                                Faulted = true;
-                                FailureDetail = "the circuit matrix is singular at t = "
-                                    + TimeSeconds.ToString(CultureInfo.InvariantCulture)
-                                    + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
-                                    + ") — check for a voltage loop with no resistance";
+                                // R82.11.6: march-pass containment (see
+                                // the Factor catch above).
+                                _marchSingN++;
+                                MarchDelta = 1e7;
                                 break;
                             }
                             double[] again = lu.Solve(b, againBuf);
                             if (again == null)
                             {
-                                Faulted = true;
-                                FailureDetail = "the solver returned no solution at t = "
-                                    + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                                // R82.11.6: march-pass containment.
+                                _marchSingN++;
+                                MarchDelta = 1e7;
                                 break;
                             }
                             for (int k = 0; k < total; k++)
                             {
                                 double d = Math.Abs(again[k] - x[k]);
                                 if (d > delta) delta = d;
+                                // R82.11.6 (owner D2): the pass's top-3
+                                // delta rows — the cycling rows name the
+                                // limit cycle's devices.
+                                if (d > _mTopV1)
+                                {
+                                    _mTopV3 = _mTopV2; _mTopR3 = _mTopR2;
+                                    _mTopV2 = _mTopV1; _mTopR2 = _mTopR1;
+                                    _mTopV1 = d; _mTopR1 = k;
+                                }
+                                else if (d > _mTopV2)
+                                {
+                                    _mTopV3 = _mTopV2; _mTopR3 = _mTopR2;
+                                    _mTopV2 = d; _mTopR2 = k;
+                                }
+                                else if (d > _mTopV3)
+                                {
+                                    _mTopV3 = d; _mTopR3 = k;
+                                }
                             }
                             Array.Copy(again, x, total);
                             MarchIters = n + 1;
@@ -4347,6 +4378,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         {
                             _marchBadN++;
                             if (MarchDelta > _marchMaxD) _marchMaxD = MarchDelta;
+                            if (_mTopR1 >= 0 && _mTopV1 > 1e-6
+                                && _mTopDev.Length == 0)
+                                _mTopDev = BadDeviceScan(_mTopR1, -1);
                         }
                     }
                     phC = phSample
@@ -4458,6 +4492,40 @@ namespace Enf.OcsFFT.Core.PowerLab
                     break;
                 }
                 hStep = advTotal;   // the tail's clock/burn accounting
+                // R82.11.6 (owner D1): the commit-time divergence
+                // witness — matBad/solBad stay 0 when the divergence is
+                // FINITE (RG-R: nodes to 2.5e11), so scan the committed
+                // state itself; the first hit names its device.
+                {
+                    int cbRow = -1;
+                    double cbVal = 0.0;
+                    bool cbBad = false;
+                    for (int k = 0; k < total; k++)
+                    {
+                        double v = x[k];
+                        if (!double.IsFinite(v) || Math.Abs(v) > 1e9)
+                        {
+                            cbBad = true;
+                            if (Math.Abs(v) > Math.Abs(cbVal))
+                            {
+                                cbVal = v; cbRow = k;
+                            }
+                        }
+                    }
+                    if (cbBad)
+                    {
+                        _commitBadN++;
+                        if (_matBadFirstT < 0.0)
+                        {
+                            _matBadFirstT = TimeSeconds;
+                            _matBadFirstH = advTotal;
+                            _matBadFirstRow = cbRow;
+                            _matBadFirstVal = cbVal;
+                            _matBadFirstDev = "commit "
+                                + BadDeviceScan(cbRow, -1);
+                        }
+                    }
+                }
 
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -11299,6 +11367,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                         sb.Append(" badFirstRow=").Append(_matBadFirstRow);
                         sb.Append(" badFirstDev=")
                           .Append(_matBadFirstDev);
+                    }
+                    sb.Append(" cmBad=").Append(_commitBadN);
+                    sb.Append(" mSing=").Append(_marchSingN);
+                    if (_mTopR1 >= 0 && _mTopV1 > 0.0)
+                    {
+                        sb.Append(" mTop=[r").Append(_mTopR1).Append(':')
+                          .Append(_mTopV1.ToString("G3",
+                              CultureInfo.InvariantCulture));
+                        if (_mTopR2 >= 0 && _mTopV2 > 0.0)
+                            sb.Append(" r").Append(_mTopR2).Append(':')
+                              .Append(_mTopV2.ToString("G3",
+                                  CultureInfo.InvariantCulture));
+                        if (_mTopR3 >= 0 && _mTopV3 > 0.0)
+                            sb.Append(" r").Append(_mTopR3).Append(':')
+                              .Append(_mTopV3.ToString("G3",
+                                  CultureInfo.InvariantCulture));
+                        sb.Append(']');
+                        if (_mTopDev.Length > 0)
+                            sb.Append(" mTopDev=").Append(_mTopDev);
                     }
                     if (_matBadRow >= 0)
                     {
