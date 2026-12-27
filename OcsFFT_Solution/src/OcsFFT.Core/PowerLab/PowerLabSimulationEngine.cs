@@ -732,6 +732,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
+            // R82.8 (owner root A complement): time-weighted trip
+            // fraction. TripN/CycN counts substeps, so TripFrac read
+            // ~h/T — 0.042 at the design h but 0.0023 at the
+            // collapsed h, which walked satOverload across its 0.001
+            // gate and left SW-C at a shallow fscale=0.307 fold
+            // (Vload 3.635, 35 mV above the window). Fractions of
+            // CYCLE TIME are h-invariant.
+            public double TripH;     // h accumulated while tripping
+            public double CycH;      // h accumulated this cycle
             // R82.7.3: lifetime loop-belief witnesses. The owner's
             // R82.7.2 SW-O state (vout 1.53 = the DCM equilibrium of
             // duty 0.1098, integ 0.08892, err +0.417, soft fully
@@ -898,6 +907,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             /// diode burned at sub-step 2, and the whole junction
             /// test block read an open.</summary>
             public double GStamp;
+            /// <summary>R82.8 (owner root B): the pnjlim walk point
+            /// (the ElG.VdLin law) — the diode was the only
+            /// exponential element without junction limiting; a
+            /// reversed-then-forward flip jumped straight to the
+            /// exp cap (5.4e13 S stamps, ~1e15 condition number)
+            /// and the RG march oscillated between clamp and spike
+            /// forever (march=14 d=251.9, nodeMn/Mx -608/+724).</summary>
+            public double VdLin;
             public double IeqStamp;
             // Round-31 diagnostics: everything StampDiode decided at
             // its LAST evaluation, so DiodeDebug can show why a
@@ -1087,6 +1104,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         // R82.7.5: march/node witnesses (DeviceDebug)
         private int _marchBadN;
         private double _marchMaxD;
+        private int _commitSkipN;
         private double _minNodeV = double.PositiveInfinity;
         private double _maxNodeV = double.NegativeInfinity;
         public string FailureDetail { get; private set; } = "";
@@ -4056,12 +4074,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (x[k] < _minNodeV) _minNodeV = x[k];
                     if (x[k] > _maxNodeV) _maxNodeV = x[k];
                 }
-                CommitHistory(x, hStep);
-                AdvanceThermal(hStep);
-                AdvanceComponentThermals(hStep);
-                CommitOpamps(hStep);
-                CommitReg(hStep);
-                CommitOpto(hStep);
+                // R82.8 (owner root B): a march that ENDS diverged
+                // used to commit its last iterate anyway — the RG
+                // sheets polluted xfmr flux and cap histories with
+                // +-600 V garbage on ~100% of substeps (mBadN
+                // 102440) and never built an output. Keep the prior
+                // state instead (time still advances); NOT gated on
+                // _marchConv — a limiter-engaged pass is the NORMAL
+                // constrained solution for diode sheets, and gating
+                // on it would freeze SW-A.
+                if (MarchDelta < 1e-7)
+                {
+                    CommitHistory(x, hStep);
+                    AdvanceThermal(hStep);
+                    AdvanceComponentThermals(hStep);
+                    CommitOpamps(hStep);
+                    CommitReg(hStep);
+                    CommitOpto(hStep);
+                }
+                else
+                {
+                    _commitSkipN++;
+                }
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
@@ -4213,7 +4247,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double rs = _vs[i].RsPos + _vs[i].RsNeg;
                 StampG(g, _vs[i].A, _vs[i].B, rs > 0.0 ? 1.0 / rs : 1e9);
             }
-            for (int gi = 0; gi < _rows; gi++) g[gi, gi] += GminSiemens;
+            // R82.8 (owner root A): NO Gmin crutch. The 1e-11 S
+            // diagonal turned "no resistive path" into a ~1/Gmin
+            // finite drop (≈3e10 ohm for the buck coil's dead-ended
+            // SW stub — regulator stamps and diode bulk Rs are not
+            // _rs members), tau=L/R collapsed to ~1e-15 s, the 1e-12
+            // floor gripped and the caller stretched h to dt/65536 —
+            // SW-O ran at 1.526 ns instead of 29.75 ns and SW-C at
+            // 15.26 ns instead of 278 ns (the Cp couplings in the
+            // owner's fbNet dump: 0.00079136 = 1/3k + 0.7pF/1.526ns,
+            // and 0.68457 = 1/(0.15 + 20nH/15.26ns) — exact). A
+            // singular graph now throws -> caught -> +∞, exactly
+            // what the comment always promised; the caller falls
+            // back to minR and the regulator's 24-steps/period law
+            // governs again.
             var inj = new double[_rows];
             if (ra >= 0) inj[ra] += 1.0;
             if (rb >= 0) inj[rb] -= 1.0;
@@ -6011,9 +6058,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double d = vnew - vold;
             if (Math.Abs(d) <= 0.75) return vnew;
+            // R82.8 (owner root B): scale the step to the march's
+            // pass budget — the fixed 0.75 V walk needed 332 passes
+            // to traverse the flyback's ~250 V Vds swing and the
+            // 14-pass budget never got there (the evaluation point
+            // lagged the terminals forever, _limEngaged latched,
+            // march=14 d=251.9 on every substep). At least swing/14
+            // per pass: 14 passes can now cross any swing.
+            double st = Math.Abs(d) / 14.0;
+            if (st < 0.75) st = 0.75;
             _limEngaged = true;
-            return vold + (d > 0.0 ? 0.75 : -0.75)
-                * Math.Tanh(Math.Abs(d) / 0.75);
+            return vold + (d > 0.0 ? st : -st)
+                * Math.Tanh(Math.Abs(d) / st);
         }
 
         /// <summary>Round-65: the MOSFET companion — Shichman–
@@ -7160,11 +7216,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // (Is ~2e-28) sits comfortably under its own ~4 V
                 // ceiling. A fixed-voltage cap would strand any
                 // device whose drop exceeds it.
-                double xcap = Math.Log(1e6 / isat);
-                if (xcap < 40.0) xcap = 40.0;
+                // R82.8 (owner root B): the cap is now the ~100 A
+                // class (isat*e^ln(100/isat) = exactly 100 A) — the
+                // old 1e6 A ceiling with its 40-exponent floor let
+                // the march stamp 5.4e13 S. The junction walk below
+                // keeps the approach smooth; devices whose legit
+                // drop exceeds the new cap have none (schottky
+                // 0.52 V < 0.605 V cap, 1n4148 0.7 V < 1.0 V).
+                double xcap = Math.Log(100.0 / isat);
                 if (xcap > 90.0) xcap = 90.0;
                 double vcap = xcap * nv;
-                vlin = vd > vcap ? vcap : vd;
+                // the BJT/IGBT junction walk (PnjLimit): identity at
+                // convergence, a log walk per pass otherwise — a
+                // reversed-then-forward flip no longer jumps the
+                // exponent to its ceiling in one stamp.
+                double vlim = PnjLimit(d.VdLin, vd, nv, isat);
+                d.VdLin = vd;   // raw stamp voltage (the ElG law)
+                vlin = vlim > vcap ? vcap : vlim;
                 double e = Math.Exp(vlin / nv);
                 i = isat * (e - 1.0);
                 g = isat * e / nv;
@@ -8509,8 +8577,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             // ---- cycle-by-cycle peak limit + freq foldback -----
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.5;
-            if (isw > ilim) { r.CycTrip = true; r.TripN++; }
-            r.CycN++;
+            if (isw > ilim) { r.CycTrip = true; r.TripN++; r.TripH += h; }
+            r.CycN++; r.CycH += h;
             // R82.3: the loop saturated AND the switch current-limited
             // — the part cannot reach its rail (SW-C's 1-ohm load
             // grazes ilim at duty = 1, IswPeak 4.48 vs 4.5, TripFrac
@@ -8721,9 +8789,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (r.Phase >= 1.0)
             {
                 r.Phase -= Math.Floor(r.Phase);
-                r.TripFrac = r.CycN > 0
-                    ? (double)r.TripN / r.CycN : 0.0;
+                r.TripFrac = r.CycH > 0.0
+                    ? r.TripH / r.CycH : 0.0;
                 r.TripN = 0; r.CycN = 0;
+                r.TripH = 0.0; r.CycH = 0.0;
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
             }
@@ -10641,6 +10710,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" wildDelta=").Append(r.WildDelta.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" mBadN=").Append(_marchBadN);
                     sb.Append(" mMaxD=").Append(_marchMaxD.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" cSkip=").Append(_commitSkipN);
                     sb.Append(" nodeMn=").Append(_minNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" wildVout=").Append(r.WildVout.ToString("G4", CultureInfo.InvariantCulture));
