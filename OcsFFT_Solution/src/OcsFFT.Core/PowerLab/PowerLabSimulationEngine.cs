@@ -1235,13 +1235,20 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// row/column — scans the multi-node device tables for
         /// endpoints on the bad rows (rows are stable within a
         /// Step).</summary>
+        private int RowSafe(int v)
+        {
+            return v >= 0 && v < _vertices.Length
+                ? _vertices[v].Row : -1;
+        }
+
         private string BadDeviceScan(int br, int bc)
         {
             var found = new System.Text.StringBuilder();
             for (int i = 0; i < _ms.Count; i++)
             {
                 var m = _ms[i];
-                int g = RowOf(m.G), dd = RowOf(m.D), ss = RowOf(m.S);
+                int g = RowSafe(m.G), dd = RowSafe(m.D),
+                    ss = RowSafe(m.S);
                 if (g == br || dd == br || ss == br)
                     found.Append("mos#").Append(i)
                         .Append("(g").Append(g).Append(" d").Append(dd)
@@ -1250,8 +1257,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _xfs.Count; i++)
             {
                 var x2 = _xfs[i];
-                int a1 = RowOf(x2.A1), b1 = RowOf(x2.B1);
-                int a2 = RowOf(x2.A2), b2 = RowOf(x2.B2);
+                int a1 = RowSafe(x2.A1), b1 = RowSafe(x2.B1);
+                int a2 = RowSafe(x2.A2), b2 = RowSafe(x2.B2);
                 if (a1 == br || b1 == br || a2 == br || b2 == br)
                     found.Append("xfmr#").Append(i)
                         .Append("(a1").Append(a1).Append(" b1").Append(b1)
@@ -1261,7 +1268,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _ds.Count; i++)
             {
                 var d2 = _ds[i];
-                int aa = RowOf(d2.A), kk = RowOf(d2.K);
+                int aa = RowSafe(d2.A), kk = RowSafe(d2.K);
                 if (aa == br || kk == br)
                     found.Append("diode#").Append(i)
                         .Append("(a").Append(aa).Append(" k").Append(kk)
@@ -1270,8 +1277,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _regs.Count; i++)
             {
                 var r2 = _regs[i];
-                int vi = RowOf(r2.In), fb = RowOf(r2.Adj),
-                    gt = RowOf(r2.Out), cs = RowOf(r2.Cs);
+                int vi = RowSafe(r2.In), fb = RowSafe(r2.Adj),
+                    gt = RowSafe(r2.Out), cs = RowSafe(r2.Cs);
                 if (vi == br || fb == br || gt == br || cs == br)
                     found.Append("reg#").Append(i)
                         .Append("(vin").Append(vi).Append(" fb").Append(fb)
@@ -6022,6 +6029,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (arg > 0.0) return vold + vt * Math.Log(arg);
                     return vcrit;
                 }
+                // R82.11.4: vnew can sit in (vcrit, 0] when isat is
+                // large (vcrit negative) — log(vnew/vt) then NaNs.
+                // A non-positive vnew in the FORWARD-limit branch is
+                // already below any forward ceiling: hand back the
+                // identity instead of a NaN.
+                if (vnew <= 0.0) return vnew;
                 return vt * Math.Log(vnew / vt);
             }
             return vnew;
@@ -7607,6 +7620,47 @@ namespace Enf.OcsFFT.Core.PowerLab
                 / 1.602176634e-19;
             if (vt < 0.001) vt = 0.001;
             double vd = Volts(d.A) - Volts(d.K);
+            // R82.11.4: the R82.11.2 run named diode#0 as the first
+            // non-finite writer, but the exact law replica (the whole
+            // input grid incl. temp 1e6 C) is NaN-free for finite
+            // inputs — so a poisoned INPUT reached the stamp. Contain
+            // it here, record the full law state, stamp a bounded
+            // off-state, and let the ladder retry the substep.
+            if (!double.IsFinite(vd)
+                || (dc != null && !double.IsFinite(dc.ThermalTempC))
+                || !double.IsFinite(d.VdLin) || !double.IsFinite(h))
+            {
+                _matBadN++;
+                _matBadWhere = "dentry";
+                _matBadRow = RowSafe(d.A); _matBadCol = RowSafe(d.K);
+                _matBadVal = vd;
+                _matBadH = h; _matBadT = TimeSeconds;
+                if (_matBadFirstT < 0.0)
+                {
+                    _matBadFirstT = TimeSeconds;
+                    _matBadFirstH = h;
+                    _matBadFirstRow = RowSafe(d.A);
+                    _matBadFirstDev = "diode-entry vd=" + vd
+                        + " vdl=" + d.VdLin + " vp=" + d.Vprev
+                        + " gl=" + d.GLast + " lg=" + d.LastG
+                        + " T=" + (dc != null ? dc.ThermalTempC : -1)
+                        + " isat=" + (dc != null ? dc.DiodeIs : -1)
+                        + " n=" + (dc != null ? dc.DiodeN : -1)
+                        + " cj0=" + (dc != null ? dc.DiodeCj0F : -1)
+                        + " vj=" + (dc != null ? dc.DiodeVjV : -1)
+                        + " tau=" + (dc != null ? dc.DiodeTauRevS : -1);
+                }
+                _stampBadPass = true;
+                double gOff = dc != null && dc.DiodeLeakA > 0.0
+                    && dc.DiodeMaxReverseV > 1e-9
+                    ? dc.DiodeLeakA / dc.DiodeMaxReverseV : 1e-9;
+                if (gOff <= 0.0) gOff = 1e-9;
+                StampG(a, d.A, d.K, gOff);
+                d.GStamp = gOff;
+                d.IeqStamp = 0.0;
+                d.IfLast = 0.0;
+                return;
+            }
             double isat = dc != null && dc.DiodeIs > 0.0
                 ? dc.DiodeIs : 1e-12;
             double tk = tempC + 273.15;
