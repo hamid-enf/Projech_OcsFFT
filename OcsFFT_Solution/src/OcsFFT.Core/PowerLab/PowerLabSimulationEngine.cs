@@ -1247,9 +1247,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         .Append("(g").Append(g).Append(" d").Append(dd)
                         .Append('s').Append(ss).Append(") ");
             }
-            for (int i = 0; i < _xs.Count; i++)
+            for (int i = 0; i < _xfs.Count; i++)
             {
-                var x2 = _xs[i];
+                var x2 = _xfs[i];
                 int a1 = RowOf(x2.A1), b1 = RowOf(x2.B1);
                 int a2 = RowOf(x2.A2), b2 = RowOf(x2.B2);
                 if (a1 == br || b1 == br || a2 == br || b2 == br)
