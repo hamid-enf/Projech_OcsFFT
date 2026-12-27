@@ -1246,6 +1246,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ? _vertices[v].Row : -1;
         }
 
+        /// <summary>R82.11.7: the display name of a matrix row —
+        /// witness-only, scans the vertex table (rows are stable
+        /// within a Step).</summary>
+        private string RowName(int row)
+        {
+            if (row < 0) return "datum";
+            for (int i = 0; i < _vertices.Count; i++)
+            {
+                var v2 = _vertices[i];
+                if (v2.Row == row
+                    && !string.IsNullOrEmpty(v2.DisplayName))
+                    return v2.DisplayName;
+            }
+            return "?";
+        }
+
         private string BadDeviceScan(int br, int bc)
         {
             var found = new System.Text.StringBuilder();
@@ -4293,7 +4309,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 {
                                     lu.Factor();
                                 }
-                                catch (SingularMatrixException ex)
+                                catch (SingularMatrixException)
                                 {
                                     // R82.11.6: a singular FACTORIZATION
                                     // during a march pass is a divergence
@@ -6568,12 +6584,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             // GEOMETRIC 13/14 decay (tanh(|d|/st) saturates at 14),
             // leaving (13/14)^14 = 35% of the swing after the 14-pass
             // budget — _limEngaged never cleared and every RG substep
-            // exhausted the march (d~88 V residual). The walk now
-            // converges INSIDE the budget: st = 1.7|d| gives
-            // tanh(0.588)*1.7 = 0.90 of the remaining distance per
-            // pass -> factor 0.10 -> any swing is under 1e-7 in 10
-            // passes; the 0.75 V floor keeps small-swing smoothing.
-            double st = 1.7 * Math.Abs(d);
+            // exhausted the march. Converges INSIDE the budget.
+            // R82.11.7 (owner fix A1): factor 1.7 -> 2.5 —
+            // tanh(0.4)*2.5 = 0.954 of the remaining distance per
+            // pass (4.6% left, 1e-7 in 11 passes; still inside 14).
+            double st = 2.5 * Math.Abs(d);
             if (st < 0.75) st = 0.75;
             _limEngaged = true;
             return vold + (d > 0.0 ? st : -st)
@@ -7294,6 +7309,47 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 x.I1Last = 0.0; x.I2Last = 0.0; x.VmLast = 0.0;
                 return;
+            }
+            // R82.11.7 (owner fix A2, adapted to the REAL ElXf state —
+            // Imp/I1Prev/I2Prev/Vp1Prev/Vp2Prev; VbdLin/JunctionCharge
+            // are ElM fields): the transformer had no entry guard, and
+            // the R82.11.6 commit witness put the first |v|>1e9
+            // blowup ON the transformer's secondary terminal row.
+            // Contain: stamp nothing (open windings), record, let the
+            // ladder retry/hold the substep.
+            {
+                double va1 = Volts(x.A1) - Volts(x.B1);
+                double va2 = Volts(x.A2) - Volts(x.B2);
+                bool xfBad = !double.IsFinite(x.Imp)
+                    || !double.IsFinite(x.I1Prev)
+                    || !double.IsFinite(x.I2Prev)
+                    || !double.IsFinite(x.Vp1Prev)
+                    || !double.IsFinite(x.Vp2Prev)
+                    || !double.IsFinite(va1) || !double.IsFinite(va2)
+                    || !double.IsFinite(h);
+                if (xfBad)
+                {
+                    _matBadN++;
+                    _matBadWhere = "xfmr";
+                    _matBadRow = RowSafe(x.A2);
+                    _matBadCol = -1;
+                    _matBadVal = va2;
+                    _matBadH = h; _matBadT = TimeSeconds;
+                    if (_matBadFirstT < 0.0)
+                    {
+                        _matBadFirstT = TimeSeconds;
+                        _matBadFirstH = h;
+                        _matBadFirstRow = RowSafe(x.A2);
+                        _matBadFirstVal = va2;
+                        _matBadFirstDev = "xfmr-stamp imp=" + x.Imp
+                            + " i1=" + x.I1Prev + " i2=" + x.I2Prev
+                            + " vp1=" + x.Vp1Prev + " vp2=" + x.Vp2Prev
+                            + " va1=" + va1 + " va2=" + va2;
+                    }
+                    _stampBadPass = true;
+                    x.I1Last = 0.0; x.I2Last = 0.0; x.VmLast = 0.0;
+                    return;
+                }
             }
             double n = c.XfRatioN > 0.0 ? c.XfRatioN : 1.0;
             double dcr1 = XfDcrHot(c.XfR1Ohm, c);
@@ -11365,6 +11421,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                             _matBadFirstH.ToString("G3",
                                 CultureInfo.InvariantCulture));
                         sb.Append(" badFirstRow=").Append(_matBadFirstRow);
+                        sb.Append(" badFirstName=")
+                          .Append(RowName(_matBadFirstRow));
                         sb.Append(" badFirstDev=")
                           .Append(_matBadFirstDev);
                     }
@@ -11372,15 +11430,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" mSing=").Append(_marchSingN);
                     if (_mTopR1 >= 0 && _mTopV1 > 0.0)
                     {
-                        sb.Append(" mTop=[r").Append(_mTopR1).Append(':')
+                        // R82.11.7: rows carry their display names —
+                        // the cycling nodes are readable directly.
+                        sb.Append(" mTop=[r").Append(_mTopR1).Append('(')
+                          .Append(RowName(_mTopR1)).Append("):")
                           .Append(_mTopV1.ToString("G3",
                               CultureInfo.InvariantCulture));
                         if (_mTopR2 >= 0 && _mTopV2 > 0.0)
-                            sb.Append(" r").Append(_mTopR2).Append(':')
+                            sb.Append(" r").Append(_mTopR2).Append('(')
+                              .Append(RowName(_mTopR2)).Append("):")
                               .Append(_mTopV2.ToString("G3",
                                   CultureInfo.InvariantCulture));
                         if (_mTopR3 >= 0 && _mTopV3 > 0.0)
-                            sb.Append(" r").Append(_mTopR3).Append(':')
+                            sb.Append(" r").Append(_mTopR3).Append('(')
+                              .Append(RowName(_mTopR3)).Append("):")
                               .Append(_mTopV3.ToString("G3",
                                   CultureInfo.InvariantCulture));
                         sb.Append(']');
