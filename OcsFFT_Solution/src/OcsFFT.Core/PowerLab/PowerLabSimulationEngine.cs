@@ -3832,6 +3832,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // R82.8.1 (owner fix 3): the h/2 retry ladder — see
                 // the branch below for the activation rationale.
                 bool committed = false;
+                long phB = 0, phC = 0;   // profile stamps (retry-scoped)
                 while (!committed && !Faulted)
                 {
                     int limitPass = 0;
@@ -3985,7 +3986,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                         solvedStep = true;
                     }
-                    long phB = phSample
+                    phB = phSample
                         ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (Faulted) break;
                     // Round-26: a transistor sub-step iterates its own
@@ -4094,7 +4095,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             if (MarchDelta > _marchMaxD) _marchMaxD = MarchDelta;
                         }
                     }
-                    long phC = phSample
+                    phC = phSample
                         ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (Faulted) break;
                     // Round-31: honest solve residual over the exact
