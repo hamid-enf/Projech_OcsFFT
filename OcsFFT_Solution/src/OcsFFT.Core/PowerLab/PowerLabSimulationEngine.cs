@@ -1159,6 +1159,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double _matBadT;
         private string _matBadRowDump = "";
         private bool _stampBadPass;
+        private int _solveBadN;
+        private double _solveBadT = -1.0;
+        private double _solveBadH;
+        private double _matBadFirstT = -1.0;
+        private double _matBadFirstH;
+        private int _matBadFirstRow = -1;
+        private string _matBadFirstDev = "";
+        private double _matBadFirstVal;
 
         /// <summary>R82.11.1: scan the freshly stamped system for
         /// NaN/infinite entries — DenseLu.SetMatrix throws an
@@ -1209,8 +1217,69 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             d.Append("nz=").Append(nz);
             _matBadRowDump = d.ToString();
+            if (_matBadFirstT < 0.0)
+            {
+                // FIRST hit — when did the disease start and which
+                // device owns the bad row/col?
+                _matBadFirstT = TimeSeconds;
+                _matBadFirstH = hStep;
+                _matBadFirstRow = br;
+                _matBadFirstVal = bv;
+                _matBadFirstDev = BadDeviceScan(br, bc);
+            }
             _stampBadPass = true;
             return true;
+        }
+
+        /// <summary>R82.11.2: name the device that stamps the bad
+        /// row/column — scans the multi-node device tables for
+        /// endpoints on the bad rows (rows are stable within a
+        /// Step).</summary>
+        private string BadDeviceScan(int br, int bc)
+        {
+            var found = new System.Text.StringBuilder();
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                var m = _ms[i];
+                int g = RowOf(m.G), dd = RowOf(m.D), ss = RowOf(m.S);
+                if (g == br || dd == br || ss == br)
+                    found.Append("mos#").Append(i)
+                        .Append("(g").Append(g).Append(" d").Append(dd)
+                        .Append('s').Append(ss).Append(") ");
+            }
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                var x2 = _xs[i];
+                int a1 = RowOf(x2.A1), b1 = RowOf(x2.B1);
+                int a2 = RowOf(x2.A2), b2 = RowOf(x2.B2);
+                if (a1 == br || b1 == br || a2 == br || b2 == br)
+                    found.Append("xfmr#").Append(i)
+                        .Append("(a1").Append(a1).Append(" b1").Append(b1)
+                        .Append(" a2").Append(a2).Append(" b2").Append(b2)
+                        .Append(") ");
+            }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                var d2 = _ds[i];
+                int aa = RowOf(d2.A), kk = RowOf(d2.K);
+                if (aa == br || kk == br)
+                    found.Append("diode#").Append(i)
+                        .Append("(a").Append(aa).Append(" k").Append(kk)
+                        .Append(") ");
+            }
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                var r2 = _regs[i];
+                int vi = RowOf(r2.In), fb = RowOf(r2.Adj),
+                    gt = RowOf(r2.Out), cs = RowOf(r2.Cs);
+                if (vi == br || fb == br || gt == br || cs == br)
+                    found.Append("reg#").Append(i)
+                        .Append("(vin").Append(vi).Append(" fb").Append(fb)
+                        .Append(" cs").Append(cs).Append(" gt").Append(gt)
+                        .Append(") ");
+            }
+            return found.Length > 0
+                ? found.ToString() : "none (multi-pass row?)";
         }
 
         private void WalkRestore(double[] s)
@@ -3974,6 +4043,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     int limitPass = 0;
                     bool solvedStep = false;
                     _stampBadPass = false;
+                    _solveBadT = -1.0;
                     // R82.11 (owner bug 4): every attempt restores the
                     // pre-attempt walk/limiter state — the stamps
                     // MUTATE VdLin/VgsLin/... and a retry that kept
@@ -4121,6 +4191,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
                             break;
                         }
+                        bool badSolve = false;
+                        for (int xi = 0; xi < total; xi++)
+                            if (!double.IsFinite(solved[xi]))
+                            {
+                                badSolve = true;
+                                _solveBadN++;
+                                break;
+                            }
+                        if (badSolve)
+                        {
+                            // R82.11.2: the solve itself came back
+                            // non-finite — do NOT let it flow into
+                            // Volts()-dependent stamps (the march
+                            // re-linearizes from x, so one poisoned
+                            // solve used to poison every stamp after
+                            // it AND the damped commit persisted it).
+                            // Route into the ladder like a diverged
+                            // march: restore + h/2 retries + hold.
+                            _solveBadT = TimeSeconds;
+                            _solveBadH = hStep;
+                            break;
+                        }
                         if (!ReferenceEquals(solved, x))
                             Array.Copy(solved, x, total);
                         // CC clamp: at most four re-solves (sources
@@ -4136,10 +4228,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     phB = phSample
                         ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (Faulted) break;
-                    if (_stampBadPass)
-                        MarchDelta = 1e7;   // R82.11.1: a non-finite
-                        // stamp never reached the solver — route this
-                        // substep into the retry/fallback ladder.
+                    if (_stampBadPass || _solveBadT >= 0.0)
+                        MarchDelta = 1e7;   // R82.11.1/.2: a non-finite
+                        // stamp or solve never reached the commit —
+                        // route this substep into the retry ladder.
                     // Round-26: a transistor sub-step iterates its own
                     // linearization to convergence BEFORE DetectBurns can
                     // see the transient. The single-shot map first
@@ -11134,6 +11226,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // linearization point, the piece h and the row's
                     // stamp structure (up to 10 entries).
                     sb.Append(" matBad=").Append(_matBadN);
+                    sb.Append(" solBad=").Append(_solveBadN);
+                    if (_solveBadT >= 0.0)
+                    {
+                        sb.Append(" solBadT=").Append(_solveBadT.ToString(
+                            "G4", CultureInfo.InvariantCulture));
+                        sb.Append(" solBadH=").Append(_solveBadH.ToString(
+                            "G3", CultureInfo.InvariantCulture));
+                    }
+                    if (_matBadFirstT >= 0.0)
+                    {
+                        sb.Append(" badFirstT=").Append(
+                            _matBadFirstT.ToString("G4",
+                                CultureInfo.InvariantCulture));
+                        sb.Append(" badFirstH=").Append(
+                            _matBadFirstH.ToString("G3",
+                                CultureInfo.InvariantCulture));
+                        sb.Append(" badFirstRow=").Append(_matBadFirstRow);
+                        sb.Append(" badFirstDev=")
+                          .Append(_matBadFirstDev);
+                    }
                     if (_matBadRow >= 0)
                     {
                         sb.Append(" bad").Append(_matBadWhere)
