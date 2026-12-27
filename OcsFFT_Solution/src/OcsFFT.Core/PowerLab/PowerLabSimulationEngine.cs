@@ -1124,7 +1124,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] WalkSnapshot()
         {
             var s = new double[2 * _ds.Count + 6 * _ms.Count
-                + 2 * _qs.Count + 6 * _gs.Count];
+                + 2 * _qs.Count + 6 * _gs.Count
+                + 5 * _xfs.Count];
             int k = 0;
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -1145,6 +1146,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 s[k++] = _gs[i].VgeLin; s[k++] = _gs[i].VceLin;
                 s[k++] = _gs[i].VdLin; s[k++] = _gs[i].DiIeq;
                 s[k++] = _gs[i].DiGd; s[k++] = _gs[i].IcLast;
+            }
+            // R82.11.8: the transformer's flux/history state rides
+            // the same snapshot — a hold-commit must not persist the
+            // diverged iterate's Imp (the flux ratchet: each hold
+            // stored garbage Imp, the next h/8 piece amplified it by
+            // llk1/h, RG-R escalated to 1e12).
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                s[k++] = _xfs[i].Imp; s[k++] = _xfs[i].I1Prev;
+                s[k++] = _xfs[i].I2Prev; s[k++] = _xfs[i].Vp1Prev;
+                s[k++] = _xfs[i].Vp2Prev;
             }
             return s;
         }
@@ -1172,6 +1184,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _mTopR1 = -1, _mTopR2 = -1, _mTopR3 = -1;
         private double _mTopV1, _mTopV2, _mTopV3;
         private string _mTopDev = "";
+        private double _mFlipA, _mFlipB;
 
         /// <summary>R82.11.1: scan the freshly stamped system for
         /// NaN/infinite entries — DenseLu.SetMatrix throws an
@@ -1332,6 +1345,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _gs[i].VgeLin = s[k++]; _gs[i].VceLin = s[k++];
                 _gs[i].VdLin = s[k++]; _gs[i].DiIeq = s[k++];
                 _gs[i].DiGd = s[k++]; _gs[i].IcLast = s[k++];
+            }
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                _xfs[i].Imp = s[k++]; _xfs[i].I1Prev = s[k++];
+                _xfs[i].I2Prev = s[k++]; _xfs[i].Vp1Prev = s[k++];
+                _xfs[i].Vp2Prev = s[k++];
+            }
+        }
+
+        /// <summary>R82.11.8: restore ONLY the transformer history
+        /// (after a hold-commit re-integrated it from the damped
+        /// iterate) — the flux stays continuous across a diverged
+        /// substep instead of inheriting the garbage solve.</summary>
+        private void XfmrRestore(double[] s)
+        {
+            int k = 2 * _ds.Count + 6 * _ms.Count
+                + 2 * _qs.Count + 6 * _gs.Count;
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                _xfs[i].Imp = s[k++]; _xfs[i].I1Prev = s[k++];
+                _xfs[i].I2Prev = s[k++]; _xfs[i].Vp1Prev = s[k++];
+                _xfs[i].Vp2Prev = s[k++];
             }
         }
         private double[] _stepPrev;
@@ -4366,6 +4401,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                                     _mTopV3 = d; _mTopR3 = k;
                                 }
                             }
+                            // R82.11.8: the top row's before/after on
+                            // the FINAL pass — a period-2 flip reads
+                            // directly (a -> b with |a-b| = the swing).
+                            if (_mTopR1 >= 0 && _mTopR1 < total)
+                            {
+                                _mFlipA = x[_mTopR1];
+                                _mFlipB = again[_mTopR1];
+                            }
                             Array.Copy(again, x, total);
                             MarchIters = n + 1;
                             MarchDelta = delta;
@@ -4482,6 +4525,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                         CommitOpamps(hStep);
                         CommitReg(hStep);
                         CommitOpto(hStep);
+                        // R82.11.8: the commit re-integrated the
+                        // transformer history from the damped
+                        // (diverged) iterate — put the flux back to
+                        // the last GOOD committed point.
+                        XfmrRestore(walkSnap);
                         Array.Copy(_stepDamp, x, total);
                         _commitSkipN++;
                         advTotal += hStep;
@@ -4498,6 +4546,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // R82.11: the piece guard exhausted (12 attempts)
                     // — cover the remaining span honestly and move on.
                     CommitHistory(x, spanLeft);
+                    XfmrRestore(walkSnap);   // R82.11.8: flux continuity
                     advTotal += spanLeft;
                     _commitSkipN++;
                     committed = true;
@@ -6111,7 +6160,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double arg = 1.0 + (vnew - vold) / vt;
                     if (arg > 0.0) return vold + vt * Math.Log(arg);
-                    return vcrit;
+                    // R82.11.8: arg <= 0 means vnew <= vold - vt — the
+                    // old law JUMPED to vcrit here (0.206 V for the
+                    // 1N5822), collapsing the stamp's conductance by
+                    // ~4 decades in one pass (3900 S -> 0.68 S) — the
+                    // flyback's secondary flip then oscillated forever
+                    // (the exact 286.4 V drain cycle: Imp*g1(h/8) with
+                    // the diode stamp flapping). Walk DOWN symmetrically
+                    // instead: vold - vt*ln(1+(vold-vnew)/vt) — finite
+                    // whenever arg <= 0, ~0.7 vt per pass.
+                    double down = 1.0 + (vold - vnew) / vt;
+                    return vold - vt * Math.Log(down);
                 }
                 // R82.11.4: vnew can sit in (vcrit, 0] when isat is
                 // large (vcrit negative) — log(vnew/vt) then NaNs.
@@ -11449,6 +11508,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                         sb.Append(']');
                         if (_mTopDev.Length > 0)
                             sb.Append(" mTopDev=").Append(_mTopDev);
+                        sb.Append(" mFlip=r").Append(_mTopR1).Append(':')
+                          .Append(_mFlipA.ToString("G4",
+                              CultureInfo.InvariantCulture))
+                          .Append("->")
+                          .Append(_mFlipB.ToString("G4",
+                              CultureInfo.InvariantCulture));
                     }
                     if (_matBadRow >= 0)
                     {
