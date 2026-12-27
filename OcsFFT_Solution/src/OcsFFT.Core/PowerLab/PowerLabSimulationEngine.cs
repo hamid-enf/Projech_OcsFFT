@@ -799,6 +799,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double FaultT;    // round-78 hiccup arm timer (s)
             public double HiccupT;   // round-78 hiccup off remaining (s)
             public int Cs = -1;      // round-76 CS sense pin (-1: none)
+            public int CompPin = -1; // R82.9: COMP (error-amp output /
+                                     // opto pull-down) (-1: none)
             public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
@@ -1481,6 +1483,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // sense pin is optional (unwired = no peak
                     // limit, open-loop duty only).
                     int csV = -1;
+                    int compV = -1;
                     if (regCls == 10)
                     {
                         double cx, cy;
@@ -1491,6 +1494,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 PowerLabGeometry.Snap(cx, cy),
                                 comp.Id + ".cs");
                             eng._vertices[csV].Used = true;
+                        }
+                        // R82.9: the COMP pin resolves optionally —
+                        // unwired (RowOf < 0) keeps the FB-input law.
+                        if (comp.TryPinWorld(part, "comp",
+                                out cx, out cy))
+                        {
+                            compV = eng.VertexFor(
+                                PowerLabGeometry.Snap(cx, cy),
+                                comp.Id + ".comp");
+                            eng._vertices[compV].Used = true;
                         }
                     }
                     // Round-74: pin roles by class — 2/3 buck/boost
@@ -1518,7 +1531,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         In = rIn, Adj = rAdj, Out = rOut, Gnd = rGnd,
                         Comp = comp, FreqScale = 1.0, OnOff = onOffV,
-                        Cs = csV
+                        Cs = csV,
+                        CompPin = compV
                     };
                     // R82.6: the SW-net inductor is resolved LAZILY at
                     // the first stamp (SheetLFor below) — the sheet may
@@ -9217,6 +9231,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             if (r.Adj != r.Gnd && r.Adj != r.Out)
                 StampG(a, r.Adj, r.Gnd, 1e-8);
+            // R82.9: the silicon's COMP pin — the error-amp output
+            // node the opto pulls DOWN on isolated boards. The part
+            // holds it up with an internal ~10 kOhm pull toward a
+            // soft-start-ramped rail, so duty ramps physically with
+            // the soft-start and the TL431+opto loop closes AROUND
+            // comp (FB stays the raw sense, grounded there).
+            if (r.CompPin >= 0 && RowOf(r.CompPin) >= 0)
+            {
+                double softF = 1.0;
+                if (c.RegSoftMs > 0.0)
+                {
+                    softF = r.SoftT / (c.RegSoftMs * 1e-3);
+                    if (softF > 1.0) softF = 1.0;
+                    if (softF < 0.0) softF = 0.0;
+                }
+                double vCompOO = on ? 4.5 * softF : 0.0;
+                StampG(a, r.CompPin, r.Gnd, 1e-4);
+                AddRhs(b, r.CompPin, 1e-4 * vCompOO);
+            }
             _ = h;
         }
 
@@ -9233,10 +9266,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vinG = vin - gndV;
             double vfb = Volts(r.Adj);
             double uvloC = c.RegVuvloV > 0.0 ? c.RegVuvloV : 8.5;
+            // R82.9: COMP mode — the opto closes the loop around the
+            // physical COMP node; the FB-based fault law is then
+            // meaningless (FB rides grounded on isolated boards).
+            bool compMode = r.CompPin >= 0 && RowOf(r.CompPin) >= 0;
             if (vinG >= uvloC) r.UvloOn = true;
             else if (vinG < uvloC - c.RegUvloHysV) r.UvloOn = false;
             bool faultNow = r.FreqScale <= 0.08
-                || (r.Duty >= 0.46 && vfb < 0.5 * c.RegVfbV);
+                || (!compMode && r.Duty >= 0.46
+                    && vfb < 0.5 * c.RegVfbV);
             // Round-78: hiccup restart — persistent foldback
             // pinned at the frequency floor arms the fault
             // timer; the off interval resets the soft-start so
@@ -9275,22 +9313,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (softF > 1.0) softF = 1.0;
                 if (softF < 0.0) softF = 0.0;
             }
-            double err = c.RegVfbV * softF - vfb;
-            if (!r.SwInit)
+            double duty;
+            if (compMode)
             {
-                r.Integ = 0.2 * softF;
-                r.SwInit = true;
+                // R82.9: duty follows the physical COMP node (the
+                // silicon's PWM comparator: 0.8 V -> 0 %, ~4.2 V ->
+                // the 48 % max-duty clamp); the TL431+opto loop
+                // closes around comp, so the PI stays idle — the
+                // loop gain lives in the opto/TL431 physics.
+                double vcomp = Volts(r.CompPin) - gndV;
+                duty = (vcomp - 0.8) / 3.4;
+                if (duty < 0.0) duty = 0.0;
+                if (duty > 0.48) duty = 0.48;
+                r.Integ = duty;
             }
-            if (alive)
+            else
             {
-                double ki = 1600.0 / Math.Max(vinG, 10.0);
-                r.Integ += ki * err * h;
-                if (r.Integ < 0.0) r.Integ = 0.0;
-                if (r.Integ > 0.48) r.Integ = 0.48;
+                double err = c.RegVfbV * softF - vfb;
+                if (!r.SwInit)
+                {
+                    r.Integ = 0.2 * softF;
+                    r.SwInit = true;
+                }
+                if (alive)
+                {
+                    double ki = 1600.0 / Math.Max(vinG, 10.0);
+                    r.Integ += ki * err * h;
+                    if (r.Integ < 0.0) r.Integ = 0.0;
+                    if (r.Integ > 0.48) r.Integ = 0.48;
+                }
+                duty = r.Integ + 0.05 * err;
+                if (duty < 0.0) duty = 0.0;
+                if (duty > 0.48) duty = 0.48;
             }
-            double duty = r.Integ + 0.05 * err;
-            if (duty < 0.0) duty = 0.0;
-            if (duty > 0.48) duty = 0.48;
             r.Duty = duty;
             double vcs = 0.0;
             if (r.Cs >= 0 && RowOf(r.Cs) >= 0)

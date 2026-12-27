@@ -3159,8 +3159,6 @@ namespace Enf.OcsFFT.Core
                 SchematicComponent cb = sheet.AddComponent("cap-pol", 9, -14);
                 cb.Value = "47u";
                 SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 18, -14);
-                SchematicComponent rpu = sheet.AddComponent("resistor", 9, -8);
-                rpu.Value = "10k";
                 SchematicComponent q1 = sheet.AddComponent("nmos", 27, -14);
                 SchematicComponent rs = sheet.AddComponent("resistor", 27, -6);
                 rs.Value = "0.47";
@@ -3196,12 +3194,15 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("BUS", 6, -14);
                 sheet.AddLabel("GND", 12, -14);
                 sheet.AddLabel("VCC12", 15, -16);
-                sheet.AddLabel("FB", 15, -14);
+                // R82.9: standard isolated wiring — FB rides grounded
+                // and the opto pulls the COMP pin down (the silicon's
+                // error-amp output); the internal pull-up ramps comp
+                // with the soft-start so the rail climbs the ramp.
+                sheet.AddLabel("GND", 15, -14);
                 sheet.AddLabel("GND", 15, -12);
                 sheet.AddLabel("GATE", 21, -16);
+                sheet.AddLabel("COMP", 21, -14);
                 sheet.AddLabel("SRC", 21, -12);
-                sheet.AddLabel("VCC12", 6, -8);
-                sheet.AddLabel("FB", 12, -8);
                 sheet.AddLabel("GATE", 24, -14);
                 sheet.AddLabel("DRAIN", 27, -17);
                 sheet.AddLabel("SRC", 27, -11);
@@ -3228,7 +3229,7 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("OGND", 48, -2);
                 sheet.AddLabel("ALED", 24, 2);
                 sheet.AddLabel("LK", 24, 6);
-                sheet.AddLabel("FB", 30, 2);
+                sheet.AddLabel("COMP", 30, 2);
                 sheet.AddLabel("GND", 30, 6);
                 sheet.AddLabel("OGND", 60, 8);
                 sheet.AddLabel("GND", 66, 8);
