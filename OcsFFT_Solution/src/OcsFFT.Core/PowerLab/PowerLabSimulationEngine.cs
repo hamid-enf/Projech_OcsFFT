@@ -755,6 +755,26 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int EdgesN;       // burst re-arm edge count (lifetime)
             public double IlMn = 1e9; // SwL.Iprev min (coil reversal?)
             public double IlMx = -1e9; // SwL.Iprev max
+            // R82.7.5: WILD-SOLVE capture. The fbLo excursion (-1.74 V
+            // on OUT at t=135us) cannot come from any element law —
+            // suspect: numerically diverged march iterates committed
+            // into COUT's history (one substep at ~-15 kA welds a -2 V
+            // step into Vprev). Whenever a commit sees a vfbEff no
+            // healthy loop could produce, snapshot the WHOLE stamp
+            // configuration of that exact substep.
+            public int WildN;        // commits with |vfbEff| out of band
+            public double WildT = -1.0; // last wild event time
+            public double WildVfb;   // vfbEff at the last wild event
+            public double WildVsw;   // SW-node voltage then
+            public double WildIl = double.NaN; // SwL.Iprev then
+            public double WildGin;   // StampGin then (which branch)
+            public double WildDuty;  // r.Duty then
+            public int WildLs;       // LsStamped then
+            public int WildHs;       // HsStamped then
+            public int WildMarch;    // MarchIters of that substep
+            public double WildDelta; // MarchDelta of that substep
+            public double OutMn = 1e9;  // Volts(r.Out) lifetime min
+            public double OutMx = -1e9; // Volts(r.Out) lifetime max
             public bool UvloOn;      // round-77 UVLO hysteresis state
             public bool BurstOn = true; // round-78 burst latch
             public double FaultT;    // round-78 hiccup arm timer (s)
@@ -1054,6 +1074,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Set when the solver refuses a singular matrix; the
         /// engine stops stepping and says why.</summary>
         public bool Faulted { get; private set; }
+        // R82.7.5: march/node witnesses (DeviceDebug)
+        private int _marchBadN;
+        private double _marchMaxD;
+        private double _minNodeV = double.PositiveInfinity;
+        private double _maxNodeV = double.NegativeInfinity;
         public string FailureDetail { get; private set; } = "";
         /// <summary>Round-31: how far the diode/BJT re-solve march
         /// got in the LAST sub-step (iterations used, final max
@@ -3990,6 +4015,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // on this condition; a 14-pass exhaustion
                     // leaves delta or the limiter engaged set).
                     _marchConv = MarchDelta < 1e-7 && !_limEngaged;
+                    // R82.7.5: lifetime march witnesses — a substep that
+                    // ends unconverged COMMITS its last iterate; the
+                    // count says how often garbage enters the state.
+                    if (!_marchConv)
+                    {
+                        _marchBadN++;
+                        if (MarchDelta > _marchMaxD) _marchMaxD = MarchDelta;
+                    }
                 }
                 long phC = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -4005,6 +4038,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // _lastB still refresh every sub-step (references).
                 _lastA = a;
                 _lastB = b;
+                // R82.7.5: lifetime solved-node range (cheap scan; a
+                // wild iterate leaves its fingerprint here even when
+                // the march "converged" onto a bogus fixed point).
+                for (int k = 0; k < total; k++)
+                {
+                    if (x[k] < _minNodeV) _minNodeV = x[k];
+                    if (x[k] > _maxNodeV) _maxNodeV = x[k];
+                }
                 CommitHistory(x, hStep);
                 AdvanceThermal(hStep);
                 AdvanceComponentThermals(hStep);
@@ -8533,6 +8574,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (r.SwL.Iprev > r.IlMx) r.IlMx = r.SwL.Iprev;
                 if (r.SwL.Iprev < r.IlMn) r.IlMn = r.SwL.Iprev;
             }
+            if (vsw < r.OutMn) r.OutMn = vsw;
+            if (vsw > r.OutMx) r.OutMx = vsw;
+            bool wild = vfbEff < -0.05 || vfbEff > 0.85;
+            if (wild)
+            {
+                r.WildN++;
+                r.WildT = TimeSeconds;
+                r.WildVfb = vfbEff;
+                r.WildVsw = vsw;
+                r.WildIl = r.SwL != null ? r.SwL.Iprev : double.NaN;
+                r.WildGin = r.StampGin;
+                r.WildDuty = r.Duty;
+                r.WildLs = r.LsStamped ? 1 : 0;
+                r.WildHs = r.HsStamped ? 1 : 0;
+                r.WildMarch = MarchIters;
+                r.WildDelta = MarchDelta;
+            }
             r.ErrLast = err;
             if (!r.SwInit)
             {
@@ -10499,6 +10557,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" edges=").Append(r.EdgesN);
                     sb.Append(" ilMn=").Append(r.IlMn.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" ilMx=").Append(r.IlMx.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" outMn=").Append(r.OutMn.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" outMx=").Append(r.OutMx.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildN=").Append(r.WildN);
+                    sb.Append(" wildT=").Append(r.WildT.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildVfb=").Append(r.WildVfb.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildVsw=").Append(r.WildVsw.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildIl=").Append(r.WildIl.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildGin=").Append(r.WildGin.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" wildDuty=").Append(r.WildDuty.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" wildLs=").Append(r.WildLs);
+                    sb.Append(" wildHs=").Append(r.WildHs);
+                    sb.Append(" wildMarch=").Append(r.WildMarch);
+                    sb.Append(" wildDelta=").Append(r.WildDelta.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" mBadN=").Append(_marchBadN);
+                    sb.Append(" mMaxD=").Append(_marchMaxD.ToString("G3", CultureInfo.InvariantCulture));
+                    sb.Append(" nodeMn=").Append(_minNodeV.ToString("G4", CultureInfo.InvariantCulture));
+                    sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     if (Faulted && !string.IsNullOrEmpty(FailureDetail))
                         sb.Append(" fltd=").Append(FailureDetail);
                 }
