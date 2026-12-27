@@ -1112,6 +1112,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _marchBadN;
         private double _marchMaxD;
         private int _commitSkipN;
+        private int _retryN;      // R82.8.1: h/2 retry depth this substep
+        private int _retryTotalN; // R82.8.1: lifetime retry attempts
         private double[] _stepPrev;
         private double[] _stepDamp;
         private double _minNodeV = double.PositiveInfinity;
@@ -3827,198 +3829,108 @@ namespace Enf.OcsFFT.Core.PowerLab
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ClearLimitFlags();
                 _noiseSnap = _noiseState;   // round-65.3: freeze this sub-step's noise (see _noiseSnap)
-                int limitPass = 0;
-                bool solvedStep = false;
-                // R82.8.1 (owner fix 4): the pre-substep committed
-                // state, for the damped-commit fallback below.
-                Array.Copy(x, _stepPrev, total);
-                while (!solvedStep && !Faulted)
+                // R82.8.1 (owner fix 3): the h/2 retry ladder — see
+                // the branch below for the activation rationale.
+                bool committed = false;
+                while (!committed && !Faulted)
                 {
-                    // Round-54c: solver-CLASS consistency — a dust
-                    // clip (hStep != h but inside 1e-6 of it) must
-                    // not reach the fast path on a main-class
-                    // validity: it dispatches to _clipLu, which that
-                    // exit never created (owner's first P6b run:
-                    // NullReferenceException at solver.IsFactored,
-                    // 188/1). Main steps need _matH == h (lu fresh),
-                    // clip steps need _matH != h (clip exit created
-                    // _clipLu); the second clause is the belt.
-                    if (_matValid && _stampAge < 1024
-                        && !_sheetHasNonlinear
-                        && SwitchStampSig() == _switchSig
-                        && (hStep == h) == (_matH == h)
-                        && (hStep == h || _clipLu != null)
-                        && Math.Abs(hStep - _matH)
-                            <= Math.Abs(_matH) * 1e-6)
+                    int limitPass = 0;
+                    bool solvedStep = false;
+                    // R82.8.1 (owner fix 4): the pre-substep committed
+                    // state, for the damped-commit fallback below.
+                    Array.Copy(x, _stepPrev, total);
+                    while (!solvedStep && !Faulted)
                     {
-                        // Round-46: matrix fast path — a IS the
-                        // factored matrix; rebuild only b (sources
-                        // and histories) and skip Clear(a) + the
-                        // matrix half of Stamp + the N^2 compare.
-                        // Validity drops on Step start (h changed),
-                        // limit clamps, burns/wire breaks, and every
-                        // 1024 sub-steps (tempco drift bound).
-                        Array.Clear(b, 0, b.Length);
-                        _stampMatrix = false;
-                        try { Stamp(a, b, hStep); }
-                        finally { _stampMatrix = true; }
-                        _stampAge++;
-                        LastStepFactorSkips++;
-                    }
-                    else
-                    {
-                    Array.Clear(a, 0, a.Length);
-                    Array.Clear(b, 0, b.Length);
-                    Stamp(a, b, hStep);
-                    // Round-37: reuse the factorization while the
-                    // stamped matrix is bit-identical to the one already
-                    // factored. Within one Step h is fixed, so linear,
-                    // BE-companion and source stamps repeat every
-                    // sub-step — the log's 16384-sub-step ticks skip
-                    // SetMatrix+Factor on all but the first pass.
-                    // Limits, diode conductance changes and topology
-                    // edits fail the compare and refactor exactly as
-                    // before; the RHS (b) still varies per sub-step and
-                    // is solved fresh every time. Identical math.
-                    if (hStep != h)
-                    {
-                        // Round-51 (P4.5): a clipped (edge-landing)
-                        // step factors into the TRANSIENT clip LU —
-                        // lu and _matPrev (the quality-h
-                        // factorization) stay intact, so the return
-                        // step reuses them with a cheap compare
-                        // instead of a second O(N^3) factor per
-                        // edge (300k edges/s at 150 kHz).
-                        if (_clipLu == null || _clipLuTotal != total)
+                        // Round-54c: solver-CLASS consistency — a dust
+                        // clip (hStep != h but inside 1e-6 of it) must
+                        // not reach the fast path on a main-class
+                        // validity: it dispatches to _clipLu, which that
+                        // exit never created (owner's first P6b run:
+                        // NullReferenceException at solver.IsFactored,
+                        // 188/1). Main steps need _matH == h (lu fresh),
+                        // clip steps need _matH != h (clip exit created
+                        // _clipLu); the second clause is the belt.
+                        if (_matValid && _stampAge < 1024
+                            && !_sheetHasNonlinear
+                            && SwitchStampSig() == _switchSig
+                            && (hStep == h) == (_matH == h)
+                            && (hStep == h || _clipLu != null)
+                            && Math.Abs(hStep - _matH)
+                                <= Math.Abs(_matH) * 1e-6)
                         {
-                            _clipLu = new DenseLu(total);
-                            _clipLuTotal = total;
-                            _clipPrev = null;
+                            // Round-46: matrix fast path — a IS the
+                            // factored matrix; rebuild only b (sources
+                            // and histories) and skip Clear(a) + the
+                            // matrix half of Stamp + the N^2 compare.
+                            // Validity drops on Step start (h changed),
+                            // limit clamps, burns/wire breaks, and every
+                            // 1024 sub-steps (tempco drift bound).
+                            Array.Clear(b, 0, b.Length);
+                            _stampMatrix = false;
+                            try { Stamp(a, b, hStep); }
+                            finally { _stampMatrix = true; }
+                            _stampAge++;
+                            LastStepFactorSkips++;
                         }
-                        // Round-54 (P6): compare BEFORE factor — at
-                        // 400-500 kHz every sub-step clips to the next
-                        // source edge (planned h > T/2), so this
-                        // stamped matrix repeats every pass while the
-                        // unconditional SetMatrix+Factor paid O(N^3)
-                        // on all of them (owner's 53d log: skip=0,
-                        // done = steps*2+16 exactly, PhMain 1.1 us of
-                        // the ~1.2 us budget). Same 1e-6 relative
-                        // compare as the main path; switch toggles,
-                        // tempco beyond the tolerance and hStep
-                        // changes still refactor exactly as before.
-                        if (!MatrixMatchesClipFactored(a, total))
+                        else
                         {
-                            _clipLu.SetMatrix(a);
-                            try
-                            {
-                                _clipLu.Factor();
-                            }
-                            catch (SingularMatrixException ex)
-                            {
-                                Faulted = true;
-                                FailureDetail = ex.Message;
-                                break;
-                            }
-                            SaveClipMatrix(a, total);
-                        }
-                        else LastStepFactorSkips++;
-                    }
-                    else if (!MatrixMatchesFactored(a, total))
-                    {
-                        lu.SetMatrix(a);
-                        try
-                        {
-                            lu.Factor();
-                        }
-                        catch (SingularMatrixException ex)
-                        {
-                            // Topology the gmin cannot rescue (a genuinely
-                            // unsolvable system): FAULT with the honest
-                            // message instead of throwing into the UI thread.
-                            Faulted = true;
-                            FailureDetail = ex.Message;
-                            break;
-                        }
-                        SaveFactoredMatrix(a, total);
-                    }
-                    else LastStepFactorSkips++;
-                        _matValid = true;
-                        _matH = hStep;
-                        _stampAge = 0;
-                        _switchSig = SwitchStampSig();
-                    }
-                    SolveCount++;
-                    DenseLu solver = hStep != h ? _clipLu : lu;
-                    if (!solver.IsFactored || solver.Failure != SolveFailure.None)
-                    {
-                        Faulted = true;
-                        FailureDetail = "the circuit matrix is singular at t = "
-                            + TimeSeconds.ToString(CultureInfo.InvariantCulture)
-                            + " s (row " + solver.SingularRow.ToString(CultureInfo.InvariantCulture)
-                            + ") — check for a voltage loop with no resistance";
-                        break;
-                    }
-                    double[] solved = solver.Solve(b, x);
-                    if (solved == null)
-                    {
-                        Faulted = true;
-                        FailureDetail = "the solver returned no solution at t = "
-                            + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
-                        break;
-                    }
-                    if (!ReferenceEquals(solved, x))
-                        Array.Copy(solved, x, total);
-                    // CC clamp: at most four re-solves (sources
-                    // interact; in practice one pass settles it).
-                    if (limitPass < 4 && ApplyCurrentLimits(x))
-                    {
-                        limitPass++;
-                        _matValid = false;
-                        continue;
-                    }
-                    solvedStep = true;
-                }
-                long phB = phSample
-                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                if (Faulted) break;
-                // Round-26: a transistor sub-step iterates its own
-                // linearization to convergence BEFORE DetectBurns can
-                // see the transient. The single-shot map first
-                // overshoots — an unphysical −37 V collector on a 5 V
-                // rail — which tripped the 0.25 W burn law on switch-
-                // on and froze the part at 0 V / 0 A (his round-26
-                // BJT failure). Same re-solve pattern as the CC
-                // clamp, gated on having transistors OR diodes: zero
-                // cost for plain R/C/L sheets. Round-16: the diode's
-                // single-shot exponential needs the same march — one
-                // linearization per sub-step walks ~nv at a time from
-                // the first-step open (10 V) down to the knee, so a
-                // short fixture would read mid-descent; inside the
-                // loop it lands in a couple of passes.
-                _marchConv = true;
-                // Round-67 fix: _ops join the gate — StampOpamp
-                // linearizes from the last solve (Volts), so
-                // single-shot it limit-cycles (OP-C read 22.0 V
-                // on a 12.5 V rail limit) instead of converging.
-                if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
-                    || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
-                    || _ops.Count > 0 || SheetHasIsolatedRegMarch()
-                    || _optos.Count > 0)   // round-82: reg/opto Norton
-                    // stamps linearize from the last solve too —
-                    // single-shot RG-O read 3.74 V where the march
-                    // solves settle at 4.845.
-                {
-                    for (int n = 0; n < 14; n++)
-                    {
-                        double delta = 0.0;
-                        _limEngaged = false;
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
-                        _lastX = x;   // StampBjt linearizes from the fresh solve
                         Stamp(a, b, hStep);
-                        // Round-37: same reuse as the main pass — a
-                        // converged linearization repeats its matrix.
-                        if (!MatrixMatchesFactored(a, total))
+                        // Round-37: reuse the factorization while the
+                        // stamped matrix is bit-identical to the one already
+                        // factored. Within one Step h is fixed, so linear,
+                        // BE-companion and source stamps repeat every
+                        // sub-step — the log's 16384-sub-step ticks skip
+                        // SetMatrix+Factor on all but the first pass.
+                        // Limits, diode conductance changes and topology
+                        // edits fail the compare and refactor exactly as
+                        // before; the RHS (b) still varies per sub-step and
+                        // is solved fresh every time. Identical math.
+                        if (hStep != h)
+                        {
+                            // Round-51 (P4.5): a clipped (edge-landing)
+                            // step factors into the TRANSIENT clip LU —
+                            // lu and _matPrev (the quality-h
+                            // factorization) stay intact, so the return
+                            // step reuses them with a cheap compare
+                            // instead of a second O(N^3) factor per
+                            // edge (300k edges/s at 150 kHz).
+                            if (_clipLu == null || _clipLuTotal != total)
+                            {
+                                _clipLu = new DenseLu(total);
+                                _clipLuTotal = total;
+                                _clipPrev = null;
+                            }
+                            // Round-54 (P6): compare BEFORE factor — at
+                            // 400-500 kHz every sub-step clips to the next
+                            // source edge (planned h > T/2), so this
+                            // stamped matrix repeats every pass while the
+                            // unconditional SetMatrix+Factor paid O(N^3)
+                            // on all of them (owner's 53d log: skip=0,
+                            // done = steps*2+16 exactly, PhMain 1.1 us of
+                            // the ~1.2 us budget). Same 1e-6 relative
+                            // compare as the main path; switch toggles,
+                            // tempco beyond the tolerance and hStep
+                            // changes still refactor exactly as before.
+                            if (!MatrixMatchesClipFactored(a, total))
+                            {
+                                _clipLu.SetMatrix(a);
+                                try
+                                {
+                                    _clipLu.Factor();
+                                }
+                                catch (SingularMatrixException ex)
+                                {
+                                    Faulted = true;
+                                    FailureDetail = ex.Message;
+                                    break;
+                                }
+                                SaveClipMatrix(a, total);
+                            }
+                            else LastStepFactorSkips++;
+                        }
+                        else if (!MatrixMatchesFactored(a, total))
                         {
                             lu.SetMatrix(a);
                             try
@@ -4027,6 +3939,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                             }
                             catch (SingularMatrixException ex)
                             {
+                                // Topology the gmin cannot rescue (a genuinely
+                                // unsolvable system): FAULT with the honest
+                                // message instead of throwing into the UI thread.
                                 Faulted = true;
                                 FailureDetail = ex.Message;
                                 break;
@@ -4034,121 +3949,238 @@ namespace Enf.OcsFFT.Core.PowerLab
                             SaveFactoredMatrix(a, total);
                         }
                         else LastStepFactorSkips++;
+                            _matValid = true;
+                            _matH = hStep;
+                            _stampAge = 0;
+                            _switchSig = SwitchStampSig();
+                        }
                         SolveCount++;
-                        if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                        DenseLu solver = hStep != h ? _clipLu : lu;
+                        if (!solver.IsFactored || solver.Failure != SolveFailure.None)
                         {
                             Faulted = true;
                             FailureDetail = "the circuit matrix is singular at t = "
                                 + TimeSeconds.ToString(CultureInfo.InvariantCulture)
-                                + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                                + " s (row " + solver.SingularRow.ToString(CultureInfo.InvariantCulture)
                                 + ") — check for a voltage loop with no resistance";
                             break;
                         }
-                        double[] again = lu.Solve(b, againBuf);
-                        if (again == null)
+                        double[] solved = solver.Solve(b, x);
+                        if (solved == null)
                         {
                             Faulted = true;
                             FailureDetail = "the solver returned no solution at t = "
                                 + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
                             break;
                         }
-                        for (int k = 0; k < total; k++)
+                        if (!ReferenceEquals(solved, x))
+                            Array.Copy(solved, x, total);
+                        // CC clamp: at most four re-solves (sources
+                        // interact; in practice one pass settles it).
+                        if (limitPass < 4 && ApplyCurrentLimits(x))
                         {
-                            double d = Math.Abs(again[k] - x[k]);
-                            if (d > delta) delta = d;
+                            limitPass++;
+                            _matValid = false;
+                            continue;
                         }
-                        Array.Copy(again, x, total);
-                        MarchIters = n + 1;
-                        MarchDelta = delta;
-                        // Round-65.1b: a pass that linearized at a
-                        // limited voltage can return its input
-                        // unchanged (delta=0) before the walk
-                        // engages — never break on it.
-                        if (delta < 1e-7 && !_limEngaged) break;
+                        solvedStep = true;
                     }
-                    // Round-54b: keep the old (hStep == h) gate here —
-                    // the nonlinear march re-stamps `a` and factors
-                    // `lu`, so a clip pass must not advertise itself
-                    // as fast-path-valid for _clipLu.
-                    _matValid = hStep == h;
-                    _matH = hStep;
-                    _stampAge = 0;
-                    // Round-65.2: the convergence witness for the
-                    // burn/thermal gates (the loop breaks exactly
-                    // on this condition; a 14-pass exhaustion
-                    // leaves delta or the limiter engaged set).
-                    _marchConv = MarchDelta < 1e-7 && !_limEngaged;
-                    // R82.7.5: lifetime march witnesses — a substep that
-                    // ends unconverged COMMITS its last iterate; the
-                    // count says how often garbage enters the state.
-                    if (!_marchConv)
+                    long phB = phSample
+                        ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    if (Faulted) break;
+                    // Round-26: a transistor sub-step iterates its own
+                    // linearization to convergence BEFORE DetectBurns can
+                    // see the transient. The single-shot map first
+                    // overshoots — an unphysical −37 V collector on a 5 V
+                    // rail — which tripped the 0.25 W burn law on switch-
+                    // on and froze the part at 0 V / 0 A (his round-26
+                    // BJT failure). Same re-solve pattern as the CC
+                    // clamp, gated on having transistors OR diodes: zero
+                    // cost for plain R/C/L sheets. Round-16: the diode's
+                    // single-shot exponential needs the same march — one
+                    // linearization per sub-step walks ~nv at a time from
+                    // the first-step open (10 V) down to the knee, so a
+                    // short fixture would read mid-descent; inside the
+                    // loop it lands in a couple of passes.
+                    _marchConv = true;
+                    // Round-67 fix: _ops join the gate — StampOpamp
+                    // linearizes from the last solve (Volts), so
+                    // single-shot it limit-cycles (OP-C read 22.0 V
+                    // on a 12.5 V rail limit) instead of converging.
+                    if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
+                        || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
+                        || _ops.Count > 0 || SheetHasIsolatedRegMarch()
+                        || _optos.Count > 0)   // round-82: reg/opto Norton
+                        // stamps linearize from the last solve too —
+                        // single-shot RG-O read 3.74 V where the march
+                        // solves settle at 4.845.
                     {
-                        _marchBadN++;
-                        if (MarchDelta > _marchMaxD) _marchMaxD = MarchDelta;
+                        for (int n = 0; n < 14; n++)
+                        {
+                            double delta = 0.0;
+                            _limEngaged = false;
+                            Array.Clear(a, 0, a.Length);
+                            Array.Clear(b, 0, b.Length);
+                            _lastX = x;   // StampBjt linearizes from the fresh solve
+                            Stamp(a, b, hStep);
+                            // Round-37: same reuse as the main pass — a
+                            // converged linearization repeats its matrix.
+                            if (!MatrixMatchesFactored(a, total))
+                            {
+                                lu.SetMatrix(a);
+                                try
+                                {
+                                    lu.Factor();
+                                }
+                                catch (SingularMatrixException ex)
+                                {
+                                    Faulted = true;
+                                    FailureDetail = ex.Message;
+                                    break;
+                                }
+                                SaveFactoredMatrix(a, total);
+                            }
+                            else LastStepFactorSkips++;
+                            SolveCount++;
+                            if (!lu.IsFactored || lu.Failure != SolveFailure.None)
+                            {
+                                Faulted = true;
+                                FailureDetail = "the circuit matrix is singular at t = "
+                                    + TimeSeconds.ToString(CultureInfo.InvariantCulture)
+                                    + " s (row " + lu.SingularRow.ToString(CultureInfo.InvariantCulture)
+                                    + ") — check for a voltage loop with no resistance";
+                                break;
+                            }
+                            double[] again = lu.Solve(b, againBuf);
+                            if (again == null)
+                            {
+                                Faulted = true;
+                                FailureDetail = "the solver returned no solution at t = "
+                                    + TimeSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                                break;
+                            }
+                            for (int k = 0; k < total; k++)
+                            {
+                                double d = Math.Abs(again[k] - x[k]);
+                                if (d > delta) delta = d;
+                            }
+                            Array.Copy(again, x, total);
+                            MarchIters = n + 1;
+                            MarchDelta = delta;
+                            // Round-65.1b: a pass that linearized at a
+                            // limited voltage can return its input
+                            // unchanged (delta=0) before the walk
+                            // engages — never break on it.
+                            if (delta < 1e-7 && !_limEngaged) break;
+                        }
+                        // Round-54b: keep the old (hStep == h) gate here —
+                        // the nonlinear march re-stamps `a` and factors
+                        // `lu`, so a clip pass must not advertise itself
+                        // as fast-path-valid for _clipLu.
+                        _matValid = hStep == h;
+                        _matH = hStep;
+                        _stampAge = 0;
+                        // Round-65.2: the convergence witness for the
+                        // burn/thermal gates (the loop breaks exactly
+                        // on this condition; a 14-pass exhaustion
+                        // leaves delta or the limiter engaged set).
+                        _marchConv = MarchDelta < 1e-7 && !_limEngaged;
+                        // R82.7.5: lifetime march witnesses — a substep that
+                        // ends unconverged COMMITS its last iterate; the
+                        // count says how often garbage enters the state.
+                        if (!_marchConv)
+                        {
+                            _marchBadN++;
+                            if (MarchDelta > _marchMaxD) _marchMaxD = MarchDelta;
+                        }
+                    }
+                    long phC = phSample
+                        ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    if (Faulted) break;
+                    // Round-31: honest solve residual over the exact
+                    // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
+                    // voltages ARE that solve's output; large ⇒ the x
+                    // pipeline lost sync with the stamp.
+                    // Round-36: computed on the FINAL sub-step only — the
+                    // dump reads _lastResid after Step() returns, so the
+                    // post-Step value is identical while ~15k sub-step
+                    // n² passes/tick disappear (a 1 MS/s bench). _lastA/
+                    // _lastB still refresh every sub-step (references).
+                    _lastA = a;
+                    _lastB = b;
+                    // R82.7.5: lifetime solved-node range (cheap scan; a
+                    // wild iterate leaves its fingerprint here even when
+                    // the march "converged" onto a bogus fixed point).
+                    for (int k = 0; k < total; k++)
+                    {
+                        if (x[k] < _minNodeV) _minNodeV = x[k];
+                        if (x[k] > _maxNodeV) _maxNodeV = x[k];
+                    }
+                    // R82.8 (owner root B): a march that ENDS diverged
+                    // used to commit its last iterate anyway — the RG
+                    // sheets polluted xfmr flux and cap histories with
+                    // +-600 V garbage on ~100% of substeps (mBadN
+                    // 102440) and never built an output. Keep the prior
+                    // state instead (time still advances); NOT gated on
+                    // _marchConv — a limiter-engaged pass is the NORMAL
+                    // constrained solution for diode sheets, and gating
+                    // on it would freeze SW-A.
+                    if (MarchDelta < 1e-7)
+                    {
+                        CommitHistory(x, hStep);
+                        AdvanceThermal(hStep);
+                        AdvanceComponentThermals(hStep);
+                        CommitOpamps(hStep);
+                        CommitReg(hStep);
+                        CommitOpto(hStep);
+                        committed = true;
+                    }
+                    else if (_retryN < 3)
+                    {
+                        // R82.8.1 (owner fix 3, ACTIVATED by the owner's own
+                        // criterion: cSkip stayed at 4.7% (>1%) after fixes
+                        // 1+2 — the edge damped commits destroy the
+                        // volt-second accumulation and pin the primary at
+                        // the spike level, so no energy ever transfers).
+                        // Retry the SAME substep at half the step from the
+                        // pre-substep state; time does NOT advance; the
+                        // remaining span is covered by following substeps.
+                        _retryN++;
+                        _retryTotalN++;
+                        Array.Copy(_stepPrev, x, total);
+                        hStep *= 0.5;
+                    }
+                    else
+                    {
+                        // R82.8.1 (owner fix 4): the last-resort fallback —
+                        // commit the DAMPED iterate (halfway toward the
+                        // pre-substep state) instead of freezing the state
+                        // while the clock marches on; CommitHistory's
+                        // _lastX alias then makes every downstream read
+                        // consistent. The h/2 retry ladder stays deferred:
+                        // fixes 1-3 remove the cause for the known gates;
+                        // if any sheet still shows cSkip growth, the
+                        // retry ladder lands next.
+                        for (int k = 0; k < total; k++)
+                            _stepDamp[k] = 0.5 * (_stepPrev[k] + x[k]);
+                        CommitHistory(_stepDamp, hStep);
+                        AdvanceThermal(hStep);
+                        AdvanceComponentThermals(hStep);
+                        CommitOpamps(hStep);
+                        CommitReg(hStep);
+                        CommitOpto(hStep);
+                        Array.Copy(_stepDamp, x, total);
+                        _commitSkipN++;
+                        committed = true;
                     }
                 }
-                long phC = phSample
-                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                if (Faulted) break;
-                // Round-31: honest solve residual over the exact
-                // (a, b) the last lu.Solve faced. ~0 ⇒ the committed
-                // voltages ARE that solve's output; large ⇒ the x
-                // pipeline lost sync with the stamp.
-                // Round-36: computed on the FINAL sub-step only — the
-                // dump reads _lastResid after Step() returns, so the
-                // post-Step value is identical while ~15k sub-step
-                // n² passes/tick disappear (a 1 MS/s bench). _lastA/
-                // _lastB still refresh every sub-step (references).
-                _lastA = a;
-                _lastB = b;
-                // R82.7.5: lifetime solved-node range (cheap scan; a
-                // wild iterate leaves its fingerprint here even when
-                // the march "converged" onto a bogus fixed point).
-                for (int k = 0; k < total; k++)
+                _retryN = 0;
+                if (!committed)
                 {
-                    if (x[k] < _minNodeV) _minNodeV = x[k];
-                    if (x[k] > _maxNodeV) _maxNodeV = x[k];
+                    // Faulted mid-retry: stop this Step cleanly.
+                    break;
                 }
-                // R82.8 (owner root B): a march that ENDS diverged
-                // used to commit its last iterate anyway — the RG
-                // sheets polluted xfmr flux and cap histories with
-                // +-600 V garbage on ~100% of substeps (mBadN
-                // 102440) and never built an output. Keep the prior
-                // state instead (time still advances); NOT gated on
-                // _marchConv — a limiter-engaged pass is the NORMAL
-                // constrained solution for diode sheets, and gating
-                // on it would freeze SW-A.
-                if (MarchDelta < 1e-7)
-                {
-                    CommitHistory(x, hStep);
-                    AdvanceThermal(hStep);
-                    AdvanceComponentThermals(hStep);
-                    CommitOpamps(hStep);
-                    CommitReg(hStep);
-                    CommitOpto(hStep);
-                }
-                else
-                {
-                    // R82.8.1 (owner fix 4): the last-resort fallback —
-                    // commit the DAMPED iterate (halfway toward the
-                    // pre-substep state) instead of freezing the state
-                    // while the clock marches on; CommitHistory's
-                    // _lastX alias then makes every downstream read
-                    // consistent. The h/2 retry ladder stays deferred:
-                    // fixes 1-3 remove the cause for the known gates;
-                    // if any sheet still shows cSkip growth, the
-                    // retry ladder lands next.
-                    for (int k = 0; k < total; k++)
-                        _stepDamp[k] = 0.5 * (_stepPrev[k] + x[k]);
-                    CommitHistory(_stepDamp, hStep);
-                    AdvanceThermal(hStep);
-                    AdvanceComponentThermals(hStep);
-                    CommitOpamps(hStep);
-                    CommitReg(hStep);
-                    CommitOpto(hStep);
-                    Array.Copy(_stepDamp, x, total);
-                    _commitSkipN++;
-                }
+
                 long phS = phSample
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 // Round-44f: burn law time-batched — the EMA/hold
@@ -10898,6 +10930,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" mBadN=").Append(_marchBadN);
                     sb.Append(" mMaxD=").Append(_marchMaxD.ToString("G3", CultureInfo.InvariantCulture));
                     sb.Append(" cSkip=").Append(_commitSkipN);
+                    sb.Append(" rTry=").Append(_retryTotalN);
                     sb.Append(" nodeMn=").Append(_minNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" wildVout=").Append(r.WildVout.ToString("G4", CultureInfo.InvariantCulture));
