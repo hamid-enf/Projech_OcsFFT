@@ -1107,6 +1107,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _marchBadN;
         private double _marchMaxD;
         private int _commitSkipN;
+        private double[] _stepPrev;
+        private double[] _stepDamp;
         private double _minNodeV = double.PositiveInfinity;
         private double _maxNodeV = double.NegativeInfinity;
         public string FailureDetail { get; private set; } = "";
@@ -3379,6 +3381,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                         : double.PositiveInfinity;
                     double hWall = dtSeconds / (substepCap * 4.0);
                     double hNew = Math.Min(hWall, hQual);
+                    // R82.8.1 (owner fix 3): the stretch must never
+                    // REFINE below the physics h — the old min() let
+                    // hWall (dt/65536) override a looser physics bound
+                    // and multiplied the substep count (RG ran 1.31M
+                    // substeps at 15.26 ns = the 2335 s section run).
+                    if (hNew < h) hNew = h;
                     // Round-45b: 1M -> 100k. In the quality-lock
                     // regime the frame IS capAbs*cost, so the 1M
                     // ceiling made every anchored bench update once
@@ -3746,6 +3754,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _stepAgain = new double[total];
                 _stepLu = new DenseLu(total);
             }
+            if (_stepPrev == null || _stepPrev.Length != total)
+            {
+                _stepPrev = new double[total];
+                _stepDamp = new double[total];
+            }
             var a = _stepA;
             var b = _stepB;
             var lu = _stepLu;
@@ -3811,6 +3824,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _noiseSnap = _noiseState;   // round-65.3: freeze this sub-step's noise (see _noiseSnap)
                 int limitPass = 0;
                 bool solvedStep = false;
+                // R82.8.1 (owner fix 4): the pre-substep committed
+                // state, for the damped-commit fallback below.
+                Array.Copy(x, _stepPrev, total);
                 while (!solvedStep && !Faulted)
                 {
                     // Round-54c: solver-CLASS consistency — a dust
@@ -4108,6 +4124,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 else
                 {
+                    // R82.8.1 (owner fix 4): the last-resort fallback —
+                    // commit the DAMPED iterate (halfway toward the
+                    // pre-substep state) instead of freezing the state
+                    // while the clock marches on; CommitHistory's
+                    // _lastX alias then makes every downstream read
+                    // consistent. The h/2 retry ladder stays deferred:
+                    // fixes 1-3 remove the cause for the known gates;
+                    // if any sheet still shows cSkip growth, the
+                    // retry ladder lands next.
+                    for (int k = 0; k < total; k++)
+                        _stepDamp[k] = 0.5 * (_stepPrev[k] + x[k]);
+                    CommitHistory(_stepDamp, hStep);
+                    AdvanceThermal(hStep);
+                    AdvanceComponentThermals(hStep);
+                    CommitOpamps(hStep);
+                    CommitReg(hStep);
+                    CommitOpto(hStep);
+                    Array.Copy(_stepDamp, x, total);
                     _commitSkipN++;
                 }
                 long phS = phSample
@@ -4248,37 +4282,87 @@ namespace Enf.OcsFFT.Core.PowerLab
             int ra = RowOf(va);
             int rb = RowOf(vb);
             if (ra < 0 && rb < 0) return 0.0;
-            var g = new double[_rows, _rows];
+            // R82.8.1 (owner fix 2): connectivity FIRST, then solve
+            // the pair's OWN component. One floating _rs island
+            // anywhere made the whole Gmin-less solve singular ->
+            // +inf for EVERY pair -> the tau bound fell back to minR
+            // and (with steps over the cap) the stretch branch refined
+            // h BELOW the physics step (RG ~1.31M substeps at
+            // 15.26 ns = the 2335 s section run; SW-C sat at 217.5 ns
+            // — the owner's dump: 7.2191e-05 = 1/38k + 0.7pF/15.26ns).
+            // A disconnected pair now honestly returns +inf; a
+            // connected pair solves its component submatrix with Gmin
+            // added just there (dangling stubs inside the component
+            // stay regularized; the answer is dominated by real
+            // resistors). Also fixes the pre-existing source stamp
+            // that fed rs (OHMS) in as SIEMENS.
+            int datumN = _rows;
+            int[] uf = new int[_rows + 1];
+            for (int i = 0; i <= _rows; i++) uf[i] = i;
+            int ne = _rs.Count + _vs.Count;
+            int[] ea = new int[ne];
+            int[] eb = new int[ne];
+            double[] eg = new double[ne];
+            ne = 0;
             for (int i = 0; i < _rs.Count; i++)
             {
-                // A 0 Ω lead (an ideal probe) is a SHORT — the same
-                // fallback the stamp uses for r <= 0.
                 double r = _rs[i].Ohm;
-                StampG(g, _rs[i].A, _rs[i].B, r > 0.0 ? 1.0 / r : 1e12);
+                int pa = RowOf(_rs[i].A);
+                int pb = RowOf(_rs[i].B);
+                if (pa < 0 && pb < 0) continue;  // fully floating stub
+                ea[ne] = pa < 0 ? datumN : pa;
+                eb[ne] = pb < 0 ? datumN : pb;
+                eg[ne] = r > 0.0 ? 1.0 / r : 1e12;
+                ne++;
             }
             for (int i = 0; i < _vs.Count; i++)
             {
                 double rs = _vs[i].RsPos + _vs[i].RsNeg;
-                StampG(g, _vs[i].A, _vs[i].B, rs > 0.0 ? 1.0 / rs : 1e9);
+                int pa = RowOf(_vs[i].A);
+                int pb = RowOf(_vs[i].B);
+                if (pa < 0 && pb < 0) continue;
+                ea[ne] = pa < 0 ? datumN : pa;
+                eb[ne] = pb < 0 ? datumN : pb;
+                eg[ne] = rs > 0.0 ? 1.0 / rs : 1e9;
+                ne++;
             }
-            // R82.8 (owner root A): NO Gmin crutch. The 1e-11 S
-            // diagonal turned "no resistive path" into a ~1/Gmin
-            // finite drop (≈3e10 ohm for the buck coil's dead-ended
-            // SW stub — regulator stamps and diode bulk Rs are not
-            // _rs members), tau=L/R collapsed to ~1e-15 s, the 1e-12
-            // floor gripped and the caller stretched h to dt/65536 —
-            // SW-O ran at 1.526 ns instead of 29.75 ns and SW-C at
-            // 15.26 ns instead of 278 ns (the Cp couplings in the
-            // owner's fbNet dump: 0.00079136 = 1/3k + 0.7pF/1.526ns,
-            // and 0.68457 = 1/(0.15 + 20nH/15.26ns) — exact). A
-            // singular graph now throws -> caught -> +∞, exactly
-            // what the comment always promised; the caller falls
-            // back to minR and the regulator's 24-steps/period law
-            // governs again.
-            var inj = new double[_rows];
-            if (ra >= 0) inj[ra] += 1.0;
-            if (rb >= 0) inj[rb] -= 1.0;
-            var lu = new DenseLu(_rows);
+            for (int i = 0; i < ne; i++)
+            {
+                int xu = UfFind(uf, ea[i]);
+                int yu = UfFind(uf, eb[i]);
+                if (xu != yu) uf[xu] = yu;
+            }
+            int raN = ra < 0 ? datumN : ra;
+            int rbN = rb < 0 ? datumN : rb;
+            if (UfFind(uf, raN) != UfFind(uf, rbN))
+                return double.PositiveInfinity;  // no resistive path
+            int root = UfFind(uf, raN);
+            int m = 0;
+            int[] map = new int[_rows];
+            for (int i = 0; i < _rows; i++)
+            {
+                map[i] = -1;
+                if (UfFind(uf, i) == root) { map[i] = m; m++; }
+            }
+            var g = new double[m, m];
+            for (int i = 0; i < ne; i++)
+            {
+                int pa = ea[i] < _rows ? map[ea[i]] : -1;
+                int pb = eb[i] < _rows ? map[eb[i]] : -1;
+                double gc2 = eg[i];
+                if (pa >= 0) g[pa, pa] += gc2;
+                if (pb >= 0) g[pb, pb] += gc2;
+                if (pa >= 0 && pb >= 0)
+                {
+                    g[pa, pb] -= gc2;
+                    g[pb, pa] -= gc2;
+                }
+            }
+            for (int i = 0; i < m; i++) g[i, i] += GminSiemens;
+            var inj = new double[m];
+            if (ra >= 0) inj[map[ra]] += 1.0;
+            if (rb >= 0) inj[map[rb]] -= 1.0;
+            var lu = new DenseLu(m);
             lu.SetMatrix(g);
             try { lu.Factor(); }
             catch (SingularMatrixException) { return double.PositiveInfinity; }
@@ -4286,10 +4370,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 return double.PositiveInfinity;
             double[] sol = lu.Solve(inj);
             if (sol == null) return double.PositiveInfinity;
-            double drop = (ra >= 0 ? sol[ra] : 0.0)
-                        - (rb >= 0 ? sol[rb] : 0.0);
+            double drop = (ra >= 0 ? sol[map[ra]] : 0.0)
+                        - (rb >= 0 ? sol[map[rb]] : 0.0);
             return drop > 0.0 && !double.IsInfinity(drop)
                 ? drop : double.PositiveInfinity;
+        }
+
+        /// <summary>R82.8.1: union-find find with path halving
+        /// (the TheveninOhm connectivity pass).</summary>
+        private static int UfFind(int[] uf, int i)
+        {
+            while (uf[i] != i)
+            {
+                uf[i] = uf[uf[i]];
+                i = uf[i];
+            }
+            return i;
         }
 
         /// <summary>The sub-step ceiling: the caller's dt, the thermal
@@ -6234,7 +6330,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             // current and the committed point never lands.
             double vlim = PnjLimit(m.VbdLin, vbd, vt, isB);
             if (vlim > xcap * vt) { vlim = xcap * vt; _limEngaged = true; }
-            m.VbdLin = vbd;   // raw stamp voltage (round-65.1b)
+            // R82.8.1 (owner fix 1): store the STAMPED (walked and
+            // cap-clamped) point, the BJT's VbeLin law — the raw
+            // store built a period-2 Newton cycle (stamp at vcap ->
+            // terminal 0.402 -> raw vold 1.114 -> negative log arg ->
+            // vcrit 0.206 -> terminal 1.114 -> forever, d=0.678) and
+            // every commit gate froze on it.
+            m.VbdLin = vlim;
             double ed = Math.Exp(vlim / vt);
             double gd = isB * ed / vt;
             double idio = isB * (ed - 1.0);
@@ -6456,7 +6558,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             else if (xcap > 90.0) xcap = 90.0;
             double vlim = PnjLimit(g.VdLin, vd, vt, isD);
             if (vlim > xcap * vt) { vlim = xcap * vt; _limEngaged = true; }
-            g.VdLin = vd;   // raw stamp voltage (StampMosfet law)
+            g.VdLin = vlim;   // R82.8.1 (owner fix 1): the stamped point
             double ed = Math.Exp(vlim / vt);
             double gd0 = isD * ed / vt;
             double idd = isD * (ed - 1.0);
@@ -7245,8 +7347,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // reversed-then-forward flip no longer jumps the
                 // exponent to its ceiling in one stamp.
                 double vlim = PnjLimit(d.VdLin, vd, nv, isat);
-                d.VdLin = vd;   // raw stamp voltage (the ElG law)
                 vlin = vlim > vcap ? vcap : vlim;
+                // R82.8.1 (owner fix 1): store the stamped point
+                // (walked AND capped) — the BJT's VbeLin law.
+                d.VdLin = vlin;
                 double e = Math.Exp(vlin / nv);
                 i = isat * (e - 1.0);
                 g = isat * e / nv;
