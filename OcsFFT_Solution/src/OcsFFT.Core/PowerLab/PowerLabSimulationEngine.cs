@@ -801,6 +801,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int Cs = -1;      // round-76 CS sense pin (-1: none)
             public int CompPin = -1; // R82.9: COMP (error-amp output /
                                      // opto pull-down) (-1: none)
+            public double BlankT;    // R82.10: leading-edge CS blanking
+                                     // remaining (s) — the leakage
+                                     // companion spike at turn-on must
+                                     // not latch the peak limiter (the
+                                     // real UC3843 blanks ~200 ns).
             public double VacPeak;   // round-76 line-peak tracker (V)
             public bool CycTrip;     // peak-limit latch this cycle
             public int OnOff = -1;   // round-73 shutdown pin (-1: none)
@@ -8914,7 +8919,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
             }
-            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+            bool swNext = alive && !r.CycTrip && r.Phase < duty;
+            if (swNext && !r.SwOn)
+                r.BlankT = 300e-9;   // R82.10: cover the turn-on spike
+            r.SwOn = swNext;
             _ = tj;
         }
 
@@ -9451,19 +9459,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (duty > 0.48) duty = 0.48;
             }
             r.Duty = duty;
+            if (r.BlankT > 0.0)
+            {
+                r.BlankT -= h;
+                if (r.BlankT < 0.0) r.BlankT = 0.0;
+            }
             double vcs = 0.0;
             if (r.Cs >= 0 && RowOf(r.Cs) >= 0)
                 vcs = Volts(r.Cs) - gndV;
             double csLim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.9;
             r.IswLast = vcs * 10.0;
-            if (vcs > csLim) r.CycTrip = true;
+            // R82.10 (owner fix 1): leading-edge blanking — at turn-on
+            // the xfmr leakage companion injects G11*VBUS in one
+            // substep (owner: 6.8 A -> vcs 3.2 V at h=195 ns) and the
+            // bare latch killed every cycle at substep 1 (effective
+            // duty 1-3 substeps, Vout 0 forever). The real UC3843
+            // blanks the CS leading edge; the peak limiter itself is
+            // untouched after the blank.
+            if (vcs > csLim && r.BlankT <= 0.0) r.CycTrip = true;
             double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 65000.0;
             double fsEff = r.FreqScale;
             if (fsEff < 0.05) fsEff = 0.05;
             if (fsEff > 1.0) fsEff = 1.0;
             if (r.CycTrip)
             {
-                double sevV = c.RegVfbV / Math.Max(vfb, 0.05);
+                // R82.10 (owner fix 2): the sevV floor tracks the FB
+                // reference (0.2x) instead of a bare 50 mV — at
+                // startup vfb~0 pinned sevV at 50 and the fold stuck
+                // on the 0.07 floor (4.55 kHz = 1.83 W = a 4.68 V
+                // equilibrium right at the knee). With the floor at
+                // half a volt sevV caps at 5 (16 kHz, ~6.5 W) and the
+                // recovery spiral is certain; a REAL hard short still
+                // folds deep through sevP = vcs/csLim.
+                double sevV = c.RegVfbV / Math.Max(vfb, 0.2 * c.RegVfbV);
                 double sevP = vcs / csLim;
                 double sev = sevV > sevP ? sevV : sevP;
                 double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
