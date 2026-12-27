@@ -8195,8 +8195,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             return (uint)v < (uint)_vertices.Count ? _vertices[v].Net : 0;
         }
 
+        /// <summary>R82.7.7: dump every member row of one net —
+        /// "r{row}:[c{col}:{g:G5} ...]b={rhs:G4}" — stamps AND
+        /// injections. Decides island-vs-wired from one readout.</summary>
+        private void AppendNetRows(System.Text.StringBuilder sb, int net)
+        {
+            sb.Append('[');
+            bool anyV = false;
+            for (int v = 0; v < _vertices.Count; v++)
+            {
+                if (_vertices[v].Net != net) continue;
+                int row = RowOf(v);
+                sb.Append(anyV ? " " : "").Append('r').Append(row)
+                    .Append(':');
+                AppendMatrixRow(sb, _stepA, row);
+                if (_stepB != null && row >= 0
+                    && row < _stepB.Length)
+                    sb.Append("b=").Append(_stepB[row].ToString(
+                        "G4", CultureInfo.InvariantCulture));
+                anyV = true;
+            }
+            sb.Append(']');
+        }
+
         /// <summary>R82.7.6: append a matrix row's nonzeros as
-        /// "c{col}:{g:G3}" pairs (|g| &gt; 1e-10) for the DeviceDebug
+        /// "c{col}:{g:G5}" pairs (|g| &gt; 1e-10) for the DeviceDebug
         /// FB-row witness. a may be null before the first stamp.</summary>
         private void AppendMatrixRow(System.Text.StringBuilder sb,
             double[,] a, int row)
@@ -8211,7 +8234,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (Math.Abs(g) > 1e-10)
                     {
                         sb.Append(any ? " " : "").Append('c').Append(c)
-                            .Append(':').Append(g.ToString("G3",
+                            .Append(':').Append(g.ToString("G5",
                                 CultureInfo.InvariantCulture));
                         any = true;
                     }
@@ -10622,18 +10645,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     sb.Append(" nodeMx=").Append(_maxNodeV.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" wildVout=").Append(r.WildVout.ToString("G4", CultureInfo.InvariantCulture));
                     sb.Append(" wildKcl=").Append(r.WildKcl.ToString("G3", CultureInfo.InvariantCulture));
-                    // R82.7.6: the solved matrix rows of the ADJ pin and
-                    // its probe bus, verbatim (col:g pairs, |g|>1e-10).
-                    // The factored workspace `a` still holds the last
-                    // sub-step's stamps when the dump runs.
-                    int rowAdj = RowOf(r.Adj);
-                    sb.Append(" rowAdj=").Append(rowAdj);
-                    AppendMatrixRow(sb, _stepA, rowAdj);
-                    int netAdj = NetOf(r.Adj);
-                    if (netAdj != 0 && netAdj != r.Adj)
+                    // R82.7.7: FULL net dumps (G5 + RHS). The R82.7.6
+                    // readout proved a CONVERGED solve violates the
+                    // divider's KCL at the FB node (+211 uA residual
+                    // with the rail healthy at +0.43) — the fb net's
+                    // dc path is broken somewhere. Every member row
+                    // of the FB and OUT nets, stamps and injections.
+                    if (NetOf(r.Adj) != 0)
                     {
-                        sb.Append(" rowBus=").Append(RowOf(netAdj));
-                        AppendMatrixRow(sb, _stepA, RowOf(netAdj));
+                        sb.Append(" fbNet=");
+                        AppendNetRows(sb, NetOf(r.Adj));
+                    }
+                    if (r.SwL != null && NetOf(r.SwL.B) != 0)
+                    {
+                        sb.Append(" outNet=");
+                        AppendNetRows(sb, NetOf(r.SwL.B));
                     }
                     if (Faulted && !string.IsNullOrEmpty(FailureDetail))
                         sb.Append(" fltd=").Append(FailureDetail);
