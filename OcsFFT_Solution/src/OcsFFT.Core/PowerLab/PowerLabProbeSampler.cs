@@ -85,8 +85,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>PRODUCER (engine thread): one solved substep.
         /// Emits every grid point inside (tPrev, tNow], each value
         /// interpolated between the two bracketing states. Non-
-        /// advancing calls are ignored; the first call arms the walk
-        /// and emits itself as grid sample 0.</summary>
+        /// advancing calls are ignored. The arming call emits
+        /// NOTHING — the grid begins at the first grid point after
+        /// the first solved substep, so EVERY emitted sample sits
+        /// exactly on k/fs with no off-grid head sample
+        /// (R82.15; the R82.14 first cut emitted the arming state
+        /// itself, which put one off-grid dt at the stream head).</summary>
         public void Push(double tNow, double v0, double v1, double v2)
         {
             if (!_armed)
@@ -94,7 +98,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _armed = true;
                 _tPrev = tNow;
                 _vPrev0 = v0; _vPrev1 = v1; _vPrev2 = v2;
-                Emit(tNow, v0, v1, v2);
                 _gridK = 1 + (long)Math.Round(tNow / _tStep);
                 return;
             }

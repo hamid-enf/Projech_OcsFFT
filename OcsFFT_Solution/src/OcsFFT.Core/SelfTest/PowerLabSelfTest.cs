@@ -11730,41 +11730,63 @@ namespace Enf.OcsFFT.Core
         /// analyzers' honest fs front end. Cadence (exactly k/fs
         /// under substep jitter), sine recovery from the drained
         /// stream, overflow honesty (drops counted, stream valid),
-        /// and the engine-integrated drain across Step boundaries.</summary>
+        /// and the engine-integrated drain across Step boundaries.
+        /// R82.15 recalibration: the consumer drains WHILE the
+        /// producer pushes (the R82.14 first cut drained once after
+        /// the whole burst — the ring saturated, the gates read the
+        /// overflow instead of the cadence), and the grid begins at
+        /// the first grid point AFTER the first solved substep (the
+        /// arming push emits nothing), so the expected counts are
+        /// the pure k/fs laws.</summary>
         public static void ProbeSamplerGates()
         {
             var ic = System.Globalization.CultureInfo.InvariantCulture;
 
-            // ---- cadence + sine recovery (synthetic jittered drive) ----
+            // ---- cadence + sine recovery (synthetic jittered drive,
+            //      drained concurrently — the consumer keeps up) ----
             {
                 var s = new PowerLabProbeSampler(1e6, 14);
                 const double f = 1e3, amp = 1.0;
                 var rng = new Random(12345);
+                var tsL = new System.Collections.Generic.List<double>();
+                var vsL = new System.Collections.Generic.List<double>();
+                var dT = new double[8192]; var dA = new double[8192];
+                var dB = new double[8192]; var dC = new double[8192];
                 double t = 0.0;
-                for (int i = 0; i < 12000; i++)
+                for (int i = 0; i < 4000; i++)
                 {
                     t += 3e-6 + rng.NextDouble() * 14e-6;
                     s.Push(t, amp * Math.Sin(2.0 * Math.PI * f * t),
                         0.0, 0.0);
+                    if ((i & 511) == 511 || i == 3999)
+                    {
+                        for (;;)
+                        {
+                            int took = s.Drain(dT, dA, dB, dC, 8192);
+                            if (took <= 0) break;
+                            for (int k = 0; k < took; k++)
+                            {
+                                tsL.Add(dT[k]); vsL.Add(dA[k]);
+                            }
+                        }
+                    }
                 }
-                var ts = new double[20000]; var vs = new double[20000];
-                var z1 = new double[20000]; var z2 = new double[20000];
-                int n = s.Drain(ts, vs, z1, z2, 20000);
-                bool cadence = n > 9000 && n < 11000;
+                int n = tsL.Count;
+                bool cadence = n > 38000 && n < 42000;
                 double worst = 0.0;
                 for (int i = 1; i < n; i++)
                 {
-                    double d = ts[i] - ts[i - 1];
+                    double d = tsL[i] - tsL[i - 1];
                     double err = Math.Abs(d - 1e-6) / 1e-6;
                     if (err > worst) worst = err;
-                    if (ts[i] <= ts[i - 1]) cadence = false;
+                    if (tsL[i] <= tsL[i - 1]) cadence = false;
                 }
                 int crossings = 0;
                 double vmax = 0.0;
                 for (int i = 1; i < n; i++)
                 {
-                    if (vs[i - 1] < 0.0 && vs[i] >= 0.0) crossings++;
-                    if (Math.Abs(vs[i]) > vmax) vmax = Math.Abs(vs[i]);
+                    if (vsL[i - 1] < 0.0 && vsL[i] >= 0.0) crossings++;
+                    if (Math.Abs(vsL[i]) > vmax) vmax = Math.Abs(vsL[i]);
                 }
                 SelfTestHost.Check(cadence && worst < 1e-9,
                     "PROBE-S: grid cadence is exactly k/fs under substep "
@@ -11773,7 +11795,7 @@ namespace Enf.OcsFFT.Core
                     detail: () => "n=" + n
                         + " worst=" + worst.ToString("G4", ic));
                 SelfTestHost.Check(Math.Abs(vmax - amp) < 0.02
-                    && crossings >= 18 && crossings <= 22,
+                    && crossings >= 36 && crossings <= 44,
                     "PROBE-S: the drained stream recovers the 1 kHz / 1 V "
                     + "sine (vmax " + vmax.ToString("G4", ic)
                     + ", crossings " + crossings + ")",
@@ -11845,8 +11867,13 @@ namespace Enf.OcsFFT.Core
                         total += n;
                     }
                 }
+                // The grid law: the arming push emits nothing, so
+                // the stream begins at the first grid point after the
+                // first solved substep (t=1 ms -> k=101), and each of
+                // the four remaining 1 ms Steps adds exactly h·fs =
+                // 100 grid samples -> 400 total.
                 SelfTestHost.Check(
-                    total >= 495 && total <= 505 && mono && worst < 1e-9,
+                    total >= 395 && total <= 405 && mono && worst < 1e-9,
                     "PROBE-S: the engine-integrated grid stays exactly k/fs "
                     + "across Step boundaries (5 ms at 100 kS/s: n=" + total
                     + ", worst rel dt err " + worst.ToString("G3", ic) + ")",

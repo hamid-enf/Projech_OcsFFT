@@ -6758,7 +6758,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 vbex = vbcx = 0.0;
                 ic = ib = 0.0; fp00 = fp01 = fp10 = fp11 = 0.0;
                 icf = icr = gmF = gmR = vceI = 0.0;
-                for (int inn = 0; inn < 4; inn++)
+                // R82.15: the final residuals survive the loop — they
+                // are the consistency gate below (the transformed
+                // stamp is only a witness when the inner system
+                // actually converged to the terminal image).
+                double gInner1 = 0.0, gInner2 = 0.0;
+                for (int inn = 0; inn < 32; inn++)
                 {
                     vbex = PnjLimit(q.VbeLin, vbeI, vt, isat);
                     vbcx = PnjLimit(q.VbcLin, vbcI, vt, isat);
@@ -6770,6 +6775,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         out vceI);
                     double g1 = vbeI + r00 * ib + r01 * ic - vbef;
                     double g2 = vbcI + r10 * ib + r11 * ic - vbcf;
+                    gInner1 = g1; gInner2 = g2;
                     if (Math.Abs(g1) < 1e-11 && Math.Abs(g2) < 1e-11) break;
                     double m00 = 1.0 + r00 * fp00 + r01 * fp10;
                     double m01 = r00 * fp01 + r01 * fp11;
@@ -6780,11 +6786,43 @@ namespace Enf.OcsFFT.Core.PowerLab
                     vbeI += (-g1 * m11 + g2 * m01) / det;
                     vbcI += (g1 * m10 - g2 * m00) / det;
                 }
-                // Stored = raw inner state, vcap-clamped (the
-                // round-65.2 cold-start poison guard; identity in
-                // every warm stamp).
-                q.VbeLin = vbeI < vcap ? vbeI : vcap;
-                q.VbcLin = vbcI < vcap ? vbcI : vcap;
+                // R82.15: consistency gate + monotone eval anchor.
+                // The owner's graduation run caught the old law in
+                // two failures at once: (a) the 4-iteration inner
+                // budget cannot descend the exponential wall from a
+                // vcap-poisoned stored state (a weakly-driven base —
+                // the 536k Darlington, the 10k/10k divider), so the
+                // stamp linearized around residuals of thousands of
+                // volts and the march budget-exited on garbage (the
+                // TIP120/BCB/BCC mega-volt nodes); (b) storing the
+                // RAW Newton run re-anchored the eval walk on the
+                // chattering run, so more budget alone made it WORSE
+                // (replay: 32 iters diverged the stiff 2N3904). The
+                // fix, replay-validated on all four fixtures to the
+                // analytic points:
+                //   1. budget 4 -> 32 (benign stamps break at 1-2 as
+                //      before — zero cost for the green RG circuits);
+                //   2. store the EVAL (the last linearization point),
+                //      not the raw run — the eval walk becomes the
+                //      monotone ln-step chain PnjLimit already
+                //      guarantees (R82.11.8), instead of tracking
+                //      the overshooting run;
+                //   3. when the inner system did NOT converge
+                //      (|g| >= 1e-6), fall back to the untransformed
+                //      eval-point stamp (the round-65.1 form): its
+                //      Norton attracts the node to the eval (bounded
+                //      by vcap) instead of to eval + R·I (unbounded
+                //      through the wall) — the walk passes stay sane
+                //      while the eval descends;
+                //   4. an inconsistent stamp is never a convergence
+                //      witness: _limEngaged latches (the round-65.1b
+                //      law, same channel the limiters use) so the
+                //      march cannot break on a false fixed point.
+                bool innerOk = Math.Abs(gInner1) < 1e-6
+                    && Math.Abs(gInner2) < 1e-6;
+                if (!innerOk) _limEngaged = true;
+                q.VbeLin = vbex < vcap ? vbex : vcap;
+                q.VbcLin = vbcx < vcap ? vbcx : vcap;
                 double n00 = 1.0 + fp00 * r00 + fp01 * r10;
                 double n01 = fp00 * r01 + fp01 * r11;
                 double n10 = fp10 * r00 + fp11 * r10;
@@ -6797,6 +6835,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 j11 = (-n10 * fp01 + n00 * fp11) / detJ;
                 vt1 = vbex + r00 * ib + r01 * ic;
                 vt2 = vbcx + r10 * ib + r11 * ic;
+                if (!innerOk)
+                {
+                    // R82.15: the untransformed eval-point stamp —
+                    // the same junction linearization the no-series-R
+                    // branch stamps; the march iterates the terminals
+                    // through it while the eval walk descends.
+                    j00 = fp00; j01 = fp01; j10 = fp10; j11 = fp11;
+                    vt1 = vbex; vt2 = vbcx;
+                }
             }
             else
             {
