@@ -1822,7 +1822,56 @@ namespace Enf.OcsFFT.App.Controls
                     double vx = (topLeft.X + bottomRight.X) / 2 - value.Width / 2;
                     dc.DrawText(value, new Point(vx, bottomRight.Y + 3));
                 }
+
+                // R82.12: IC-class parts wear their PART NAME under the
+                // value line (dim, smaller) — «U1» alone does not say
+                // whether the chip is an LM317 or a UC3843. The short
+                // name is the cleaned part id (family prefixes and
+                // trailing bench suffixes stripped, upper-cased), so
+                // "lm2596-5.0" reads "LM2596-5.0" and "uc3843-fly"
+                // reads "UC3843".
+                if (part != null && part.Pins != null
+                    && part.Pins.Length >= 3 && !comp.IsGround
+                    && comp.PartId != "voltmeter"
+                    && comp.PartId != "ammeter")
+                {
+                    string shortName = IcShortName(part);
+                    if (shortName.Length > 0)
+                    {
+                        FormattedText name = MakeText(shortName, 8.5, dim);
+                        double nx = (topLeft.X + bottomRight.X) / 2
+                            - name.Width / 2;
+                        double ny = bottomRight.Y + 3 + 12;
+                        if (!string.IsNullOrEmpty(comp.Value)
+                            && comp.PartId != "voltmeter"
+                            && comp.PartId != "ammeter") ny += 2;
+                        dc.DrawText(name, new Point(nx, ny));
+                    }
+                }
             }
+        }
+
+        /// <summary>R82.12: the compact identity printed under IC-class
+        /// parts — the library id with its family prefix and bench
+        /// suffix cleaned, upper-cased, capped at 16 chars.</summary>
+        private static string IcShortName(LibraryPart part)
+        {
+            string id = part.Id ?? "";
+            for (;;)
+            {
+                int dash = id.IndexOf('-');
+                if (dash < 0) break;
+                string head = id.Substring(0, dash);
+                if (head == "d" || head == "opamp" || head == "fuse"
+                    || head == "tx" || head == "sw")
+                {
+                    id = id.Substring(dash + 1);
+                    continue;
+                }
+                break;
+            }
+            if (id.Length > 16) id = id.Substring(0, 16);
+            return id.ToUpperInvariant();
         }
 
         /// <summary>Where a part's designator text sits: centered above

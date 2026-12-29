@@ -2723,15 +2723,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -24);
             Dc(v1, "5");
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
-            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
+            // R82.12: 100 mil (5 A class) — the boost input carries
+            // the full pulsed inductor current; 60 mil burned.
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 100.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 100.0);
+            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 100.0);
             WireM(sheet, cin, "2", g2, "g", 9, 14);
             WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
             Fat(Wire(sheet, u1, "in", l1, "1", 8, -16), 60.0);
             Fat(WireM(sheet, l1, "2", u1, "sw", 14, -20, 21, -20), 60.0);
-            Fat(Wire(sheet, d1, "A", u1, "sw"), 60.0);
-            Fat(WireM(sheet, d1, "K", am2, "1", 30, -4), 60.0);
+            Fat(Wire(sheet, d1, "A", u1, "sw"), 100.0);
+            Fat(WireM(sheet, d1, "K", am2, "1", 30, -4), 100.0);
             Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
             Fat(WireM(sheet, cout, "2", g5, "g", 45, 14), 60.0);
             Fat(WireM(sheet, cout, "1", rload, "1", 45, -20, 54, -20), 60.0);
