@@ -10518,7 +10518,8 @@ namespace Enf.OcsFFT.Core
                     "round-65.2 storage delay: Ic_on "
                     + (icOn * 1000.0).ToString("0.0", icc)
                     + " mA, t10 = " + (t10 * 1e9).ToString("0", icc) + " ns",
-                    detail: () => $"{SelfTestHost.V(() => icOn)} | {SelfTestHost.V(() => t10)}");
+                    detail: () => $"{SelfTestHost.V(() => icOn)} | "
+                        + $"{SelfTestHost.V(() => t10)} {Diag(e)}");
             }
         }
 
@@ -11811,10 +11812,20 @@ namespace Enf.OcsFFT.Core
                 var s = new PowerLabProbeSampler(1e6, 10);   // 1024 slots
                 for (int i = 0; i < 5000; i++)
                     s.Push(i * 1e-6, i, 0.0, 0.0);   // nobody drains
-                SelfTestHost.Check(s.Dropped == 5000 - 1024,
+                // The LAW, not a constant: the arming push emits
+                // nothing, so 5000 pushes emit exactly 4999 samples
+                // (t=0 arms the grid); the ring keeps its newest 1024
+                // and counts the rest. The owner's run measured 3975
+                // = 4999 − 1024 exactly — the R82.14 constant
+                // expected 3976 and never accounted for the silent
+                // arming state.
+                SelfTestHost.Check(s.Dropped == s.Emitted - 1024
+                    && s.Emitted == 4999,
                     "PROBE-S: ring overflow drops the newest and counts it "
-                    + "(dropped " + s.Dropped + " of 5000, cap 1024)",
-                    detail: () => "dropped=" + s.Dropped);
+                    + "(dropped " + s.Dropped + " of " + s.Emitted
+                    + " emitted, cap 1024)",
+                    detail: () => "dropped=" + s.Dropped
+                        + " emitted=" + s.Emitted);
                 var tb = new double[2000]; var ab = new double[2000];
                 var bb = new double[2000]; var cb = new double[2000];
                 int n = s.Drain(tb, ab, bb, cb, 2000);

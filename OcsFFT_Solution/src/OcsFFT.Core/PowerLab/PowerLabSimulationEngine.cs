@@ -9477,18 +9477,29 @@ namespace Enf.OcsFFT.Core.PowerLab
             // forever (RG-A owner-run 0.0595 V). A ~1 mS slope
             // lets Newton land on the fold manifold in one jump;
             // the branch re-decides on the next pass anyway.
-            double iAtPrev = gOut * (vtgt - voutPrev);
-            // R82.1: a current-limited pass cannot lift its output above
-            // the dropout ceiling — the input rail caps it. The flat ilim
-            // companion only applies UNDER the ceiling; above it the
-            // saturated Norton speaks. Without the gate the flat 1 mS
-            // source into a light load solves to ilim/Gload ~ 11 V
-            // (RG-J read 10.92 V with march=14 d=6.3 — the crop<->live
-            // pair flip-flopped under per-pass re-decision) and a
-            // startup stamp overvolted every light-load fixture for a
-            // sub-step. Shorts keep the crop: their fixed point
-            // (ilim/Gload, far below the ceiling) is untouched.
-            if (iAtPrev > ilim && voutPrev <= vtgt)
+            // R82.16: the crop must answer the LOAD's demand at the
+            // TARGET, predicted from the committed operating point —
+            // a fixed conductance maps it: i(v) = IoutLast·v/voutPrev.
+            // The old iAtPrev = gOut·(vtgt − voutPrev) measured the
+            // single-shot MAP's climb distance, not a load demand:
+            // every light-load climb tripped it (RG-D's 240/1.5k
+            // divider), the flat ilim companion then solved the
+            // ~14 mS net to ilim/Gload ≈ 185 V (the nodeMx witness),
+            // the deep-reverse gate pinned the pass off, and the
+            // fixture read the mid-descent phase at step 30 — 9.775
+            // in this round's runs, 13.057 (the vceil phase) in the
+            // owner's earlier logs. The faithful replay reproduces
+            // the engine's step-30 state to 2 mV and nodeMx to
+            // 0.1 V (scratch_repl/rgd_replay.py vs rgd_fix.py: with
+            // the prediction the climb converges straight to the
+            // analytic 9.14 V, nodeMx = the 15 V rail, no off-pin).
+            // Shorts keep the crop: their committed point already
+            // carries ilim-class current, so the prediction stays
+            // over the limit at the target (RG-C's fold floor is
+            // bit-identical in the replay).
+            double vRef = voutPrev > 0.1 ? voutPrev : 0.1;
+            double iAtTgt = iload > 0.0 ? iload * vtgt / vRef : 0.0;
+            if (iAtTgt > ilim && voutPrev <= vtgt)
             {
                 gOut = Math.Min(gOut, 1e-3);
                 iHist = ilim + gOut * voutPrev;
