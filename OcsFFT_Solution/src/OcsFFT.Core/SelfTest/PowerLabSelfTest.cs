@@ -10519,7 +10519,8 @@ namespace Enf.OcsFFT.Core
                     + (icOn * 1000.0).ToString("0.0", icc)
                     + " mA, t10 = " + (t10 * 1e9).ToString("0", icc) + " ns",
                     detail: () => $"{SelfTestHost.V(() => icOn)} | "
-                        + $"{SelfTestHost.V(() => t10)} {Diag(e)}");
+                        + $"{SelfTestHost.V(() => t10)} "
+                        + e.DeviceDebug(q.Id));
             }
         }
 
@@ -11813,17 +11814,23 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < 5000; i++)
                     s.Push(i * 1e-6, i, 0.0, 0.0);   // nobody drains
                 // The LAW, not a constant: the arming push emits
-                // nothing, so 5000 pushes emit exactly 4999 samples
-                // (t=0 arms the grid); the ring keeps its newest 1024
-                // and counts the rest. The owner's run measured 3975
-                // = 4999 − 1024 exactly — the R82.14 constant
-                // expected 3976 and never accounted for the silent
-                // arming state.
-                SelfTestHost.Check(s.Dropped == s.Emitted - 1024
-                    && s.Emitted == 4999,
+                // nothing, so 5000 pushes = 4999 productive pushes,
+                // each counted EXACTLY once (written or dropped).
+                // The ring is never drained here, so the producer's
+                // writes stop at the cap: Emitted = 1024 kept,
+                // Dropped = 4999 − 1024 = 3975. The owner's runs
+                // measured both numbers exactly (R82.15's 3976 was
+                // the constant's error; R82.16's first law assert
+                // mislabeled Emitted as the productive total — the
+                // counter counts RING WRITES, per the cadence gate's
+                // Emitted == drained-n semantics).
+                SelfTestHost.Check(s.Emitted == 1024
+                    && s.Dropped == 4999 - 1024
+                    && s.Emitted + s.Dropped == 4999,
                     "PROBE-S: ring overflow drops the newest and counts it "
-                    + "(dropped " + s.Dropped + " of " + s.Emitted
-                    + " emitted, cap 1024)",
+                    + "(dropped " + s.Dropped + " of "
+                    + (s.Emitted + s.Dropped) + " productive, "
+                    + s.Emitted + " kept, cap 1024)",
                     detail: () => "dropped=" + s.Dropped
                         + " emitted=" + s.Emitted);
                 var tb = new double[2000]; var ab = new double[2000];

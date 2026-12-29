@@ -12037,6 +12037,53 @@ namespace Enf.OcsFFT.Core.PowerLab
                 sb.Append(" contactR=").Append(c.SwitchContactROhm.ToString("G4", CultureInfo.InvariantCulture));
                 sb.Append(" arcF=").Append(c.SwitchArcFactor.ToString("G4", CultureInfo.InvariantCulture));
             }
+            // R82.16: the BJT witnesses — the storage-delay gate's
+            // false equilibrium (Ic reads 37.55 mA where the honest
+            // device law, the faithful replay with the FULL
+            // commit/retry ladder AND the charge-readback commit all
+            // give 48.445 mA) needs the engine's actual eval/readback
+            // state: terminal voltages, the stored evals, the last
+            // stamp's linearization, the eq-NPN Norton readback the
+            // gate actually reads, the charge histories, and the
+            // march/commit counters (damped commits + retries).
+            if (c.IsBjt)
+            {
+                int n = 0;
+                for (int i = 0; i < _qs.Count; i++)
+                {
+                    ElQ q = _qs[i];
+                    if (q.Comp != c) continue;
+                    n++;
+                    double sq = q.Npn ? 1.0 : -1.0;
+                    double vbeC = sq * (Volts(q.B) - Volts(q.E));
+                    double vbcC = sq * (Volts(q.B) - Volts(q.C));
+                    double icRb = q.Nc0 + q.J10 * vbeC + q.J11 * vbcC;
+                    double ibRb = q.Nb0 + q.J00 * vbeC + q.J01 * vbcC;
+                    sb.Append(" |ElQ B=").Append(Volts(q.B).ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" C=").Append(Volts(q.C).ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" E=").Append(Volts(q.E).ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" vbeC=").Append(vbeC.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" vbcC=").Append(vbcC.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" evalVbe=").Append(q.VbeLin.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" evalVbc=").Append(q.VbcLin.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" Nb0=").Append(q.Nb0.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" Nc0=").Append(q.Nc0.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" J00=").Append(q.J00.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" J10=").Append(q.J10.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" icRb=").Append(icRb.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" ibRb=").Append(ibRb.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" IcLast=").Append(q.IcLast.ToString("G6", CultureInfo.InvariantCulture))
+                      .Append(" QjeP=").Append(q.QjeP.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" QjcP=").Append(q.QjcP.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" QfP=").Append(q.QfP.ToString("G4", CultureInfo.InvariantCulture))
+                      .Append(" QrP=").Append(q.QrP.ToString("G4", CultureInfo.InvariantCulture));
+                }
+                sb.Append(" marchN=").Append(MarchIters)
+                  .Append(" marchD=").Append(MarchDelta.ToString("G3", CultureInfo.InvariantCulture))
+                  .Append(" skipN=").Append(_commitSkipN)
+                  .Append(" rTryN=").Append(_retryTotalN);
+                if (n == 0) sb.Append(" |NO-ElQ");
+            }
             if (c.IsTriac)
             {
                 int n = 0;
