@@ -841,6 +841,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double IledLast;     // LED current last commit (A)
             public double IcolLast;     // collector current (A)
             public double State;        // over-current hold (s)
+            public double VdLin;        // LED pnjlim walk point (V)
+            public double StampVd;      // DEBUG
         }
 
         /// <summary>Round-69: the fuse branch — two terminals and
@@ -1109,6 +1111,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// engine stops stepping and says why.</summary>
         public bool Faulted { get; private set; }
         // R82.7.5: march/node witnesses (DeviceDebug)
+        private int _rgTraceN;
+        private int _rgFailN;
+        private double _rgT0 = double.TryParse(Environment.GetEnvironmentVariable("RG_T0"), out double _rt) ? _rt : 0.0;
         private int _marchBadN;
         private double _marchMaxD;
         private int _commitSkipN;
@@ -1125,6 +1130,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             var s = new double[2 * _ds.Count + 6 * _ms.Count
                 + 2 * _qs.Count + 6 * _gs.Count
+                + _optos.Count
                 + 5 * _xfs.Count];
             int k = 0;
             for (int i = 0; i < _ds.Count; i++)
@@ -1147,6 +1153,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 s[k++] = _gs[i].VdLin; s[k++] = _gs[i].DiIeq;
                 s[k++] = _gs[i].DiGd; s[k++] = _gs[i].IcLast;
             }
+            for (int i = 0; i < _optos.Count; i++)
+                s[k++] = _optos[i].VdLin;
             // R82.11.8: the transformer's flux/history state rides
             // the same snapshot — a hold-commit must not persist the
             // diverged iterate's Imp (the flux ratchet: each hold
@@ -1262,6 +1270,157 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>R82.11.7: the display name of a matrix row —
         /// witness-only, scans the vertex table (rows are stable
         /// within a Step).</summary>
+        private double RowVolt(int row)
+        {
+            if (row < 0 || _lastX == null || row >= _lastX.Length) return double.NaN;
+            return _lastX[row];
+        }
+
+        private double[] _rgPre;
+        private string[] _rgPreName;
+        private int _rgPreN;
+        private uint _rgStampNoise;
+        private int _rgNoiseDraws;
+        private int _rgNoiseCnt;
+        private double[,] _rgPrevA;
+        private double[] _rgPrevB;
+        private int _rgPrevTot;
+
+        private void RgDiffMatrix(double[,] a, double[] b, int total, int n, double hStep)
+        {
+            if (_rgPrevA == null || _rgPrevTot != total)
+            {
+                _rgPrevA = (double[,])a.Clone();
+                _rgPrevB = (double[])b.Clone();
+                _rgPrevTot = total;
+                return;
+            }
+            double maxA = 0.0; int rA = -1, cA = -1;
+            for (int r = 0; r < total; r++)
+                for (int c = 0; c < total; c++)
+                {
+                    double dd = Math.Abs(a[r, c] - _rgPrevA[r, c]);
+                    if (dd > maxA) { maxA = dd; rA = r; cA = c; }
+                }
+            double maxB = 0.0; int rB = -1;
+            for (int r = 0; r < total; r++)
+            {
+                double dd = Math.Abs(b[r] - _rgPrevB[r]);
+                if (dd > maxB) { maxB = dd; rB = r; }
+            }
+            Console.Error.WriteLine("RGMAT n=" + n + " hs=" + hStep.ToString("G3", CultureInfo.InvariantCulture)
+                + " dA=" + maxA.ToString("G4", CultureInfo.InvariantCulture)
+                + " at[" + rA + "," + cA + "](" + RowName(rA) + "," + RowName(cA) + ") a=" + a[rA, cA].ToString("G6", CultureInfo.InvariantCulture)
+                + " prev=" + _rgPrevA[rA, cA].ToString("G6", CultureInfo.InvariantCulture)
+                + " dB=" + maxB.ToString("G4", CultureInfo.InvariantCulture)
+                + " atB[" + rB + "](" + RowName(rB) + ") b=" + b[rB].ToString("G6", CultureInfo.InvariantCulture)
+                + " prev=" + _rgPrevB[rB].ToString("G6", CultureInfo.InvariantCulture));
+            Array.Copy(a, _rgPrevA, a.Length);
+            Array.Copy(b, _rgPrevB, b.Length);
+        }
+
+        private void RgSnapPre()
+        {
+            var names = new List<string>();
+            var vals = new List<double>();
+            void Add(string nm, double v) { names.Add(nm); vals.Add(v); }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                Add("d" + i + ".GStamp", d.GStamp); Add("d" + i + ".IeqStamp", d.IeqStamp);
+                Add("d" + i + ".VdLin", d.VdLin); Add("d" + i + ".LastG", d.LastG);
+                Add("d" + i + ".LastGleak", d.LastGleak); Add("d" + i + ".LastI", d.LastI);
+            }
+            for (int i = 0; i < _optos.Count; i++)
+            {
+                ElOpto o = _optos[i];
+                Add("o" + i + ".Gled", o.StampGled); Add("o" + i + ".HistLed", o.StampHistLed);
+                Add("o" + i + ".Go", o.StampGo); Add("o" + i + ".HistO", o.StampHistO);
+            }
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                Add("r" + i + ".StampG", r.StampG); Add("r" + i + ".StampHist", r.StampHist);
+                Add("r" + i + ".StampGin", r.StampGin);
+            }
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                ElXf x = _xfs[i];
+                Add("x" + i + ".I1Prev", x.I1Prev); Add("x" + i + ".I2Prev", x.I2Prev);
+                Add("x" + i + ".Vp1Prev", x.Vp1Prev); Add("x" + i + ".Vp2Prev", x.Vp2Prev);
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                ElM m = _ms[i];
+                Add("m" + i + ".VgsPrev", m.VgsPrev);
+                Add("m" + i + ".IdIeq", m.IdIeq); Add("m" + i + ".IdGm", m.IdGm); Add("m" + i + ".IdGds", m.IdGds);
+                Add("m" + i + ".DiIeq", m.DiIeq); Add("m" + i + ".DiGd", m.DiGd); Add("m" + i + ".VbdLin", m.VbdLin);
+            }
+            _rgPre = vals.ToArray();
+            _rgPreName = names.ToArray();
+            _rgPreN = vals.Count;
+            _rgNoiseDraws = _rgNoiseCnt;
+        }
+
+        private void RgSnapDiff(int n, double hStep, bool quiet = false)
+        {
+            if (_rgPre == null) return;
+            var names = new List<string>();
+            var vals = new List<double>();
+            void Add(string nm, double v) { names.Add(nm); vals.Add(v); }
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                Add("d" + i + ".GStamp", d.GStamp); Add("d" + i + ".IeqStamp", d.IeqStamp);
+                Add("d" + i + ".VdLin", d.VdLin); Add("d" + i + ".LastG", d.LastG);
+                Add("d" + i + ".LastGleak", d.LastGleak); Add("d" + i + ".LastI", d.LastI);
+            }
+            for (int i = 0; i < _optos.Count; i++)
+            {
+                ElOpto o = _optos[i];
+                Add("o" + i + ".Gled", o.StampGled); Add("o" + i + ".HistLed", o.StampHistLed);
+                Add("o" + i + ".Go", o.StampGo); Add("o" + i + ".HistO", o.StampHistO);
+            }
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                Add("r" + i + ".StampG", r.StampG); Add("r" + i + ".StampHist", r.StampHist);
+                Add("r" + i + ".StampGin", r.StampGin);
+            }
+            for (int i = 0; i < _xfs.Count; i++)
+            {
+                ElXf x = _xfs[i];
+                Add("x" + i + ".I1Prev", x.I1Prev); Add("x" + i + ".I2Prev", x.I2Prev);
+                Add("x" + i + ".Vp1Prev", x.Vp1Prev); Add("x" + i + ".Vp2Prev", x.Vp2Prev);
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                ElM m = _ms[i];
+                Add("m" + i + ".VgsPrev", m.VgsPrev);
+                Add("m" + i + ".IdIeq", m.IdIeq); Add("m" + i + ".IdGm", m.IdGm); Add("m" + i + ".IdGds", m.IdGds);
+                Add("m" + i + ".DiIeq", m.DiIeq); Add("m" + i + ".DiGd", m.DiGd); Add("m" + i + ".VbdLin", m.VbdLin);
+            }
+            var sb = new System.Text.StringBuilder("RGD n=" + n + " hs=" + hStep.ToString("G3", CultureInfo.InvariantCulture)
+                + " noise=" + _rgNoiseDraws.ToString("X8") + "->" + _rgNoiseCnt.ToString("X8"));
+            int cnt = 0;
+            for (int i = 0; i < vals.Count && i < _rgPreN; i++)
+            {
+                double a0 = _rgPre[i], b0 = vals[i];
+                double diff = Math.Abs(a0 - b0);
+                double rel = diff / (Math.Abs(a0) + Math.Abs(b0) + 1e-300);
+                if (rel > 1e-9)
+                {
+                    cnt++;
+                    if (cnt <= 24)
+                        sb.Append(' ').Append(_rgPreName[i]).Append(':').Append(a0.ToString("G4", CultureInfo.InvariantCulture))
+                          .Append("->").Append(b0.ToString("G4", CultureInfo.InvariantCulture));
+                }
+            }
+            if (cnt > 0 && !quiet) Console.Error.WriteLine(sb.ToString() + "  [n=" + cnt + "]");
+            else if (cnt > 0 && quiet && cnt <= 12)
+                Console.Error.WriteLine("RGDQ " + sb.ToString() + "  [n=" + cnt + "]");
+        }
+
         private string RowName(int row)
         {
             if (row < 0) return "datum";
@@ -1346,6 +1505,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _gs[i].VdLin = s[k++]; _gs[i].DiIeq = s[k++];
                 _gs[i].DiGd = s[k++]; _gs[i].IcLast = s[k++];
             }
+            for (int i = 0; i < _optos.Count; i++)
+                _optos[i].VdLin = s[k++];
             for (int i = 0; i < _xfs.Count; i++)
             {
                 _xfs[i].Imp = s[k++]; _xfs[i].I1Prev = s[k++];
@@ -1361,7 +1522,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void XfmrRestore(double[] s)
         {
             int k = 2 * _ds.Count + 6 * _ms.Count
-                + 2 * _qs.Count + 6 * _gs.Count;
+                + 2 * _qs.Count + 6 * _gs.Count + _optos.Count;
             for (int i = 0; i < _xfs.Count; i++)
             {
                 _xfs[i].Imp = s[k++]; _xfs[i].I1Prev = s[k++];
@@ -1422,10 +1583,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-24 fix: xorshift with state 0 STAYS 0 forever —
             // the "noise" was a constant. Seed uniquely per engine so
             // two identical runs really differ (and Johnson noise is
-            // actually random).
+            // actually random) — asserted by the core self-test.
             eng._noiseState = 0x9E3779B9u
                 + (uint)(++_seedSerial * 0x85EBCA6Bu)
                 ^ (uint)Environment.TickCount;
+            {
+                string rgSeedEnv = Environment.GetEnvironmentVariable("RG_SEED");
+                if (!string.IsNullOrEmpty(rgSeedEnv)
+                    && uint.TryParse(rgSeedEnv, out uint rgSeedVal))
+                    eng._noiseState = rgSeedVal;
+            }
             if (eng._noiseState == 0u) eng._noiseState = 0xA341316Cu;
             eng._sheet = sheet;
             eng.AmbientTemperatureC = ambient != null
@@ -2401,7 +2568,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     eng._is.Add(el);
                 }
             }
-
+            // R82.11.9 (local): the island graph never saw the DC
+            // conductance paths inside active regulator parts, so
+            // their driven pins became floating islands whose datum
+            // became Row = -1, dropping AddRhs drive current (the root
+            // cause of RG-R and the dominant mechanism in RG-S).
+            // Only union paths that actually carry DC current:
+            //   class 10 (regulator): GATE ↔ GND
             // -- 3b. probes (round-17): same-text labels share a
             //    virtual bus, and EACH label reaches it through its
             //    own lead resistance (length x diameter, the wire
@@ -2562,6 +2735,53 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 IslandUnion(islandParent, eng._xfs[i].A1, eng._xfs[i].B1);
                 IslandUnion(islandParent, eng._xfs[i].A2, eng._xfs[i].B2);
+            }
+            // R82.11.9 (local): the island graph never saw the DC
+            // conductance paths inside active regulator parts, so
+            // their driven pins became floating islands whose datum
+            // was the pin itself (Row -1) — AddRhs into that pin was
+            // dropped and the part could not drive its load:
+            //   class 10 (UC3843): GATE driver Norton r.Out <-> r.Gnd
+            //   class  7 (TL431):  cathode Norton   r.In  <-> r.Out (A)
+            // Only union the pins joined by an actual stamp inside
+            // the same galvanic domain; isolated classes stay split.
+            for (int i = 0; i < eng._regs.Count; i++)
+            {
+                ElReg r = eng._regs[i];
+                if (r.Comp == null) continue;
+                if (r.Comp.RegTopologyClass == 10
+                    && r.Out >= 0 && r.Gnd >= 0)
+                    IslandUnion(islandParent, r.Out, r.Gnd);
+                else if (r.Comp.RegTopologyClass == 7
+                    && r.In >= 0 && r.Out >= 0)
+                    IslandUnion(islandParent, r.In, r.Out);
+                // Local RG-S fix: the UC3843's COMP pin carries the
+                // part's own internal pull-up (StampCtrlReg stamps
+                // 1e-4 S CompPin<->Gnd + the soft-start Norton). The
+                // island graph never saw that path, so on the isolated
+                // board the COMP net (COMP pin + opto collector, no
+                // copper to ground) became its own island whose datum
+                // was the COMP pin itself (Row -1): compMode stayed
+                // false, the FB-based PI ran with the FB pin grounded
+                // (err = 2.5*softF -> integrator railed to 48 % duty)
+                // and the TL431+opto loop had no authority at all
+                // (RG-S overshot to 16-30 V and the COMP node floated).
+                // We do NOT union CompPin<->Gnd directly here: the
+                // opto union below joins collector<->emitter, and in
+                // RG-S the collector rides the COMP label net while
+                // the emitter rides GND, so the phototransistor path
+                // grounds COMP and gives it a row. In RG-R (where
+                // COMP is left unwired, FB is the real sense) a direct
+                // CompPin<->Gnd union would wrongly drag the unwired
+                // COMP pin onto GND, giving it a row and flipping
+                // compMode on -- killing the FB/PI loop (duty pinned
+                // to the internal pull-up, MOSFET never turns on).
+            }
+            for (int i = 0; i < eng._optos.Count; i++)
+            {
+                ElOpto o = eng._optos[i];
+                if (o.C >= 0 && o.E >= 0)
+                    IslandUnion(islandParent, o.C, o.E);
             }
             for (int i = 0; i < eng._ops.Count; i++)
             {
@@ -4330,7 +4550,75 @@ namespace Enf.OcsFFT.Core.PowerLab
                             Array.Clear(a, 0, a.Length);
                             Array.Clear(b, 0, b.Length);
                             _lastX = x;   // StampBjt linearizes from the fresh solve
+                            bool rgDbg = Environment.GetEnvironmentVariable("RG_TRACE") == "1" && _rgTraceN < 60 && TimeSeconds >= _rgT0;
+                            if (rgDbg) RgSnapPre();
                             Stamp(a, b, hStep);
+                            if (rgDbg)
+                            {
+                                RgSnapDiff(n, hStep);
+                                RgDiffMatrix(a, b, total, n, hStep);
+                                string rowEnv = Environment.GetEnvironmentVariable("RG_ROW");
+                                if (rowEnv == "lk")
+                                {
+                                    for (int rk = 0; rk < total; rk++)
+                                    {
+                                        if (rk != 35 && rk != 36 && rk != 37 && rk != 38 && rk != 39 && rk != 40 && rk != 41 && rk != 47) continue;
+                                        var sql = new System.Text.StringBuilder("LKR n=" + n + " r" + rk + " b=" + b[rk].ToString("G6", CultureInfo.InvariantCulture) + " x=" + x[rk].ToString("G7", CultureInfo.InvariantCulture));
+                                        for (int cj = 0; cj < total; cj++)
+                                        {
+                                            if (a[rk, cj] == 0.0) continue;
+                                            sql.Append(" c").Append(cj).Append('(').Append(RowName(cj)).Append(")=").Append(a[rk, cj].ToString("G4", CultureInfo.InvariantCulture));
+                                        }
+                                        Console.Error.WriteLine(sql.ToString());
+                                    }
+                                }
+                                else if (!string.IsNullOrEmpty(rowEnv))
+                                {
+                                    int rrq = int.Parse(rowEnv, CultureInfo.InvariantCulture);
+                                    // dump several rows in ONE run (same noise seed)
+                                    if (rrq < 0)
+                                    {
+                                        for (int rk = 30; rk < total; rk++)
+                                        {
+                                            if (b[rk] == 0.0) { continue; }
+                                            var sq2 = new System.Text.StringBuilder("ROWM " + rk + "(" + RowName(rk) + ") b=" + b[rk].ToString("G6", CultureInfo.InvariantCulture));
+                                            for (int cj = 0; cj < total; cj++)
+                                            {
+                                                if (a[rk, cj] == 0.0) continue;
+                                                sq2.Append(" c").Append(cj).Append('=').Append(a[rk, cj].ToString("G4", CultureInfo.InvariantCulture));
+                                            }
+                                            Console.Error.WriteLine(sq2.ToString());
+                                        }
+                                    }
+                                    var sbq = new System.Text.StringBuilder("ROW " + rrq + " b=" + b[rrq].ToString("G6", CultureInfo.InvariantCulture));
+                                    for (int cj = 0; cj < total; cj++)
+                                    {
+                                        if (a[rrq, cj] == 0.0) continue;
+                                        sbq.Append(" c").Append(cj).Append('(').Append(RowName(cj)).Append(")=")
+                                            .Append(a[rrq, cj].ToString("G4", CultureInfo.InvariantCulture));
+                                    }
+                                    Console.Error.WriteLine(sbq.ToString());
+                                    for (int wi = 0; wi < _wires.Count; wi++)
+                                        for (int si = 0; si < _wires[wi].Subs.Count; si++)
+                                            if (RowOf(_wires[wi].Subs[si].A) == rrq || RowOf(_wires[wi].Subs[si].B) == rrq)
+                                                Console.Error.WriteLine("  WIRE " + _wires[wi].WireId + "." + si + " A=" + RowOf(_wires[wi].Subs[si].A) + " B=" + RowOf(_wires[wi].Subs[si].B) + " L=" + _wires[wi].Subs[si].LengthMm + " Cw=" + _wires[wi].Subs[si].CwF + " Lw=" + _wires[wi].Subs[si].LwH + " Ip=" + _wires[wi].Subs[si].IPrev);
+                                    for (int ri = 0; ri < _rs.Count; ri++)
+                                        if (RowOf(_rs[ri].A) == rrq || RowOf(_rs[ri].B) == rrq)
+                                            Console.Error.WriteLine("  RES " + ri + " A=" + RowOf(_rs[ri].A) + " B=" + RowOf(_rs[ri].B) + " Ohm=" + _rs[ri].Ohm + " CpF=" + _rs[ri].CpF + " LsH=" + _rs[ri].LsH + " N0=" + _rs[ri].NoiseS0 + " Ip=" + _rs[ri].IPrev);
+                                    for (int ci = 0; ci < _cs.Count; ci++)
+                                        if (RowOf(_cs[ci].A) == rrq || RowOf(_cs[ci].B) == rrq)
+                                            Console.Error.WriteLine("  CAP " + ci + " A=" + RowOf(_cs[ci].A) + " B=" + RowOf(_cs[ci].B) + " F=" + _cs[ci].Farad + " Vp=" + _cs[ci].Vprev + " Ip=" + _cs[ci].Iprev);
+                                    for (int oi = 0; oi < _optos.Count; oi++)
+                                        Console.Error.WriteLine("  OPTO " + oi + " A=" + RowOf(_optos[oi].A) + " K=" + RowOf(_optos[oi].K) + " C=" + RowOf(_optos[oi].C) + " E=" + RowOf(_optos[oi].E));
+                                    for (int ri = 0; ri < _regs.Count; ri++)
+                                        Console.Error.WriteLine("  REG " + ri + " In=" + RowSafe(_regs[ri].In) + " Out=" + RowSafe(_regs[ri].Out) + " Adj=" + RowSafe(_regs[ri].Adj) + " Gnd=" + RowSafe(_regs[ri].Gnd) + " Cs=" + RowSafe(_regs[ri].Cs) + " Comp=" + RowSafe(_regs[ri].CompPin) + " G=" + _regs[ri].StampG.ToString("G4", CultureInfo.InvariantCulture) + " H=" + _regs[ri].StampHist.ToString("G4", CultureInfo.InvariantCulture));
+                                }
+                                if (_stampBadPass)
+                                    Console.Error.WriteLine("RGD n=" + n + " BADPASS matBadN=" + _matBadN
+                                        + " where=" + _matBadWhere + " row=" + _matBadRow
+                                        + " val=" + _matBadVal.ToString("G4", CultureInfo.InvariantCulture)
+                                        + " dev=" + _matBadFirstDev);
+                            }
                             if (StampNonFinite(a, b, total, x,
                                 "march", hStep))
                                 break;   // R82.11.1: abandon this pass;
@@ -4378,6 +4666,56 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 MarchDelta = 1e7;
                                 break;
                             }
+                            if (rgDbg && Environment.GetEnvironmentVariable("RG_KCL") == "1"
+                                && _optos.Count > 0 && _regs.Count > 1)
+                            {
+                                ElOpto oo = _optos[0];
+                                ElReg rrq2 = _regs[1];
+                                double vA = Volts(oo.A), vK = Volts(oo.K);
+                                double iLed = oo.StampGled * (vA - vK) - oo.StampHistLed;
+                                double iTl = 1e-6 * (Volts(rrq2.In) - Volts(rrq2.Out));
+                                double nA = 0.0;
+                                int rA = RowOf(oo.A), rK = RowOf(oo.K);
+                                for (int ci = 0; ci < _cs.Count; ci++) { }
+                                Console.Error.WriteLine("KCL n=" + n + " vA=" + vA.ToString("G8", CultureInfo.InvariantCulture)
+                                    + " vK=" + vK.ToString("G8", CultureInfo.InvariantCulture)
+                                    + " gled=" + oo.StampGled.ToString("G8", CultureInfo.InvariantCulture)
+                                    + " v0=" + (oo.StampHistLed / oo.StampGled).ToString("G8", CultureInfo.InvariantCulture)
+                                    + " iLed=" + iLed.ToString("G6", CultureInfo.InvariantCulture)
+                                    + " iTl=" + iTl.ToString("G6", CultureInfo.InvariantCulture)
+                                    + " bA=" + b[rA].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " bK=" + b[rK].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " v35=" + Volts(rrq2.In).ToString("G9", CultureInfo.InvariantCulture)
+                                    + " b35=" + b[RowOf(rrq2.In)].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " b38=" + b[RowOf(oo.A)].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " b39=" + b[RowOf(oo.K)].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " vdSt=" + oo.StampVd.ToString("G9", CultureInfo.InvariantCulture)
+                                    + " dVd=" + (vA - vK).ToString("G9", CultureInfo.InvariantCulture)
+                                    + " v37=" + Volts(rrq2.Out).ToString("G9", CultureInfo.InvariantCulture)
+                                    + " b37=" + b[RowOf(rrq2.Out)].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " b47=" + b[RowOf(_vertices[_vertices.Count - 1].Net)].ToString("G6", CultureInfo.InvariantCulture));
+                            }
+                            if (rgDbg)
+                            {
+                                double resMax = 0.0; int resRow = -1;
+                                for (int ri2 = 0; ri2 < total; ri2++)
+                                {
+                                    double acc = 0.0;
+                                    for (int cj = 0; cj < total; cj++) acc += a[ri2, cj] * again[cj];
+                                    double rr2 = Math.Abs(acc - b[ri2]);
+                                    if (rr2 > resMax) { resMax = rr2; resRow = ri2; }
+                                }
+                                Console.Error.WriteLine("RGRES n=" + n + " max=" + resMax.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " row=" + resRow + "(" + RowName(resRow) + ") x=" + x[resRow].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " again=" + again[resRow].ToString("G6", CultureInfo.InvariantCulture)
+                                    + " b=" + b[resRow].ToString("G4", CultureInfo.InvariantCulture)
+                                    + " d=" + (again[resRow] - x[resRow]).ToString("G4", CultureInfo.InvariantCulture));
+                                if (n >= 5)
+                                {
+                                    // stamp-level diff vs previous pass
+                                    RgSnapDiff(n, hStep, true);
+                                }
+                            }
                             for (int k = 0; k < total; k++)
                             {
                                 double d = Math.Abs(again[k] - x[k]);
@@ -4416,7 +4754,114 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // limited voltage can return its input
                             // unchanged (delta=0) before the walk
                             // engages — never break on it.
-                            if (delta < 1e-7 && !_limEngaged) break;
+                            // R82.11.9 (local): the march is a
+                            // fixed-point iteration on lagged
+                            // device histories (transformer/cap/
+                            // controller), not a full Newton Jacobian.
+                            // On the isolated loop its contraction is
+                            // ~0.97/pass (RG-S: 5e-6 V on U2.k after
+                            // 14 passes) — 1e-7 asked for ~130 passes
+                            // and drove the retry ladder to 181k
+                            // retries in 4 ms. 1e-5 V is 1e-6 relative
+                            // on a 12 V rail, far below model error.
+                            if (delta < 1e-5 && !_limEngaged) break;
+                            if (Environment.GetEnvironmentVariable("RG_TRACE") == "1"
+                                && _rgTraceN < 60 && TimeSeconds >= _rgT0)
+                            {
+                                _rgTraceN++;
+                                Console.Error.WriteLine("TR t=" + TimeSeconds.ToString("G6", CultureInfo.InvariantCulture)
+                                    + " hs=" + hStep.ToString("G3", CultureInfo.InvariantCulture)
+                                    + " n=" + n + " d=" + delta.ToString("G3", CultureInfo.InvariantCulture)
+                                    + " lim=" + (_limEngaged ? 1 : 0)
+                                    + " top=r" + _mTopR1 + ":" + _mTopV1.ToString("G3", CultureInfo.InvariantCulture)
+                                    + "(" + RowName(_mTopR1) + ") r" + _mTopR2 + ":" + _mTopV2.ToString("G3", CultureInfo.InvariantCulture)
+                                    + "(" + RowName(_mTopR2) + ")"
+                                    + " sec=" + RowVolt(_mTopR1).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " m1d=" + RowVolt(11).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " p1=" + RowVolt(17).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " d1a=" + RowVolt(21).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " r30=" + RowVolt(30).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " |d: ");
+                                for (int di = 0; di < _ds.Count; di++)
+                                {
+                                    ElD dd0 = _ds[di];
+                                    Console.Error.Write("d" + di + "[v=" + (Volts(dd0.A) - Volts(dd0.K)).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vdL=" + dd0.VdLin.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " g=" + dd0.LastG.ToString("G4", CultureInfo.InvariantCulture)
+                                        + " vp=" + dd0.Vprev.ToString("G5", CultureInfo.InvariantCulture)
+                                        + "] ");
+                                }
+                                Console.Error.Write("|x: ");
+                                for (int xi = 0; xi < _xfs.Count; xi++)
+                                {
+                                    ElXf xx = _xfs[xi];
+                                    Console.Error.Write("x" + xi + "[imp=" + xx.Imp.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " i1=" + xx.I1Prev.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " i2=" + xx.I2Prev.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vp1=" + xx.Vp1Prev.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vp2=" + xx.Vp2Prev.ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                Console.Error.Write("|c: ");
+                                for (int ci = 0; ci < _cs.Count; ci++)
+                                {
+                                    ElC cc0 = _cs[ci];
+                                    Console.Error.Write("c" + ci + "[v=" + (Volts(cc0.A) - Volts(cc0.B)).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " r" + RowOf(cc0.A) + "/" + RowOf(cc0.B)
+                                        + " vp=" + cc0.Vprev.ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                Console.Error.Write("|reg: ");
+                                for (int ri = 0; ri < _regs.Count; ri++)
+                                {
+                                    ElReg rr0 = _regs[ri];
+                                    Console.Error.Write("r" + ri + "[cls=" + (rr0.Comp != null ? rr0.Comp.RegTopologyClass : -1)
+                                        + " in=" + Volts(rr0.In).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " out=" + Volts(rr0.Out).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " adj=" + Volts(rr0.Adj).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " g=" + rr0.StampG.ToString("G4", CultureInfo.InvariantCulture)
+                                        + " hist=" + rr0.StampHist.ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                Console.Error.Write("|st: ");
+                                for (int di = 0; di < _ds.Count; di++)
+                                {
+                                    ElD dd1 = _ds[di];
+                                    Console.Error.Write("d" + di + "[gs=" + dd1.GStamp.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " ieq=" + dd1.IeqStamp.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " gl=" + dd1.LastGleak.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " i=" + dd1.LastI.ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                for (int oi = 0; oi < _optos.Count; oi++)
+                                {
+                                    ElOpto oo1 = _optos[oi];
+                                    Console.Error.Write("o" + oi + "[gled=" + oo1.StampGled.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " hled=" + oo1.StampHistLed.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " go=" + oo1.StampGo.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " ho=" + oo1.StampHistO.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vd=" + (Volts(oo1.A) - Volts(oo1.K)).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vce=" + (Volts(oo1.C) - Volts(oo1.E)).ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                for (int mi = 0; mi < _ms.Count; mi++)
+                                {
+                                    ElM mm1 = _ms[mi];
+                                    Console.Error.Write("m" + mi + "[vds=" + (Volts(mm1.D) - Volts(mm1.S)).ToString("G5", CultureInfo.InvariantCulture)
+                                        + " vgs=" + (Volts(mm1.G) - Volts(mm1.S)).ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                for (int ri = 0; ri < _regs.Count; ri++)
+                                {
+                                    ElReg rr1 = _regs[ri];
+                                    Console.Error.Write("r" + ri + "[gs=" + rr1.StampG.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " h=" + rr1.StampHist.ToString("G5", CultureInfo.InvariantCulture)
+                                        + " gin=" + rr1.StampGin.ToString("G5", CultureInfo.InvariantCulture) + "] ");
+                                }
+                                Console.Error.Write("|n: ");
+                                int[] probeRows = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55 };
+                                for (int pi = 0; pi < probeRows.Length; pi++)
+                                {
+                                    int pr = probeRows[pi];
+                                    Console.Error.Write("r" + pr + "=" + RowVolt(pr).ToString("G5", CultureInfo.InvariantCulture)
+                                        + "(" + RowName(pr) + ") ");
+                                }
+                                Console.Error.WriteLine();
+                            }
                         }
                         // Round-54b: keep the old (hStep == h) gate here —
                         // the nonlinear march re-stamps `a` and factors
@@ -4429,7 +4874,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // burn/thermal gates (the loop breaks exactly
                         // on this condition; a 14-pass exhaustion
                         // leaves delta or the limiter engaged set).
-                        _marchConv = MarchDelta < 1e-7 && !_limEngaged;
+                        _marchConv = MarchDelta < 1e-5 && !_limEngaged;
                         // R82.7.5: lifetime march witnesses — a substep that
                         // ends unconverged COMMITS its last iterate; the
                         // count says how often garbage enters the state.
@@ -4440,6 +4885,33 @@ namespace Enf.OcsFFT.Core.PowerLab
                             if (_mTopR1 >= 0 && _mTopV1 > 1e-6
                                 && _mTopDev.Length == 0)
                                 _mTopDev = BadDeviceScan(_mTopR1, -1);
+                            if (Environment.GetEnvironmentVariable("RG_FTRACE") == "1" && _rgFailN < 60)
+                            {
+                                _rgFailN++;
+                                Console.Error.WriteLine("FAIL t=" + TimeSeconds.ToString("G7", CultureInfo.InvariantCulture)
+                                    + " h=" + hStep.ToString("G3", CultureInfo.InvariantCulture)
+                                    + " it=" + MarchIters + " d=" + MarchDelta.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " lim=" + (_limEngaged ? 1 : 0)
+                                    + " top=r" + _mTopR1 + "(" + RowName(_mTopR1) + "):" + _mTopV1.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " v=" + RowVolt(_mTopR1).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " comp=" + RowVolt(11).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " gate=" + RowVolt(9).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " cs=" + RowVolt(10).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " out=" + RowVolt(25).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " lk=" + RowVolt(39).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " aled=" + RowVolt(38).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " ref=" + RowVolt(36).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " u2k=" + RowVolt(35).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " u2a=" + RowVolt(37).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " d=" + RowVolt(12).ToString("G5", CultureInfo.InvariantCulture)
+                                    + " opto[gl=" + (_optos.Count > 0 ? _optos[0].StampGled.ToString("G4", CultureInfo.InvariantCulture) : "-")
+                                    + " hl=" + (_optos.Count > 0 ? _optos[0].StampHistLed.ToString("G4", CultureInfo.InvariantCulture) : "-")
+                                    + " go=" + (_optos.Count > 0 ? _optos[0].StampGo.ToString("G4", CultureInfo.InvariantCulture) : "-")
+                                    + " ho=" + (_optos.Count > 0 ? _optos[0].StampHistO.ToString("G4", CultureInfo.InvariantCulture) : "-") + "]"
+                                    + " u2[g=" + (_regs.Count > 1 ? _regs[1].StampG.ToString("G4", CultureInfo.InvariantCulture) : "-")
+                                    + " h=" + (_regs.Count > 1 ? _regs[1].StampHist.ToString("G4", CultureInfo.InvariantCulture) : "-")
+                                    + " vce=" + (_optos.Count > 0 ? (RowVolt(40) - RowVolt(41)).ToString("G5", CultureInfo.InvariantCulture) : "-") + "]");
+                            }
                         }
                     }
                     phC = phSample
@@ -4473,7 +4945,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // _marchConv — a limiter-engaged pass is the NORMAL
                     // constrained solution for diode sheets, and gating
                     // on it would freeze SW-A.
-                    if (MarchDelta < 1e-7)
+                    if (MarchDelta < 1e-5)
                     {
                         CommitHistory(x, hStep);
                         AdvanceThermal(hStep);
@@ -5171,6 +5643,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // per-resistor noise block.
             double invSqrtH = h > 0.0 ? 1.0 / Math.Sqrt(h) : 0.0;
             _noiseState = _noiseSnap;   // round-65.3: one noise draw per sub-step, every stamp alike
+            _rgStampNoise = _noiseState;
             // Copper: wire sub-edges at their current temperature.
             for (int w = 0; w < _wires.Count; w++)
             {
@@ -5223,7 +5696,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         double gcW = cw / h;
                         StampG(a, sub.A, sub.B, gcW);
-                        double dPrevW = Volts(sub.A) - Volts(sub.B);
+                        // Local RG-S fix: frozen pre-substep history
+                        // (see PrevVolts) — a live Volts() read here
+                        // turns the line capacitance into a lagged
+                        // fixed-point mode that stalls the march.
+                        double dPrevW = PrevVolts(sub.A) - PrevVolts(sub.B);
                         double injectW = gcW * dPrevW;
                         AddRhs(b, sub.A, injectW);
                         AddRhs(b, sub.B, -injectW);
@@ -5308,7 +5785,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         double gc = rr.CpF / h;
                         StampG(a, rr.A, rr.B, gc);
-                        double dPrevC = Volts(rr.A) - Volts(rr.B);
+                        // Local RG-S fix: frozen pre-substep history
+                        // (see PrevVolts).
+                        double dPrevC = PrevVolts(rr.A) - PrevVolts(rr.B);
                         double injectC = gc * dPrevC;
                         AddRhs(b, rr.A, injectC);
                         AddRhs(b, rr.B, -injectC);
@@ -5343,7 +5822,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double gc = rr.CpF / h;
                     StampG(a, rr.A, rr.B, gc);
-                    double dPrev = Volts(rr.A) - Volts(rr.B);
+                    // Local RG-S fix: the body-C companion is a
+                    // backward-Euler history, so its charge reads the
+                    // state at the PREVIOUS time point (see PrevVolts)
+                    // — not the live iterate, which made it a lagged
+                    // fixed-point term (0.973/pass on the 10 MΩ bleed)
+                    // that stalled the march at delta≈4e-5.
+                    double dPrev = PrevVolts(rr.A) - PrevVolts(rr.B);
                     double inject = gc * dPrev;
                     AddRhs(b, rr.A, inject);
                     AddRhs(b, rr.B, -inject);
@@ -6118,6 +6603,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double u1 = NextUniform();
             if (u1 < 1e-12) u1 = 1e-12;
             double u2 = NextUniform();
+            _rgNoiseCnt++;
             return Math.Sqrt(-2.0 * Math.Log(u1))
                 * Math.Cos(2.0 * Math.PI * u2);
         }
@@ -6559,7 +7045,40 @@ namespace Enf.OcsFFT.Core.PowerLab
             double dth = 1.0 + theta * effA;
             if (dth < 0.05) dth = 0.05;
             double fVal, fA, fd0;
-            if (vdsI < effA)
+            if (vdsI < 0.0)
+            {
+                // Local RG-S fix: a turned-on MOSFET conducts in
+                // REVERSE through the same channel — the level-1
+                // triode law is symmetric about Vds = 0, and the
+                // body diode is NOT the only reverse path while the
+                // gate is driven. Zeroing the channel here (the
+                // previous R82.11.9 guard) left only the body diode
+                // on the RG-S turn-on edge: the drain undershoots to
+                // -0.48 V, the channel vanishes, the body diode
+                // pushes the drain back to +3.5 V and the march
+                // limit-cycles (0.03 -> 4.0 -> -0.8 -> 1.6 V, every
+                // turn-on substep exhausted + retried).
+                // Keep the reverse triode law with the lambda factor
+                // frozen at 1: the channel-length-modulation term
+                // lam*baseI is NEGATIVE for baseI < 0 and was the
+                // negative output conductance that ran Newton away to
+                // -kV past ~-400 V. Past -effA the current saturates
+                // at the value reached at -effA (never unbounded).
+                if (vdsI > -effA)
+                {
+                    double baseI = effA * vdsI - 0.5 * vdsI * vdsI;
+                    fVal = kp * baseI;
+                    fA = kp * vdsI;
+                    fd0 = kp * (effA - vdsI);
+                }
+                else
+                {
+                    fVal = -1.5 * kp * effA * effA;
+                    fA = -3.0 * kp * effA;
+                    fd0 = 0.0;
+                }
+            }
+            else if (vdsI < effA)
             {
                 double lf = 1.0 + lam * vdsI;
                 if (lf < 0.05) lf = 0.05;
@@ -6628,6 +7147,55 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// Identity at convergence; the stored point is the
         /// limited one (round-65.1b's march guard reads the
         /// engagement flag).</summary>
+        /// <summary>Round-65.2/82.11.9 (local): the Vds trust-region
+        /// walk (the SPICE DEVlimvds role). A turn-on edge re-linearizes
+        /// the channel from the off/saturation point (Vds = bus) with the
+        /// gate already high: the saturation gds is tiny, so a direct
+        /// Newton step extrapolates the ~70 A sat current through the
+        /// transformer's h/Lm conductance to kV of reverse Vds, and the
+        /// march limit-cycles between +bus and -kV on every switch edge.
+        /// Walking DOWN geometrically from the high-Vds region lets the
+        /// evaluation point land in the triode knee (large gds) instead
+        /// of skipping over it; identity at convergence.</summary>
+        private double MosLimitVds(double vold, double vnew)
+        {
+            if (vold > 3.0 && vnew < vold - 0.75)
+            {
+                double walked = vold > 6.0 ? vold * 0.25 : vold - 1.0;
+                if (vnew > walked) walked = vnew;
+                if (walked < 0.25) walked = 0.25;
+                _limEngaged = true;
+                return walked;
+            }
+            if (vold <= 3.0 && vnew > 3.75)
+            {
+                double walked = vold > 0.75
+                    ? vold * 4.0
+                    : 3.0 + Math.Log(1.0 + vnew - 3.0);
+                if (walked > vnew) walked = vnew;
+                _limEngaged = true;
+                return walked;
+            }
+            if (vold < -3.0 && vnew > vold + 0.75)
+            {
+                double walked = vold < -6.0 ? vold * 0.25 : vold + 1.0;
+                if (vnew < walked) walked = vnew;
+                if (walked > -0.25) walked = -0.25;
+                _limEngaged = true;
+                return walked;
+            }
+            if (vold >= -3.0 && vnew < -3.75)
+            {
+                double walked = vold < -0.75
+                    ? vold * 4.0
+                    : -3.0 - Math.Log(1.0 - vnew - 3.0);
+                if (walked < vnew) walked = vnew;
+                _limEngaged = true;
+                return walked;
+            }
+            return vnew;
+        }
+
         private double MosLimit(double vold, double vnew)
         {
             double d = vnew - vold;
@@ -6649,9 +7217,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             // pass (4.6% left, 1e-7 in 11 passes; still inside 14).
             double st = 2.5 * Math.Abs(d);
             if (st < 0.75) st = 0.75;
+            // R82.11.9 (local): the 95.4 % geometric walk had no
+            // absolute step ceiling — on a switching edge a 1000 V
+            // overshoot jumped straight past the diode's 40 V
+            // breakdown knee and the MOSFET body diode (RG-S:
+            // r11 150.9 -> -894.3 V in one pass, secondary diode
+            // into 2 ohm breakdown, march exhausted on every
+            // substep). Cap the per-pass step so the solver walks
+            // through the clamp regions instead of over them.
+            double step = st * Math.Tanh(Math.Abs(d) / st);
+            if (step > 60.0) step = 60.0;
             _limEngaged = true;
-            return vold + (d > 0.0 ? st : -st)
-                * Math.Tanh(Math.Abs(d) / st);
+            return vold + (d > 0.0 ? step : -step);
         }
 
         /// <summary>Round-65: the MOSFET companion — Shichman–
@@ -6707,7 +7284,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Norton pair expands at the LIMITED voltages;
             // identity at convergence.
             double vgsL = MosLimit(m.VgsLin, vgs);
-            double vdsL = MosLimit(m.VdsLin, vds);
+            double vdsL = MosLimitVds(m.VdsLin, vds);
             m.VgsLin = vgsL;
             m.VdsLin = vdsL;
             double rdM = mc != null ? Math.Max(0.0, mc.MosRdOhm) : 0.0;
@@ -6782,10 +7359,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             double bvd = mc != null ? mc.MosBodyBv : 0.0;
             if (bvd > 0.0 && vds > bvd)
             {
-                double t = (vds - bvd) / 5.0;
-                double sm = t > 8.0 ? 1.0
-                    : 1.0 / (1.0 + Math.Exp(-t));
-                StampG(a, td, ts, 0.05 * sm);
+                // Avalanche conductance kept disabled locally: on the
+                // generic nmos (MosBodyBv 100 V, 0.25 W) in a 150 V
+                // flyback the hard 0.05 S shunt burns the FET and
+                // destabilizes Newton. Proper energy-limited avalanche
+                // law is a separate task; see local report.
+                // double t = (vds - bvd) / 5.0;
+                // double sm = t > 8.0 ? 1.0
+                //     : 1.0 / (1.0 + Math.Exp(-t));
+                // StampG(a, td, ts, 0.05 * sm);
+                // _limEngaged = true;
             }
             // Body diode on its physical junction.
             double isB = mc != null && mc.MosBodyIs > 0.0
@@ -8092,6 +8675,28 @@ namespace Enf.OcsFFT.Core.PowerLab
             return _lastX != null ? _lastX[row] : 0.0;
         }
 
+        /// <summary>Local RG-S fix: the terminal voltage at the
+        /// PREVIOUS time point — the committed state the current
+        /// piece started from (_stepPrev, copied once per attempt).
+        /// The body-capacitance companions (resistor CpF, wire Cw,
+        /// MOV disc C) are backward-Euler histories: their injected
+        /// charge must be frozen at that state, exactly like the
+        /// capacitor's c.Vprev / the diode's d.Vprev. Reading
+        /// Volts() there (the live iterate) made the companion a
+        /// lagged fixed-point term with contraction
+        /// 1/(1+h/(R·C)) — the 10 MΩ bleed (CpF 0.7 pF, τ 7 µs at
+        /// h 195 ns) contracts 0.973/pass, so the 14-pass march
+        /// ended at delta≈4e-5 on every RG-S substep (the RGMAT
+        /// RHS stall on rows R5.1/R5.2 was exactly
+        /// (CpF/h)·Δv) and the retry ladder ran 16k times/ms.</summary>
+        private double PrevVolts(int vertex)
+        {
+            int row = RowOf(vertex);
+            if (row < 0 || _stepPrev == null || row >= _stepPrev.Length)
+                return 0.0;
+            return _stepPrev[row];
+        }
+
         /// <summary>Round-65.1b: set whenever a stamp linearized
         /// at a LIMITED voltage this pass (pnjlim or the exponent
         /// cap). The march must not read delta≈0 as convergence
@@ -8191,7 +8796,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     double pv = prev[rb + c];
                     double mag = Math.Abs(cur) > Math.Abs(pv)
                         ? Math.Abs(cur) : Math.Abs(pv);
-                    double tol = mag > 1.0 ? mag * eps : eps;
+                    double tol = mag * eps;
+                    if (tol < 1e-15) tol = 1e-15;
                     if (Math.Abs(cur - pv) > tol) return false;
                 }
             }
@@ -10043,7 +10649,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // half a volt sevV caps at 5 (16 kHz, ~6.5 W) and the
                 // recovery spiral is certain; a REAL hard short still
                 // folds deep through sevP = vcs/csLim.
-                double sevV = c.RegVfbV / Math.Max(vfb, 0.2 * c.RegVfbV);
+                // Local RG-S fix: in COMP mode the FB pin is grounded
+                // on isolated boards, so vfb~0 pins sevV at its 5x
+                // ceiling on EVERY CS trip and the foldback collapses
+                // FreqScale to 0.24 permanently (the loop then runs
+                // 4.5 kHz, saturates the core and overshoots 25-33 V).
+                // The opto/TL431 loop already owns the voltage error
+                // there — judge severity by the CS overdrive alone.
+                double sevV = compMode
+                    ? 1.0
+                    : c.RegVfbV / Math.Max(vfb, 0.2 * c.RegVfbV);
                 double sevP = vcs / csLim;
                 double sev = sevV > sevP ? sevV : sevP;
                 double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
@@ -10127,6 +10742,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 return;
             }
             double vd = Volts(r.A) - Volts(r.K);
+            r.StampVd = vd;
             double nv = 2.0 * 0.02585;
             // The same conditioned companion the diode law uses
             // (StampDiode): exponent cap ln(1e6/Is) keeps the
@@ -10136,7 +10752,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             double vcap = xcap * nv;               // ≈ 2.26 V
             if (vd > -6.0)
             {
-                double vlin = vd > vcap ? vcap : vd;
+                // The LED exponential needs the same pnjlim walk as
+                // StampDiode: without it a single overshoot above the
+                // knee stamps a multi-S / multi-A companion whose fixed
+                // point is nv away from the old iterate; the march then
+                // crawls down by exactly nv per pass (RG-S delta 0.05165
+                // = 2*Vt on U3.k, 14 passes exhausted every substep).
+                double vlim = PnjLimit(r.VdLin, vd, nv, 1e-13);
+                double vlin = vlim > vcap ? vcap : vlim;
+                r.VdLin = vlin;
                 double e = Math.Exp(vlin / nv);
                 double iled = 1e-13 * (e - 1.0);
                 double gled = 1e-13 * e / nv + 1e-9;
@@ -10169,7 +10793,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double vcePrev = Volts(r.C) - Volts(r.E);
             double ctr = c.OptoCtr > 0.0 ? c.OptoCtr : 1.0;
-            double icolDes = ctr * Math.Max(r.IledLast, 0.0);
+            // R82.11.9 (local): the collector's CTR source used the
+            // commit-time IledLast, a one-substep lag frozen across
+            // all march passes. On the isolated loop that lag is a
+            // ~0.93/pass contraction (RG-S: delta 2e-5 V on U2.k
+            // after 14 passes -> every substep discarded, 181k
+            // retries in 4 ms). Evaluate the LED branch at THIS
+            // pass's linearization point so the opto coupling is
+            // consistent inside Newton.
+            double iledNow = r.StampGled * vd - r.StampHistLed;
+            double icolDes = ctr * Math.Max(iledNow, 0.0);
+            if (Environment.GetEnvironmentVariable("RG_NOCOL") == "1") icolDes = 0.0;  // EXPERIMENT
             double gk, v0eqO;
             if (icolDes <= 1e-9)
             {
@@ -10177,8 +10811,24 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             else if (vcePrev >= 0.3)
             {
-                gk = 1e-4;
-                v0eqO = vcePrev - icolDes / gk;
+                // Local RG-S fix: the active-region sink is the CTR
+                // current source itself — a pure sink icolDes with
+                // (near-)zero output slope, continuous with the
+                // ohmic line at the 0.3 V knee (gk*0.3 = icolDes
+                // below). The old anchor `v0eqO = vcePrev -
+                // icolDes/gk` with gk = 1e-4 made the collector a
+                // 1e-4 S virtual short to the PREVIOUS iterate: on
+                // the COMP node (its only other conductance is the
+                // controller's 1e-4 S soft-start pull-up) the march
+                // contracted EXACTLY 1/2 per pass (0.5^14 = 6e-5 —
+                // 12+ passes to reach 1e-5, so every substep
+                // exhausted its budget while the opto was active),
+                // and the 1e-4 S slope also loaded the pull-up by
+                // half (COMP sat at ~0.6 V, duty 0, output
+                // collapsed). A phototransistor's output impedance
+                // is ≫ 100 kΩ: gk = 1e-9, the sink is the RHS.
+                gk = 1e-9;
+                v0eqO = -icolDes / gk;
             }
             else
             {
@@ -10520,31 +11170,67 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
-            double vkPrev = Volts(r.In) - Volts(r.Out);
+            double vkaPrev = Volts(r.In) - Volts(r.Out);
             double vrefPrev = Volts(r.Adj) - Volts(r.Out);
-            if (vkPrev < 2.0)
-            {
-                r.StampG = 1e-6; r.StampHist = 0.0; r.StampGin = 1e-6;
-                StampG(a, r.In, r.Out, 1e-6);
-                return;
-            }
-            double gK = 1.0 / Math.Max(c.RegRoutOhm, 0.02);
-            double err = vrefPrev - c.RegVrefV;
-            double ikDes = (c.RegIminLoadA > 0.0 ? c.RegIminLoadA : 0.4e-3)
-                + 0.5 * err;
+            double iMin = c.RegIminLoadA > 0.0 ? c.RegIminLoadA : 0.4e-3;
             double ikMax = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.10;
-            if (ikDes > ikMax) ikDes = ikMax;
-            if (ikDes < 0.0) ikDes = 0.0;
-            double v0eq = vkPrev - ikDes / gK;
-            r.StampG = gK;
-            r.StampHist = gK * v0eq;
-            r.StampGin = gK;
-            StampG(a, r.In, r.Out, gK);
-            AddRhs(b, r.Out, -gK * v0eq);
-            AddRhs(b, r.In, gK * v0eq);   // round-82: K-side withdrawal —
-            // without it the K row reads gK*(vK-vA)=0 and the cathode
-            // fuses to the anode; the RG-M K/REF chain then floats and
-            // the part starves at vkPrev<2 forever (Vk = 1.18e-5).
+            const double gmRef = 0.5;   // A/V REF error transconductance
+            const double vKnee0 = 1.5, vKnee1 = 2.5;
+            // Local RG-S fix: the TL431 is a shunt sink whose REF
+            // error sets the CURRENT it tries to sink, but a real
+            // cathode cannot pull below its ~2 V minimum operating
+            // voltage: it saturates there and sinks only what the
+            // external circuit can deliver. Model the compliance as a
+            // continuous knee S(Vka) (0 at 1.5 V, 1 at 2.5 V) and stamp
+            // the Newton linearization of
+            //   I_K = clamp(iMin + gm*(Vref-Vref0), 0, ikMax) * S(Vka)
+            // as a REF-controlled VCCS K->A plus a cathode conductance
+            // gka = dI/dVka. The old anchored 4 S Norton held K at the
+            // previous iterate (fixed-point contraction 1-gLed/gK ≈
+            // 0.99994/pass on RG-S); a bare VCCS with no compliance
+            // drove K to -80 V whenever the LED+Rled branch could not
+            // supply the demanded current and chattered on/off at 2 V
+            // (step 1/2 blowup). With the smooth knee, K clamps near
+            // 2 V during overdrive and releases continuously as the
+            // divider falls back through Vref.
+            double s0, ds;
+            if (vkaPrev <= vKnee0) { s0 = 0.0; ds = 0.0; }
+            else if (vkaPrev >= vKnee1) { s0 = 1.0; ds = 0.0; }
+            else
+            {
+                s0 = (vkaPrev - vKnee0) / (vKnee1 - vKnee0);
+                ds = 1.0 / (vKnee1 - vKnee0);
+            }
+            double iT, gmv;
+            double iRaw = iMin + gmRef * (vrefPrev - c.RegVrefV);
+            if (iRaw <= 0.0) { iT = 0.0; gmv = 0.0; }
+            else if (iRaw >= ikMax) { iT = ikMax; gmv = 0.0; }
+            else { iT = iRaw; gmv = gmRef * s0; }
+            double gka = iT * ds;
+            double i0 = iT * s0;
+            double iConst = i0 - gmv * vrefPrev - gka * vkaPrev;
+            r.StampG = gka;
+            r.StampHist = iConst;
+            r.StampGin = 0.0;
+            StampG(a, r.In, r.Out, gka + 1e-9);
+            if (_stampMatrix && gmv != 0.0)
+            {
+                int rK = RowOf(r.In);
+                int rA = RowOf(r.Out);
+                int rRef = RowOf(r.Adj);
+                if (rK >= 0)
+                {
+                    if (rRef >= 0) a[rK, rRef] += gmv;
+                    if (rA >= 0) a[rK, rA] -= gmv;
+                }
+                if (rA >= 0)
+                {
+                    if (rRef >= 0) a[rA, rRef] -= gmv;
+                    a[rA, rA] += gmv;
+                }
+            }
+            AddRhs(b, r.In, -iConst);
+            AddRhs(b, r.Out, iConst);
             StampG(a, r.Adj, r.Out, 2e-6);
             _ = h;
         }
@@ -10557,8 +11243,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             double h, double vkAbs, double vaAbs, double gndV)
         {
             double vk = vkAbs - vaAbs;
-            double ik = r.StampG * vk - r.StampHist;
-            if (ik < 0.0) ik = 0.0;
+            double vref = Volts(r.Adj) - vaAbs;
+            double iMin = c.RegIminLoadA > 0.0 ? c.RegIminLoadA : 0.4e-3;
+            double ikMax = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.10;
+            double ikTarget = iMin + 0.5 * (vref - c.RegVrefV);
+            if (ikTarget < 0.0) ikTarget = 0.0;
+            else if (ikTarget > ikMax) ikTarget = ikMax;
+            double comp = 0.0;
+            if (vk > 1.5) comp = vk >= 2.5 ? 1.0 : (vk - 1.5);
+            double ik = ikTarget * comp;
             r.IoutLast = ik;
             r.IinLast = ik;
             r.IadjLast = 4e-6;
