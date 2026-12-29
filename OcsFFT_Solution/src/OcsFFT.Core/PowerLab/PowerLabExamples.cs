@@ -2602,7 +2602,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             StubP(sheet, ch1, "1", pg, "pos");
             StubP(sheet, ch1, "2", pg, "neg");
             StubP(sheet, ch2, "1", c1, "1");
-            Wire(sheet, ch2, "2", g6, "g");
+            // R82.12: the reference used to ride the g6 SGND ground
+            // symbol — reachable only through the 1 m0hm ground-name
+            // tie from g5. A direct stub onto the reservoir's own
+            // return node (c1.2, shared with rl.1) makes the probe
+            // path independent of the ground-tie machinery.
+            StubP(sheet, ch2, "2", c1, "2");
         }
 
         /// <summary>FUS (round-69): T1A slow-blow fuse on a 24 V
@@ -2794,7 +2799,21 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent brg = sheet.AddComponent("d-bridge", 16, -14);
+            // R82.12: the bench burned from the bridge outward — the
+            // mains charged the 47 uF bulk DIRECTLY (SourceRpOhm = 0,
+            // no series part): a theoretical kA-class inrush against
+            // the MB10S's 1 A rating, every run, from substep 1. A
+            // real 230 V flyback never does this — mains impedance
+            // plus an NTC inrush limiter and a fuse are the standard
+            // front end. Fuse (1 A slow) + 10 ohm NTC (cold; ~1 ohm
+            // hot — modelled at the cold value, the conservative
+            // inrush case) now sit between the ammeter and the
+            // bridge: inrush peaks at ~33 A for <1 ms and decays with
+            // tau = 470 us, the bridge sees its real surge profile.
+            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 8, -14);
+            SchematicComponent ntc = sheet.AddComponent("resistor", 12, -14);
+            ntc.Value = "10";
+            SchematicComponent brg = sheet.AddComponent("d-bridge", 18, -14);
             SchematicComponent cbulk = sheet.AddComponent("cap-pol", 28, -14);
             cbulk.Rotation = 270;
             cbulk.Value = "47u";
@@ -2835,7 +2854,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             v1.SourceVarFreqHz = 50.0;
 
             Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", brg, "AC1", 6, -14), 60.0);
+            Fat(Wire(sheet, am1, "1", f1, "1", 0, -14), 60.0);
+            Fat(Wire(sheet, f1, "2", ntc, "1", 6, -14), 60.0);
+            Fat(Wire(sheet, ntc, "2", brg, "AC1", 6, -14), 60.0);
             Wire(sheet, brg, "AC2", g2, "g");
             Fat(Wire(sheet, brg, "P", cbulk, "1"), 60.0);
             Wire(sheet, brg, "N", cbulk, "2");
