@@ -969,6 +969,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the spectrum analyzer and every analyzer section see the
         /// bench. Null = nobody listening (zero cost).</summary>
         public Action<double, double, double, double> ProbeTrace;
+        // R82.14: the fixed-cadence probe grid sampler (optional) —
+        // when set, the per-substep probe hook also pushes the solved
+        // states into it; it emits the exact k/fs grid into its SPSC
+        // ring for the analyzers' honest-fs feed.
+        public PowerLabProbeSampler ProbeSampler;
 
         // Round-63 cycle-skip state (armed per Step by SkipArm;
         // zero cost while disarmed apart from the per-sub-step
@@ -5087,21 +5092,34 @@ namespace Enf.OcsFFT.Core.PowerLab
                 LastStepDone = step > 2147483647L
                     ? 2147483647 : (int)step;
                 Action<double, double, double, double> trace = ProbeTrace;
-                if (trace != null)
+                PowerLabProbeSampler ps = ProbeSampler;
+                double pv1 = 0.0, pv2 = 0.0, pv3 = 0.0;
+                if (trace != null || ps != null)
                 {
-                    double pv1 = 0.0, pv2 = 0.0, pv3 = 0.0;
                     if (_chProbes[0] != null)
                         pv1 = Volts(_chProbes[0].A) - Volts(_chProbes[0].B);
                     if (_chProbes[1] != null)
                         pv2 = Volts(_chProbes[1].A) - Volts(_chProbes[1].B);
                     if (_chProbes[2] != null)
                         pv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
-                    trace(TimeSeconds, pv1, pv2, pv3);
-                    // Round-63: keep this span's samples for a
-                    // possible skip replay (phase-true copies).
-                    if (_skipArmed && !_skipSpanInvalid)
-                        SkipCaptureTrace(pv1, pv2, pv3);
                 }
+                if (trace != null)
+                {
+                    trace(TimeSeconds, pv1, pv2, pv3);
+                }
+                if (ps != null)
+                {
+                    // R82.14: the exact k/fs grid — interpolated
+                    // between the two bracketing solved states, into
+                    // the lock-free SPSC ring (never blocks).
+                    ps.Push(TimeSeconds, pv1, pv2, pv3);
+                }
+                // Round-63: keep this span's samples for a possible
+                // skip replay (phase-true copies) — capture is
+                // engine-side and EITHER probe path arms it (R82.14).
+                if ((trace != null || ps != null)
+                    && _skipArmed && !_skipSpanInvalid)
+                    SkipCaptureTrace(pv1, pv2, pv3);
                 // Round-63: span bookkeeping at the same point
                 // every sub-step -- powers accumulate, and each
                 // whole-period boundary either snapshots (first),

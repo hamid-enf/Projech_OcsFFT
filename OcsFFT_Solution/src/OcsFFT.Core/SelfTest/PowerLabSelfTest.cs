@@ -11726,6 +11726,136 @@ namespace Enf.OcsFFT.Core
             return sheet;
         }
 
+        /// <summary>R82.14: the probe grid sampler gates — the
+        /// analyzers' honest fs front end. Cadence (exactly k/fs
+        /// under substep jitter), sine recovery from the drained
+        /// stream, overflow honesty (drops counted, stream valid),
+        /// and the engine-integrated drain across Step boundaries.</summary>
+        public static void ProbeSamplerGates()
+        {
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+
+            // ---- cadence + sine recovery (synthetic jittered drive) ----
+            {
+                var s = new PowerLabProbeSampler(1e6, 14);
+                const double f = 1e3, amp = 1.0;
+                var rng = new Random(12345);
+                double t = 0.0;
+                for (int i = 0; i < 12000; i++)
+                {
+                    t += 3e-6 + rng.NextDouble() * 14e-6;
+                    s.Push(t, amp * Math.Sin(2.0 * Math.PI * f * t),
+                        0.0, 0.0);
+                }
+                var ts = new double[20000]; var vs = new double[20000];
+                var z1 = new double[20000]; var z2 = new double[20000];
+                int n = s.Drain(ts, vs, z1, z2, 20000);
+                bool cadence = n > 9000 && n < 11000;
+                double worst = 0.0;
+                for (int i = 1; i < n; i++)
+                {
+                    double d = ts[i] - ts[i - 1];
+                    double err = Math.Abs(d - 1e-6) / 1e-6;
+                    if (err > worst) worst = err;
+                    if (ts[i] <= ts[i - 1]) cadence = false;
+                }
+                int crossings = 0;
+                double vmax = 0.0;
+                for (int i = 1; i < n; i++)
+                {
+                    if (vs[i - 1] < 0.0 && vs[i] >= 0.0) crossings++;
+                    if (Math.Abs(vs[i]) > vmax) vmax = Math.Abs(vs[i]);
+                }
+                SelfTestHost.Check(cadence && worst < 1e-9,
+                    "PROBE-S: grid cadence is exactly k/fs under substep "
+                    + "jitter (worst rel dt err " + worst.ToString("G3", ic)
+                    + ", n=" + n + ")",
+                    detail: () => "n=" + n
+                        + " worst=" + worst.ToString("G4", ic));
+                SelfTestHost.Check(Math.Abs(vmax - amp) < 0.02
+                    && crossings >= 18 && crossings <= 22,
+                    "PROBE-S: the drained stream recovers the 1 kHz / 1 V "
+                    + "sine (vmax " + vmax.ToString("G4", ic)
+                    + ", crossings " + crossings + ")",
+                    detail: () => "vmax=" + vmax.ToString("G6", ic)
+                        + " crossings=" + crossings);
+                SelfTestHost.Check(s.Dropped == 0 && s.Emitted >= (long)n,
+                    "PROBE-S: no drops while the consumer keeps up (emitted "
+                    + s.Emitted + ", dropped " + s.Dropped + ")");
+            }
+
+            // ---- overflow honesty: drops counted, stream stays valid ----
+            {
+                var s = new PowerLabProbeSampler(1e6, 10);   // 1024 slots
+                for (int i = 0; i < 5000; i++)
+                    s.Push(i * 1e-6, i, 0.0, 0.0);   // nobody drains
+                SelfTestHost.Check(s.Dropped == 5000 - 1024,
+                    "PROBE-S: ring overflow drops the newest and counts it "
+                    + "(dropped " + s.Dropped + " of 5000, cap 1024)",
+                    detail: () => "dropped=" + s.Dropped);
+                var tb = new double[2000]; var ab = new double[2000];
+                var bb = new double[2000]; var cb = new double[2000];
+                int n = s.Drain(tb, ab, bb, cb, 2000);
+                bool ok = n == 1024;
+                for (int i = 1; i < n && ok; i++)
+                    if (tb[i] - tb[i - 1] <= 0.0) ok = false;
+                SelfTestHost.Check(ok,
+                    "PROBE-S: the surviving stream stays valid after "
+                    + "overflow (n=" + n + ")");
+            }
+
+            // ---- engine-integrated drain across Step boundaries ----
+            {
+                AmbientConditions amb = AmbientConditions.CreateStandard();
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                v1.Value = "1";
+                v1.SourceNoise = 0.0;
+                v1.SourceRipple = 0.0;
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                var s = new PowerLabProbeSampler(1e5, 18);
+                e.ProbeSampler = s;
+                var tb = new double[4096]; var ab = new double[4096];
+                var bb = new double[4096]; var cb = new double[4096];
+                int total = 0;
+                double worst = 0.0;
+                bool mono = true;
+                double tPrev = -1.0;
+                for (int i = 0; i < 5; i++)
+                {
+                    e.Step(0.001);
+                    for (;;)
+                    {
+                        int n = s.Drain(tb, ab, bb, cb, 4096);
+                        if (n <= 0) break;
+                        for (int k = 0; k < n; k++)
+                        {
+                            if (tPrev >= 0.0)
+                            {
+                                double d = tb[k] - tPrev;
+                                double err = Math.Abs(d - 1e-5) / 1e-5;
+                                if (err > worst) worst = err;
+                                if (tb[k] <= tPrev) mono = false;
+                            }
+                            tPrev = tb[k];
+                        }
+                        total += n;
+                    }
+                }
+                SelfTestHost.Check(
+                    total >= 495 && total <= 505 && mono && worst < 1e-9,
+                    "PROBE-S: the engine-integrated grid stays exactly k/fs "
+                    + "across Step boundaries (5 ms at 100 kS/s: n=" + total
+                    + ", worst rel dt err " + worst.ToString("G3", ic) + ")",
+                    detail: () => "n=" + total
+                        + " worst=" + worst.ToString("G4", ic)
+                        + " dropped=" + s.Dropped);
+            }
+        }
+
         private static string FindLine(List<string> lines, string prefix)
         {
             for (int i = 0; i < lines.Count; i++)

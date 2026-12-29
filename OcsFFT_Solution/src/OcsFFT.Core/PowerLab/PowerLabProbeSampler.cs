@@ -1,0 +1,167 @@
+using System;
+using System.Threading;
+
+namespace Enf.OcsFFT.Core.PowerLab
+{
+    /// <summary>
+    /// R82.14: the probe GRID sampler — the honest fixed-cadence front
+    /// end between the engine's substep solves and the scope feed /
+    /// analyzers (FFT, STFT, everything downstream). The law:
+    ///   * emitted sample times form the EXACT uniform grid t = k/fs
+    ///     in simulated seconds — no per-tick rounding, no phase
+    ///     splices at tick boundaries, no carry patches to smear the
+    ///     cadence (the old per-tick law re-derived its grid from each
+    ///     tick's own span and admitted to "silently compressing time"
+    ///     at every boundary);
+    ///   * each sample's VALUE is the linear interpolation of the two
+    ///     bracketing solved substep states — the chord the engine
+    ///     itself solves, never a fabricated hold;
+    ///   * production is decoupled from consumption by a lock-free
+    ///     SPSC ring: the engine thread is the single producer, the
+    ///     feed tick the single consumer, and the engine NEVER blocks —
+    ///     a full ring drops the NEWEST sample and counts it, so loss
+    ///     is a measured fact (Dropped), never a silent skew.
+    /// An FFT/STFT on the drained stream sees a true fs: uniform dt,
+    /// monotonic time, honest counters.
+    /// </summary>
+    public sealed class PowerLabProbeSampler
+    {
+        private readonly double _tStep;     // 1/fs (simulated seconds)
+        private readonly int _cap;          // ring slots (power of two)
+        private readonly long _capL;
+        private readonly long _mask;
+        private readonly double[] _rT, _rA, _rB, _rC;
+
+        // SPSC indexes: the producer owns head, the consumer owns
+        // tail; both published with volatile write/read so the other
+        // side's data writes are visible (release/acquire).
+        private long _head;
+        private long _tail;
+
+        private double _tPrev;              // last solved probe time
+        private double _vPrev0, _vPrev1, _vPrev2;
+        private long _gridK;                // next grid index to emit
+        private bool _armed;
+
+        private long _emitted;
+        private long _dropped;
+
+        /// <summary>fs in Hz (the grid the stream will carry);
+        /// capacityPow2 = ring slots as a power of two (clamped
+        /// 8..22 — 256 .. 4M slots).</summary>
+        public PowerLabProbeSampler(double fs, int capacityPow2)
+        {
+            if (!(fs > 0.0)) fs = 1e6;
+            _tStep = 1.0 / fs;
+            int cap = 1 << capacityPow2;
+            if (capacityPow2 < 8) cap = 256;
+            if (capacityPow2 > 22) cap = 1 << 22;
+            _cap = cap;
+            _capL = cap;
+            _mask = cap - 1;
+            _rT = new double[cap];
+            _rA = new double[cap];
+            _rB = new double[cap];
+            _rC = new double[cap];
+        }
+
+        public long Emitted { get { return Volatile.Read(ref _emitted); } }
+        public long Dropped { get { return Volatile.Read(ref _dropped); } }
+        public double Fs { get { return 1.0 / _tStep; } }
+
+        /// <summary>Clear the grid and the ring (fresh run).</summary>
+        public void Reset()
+        {
+            Volatile.Write(ref _head, 0);
+            Volatile.Write(ref _tail, 0);
+            _gridK = 0;
+            _armed = false;
+            _tPrev = 0;
+            _vPrev0 = 0; _vPrev1 = 0; _vPrev2 = 0;
+            Volatile.Write(ref _emitted, 0);
+            Volatile.Write(ref _dropped, 0);
+        }
+
+        /// <summary>PRODUCER (engine thread): one solved substep.
+        /// Emits every grid point inside (tPrev, tNow], each value
+        /// interpolated between the two bracketing states. Non-
+        /// advancing calls are ignored; the first call arms the walk
+        /// and emits itself as grid sample 0.</summary>
+        public void Push(double tNow, double v0, double v1, double v2)
+        {
+            if (!_armed)
+            {
+                _armed = true;
+                _tPrev = tNow;
+                _vPrev0 = v0; _vPrev1 = v1; _vPrev2 = v2;
+                Emit(tNow, v0, v1, v2);
+                _gridK = 1 + (long)Math.Round(tNow / _tStep);
+                return;
+            }
+            double dt = tNow - _tPrev;
+            if (dt <= 0.0) return;
+            for (;;)
+            {
+                double tg = _gridK * _tStep;
+                if (tg <= _tPrev + _tStep * 1e-9)
+                {
+                    _gridK++;
+                    continue;
+                }
+                if (tg > tNow + _tStep * 1e-9) break;
+                double f = (tg - _tPrev) / dt;
+                if (f < 0.0) f = 0.0; else if (f > 1.0) f = 1.0;
+                Emit(tg,
+                    _vPrev0 + (v0 - _vPrev0) * f,
+                    _vPrev1 + (v1 - _vPrev1) * f,
+                    _vPrev2 + (v2 - _vPrev2) * f);
+                _gridK++;
+            }
+            _tPrev = tNow;
+            _vPrev0 = v0; _vPrev1 = v1; _vPrev2 = v2;
+        }
+
+        private void Emit(double t, double v0, double v1, double v2)
+        {
+            long seq = Volatile.Read(ref _head);
+            long tail = Volatile.Read(ref _tail);
+            if (seq - tail >= _capL)
+            {
+                // DROP-NEWEST: the consumer is a full ring behind.
+                // Never block the engine; count the loss honestly.
+                Volatile.Write(ref _dropped,
+                    Volatile.Read(ref _dropped) + 1);
+                return;
+            }
+            int slot = (int)(seq & _mask);
+            _rT[slot] = t; _rA[slot] = v0;
+            _rB[slot] = v1; _rC[slot] = v2;
+            Volatile.Write(ref _head, seq + 1);
+            Volatile.Write(ref _emitted,
+                Volatile.Read(ref _emitted) + 1);
+        }
+
+        /// <summary>CONSUMER (feed tick): drain up to max samples
+        /// into the caller's buffers. Returns the count taken.</summary>
+        public int Drain(double[] tBuf, double[] aBuf, double[] bBuf,
+            double[] cBuf, int max)
+        {
+            if (tBuf == null || aBuf == null || bBuf == null
+                || cBuf == null || max <= 0) return 0;
+            long head = Volatile.Read(ref _head);
+            long tail = Volatile.Read(ref _tail);
+            long avail = head - tail;
+            if (avail <= 0) return 0;
+            int n = (int)Math.Min(avail, (long)max);
+            for (int i = 0; i < n; i++)
+            {
+                int slot = (int)(tail & _mask);
+                tBuf[i] = _rT[slot]; aBuf[i] = _rA[slot];
+                bBuf[i] = _rB[slot]; cBuf[i] = _rC[slot];
+                tail++;
+            }
+            Volatile.Write(ref _tail, tail);
+            return n;
+        }
+    }
+}

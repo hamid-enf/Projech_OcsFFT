@@ -1096,6 +1096,12 @@ namespace Enf.OcsFFT.Core
             Area(PowerLabSection);
             RunCase("the Power Lab catalog, placement, netlist and document",
                 PowerLabSelfTest.Run);
+            // R82.14: the probe sampler gates — the analyzers' honest
+            // fixed-cadence front end (uniform k/fs grid, SPSC ring,
+            // honest drop counters).
+            RunCase("the Power Lab probe sampler (grid cadence, sine "
+                    + "recovery, honest drops)",
+                PowerLabSelfTest.ProbeSamplerGates);
             // Round-82: the active fix gates — the currently failing RG/SW
             // family, in their own section so the targeted run (R213)
             // focuses on just the new gates in seconds. The master run

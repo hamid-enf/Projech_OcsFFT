@@ -6203,6 +6203,15 @@ namespace Enf.OcsFFT.App.Views
         // Probe samples this tick's feed saw (the lists are cleared
         // before LogSimTick runs — this carries the count to the log).
         private int _lastFeedProbeN;
+        // R82.14: the probe grid sampler — the engine pushes its
+        // solved substep states; the sampler emits the exact k/fs grid
+        // into a lock-free SPSC ring; this tick drains ABSOLUTE-TIME
+        // samples (no per-tick rounding, no phase splices). The
+        // scratch lists below are now tick-scoped drain staging only.
+        private PowerLabProbeSampler _probeSampler;
+        private double[] _drainT, _drainA, _drainB, _drainC;
+        private bool _feedPend;
+        private double _feedPendT, _feedPendA, _feedPendB, _feedPendC;
         // Round-38: wall-vs-sim rate since the previous SIMTICK line —
         // wr=1.000 is true real-time; his 2.7 s-per-8.8 s measured
         // ≈0.30 directly as wr=0.300.
@@ -6314,7 +6323,16 @@ namespace Enf.OcsFFT.App.Views
             EnsureScopeHubRun();
             if (_simEngine != null)
             {
-                _simEngine.ProbeTrace = CollectProbe;
+                // R82.14: the honest sampler replaces the raw substep
+                // trace feed — the engine's own thread pushes solved
+                // states into the SPSC ring; the tick drains exact
+                // k/fs samples (values interpolated engine-side).
+                _probeSampler = new PowerLabProbeSampler(
+                    Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz,
+                    20);
+                _simEngine.ProbeSampler = _probeSampler;
+                _probeSampler.Reset();
+                _feedPend = false;
             }
             // Round-34: config line for the bug-hunt log (the
             // owner's "expand the logging" ask). The engine itself
@@ -6357,35 +6375,6 @@ namespace Enf.OcsFFT.App.Views
             _scopeRunStarted = true;
         }
 
-        private void CollectProbe(double t, double v1, double v2, double v3)
-        {
-            // Round-33: a session tick lands exactly on dt, so a
-            // ×1 33 ms tick can carry ~10k sub-steps (and ×100
-            // speed far more) — the old4096 bound silently cut the
-            // trace mid-tick and skewed the feed. 262144 points
-            // (≈8 MB across the four lists) was the ceiling until
-            // Round-63.2: the servo's 600k-sub-step ticks blew
-            // through it and the DROP-NEWEST cap discarded every
-            // callback after 262144 -- the feed then lost each
-            // tick's tail (owner's 2026-12-8 log: probe=262144
-            // on 13 ticks, waveform jumps). The ceiling is now
-            // 1M points with DROP-OLDEST trimming: the newest
-            // samples always survive (the feed tail-keeps them
-            // anyway), a trim only ever costs the head.
-            if (_probeT.Count >= 1000000)
-            {
-                const int trim = 250000;
-                _probeT.RemoveRange(0, trim);
-                _probeV1.RemoveRange(0, trim);
-                _probeV2.RemoveRange(0, trim);
-                _probeV3.RemoveRange(0, trim);
-            }
-            _probeT.Add(t);
-            _probeV1.Add(v1);
-            _probeV2.Add(v2);
-            _probeV3.Add(v3);
-        }
-
         private void ScopeFeedTick()
         {
             if (_simEngine == null)
@@ -6394,128 +6383,166 @@ namespace Enf.OcsFFT.App.Views
                 _probeV2.Clear(); _probeV3.Clear();
                 return;
             }
-            int n = _probeT.Count;
-            _lastFeedProbeN = n;   // the log reads THIS (lists clear below)
-            // ONE sample per tick is the NORMAL case, not a degenerate
-            // one: a sheet with no discrete C/L takes h = dt (the
-            // probe's 10 pF rides its ElR, outside ChooseStep's
-            // capacitor list), so the engine does ONE sub-step per
-            // 33 ms tick and ProbeTrace fires exactly once. The old
-            // n < 2 clear threw that sample away on EVERY tick — the
-            // ring never received a byte while the clock ran and the
-            // scope screen stayed dead (round-29: "data comes but
-            // never enters the measurements"). KEEP the sample; the
-            // next tick completes the pair and the feed fires over
-            // the full inter-tick span — no gap, no fabrication.
-            if (n < 2) return;
-            double t0 = _probeT[0];
-            double t1 = _probeT[n - 1];
-            if (!(t1 > t0))
+            PowerLabProbeSampler s = _probeSampler;
+            if (s == null)
+                return;   // no sampler: nothing this bench owns to feed
+            if (_drainT == null)
             {
-                _probeT.Clear(); _probeV1.Clear();
-                _probeV2.Clear(); _probeV3.Clear();
-                return;
-            }
-            double sessionRate =
-                Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
-            int len = (int)Math.Round((t1 - t0) * sessionRate) + 1;
-            if (len < 2) len = 2;
-            double step = (t1 - t0) / (len - 1);
-            // Round-37: produce at most one ring-capacity of samples
-            // per tick, keeping the TAIL — the ring holds only its
-            // newest capacity anyway, so the head would be dropped on
-            // arrival (same final ring content, no wasted work). At
-            // 100 MS/s this turns a 200 M-sample tick (the 17 s UI
-            // freeze in the log) into ≤ 1 M per channel.
-            int maxFeed = Enf.OcsFFT.App.Services.PowerLabScopeSource
-                .RingCapacity;
-            if (len > maxFeed)
-            {
-                t0 = t1 - (maxFeed - 1) / sessionRate;
-                len = maxFeed;
-                if (len < 2) len = 2;
-                step = (t1 - t0) / (len - 1);
+                _drainT = new double[65536];
+                _drainA = new double[65536];
+                _drainB = new double[65536];
+                _drainC = new double[65536];
             }
             long feedInnerA = System.Diagnostics.Stopwatch
                 .GetTimestamp();
-            EnsureScopeHubRun();
-            // Round-33: feed the WHOLE span in ≤65536-sample
-            // pieces — the old single-call cap silently dropped
-            // everything past the first6.5 ms of a real-time tick
-            // at 10 MS/s (starvation dressed as a buffer limit).
-            // 2026-12-24 (planar slice 1): piece-OUTER loop so one
-            // lockstep planar group can be published per <=65536
-            // piece. Per-channel content and order are unchanged --
-            // FeedProbeChannel still writes hub, ring and popup per
-            // channel in the same sequence; only the interleaving
-            // across channels changed (each channel's stream is
-            // independent). Round-54e laws preserved: a channel with
-            // no probe skips its legacy feed (zeros are staged for
-            // the planar group instead), and each channel's search
-            // cursor survives the 65536 chunking.
-            // Round-63.2: the engine's verified span length --
-            // the feed tiles skip gaps with it (FeedProbeChannel).
-            double skipSpanS = _simEngine != null
-                ? _simEngine.LastSkipSpanSeconds : 0.0;
-            bool[] hasProbe = new bool[3];
-            for (int ch = 0; ch < 3; ch++)
-                hasProbe[ch] = _simEngine == null || _simEngine.ChannelHasProbe(ch);
-            int[] cursors = new int[3];
-            int offset = 0;
-            while (offset < len)
+            int drained = 0;
+            // R82.14: drain the SPSC ring — the samples are the
+            // engine's own EXACT k/fs grid points (values interpolated
+            // between the bracketing solved states), so the per-tick
+            // re-derivation of the grid (the rounding that admitted a
+            // "silently compressed time" phase splice at every tick
+            // boundary, round-63.4's carry) is gone structurally.
+            // Batch → PublishProbeSpan; the one-sample law (round-33)
+            // keeps a lone sample as the next batch's head.
+            for (;;)
             {
-                int take = len - offset;
-                if (take > 65536) take = 65536;
-                for (int ch = 0; ch < 3; ch++)
-                {
-                    if (!hasProbe[ch])
-                    {
-                        // Lockstep: a probe-less channel stages zeros.
-                        Enf.OcsFFT.App.Services.PowerLabPlanarFeed.StageChannel(
-                            ch, null, take);
-                        continue;
-                    }
-                    System.Collections.Generic.List<double> vals =
-                        ch == 0 ? _probeV1 : ch == 1 ? _probeV2 : _probeV3;
-                    // The returned chunk is pooled storage reused by
-                    // the next channel call -- stage (copy) it NOW,
-                    // inside this piece, never after the loop.
-                    double[] chunk = FeedProbeChannel(ch, vals,
-                        t0 + offset * step, step, take, ref cursors[ch],
-                        skipSpanS);
-                    Enf.OcsFFT.App.Services.PowerLabPlanarFeed.StageChannel(
-                        ch, chunk, take);
-                }
-                Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PublishStaged(
-                    take, sessionRate);
-                offset += take;
-            }
-            // Round-63.4: keep the LAST sample as the next batch's
-            // head instead of clearing it. The batches are otherwise
-            // disjoint ([t0,t1] here, next starts at t1 + first
-            // hStep): the inter-tick span (one engine step) got no
-            // grid samples and the ring silently compressed time by
-            // that h at every tick boundary -- a phase splice that
-            // scrolls through the window once per tick, worst when
-            // h is coarse beside T. With the carry, the next grid
-            // spans the boundary honestly (one interpolated segment
-            // over the gap, exactly what the draw would chord).
-            if (n > 1)
-            {
-                _probeT.RemoveRange(0, n - 1);
-                _probeV1.RemoveRange(0, n - 1);
-                _probeV2.RemoveRange(0, n - 1);
-                _probeV3.RemoveRange(0, n - 1);
-            }
-            else
-            {
+                int n = s.Drain(_drainT, _drainA, _drainB, _drainC,
+                    65536);
+                if (n <= 0 && !_feedPend) break;
                 _probeT.Clear(); _probeV1.Clear();
                 _probeV2.Clear(); _probeV3.Clear();
+                int m = 0;
+                if (_feedPend && n > 0)
+                {
+                    _probeT.Add(_feedPendT);
+                    _probeV1.Add(_feedPendA);
+                    _probeV2.Add(_feedPendB);
+                    _probeV3.Add(_feedPendC);
+                    _feedPend = false;
+                    m = 1;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    _probeT.Add(_drainT[i]);
+                    _probeV1.Add(_drainA[i]);
+                    _probeV2.Add(_drainB[i]);
+                    _probeV3.Add(_drainC[i]);
+                    m++;
+                }
+                if (m < 2)
+                {
+                    if (m == 1)
+                    {
+                        _feedPendT = _probeT[0];
+                        _feedPendA = _probeV1[0];
+                        _feedPendB = _probeV2[0];
+                        _feedPendC = _probeV3[0];
+                        _feedPend = true;
+                    }
+                    _probeT.Clear(); _probeV1.Clear();
+                    _probeV2.Clear(); _probeV3.Clear();
+                    if (n <= 0) break;
+                    continue;
+                }
+                drained += m;
+                PublishProbeSpan();
+                if (n <= 0) break;
             }
+            _lastFeedProbeN = drained;
             _feedMs = (System.Diagnostics.Stopwatch.GetTimestamp()
                 - feedInnerA)
                 / (double)System.Diagnostics.Stopwatch.Frequency
                 * 1000.0;
+        }
+
+        /// <summary>R82.14: publish ONE drained batch. The samples sit
+        /// on the sampler's absolute k/fs grid, so each batch is split
+        /// into maximal consecutive-grid runs (a ring-overflow drop is
+        /// a k jump) and each run is published with its own honest
+        /// span — FeedProbeChannel's interpolation degenerates to a
+        /// pass-through on its own grid, and the hub / bench ring /
+        /// popup laws are untouched. A run longer than the session
+        /// ring keeps its TAIL (the round-37 law); skip-gap tiling is
+        /// OFF (skipSpanS 0) — a skipped span is an honest gap, not a
+        /// fabricated chord.</summary>
+        private void PublishProbeSpan()
+        {
+            double sessionRate =
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.RateHz;
+            double tStep = 1.0 / sessionRate;
+            EnsureScopeHubRun();
+            bool[] hasProbe = new bool[3];
+            for (int ch = 0; ch < 3; ch++)
+                hasProbe[ch] = _simEngine == null
+                    || _simEngine.ChannelHasProbe(ch);
+            int maxFeed = Enf.OcsFFT.App.Services.PowerLabScopeSource
+                .RingCapacity;
+            int total = _probeT.Count;
+            int start = 0;
+            while (start < total)
+            {
+                int end = start + 1;
+                while (end < total && _probeT[end] - _probeT[end - 1]
+                    <= tStep * 1.5)
+                    end++;
+                // [start, end) is one consecutive-grid run
+                int len = end - start;
+                if (len > 1)
+                {
+                    int offset = start;
+                    if (len > maxFeed)
+                    {
+                        // keep the TAIL — the ring holds only its
+                        // newest capacity anyway (round-37).
+                        offset = end - maxFeed;
+                        len = maxFeed;
+                    }
+                    double t0 = _probeT[offset];
+                    double t1 = _probeT[offset + len - 1];
+                    double step = len > 1
+                        ? (t1 - t0) / (len - 1) : tStep;
+                    int[] cursors = new int[3];
+                    int pieceOffset = 0;
+                    while (pieceOffset < len)
+                    {
+                        int take = len - pieceOffset;
+                        if (take > 65536) take = 65536;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            if (!hasProbe[ch])
+                            {
+                                // Lockstep: a probe-less channel
+                                // stages zeros.
+                                Enf.OcsFFT.App.Services
+                                    .PowerLabPlanarFeed.StageChannel(
+                                        ch, null, take);
+                                continue;
+                            }
+                            System.Collections.Generic.List<double> vals =
+                                ch == 0 ? _probeV1 : ch == 1
+                                    ? _probeV2 : _probeV3;
+                            int cur = cursors[ch];
+                            // The returned chunk is pooled storage
+                            // reused by the next channel call — stage
+                            // (copy) it NOW, inside this piece.
+                            double[] chunk = FeedProbeChannel(ch, vals,
+                                t0 + pieceOffset * step, step, take,
+                                ref cur, 0.0);
+                            cursors[ch] = cur;
+                            Enf.OcsFFT.App.Services
+                                .PowerLabPlanarFeed.StageChannel(
+                                    ch, chunk, take);
+                        }
+                        Enf.OcsFFT.App.Services
+                            .PowerLabPlanarFeed.PublishStaged(
+                                take, sessionRate);
+                        pieceOffset += take;
+                    }
+                }
+                start = end;
+            }
+            _probeT.Clear(); _probeV1.Clear();
+            _probeV2.Clear(); _probeV3.Clear();
         }
 
         // Round-63.2: the value at time t inside a skip gap
@@ -6841,7 +6868,10 @@ namespace Enf.OcsFFT.App.Views
             if (_simEngine != null)
             {
                 _simEngine.ProbeTrace = null;
+                _simEngine.ProbeSampler = null;
             }
+            _probeSampler = null;
+            _feedPend = false;
             Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSimRunning(false);
             if (_scopeRunStarted)
             {
