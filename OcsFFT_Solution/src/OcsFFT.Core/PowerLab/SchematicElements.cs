@@ -435,6 +435,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             get { return IsRegPartId(PartId); }
         }
 
+        /// <summary>The inductor gate (round-70): the generic
+        /// "ind" part and every catalog inductor family
+        /// (ind-drum-…). The engine's ElL element carries Iprev
+        /// as the committed branch current.</summary>
+        public static bool IsInductorPartId(string partId)
+        {
+            return partId == "ind"
+                || (partId != null
+                    && partId.StartsWith("ind-", StringComparison.Ordinal));
+        }
+
+        [JsonIgnore]
+        public bool IsInductor
+        {
+            get { return IsInductorPartId(PartId); }
+        }
+
         /// <summary>Round-77: optocoupler parts (PC817 class) —
         /// an LED input pair gains a transistor output pair
         /// across the barrier (StampOpto).</summary>

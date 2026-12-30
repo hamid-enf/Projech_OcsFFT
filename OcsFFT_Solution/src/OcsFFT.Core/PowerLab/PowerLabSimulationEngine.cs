@@ -5694,7 +5694,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double hs = 1.0 / (24.0 * rc.RegFswHz * fs);
                 if (hs < h) h = hs;
             }
-            if (h < 1e-12) h = 1e-12;
+            if (h < 1e-7) h = 1e-7;
             return h;
         }
 
@@ -13080,6 +13080,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     return double.NaN;
                 }
+                // Round-69: a transformer reads its primary winding
+                // voltage (p1 − p2, the committed magnetizing volts).
+                if (qc != null && qc.IsXfmr)
+                {
+                    for (int i = 0; i < _xfs.Count; i++)
+                    {
+                        if (_xfs[i].Comp != qc) continue;
+                        ElXf xf = _xfs[i];
+                        return Volts(xf.A1) - Volts(xf.B1);
+                    }
+                    return double.NaN;
+                }
             }
             double va, vb;
             if (!TryComponentPins(componentId, out va, out vb))
@@ -13258,6 +13270,38 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     return double.NaN;
                 }
+                // Round-74: a regulator's own committed output current
+                // (A, out of OUT — the pass element's branch current).
+                if (qc != null && qc.IsReg)
+                {
+                    for (int i = 0; i < _regs.Count; i++)
+                        if (_regs[i].Comp == qc) return _regs[i].IoutLast;
+                    return double.NaN;
+                }
+                // Round-69: a transformer's committed primary current
+                // (A, into p1 — the winding's own branch current).
+                if (qc != null && qc.IsXfmr)
+                {
+                    for (int i = 0; i < _xfs.Count; i++)
+                        if (_xfs[i].Comp == qc) return _xfs[i].I1Last;
+                    return double.NaN;
+                }
+                // Round-70: an inductor's committed branch current
+                // (A, A->B — the winding's own state variable).
+                if (qc != null && qc.IsInductor)
+                {
+                    for (int i = 0; i < _ls.Count; i++)
+                        if (_ls[i].Comp == qc) return _ls[i].Iprev;
+                    return double.NaN;
+                }
+                // Round-75: a relay coil's committed branch current
+                // (A, into the coil winding — same ElL state variable).
+                if (qc != null && qc.IsRelay)
+                {
+                    for (int i = 0; i < _ls.Count; i++)
+                        if (_ls[i].Comp == qc) return _ls[i].Iprev;
+                    return double.NaN;
+                }
                 // Run-14: a thermistor reads its LIVE resistance —
                 // the shared law at the body's temperature — not
                 // the cold Value string.
@@ -13281,6 +13325,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (comp == null) return double.NaN;
             if (comp.PartId == "voltmeter") return 0.0;
             if (comp.PartId == "vsource")
+            {
+                for (int i = 0; i < _vs.Count; i++)
+                {
+                    if (_vs[i].Comp != comp) continue;
+                    if (_lastX == null || _rows + i >= _lastX.Length)
+                        return double.NaN;
+                    return _lastX[_rows + i];
+                }
+                return double.NaN;
+            }
+            // Round-15: noise and pulse sources are voltage sources
+            // underneath (SpiceTemplate V) — read their current from
+            // the _vs list like vsource.
+            if (comp.PartId == "noise" || comp.PartId == "pulse")
             {
                 for (int i = 0; i < _vs.Count; i++)
                 {
