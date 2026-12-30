@@ -211,3 +211,18 @@ and testable against a new failure in seconds.
   RatedPowerW above its working dissipation in its defaults case;
   gross overdrive still burns (12 V on the 5 V SRD coil = 2.06 W,
   far over its 0.5 W rating).
+- **L23 | 2026-12-26 | every matrix-writing state joins the fast-path signature (R83.4)** |
+  SwitchStampSig fingerprints everything the square matrix depends
+  on (switch throws/welds, triac + transformer latches) so the
+  Round-46 fast path may reuse the factored matrix; the relay
+  contacts were missing. On the switch-free RG-U sheet the sig was
+  identically 0, so the matrix factored once with the NO contact
+  open was reused forever — the coil energised (comp warmed 2.4 K,
+  icoil healthy) yet the contact never conducted, and every static
+  read of CommitRelay/stamp/Volts looked correct. RULE: any element
+  whose STAMPED CONDUCTANCE flips with state (contacts, latches)
+  joins the signature in the same change that adds its stamp
+  branch; chatter/bounce windows return a fresh nonce. Same family
+  as L20/L22 — the feature works in isolation and dies at its
+  integration seam; the debug line that proved it was DeviceDebug's
+  silence (no relay branch existed to contradict the theory).

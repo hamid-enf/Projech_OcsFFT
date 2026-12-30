@@ -9489,6 +9489,8 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         /// <summary>Round-58: the fingerprint of everything that
         /// puts a switch into the MATRIX (throw states, welds,
+        /// R83.4: relay contact states ride the same signature —
+        /// a flipped contact is a flipped matrix entry,
         /// contact R, arc residue, position count). A bounce window
         /// draws a fresh gaussian contact conductance every
         /// sub-step, so while any window is open this returns a NEW
@@ -9499,7 +9501,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// stamp + compare + refactor) already catches.</summary>
         private long SwitchStampSig()
         {
-            if (!_sheetHasSwitch && _ts.Count == 0 && _xs.Count == 0)
+            if (!_sheetHasSwitch && _ts.Count == 0 && _xs.Count == 0
+                && _rls.Count == 0)
                 return 0;
             long sig = 1;
             for (int ci = 0; ci < _switchComps.Count; ci++)
@@ -9539,6 +9542,26 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 long v = (_xs[i].StampOn ? 1L : 0L)
                     | ((long)(_xs[i].Dir + 1) << 2);
+                sig = unchecked(sig * 31 + v);
+            }
+            // R83.4: relay contacts write the matrix too (closed =
+            // Ron conductance, open = nothing) and the armature
+            // flips them mid-run. Without this fingerprint the
+            // fast path factored the rest-state matrix (NO open)
+            // once and reused it forever: the coil energised and
+            // warmed the comp while the contact never conducted
+            // (RG-U1). The bounce window draws chatter states per
+            // sub-step — fresh nonce, the switch discipline.
+            for (int i = 0; i < _rls.Count; i++)
+            {
+                ElRelay r = _rls[i];
+                if (r.BounceT > 0.0)
+                    return long.MinValue + ++_switchSigNonce;
+                long v = (r.NoEl != null && r.NoEl.RelayClosed ? 1L : 0L)
+                    | (r.NcEl != null && r.NcEl.RelayClosed ? 2L : 0L);
+                if (r.NoEl != null)
+                    v ^= System.BitConverter.DoubleToInt64Bits(
+                             r.NoEl.RelayRonOhm) * 0x1E3779B97F4A7C15L;
                 sig = unchecked(sig * 31 + v);
             }
             return sig;
@@ -12398,6 +12421,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                 sb.Append(" bounceEnd=").Append(c.SwitchBounceEndS.ToString("G5", CultureInfo.InvariantCulture));
                 sb.Append(" contactR=").Append(c.SwitchContactROhm.ToString("G4", CultureInfo.InvariantCulture));
                 sb.Append(" arcF=").Append(c.SwitchArcFactor.ToString("G4", CultureInfo.InvariantCulture));
+            }
+            if (c.IsRelay)
+            {
+                // R83.4: the relay witnesses — armature state,
+                // coil current against its thresholds, contact
+                // states (the gates and the KREL bench read the
+                // same truth the panel shows).
+                for (int i = 0; i < _rls.Count; i++)
+                {
+                    ElRelay r = _rls[i];
+                    if (r.Comp != c) continue;
+                    sb.Append(" |relay on=").Append(r.On);
+                    sb.Append(" icoil=").Append(r.ICoilLast
+                        .ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" pull=").Append(c.RelayPullInA
+                        .ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" drop=").Append(c.RelayDropOutA
+                        .ToString("G5", CultureInfo.InvariantCulture));
+                    sb.Append(" no=")
+                      .Append(r.NoEl != null && r.NoEl.RelayClosed);
+                    sb.Append(" nc=")
+                      .Append(r.NcEl != null && r.NcEl.RelayClosed);
+                    sb.Append(" bounceT=").Append(r.BounceT
+                        .ToString("G4", CultureInfo.InvariantCulture));
+                }
             }
             // R82.16: the BJT witnesses — the storage-delay gate's
             // false equilibrium (Ic reads 37.55 mA where the honest
