@@ -1145,14 +1145,16 @@ namespace Enf.OcsFFT.Core
                     detail: () => $"{SelfTestHost.V(() => wiresResolve)}");
 
                 // The circuit SOLVES to its analytic peak.
+                double srcPeakA, endTA;
                 double peak = ExamplePeakV(sheet, peakComp.Id,
-                    peakTotal[k], peakDt[k], amb);
+                    peakTotal[k], peakDt[k], amb,
+                    out srcPeakA, out endTA);
                 SelfTestHost.Check(peak > peakLo[k] && peak < peakHi[k],
                     ids[k] + " example reaches its analytic peak ("
                     + peak.ToString("0.00",
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " Vpk on " + peakParts[k] + ")",
-                    detail: () => $"{SelfTestHost.V(() => peak)}");
+                    detail: () => $"{SelfTestHost.V(() => peak)} | src={SelfTestHost.V(() => srcPeakA)} tEnd={SelfTestHost.V(() => endTA)}");
                 if (ids[k] == "RCL")
                 {
                     // 21 Vpk on the capacitor stays under the
@@ -1177,11 +1179,23 @@ namespace Enf.OcsFFT.Core
         /// switch-on transient).</summary>
         private static double ExamplePeakV(SchematicSheet sheet,
             string compId, double totalS, double dtS,
-            AmbientConditions amb)
+            AmbientConditions amb, out double srcPeak, out double endT)
         {
             PowerLabSimulationEngine e =
                 PowerLabSimulationEngine.Create(sheet, amb, null);
+            // R83.5 diagnostics: the driving source's own peak and
+            // the engine clock when the window ends — a live
+            // source with a dead peak indicts the path, a dead
+            // source with a frozen clock indicts the stepper.
+            string srcId = null;
+            for (int i = 0; i < sheet.Components.Count; i++)
+            {
+                string pid = sheet.Components[i].PartId;
+                if (pid == "pulse" || pid == "vsource")
+                { srcId = sheet.Components[i].Id; break; }
+            }
             double peak = 0.0;
+            srcPeak = 0.0;
             double t = 0.0;
             while (t < totalS)
             {
@@ -1191,8 +1205,15 @@ namespace Enf.OcsFFT.Core
                 {
                     double v = Math.Abs(e.ComponentVoltageV(compId));
                     if (v > peak) peak = v;
+                    if (srcId != null)
+                    {
+                        double sv = Math.Abs(
+                            e.ComponentVoltageV(srcId));
+                        if (sv > srcPeak) srcPeak = sv;
+                    }
                 }
             }
+            endT = e.TimeSeconds;
             return peak;
         }
 
@@ -1307,6 +1328,7 @@ namespace Enf.OcsFFT.Core
                 // the SP checks (owner report on 51932c8).
                 bool wired = false;
                 double peak = double.NaN;
+                double srcPeak = 0.0, endT = 0.0;
                 string fault = null;
                 try
                 {
@@ -1329,7 +1351,8 @@ namespace Enf.OcsFFT.Core
                             peakComp = sheet.Components[i];
                     peak = peakComp != null
                         ? ExamplePeakV(sheet, peakComp.Id,
-                            peakTotal[k], peakDt[k], amb)
+                            peakTotal[k], peakDt[k], amb,
+                            out srcPeak, out endT)
                         : double.NaN;
                 }
                 catch (Exception ex)
@@ -1342,7 +1365,7 @@ namespace Enf.OcsFFT.Core
                     + "analytic level ("
                     + (fault ?? peak.ToString("0.00", ic) + " V")
                     + " on " + peakParts[k] + ")",
-                    detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)}" + (fault == null ? "" : " | " + fault));
+                    detail: () => $"{SelfTestHost.V(() => peak)} | {SelfTestHost.V(() => wired)} | src={SelfTestHost.V(() => srcPeak)} tEnd={SelfTestHost.V(() => endT)}" + (fault == null ? "" : " | " + fault));
             }
 
             // Round-70: the transformer examples' secondary

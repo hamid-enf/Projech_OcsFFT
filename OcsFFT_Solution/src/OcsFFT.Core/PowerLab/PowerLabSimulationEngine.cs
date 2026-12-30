@@ -12445,6 +12445,28 @@ namespace Enf.OcsFFT.Core.PowerLab
                       .Append(r.NcEl != null && r.NcEl.RelayClosed);
                     sb.Append(" bounceT=").Append(r.BounceT
                         .ToString("G4", CultureInfo.InvariantCulture));
+                    // R83.5: pin-node voltages — vc=12/vno=0 with
+                    // no=True indicts the stamp/matrix; vc=0
+                    // indicts the SW net; vno=12 with a dead load
+                    // indicts the NO net or the load itself.
+                    if (r.Lcoil != null)
+                        sb.Append(" va1=").Append(Volts(r.Lcoil.A)
+                            .ToString("G5", CultureInfo.InvariantCulture));
+                    if (r.Rcoil != null)
+                        sb.Append(" va2=").Append(Volts(r.Rcoil.B)
+                            .ToString("G5", CultureInfo.InvariantCulture));
+                    if (r.NoEl != null)
+                    {
+                        sb.Append(" vc=").Append(Volts(r.NoEl.A)
+                            .ToString("G5", CultureInfo.InvariantCulture));
+                        sb.Append(" vno=").Append(Volts(r.NoEl.B)
+                            .ToString("G5", CultureInfo.InvariantCulture));
+                        sb.Append(" ron=").Append(r.NoEl.RelayRonOhm
+                            .ToString("G5", CultureInfo.InvariantCulture));
+                    }
+                    if (r.NcEl != null)
+                        sb.Append(" vnc=").Append(Volts(r.NcEl.B)
+                            .ToString("G5", CultureInfo.InvariantCulture));
                 }
             }
             // R82.16: the BJT witnesses — the storage-delay gate's
