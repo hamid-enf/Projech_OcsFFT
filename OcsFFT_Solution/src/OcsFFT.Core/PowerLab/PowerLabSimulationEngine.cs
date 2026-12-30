@@ -4240,9 +4240,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // never the payment. The 1 MHz overload contract
                     // re-derives accordingly (adv = capAbs*2*hQual);
                     // square-wave edge clipping still subdivides.
-                    // Live timer only (wallFitSteps > 0) -- self-tests
-                    // at the old march keep their exact steps; the
-                    // shape-band live tests pin the new law explicitly.
+                    // Round-60 quality band: never coarser than
+                    // 2*hQual = T/12.5. Live timer (wallFitSteps > 0)
+                    // only -- self-tests keep the exact old march.
                     if (wallFitSteps > 0 && fMax > 0.0
                         && hNew > hQual * 2.0)
                     {
@@ -5588,6 +5588,29 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _vs.Count; i++)
             {
                 double f = LiveFreq(_vs[i]);
+                if (f > fMax) fMax = f;
+            }
+            for (int i = 0; i < _is.Count; i++)
+            {
+                double f = LiveFreq(_is[i]);
+                if (f > fMax) fMax = f;
+            }
+            // Round-NN: include active switching regulators so the
+            // step-stretching quality laws (Round-60/53c/54d) respect
+            // the PWM period. Without this, fMax = 0 for every DC-fed
+            // regulator bench, h stretches to dt/cap (≫ the switching
+            // period), and the voltage-mode PI loop collapses — the
+            // owner-visible "regulator output unstable" fault.
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                var rc = _regs[i].Comp;
+                if (rc == null || rc.Burned || rc.RegFswHz <= 0.0) continue;
+                if (rc.RegTopologyClass != 2 && rc.RegTopologyClass != 3
+                    && rc.RegTopologyClass != 10) continue;
+                double fs = _regs[i].FreqScale;
+                if (fs < 0.05) fs = 0.05;
+                if (fs > 1.0) fs = 1.0;
+                double f = rc.RegFswHz * fs;
                 if (f > fMax) fMax = f;
             }
             return fMax;
