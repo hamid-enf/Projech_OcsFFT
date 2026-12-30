@@ -564,6 +564,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-65.2: committed charge histories (C) for the
             // depletion + diffusion companions.
             public double QjeP, QjcP, QfP, QrP;
+            // R82.18: the committed TIMEPOINT terminal voltages —
+            // the BE companion anchors. The companion's anchor must
+            // be FIXED across the substep's march passes (SPICE
+            // semantics: the capacitor fights the step from the last
+            // timepoint, and the device Newton converges against it);
+            // anchored at the pass iterate it creeps with every pass,
+            // the march converges to anchor+residual instead of the
+            // honest substep solution, the ladder burns retries and
+            // the damped commits halve the climb (the storage
+            // fixture's ~50x-slowed turn-on: 37.4 mA at 1 us where
+            // the honest charge-control rise takes ~20 ns).
+            public double VbeTp, VbcTp;
         }
 
         /// <summary>Round-65: the MOSFET branch — drain, gate,
@@ -6925,58 +6937,55 @@ namespace Enf.OcsFFT.Core.PowerLab
             AddRhs(b, q.E, s * (nb0 + nc0));
             // Round-65.2 charges: depletion (nonlinear junction
             // law) + diffusion (τF·Icf, τR·Icr), stamped between
-            // the TERMINALS with the companion expanded at the
-            // lifted terminal voltage clamped ±2 V around the raw
-            // terminal voltage — expanding at the internal
-            // voltage leaves a spurious (dq/dv)/h·(v_t − v_int)
-            // current that creates a false fixed point at small
-            // h; the clamp is identity at convergence.
+            // the TERMINALS. R82.18: the anchors are the committed
+            // timepoint terminals (see the companion block below) —
+            // the old ±2-clamped lifted-image expansion is gone with
+            // its spurious (dq/dv)/h·(v_t − v_int) offset current.
             if (h > 0.0 && q.Comp != null)
             {
-                double vq1 = vt1;
-                if (vq1 > vbef + 2.0) vq1 = vbef + 2.0;
-                else if (vq1 < vbef - 2.0) vq1 = vbef - 2.0;
-                double vq2 = vt2;
-                if (vq2 > vbcf + 2.0) vq2 = vbcf + 2.0;
-                else if (vq2 < vbcf - 2.0) vq2 = vbcf - 2.0;
-                // R82.17: the DEPLETION companions live entirely at
-                // the CURRENT march iterate's terminal voltage —
-                // conductance, charge AND anchor (SPICE semantics).
-                // The old anchor was the stored eval's lifted image:
-                // at h = 1 ns the depletion conductance (c0/h = 10-15 S
-                // at reverse bias) welded both junctions to that stale
-                // point (the owner's ElQ witness: vbeC 0.6844 with a
-                // 0.9 mA base-drive KCL violation absorbed by the ~25 S
-                // weld, QjeP/QjcP mirroring the frozen evals bit-for-
-                // bit, marchD 1.4e-6 "converged"), and the march's
-                // 1e-5 node-delta criterion cannot see through the
-                // weld — the storage fixture froze at 37.55 mA forever
-                // and crawled at ~40 uV/pass afterwards. Anchoring at
-                // the companion's own variable (the terminal voltage)
-                // also removes the spurious internal-expansion current
-                // the old +-2 clamp existed for — by construction.
-                // The replay (scratch_repl/storage_v4.py) gives the
-                // honest 48.445 mA with the terminal law.
+                // R82.18: ALL FOUR companions anchor at the COMMITTED
+                // TIMEPOINT (VbeTp/VbcTp with the matching history) —
+                // the exact SPICE backward-Euler capacitor: a conductance
+                // C(v_eval)/h against a fixed source at the last
+                // timepoint's voltage. The R82.17 intermediate (anchor =
+                // the pass iterate) still crept: the anchor moved with
+                // every march pass, the pass map converged to
+                // anchor + residual instead of the honest substep
+                // solution (the owner's second ElQ witness: vbeC frozen
+                // at 0.687 with skipN=978/rTryN=8700 — most substeps
+                // non-convergent, damped commits halving the climb), and
+                // the turn-on ran ~50x slower than the honest charge-
+                // control rise (~20 ns). With the fixed timepoint anchor
+                // the pass map is a true device Newton against a fixed
+                // capacitor: it converges in 1-3 passes to the honest
+                // BE step, the ladder stops burning, and the fixture's
+                // 1 us window is ~50x more than the honest turn-on needs.
+                // The histories (QjeP/QjcP/QfP/QrP) are the SAME
+                // functions of the committed terminals (CommitHistory),
+                // so q0 == qprev exactly and hist = g*Vtimepoint — the
+                // clean BE form, no fabricated offset currents.
                 if (q.Comp.BjtCjeF > 0.0)
                 {
                     double q0, c0;
                     JunctionCharge(vbef, q.Comp.BjtCjeF, false,
                         out q0, out c0);
-                    StampChargeBE(a, b, q.B, q.E, s, vbef, q0, c0, h, q.QjeP);
+                    StampChargeBE(a, b, q.B, q.E, s, q.VbeTp, q.QjeP,
+                        c0, h, q.QjeP);
                 }
                 if (q.Comp.BjtCjcF > 0.0)
                 {
                     double q0, c0;
                     JunctionCharge(vbcf, q.Comp.BjtCjcF, false,
                         out q0, out c0);
-                    StampChargeBE(a, b, q.B, q.C, s, vbcf, q0, c0, h, q.QjcP);
+                    StampChargeBE(a, b, q.B, q.C, s, q.VbcTp, q.QjcP,
+                        c0, h, q.QjcP);
                 }
                 if (q.Comp.BjtTauF > 0.0)
-                    StampChargeBE(a, b, q.B, q.E, s, vq1,
-                        q.Comp.BjtTauF * icf, q.Comp.BjtTauF * gmF, h, q.QfP);
+                    StampChargeBE(a, b, q.B, q.E, s, q.VbeTp, q.QfP,
+                        q.Comp.BjtTauF * gmF, h, q.QfP);
                 if (q.Comp.BjtTauR > 0.0)
-                    StampChargeBE(a, b, q.B, q.C, s, vq2,
-                        q.Comp.BjtTauR * icr, q.Comp.BjtTauR * gmR, h, q.QrP);
+                    StampChargeBE(a, b, q.B, q.C, s, q.VbcTp, q.QrP,
+                        q.Comp.BjtTauR * gmR, h, q.QrP);
             }
         }
 
@@ -8998,6 +9007,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double sq = q.Npn ? 1.0 : -1.0;
                 double vbeC = sq * (Volts(q.B) - Volts(q.E));
                 double vbcC = sq * (Volts(q.B) - Volts(q.C));
+                // R82.18: the timepoint anchors move with the commit.
+                q.VbeTp = vbeC;
+                q.VbcTp = vbcC;
                 // Round-65.2: the full eq-NPN Norton pair at the
                 // committed terminal voltages.
                 double icE = q.Nc0 + q.J10 * vbeC + q.J11 * vbcC;

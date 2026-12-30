@@ -108,3 +108,13 @@ and testable against a new failure in seconds.
 - L2 reaffirmed: the faithful replay still does not weld where the engine
   welds (ladder-rate difference) — the WITNESS arithmetic carried the proof
   instead; replays validate fixes, witnesses validate mechanisms.
+- **L15 | 2026-12-29 | the companion anchor creep (R82.17→R82.18)** | anchoring
+  the BE charge companions at the pass iterate made the anchor move with every
+  march pass; the pass map converged to anchor+residual instead of the honest
+  substep solution, the retry ladder burned (skipN=978/rTryN=8700), the damped
+  commits halved each climb, and the turn-on ran ~50x slower than the honest
+  charge-control rise | RULE: a backward-Euler companion's anchor is the
+  COMMITTED TIMEPOINT (fixed across the substep's march passes, q0 == the
+  committed history), never the pass iterate and never a stored eval — the
+  pass map must be a true device Newton against a FIXED capacitor; when a
+  transient crawls, check skipN/rTryN first (damped commits amplify crawls).
