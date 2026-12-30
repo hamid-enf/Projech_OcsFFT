@@ -3222,7 +3222,7 @@ namespace Enf.OcsFFT.App.Views
             for (int e = 0; e < 2; e++)
             {
                 double along = e == 0 ? a0 : a1;
-                Vector3D n = e == 0 ? ax.Negate() : ax;
+                Vector3D n = e == 0 ? -ax : ax;
                 int cIdx = mesh.Positions.Count;
                 mesh.Positions.Add(CylPoint(cx, cy, cz, axis,
                     along, 0, 0, 0));
