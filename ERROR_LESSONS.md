@@ -288,3 +288,23 @@ and testable against a new failure in seconds.
   passed 15 builders (LMP, XFA, FXB, R5V/R12V/RLDO/R15V, RADJ,
   RBUCK, R2576, R317I, RBOOST, RFLY, RFLYC, KREL, RTRIM, R340,
   R257A) with zero shorts/splits under that model.
+
+- **L27 | 2026-12-31 | a clamp that clears before the march is no clamp (R87)** |
+  Owner: -23 A / -120 A meter readings on 5 A-limited rails
+  (R257A, RFLYC). Root: ApplyCurrentLimits engaged the CC clamp
+  after the main solve, then CLEARED the flag because the clamped
+  solution read within limits -- and the nonlinear march loop
+  (diodes/regs/optos) re-stamps from scratch every pass, so every
+  committed solution came from the raw voltage law, unchecked.
+  The clamp only ever worked on march-free sheets (the linear
+  CC fixtures passed for years). RULES: (1) a sub-step-scoped
+  clamp is STICKY until the commit (ClearLimitFlags per attempt
+  already resets it); (2) every re-solve loop that stamps after
+  the check must re-check and gate its convergence on it;
+  (3) the cycle-skip snapshot must carry EVERY integrator state
+  -- ElXf.Imp/I1Prev/I2Prev/Vp1Prev/Vp2Prev were missing, so
+  SkipDrift jumped FTX flux-blind (FXB output died at pV) and
+  reg soft-start timers froze across jumps (boost stuck in its
+  ramp: SoftT/HiccupT now advance by the jump delta in
+  SkipJump, like temperatures). Audit state lists against
+  SkipSnapshot whenever a new element family lands.

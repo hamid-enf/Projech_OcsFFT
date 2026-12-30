@@ -1030,6 +1030,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] _skipSnapRegIAvg;
         private double[] _skipSnapRegSoft;
         private double[] _skipSnapRegFlags;
+        private double[] _skipSnapXfImp;
+        private double[] _skipSnapXfI1;
+        private double[] _skipSnapXfI2;
+        private double[] _skipSnapXfV1;
+        private double[] _skipSnapXfV2;
         private double[] _skipSumR;
         private double[] _skipPeakR;
         private double[] _skipSumD;
@@ -4809,6 +4814,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // single-shot RG-O read 3.74 V where the march
                         // solves settle at 4.845.
                     {
+                        bool limPending = false;   // R87: CC clamp tripped on the last march pass
                         for (int n = 0; n < 14; n++)
                         {
                             double delta = 0.0;
@@ -5031,7 +5037,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // and drove the retry ladder to 181k
                             // retries in 4 ms. 1e-5 V is 1e-6 relative
                             // on a 12 V rail, far below model error.
-                            if (delta < 1e-5 && !_limEngaged) break;
+                            // R87: re-check the CC clamp on the march solution --
+                            // a fresh trip forces another pass (the clamp row is
+                            // stamped sticky), never a converged commit over-limit.
+                            limPending = ApplyCurrentLimits(x);
+                            if (delta < 1e-5 && !_limEngaged && !limPending) break;
                             if (Environment.GetEnvironmentVariable("RG_TRACE") == "1"
                                 && _rgTraceN < 60 && TimeSeconds >= _rgT0)
                             {
@@ -5141,7 +5151,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // burn/thermal gates (the loop breaks exactly
                         // on this condition; a 14-pass exhaustion
                         // leaves delta or the limiter engaged set).
-                        _marchConv = MarchDelta < 1e-5 && !_limEngaged;
+                        _marchConv = MarchDelta < 1e-5 && !_limEngaged && !limPending;
                         // R82.7.5: lifetime march witnesses — a substep that
                         // ends unconverged COMMITS its last iterate; the
                         // count says how often garbage enters the state.
@@ -5928,13 +5938,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     v.LimitAmp = cur >= 0.0 ? lim : -lim;
                     changed = true;
                 }
-                else if (v.LimitNow)
-                {
-                    // The clamp already produced this solution — the
-                    // flag clears WITHOUT another pass (the next
-                    // sub-step re-evaluates from the voltage law).
-                    v.LimitNow = false;
-                }
+                // R87: STICKY within the sub-step -- the flag is NOT
+                // cleared here any more. Clearing it after the main
+                // solve let the march loop below re-stamp the raw
+                // voltage law unchecked (owner: -23 A / -120 A on
+                // 5 A-limited rails -- every marched sheet bypassed
+                // the clamp). ClearLimitFlags resets per attempt.
             }
             return changed;
         }
@@ -14844,6 +14853,11 @@ for (int i = 0; i < _ls.Count; i++)
             _skipSnapRegIAvg = new double[_regs.Count];
             _skipSnapRegSoft = new double[_regs.Count];
             _skipSnapRegFlags = new double[_regs.Count];
+            _skipSnapXfImp = new double[_xfs.Count];
+            _skipSnapXfI1 = new double[_xfs.Count];
+            _skipSnapXfI2 = new double[_xfs.Count];
+            _skipSnapXfV1 = new double[_xfs.Count];
+            _skipSnapXfV2 = new double[_xfs.Count];
             SkipResetSpanAccum();
         }
 
@@ -14936,6 +14950,20 @@ for (int i = 0; i < _ls.Count; i++)
                     _skipSnapRegFlags[i] = RegFlags(rr);
                 }
             }
+            if (_skipSnapXfImp != null)
+            {
+                int nx = Math.Min(_xfs.Count,
+                    _skipSnapXfImp.Length);
+                for (int i = 0; i < nx; i++)
+                {
+                    ElXf xf = _xfs[i];
+                    _skipSnapXfImp[i] = xf.Imp;
+                    _skipSnapXfI1[i] = xf.I1Prev;
+                    _skipSnapXfI2[i] = xf.I2Prev;
+                    _skipSnapXfV1[i] = xf.Vp1Prev;
+                    _skipSnapXfV2[i] = xf.Vp2Prev;
+                }
+            }
             _skipSnapBurnPend = _pendingBurned.Count
                 + _pendingBroken.Count;
         }
@@ -14990,6 +15018,32 @@ for (int i = 0; i < _ls.Count; i++)
                 if (a > dScale) dScale = a;
                 if (b > dScale) dScale = b;
             }
+            double xScale = 1e-9, xfVScale = 1e-3;
+            if (_skipSnapXfImp != null)
+            {
+                int nx = Math.Min(_xfs.Count,
+                    _skipSnapXfImp.Length);
+                for (int i = 0; i < nx; i++)
+                {
+                    ElXf xf = _xfs[i];
+                    double a = Math.Abs(xf.Imp);
+                    if (a > xScale) xScale = a;
+                    a = Math.Abs(xf.I1Prev);
+                    if (a > xScale) xScale = a;
+                    a = Math.Abs(xf.I2Prev);
+                    if (a > xScale) xScale = a;
+                    a = Math.Abs(_skipSnapXfImp[i]);
+                    if (a > xScale) xScale = a;
+                    a = Math.Abs(xf.Vp1Prev);
+                    if (a > xfVScale) xfVScale = a;
+                    a = Math.Abs(xf.Vp2Prev);
+                    if (a > xfVScale) xfVScale = a;
+                    a = Math.Abs(_skipSnapXfV1[i]);
+                    if (a > xfVScale) xfVScale = a;
+                    a = Math.Abs(_skipSnapXfV2[i]);
+                    if (a > xfVScale) xfVScale = a;
+                }
+            }
             double drift = 0.0;
             for (int i = 0; i < _cs.Count; i++)
             {
@@ -15017,6 +15071,34 @@ for (int i = 0; i < _ls.Count; i++)
                 double d = Math.Abs(_ds[i].Vprev
                     - _skipSnapDioV[i]) / dScale;
                 if (d > drift) drift = d;
+            }
+            // Round-87: transformer magnetizing state -- Imp is an
+            // integrator (flux walk is invisible to every other
+            // term); a jump that freezes a walking flux corrupts
+            // the next marched span (FXB output died at pV).
+            if (_skipSnapXfImp != null)
+            {
+                int nx = Math.Min(_xfs.Count,
+                    _skipSnapXfImp.Length);
+                for (int i = 0; i < nx; i++)
+                {
+                    ElXf xf = _xfs[i];
+                    double d = Math.Abs(xf.Imp
+                        - _skipSnapXfImp[i]) / xScale;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(xf.I1Prev
+                        - _skipSnapXfI1[i]) / xScale;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(xf.I2Prev
+                        - _skipSnapXfI2[i]) / xScale;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(xf.Vp1Prev
+                        - _skipSnapXfV1[i]) / xfVScale;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(xf.Vp2Prev
+                        - _skipSnapXfV2[i]) / xfVScale;
+                    if (d > drift) drift = d;
+                }
             }
             // Round-86: switching-reg control state -- a span is
             // jumpable only when the loop itself repeats: phase
@@ -15171,7 +15253,7 @@ for (int i = 0; i < _ls.Count; i++)
             // Round-63.3: sticky mode widens the per-span
             // drift tolerance x3 (the jump length stays
             // budget-bound below, so total frozen drift over
-            // a jump cannot exceed the same 4e-3).
+            // a jump cannot exceed the same 1e-2 (R87)).
             double driftTol = _skipSticky ? 3e-3 : 1e-3;
             if (drift > driftTol && LastSkipDenyReason == 0)
                 LastSkipDenyReason = 2;
@@ -15184,7 +15266,7 @@ for (int i = 0; i < _ls.Count; i++)
                 if (drift > 0.0)
                 {
                     long byBudget =
-                        (long)Math.Floor(4e-3 / drift);
+                        (long)Math.Floor(1e-2 / drift);   // R87: 4e-3 -> 1e-2 (owner crawl: R257A jumped only ~4 spans/cycle)
                     if (byBudget < maxSpans) maxSpans = byBudget;
                 }
                 long absCap = 1000000000L / _skipM;
@@ -15319,6 +15401,25 @@ for (int i = 0; i < _ls.Count; i++)
                     c.Burned = true;
                     _pendingBurned.Add(c.Id);
                 }
+            }
+            // Round-87: reg soft-start/hiccup TIMERS are wall-clock
+            // laws, not periodic state -- a jumped span must advance
+            // them by delta or the soft-start stretches by the jump
+            // factor (boost sat at softF ~ 0 through the whole
+            // crawl). Boundary latches are drift-frozen already.
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                SchematicComponent c = r.Comp;
+                if (c == null || c.Burned) continue;
+                if (r.HiccupT > 0.0)
+                {
+                    r.HiccupT -= delta;
+                    if (r.HiccupT < 0.0) r.HiccupT = 0.0;
+                }
+                if (r.UvloOn && !r.Tripped && r.HiccupT <= 0.0
+                    && c.RegSoftMs > 0.0)
+                    r.SoftT += delta;
             }
             // Fire the burn cadence promptly after the jump with
             // a SMALL h: the EMAs above already carry the span

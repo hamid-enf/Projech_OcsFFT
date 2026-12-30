@@ -2654,8 +2654,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rs.RatedPowerW = 15.0;   // Round-86: primary charge pulses ~1 A peak -- 5 W specimen cooked at switch-on (owner burn report)
             SchematicComponent t1 = sheet.AddComponent("tx-ee16-pulse", 30, 0);
             SchematicComponent d1 = sheet.AddComponent("d-1n4148", 44, -2);
-            d1.DiodePowerW = 2.0;   // Round-86: the 1N4148's 0.5 W sheet rating burned on the reservoir charge pulses; 2 W specimen
-            d1.RatedPowerW = 2.0;
+            d1.DiodePowerW = 4.0;   // Round-86: the 1N4148's 0.5 W sheet rating burned on the reservoir charge pulses; R87: crest duty still tripped 2 W -- 4 W specimen
+            d1.RatedPowerW = 4.0;
             SchematicComponent c1 = sheet.AddComponent("cap-pol", 56, -2);
             c1.Value = "100u";
             SchematicComponent rl = sheet.AddComponent("resistor", 68, -2);
@@ -2899,7 +2899,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 8, -16);   // R85: was 4 cells from the NTC -- bodies overlapped
             SchematicComponent ntc = sheet.AddComponent("resistor", 17, -16);
             ntc.Value = "10";
-            ntc.RatedPowerW = 5.0;   // R85: inrush-surge rated (the limiter job)
+            ntc.RatedPowerW = 25.0;   // R85: inrush-surge rated (the limiter job); R87: 5 W still tripped on the first bulk charge (owner) -- 25 W surge specimen (MF72-class I2t)
             SchematicComponent brg = sheet.AddComponent("d-bridge", 26, -16);
             brg.DiodePowerW = 3.0;   // Round-86: 2 A-class bridge specimen (the 1.5 W generic cooked on bulk-charge inrush -- owner report)
             brg.RatedPowerW = 3.0;
