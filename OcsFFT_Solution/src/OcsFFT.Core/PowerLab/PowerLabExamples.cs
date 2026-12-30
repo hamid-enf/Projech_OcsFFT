@@ -2877,7 +2877,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // inrush case) now sit between the ammeter and the
             // bridge: inrush peaks at ~33 A for <1 ms and decays with
             // tau = 470 us, the bridge sees its real surge profile.
-            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 4, -14)   // R85: was 4 cells from the NTC -- bodies overlapped;
+            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 4, -14);   // R85: was 4 cells from the NTC -- bodies overlapped
             SchematicComponent ntc = sheet.AddComponent("resistor", 12, -14);
             ntc.Value = "10";
             ntc.RatedPowerW = 5.0;   // R85: inrush-surge rated (the limiter job)
