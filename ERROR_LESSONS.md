@@ -160,3 +160,14 @@ and testable against a new failure in seconds.
   thermal burn model all follow the typed length), not just the properties
   card — the field is authoritative copper, the routed geometry is the
   fallback.
+- **L19 | 2026-12-26 | brace balance cannot validate commas (R83.1)** | the
+  19 generated library rows reached the owner's build with 139 missing
+  commas inside the SymbolPrimitive initializer lists — the generator
+  helper joined element lines without separators, and the round's
+  verification (brace/paren balance + grep for the inserted laws) is
+  blind to commas: a missing comma changes NO brace or paren count | RULE:
+  a generated element list must be checked with a COMMA-AWARE law (every
+  non-last element line in an initializer ends with ","), and any
+  generated-syntax helper is guilty until the first real compile proves
+  it — when no compiler exists in the sandbox, the per-file verification
+  script must parse the initializer shape, not just balance delimiters.
