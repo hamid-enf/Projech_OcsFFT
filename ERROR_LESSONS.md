@@ -242,3 +242,28 @@ and testable against a new failure in seconds.
   Verify coverage by enumerating ALL library ids against the branch
   predicates (161 literal ids + prefix families -> 0 uncovered),
   never by sampling the families you remember.
+
+- **L25 | 2026-12-30 | returns carry current too (R85 example honesty pass)** |
+  The round-68 gauging pass Fatted every obvious power wire in the
+  switching examples but left their RETURN paths on the 10-mil
+  default: the regulator GND-pin wire, the CIN return and the
+  flyback CS-sense/output-return all carry the full pulsed current
+  (stress > 1 -- they were the melt path). The same audit found
+  three parts dissipating by design over the 0.25 W construction
+  default (LM317 sense 1.38 W, MC34063 load 2.5 W on a 2 W rating,
+  UC3843 CS sense + NTC unrated) and one outright wiring hole: the
+  UC3843 GND pin floated in RFLYC (comp pin too -- left floating,
+  the engine ignores it; a comp cap route crosses the CS lane and
+  was judged worse than the float). RULES: (1) gauge by PATH, not
+  by part -- trace every loop incl. returns and sense legs, and
+  size each to its own current at stress <= ~0.5; (2) any part
+  whose dissipation is the demo (sense/load/limiter resistors)
+  ships RatedPowerW above its working dissipation; (3) enumerate
+  the library pin list against the example's wired pins -- a
+  floating power pin is a bug even when the part still runs;
+  (4) layout respreads stay topology-identical (pin-to-pin wires
+  and StubP follow the move for free; explicit corners move with
+  their pins) and never touch a wire-R-pinned operating point
+  (PMOS/PMOSA geometry frozen as measured). Crossings of two
+  mid-segment wires do not join (BRG proves it every run) -- only
+  endpoints, pins and T-junctions do.
