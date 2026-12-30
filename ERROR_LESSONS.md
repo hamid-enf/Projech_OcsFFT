@@ -194,3 +194,20 @@ and testable against a new failure in seconds.
   voltage, trace the full current loop on paper — every pin cell
   labelled or wired, both source polarities returned; and drive the
   field the engine READS, never the field it WRITES.
+- **L22 | 2026-12-26 | refresh keys on the element flag; powered comps carry their working dissipation (R83.3)** |
+  (a) the PotSplit refresh was nested inside the ResVariable guard
+  (the 2-pin potentiometer's comp flag) — a 3-pin trimmer never sets
+  ResVariable, so the wiper stayed frozen at its build-time position
+  and RG-W2 read the 50 % voltage after a 25 % slide (the L20
+  wrong-guard family, one level down). RULE: a per-step refresh keys
+  on the ELEMENT flag it serves (PotSplit), never on a sibling
+  feature's comp flag. (b) the generic burn loop judges every
+  Comp-tagged ElR against RatedPowerW (5 ms average + 10 ms hold;
+  exemptions: switches, instruments, diodes) — the relay coil's own
+  0.36 W working dissipation exceeded the 0.25 W generic default, so
+  a correctly driven relay burned in ~15 ms (RG-U1: burned=True at
+  exactly its rated 5 V, T only 25.2 C). RULE: any comp whose
+  elements dissipate BY DESIGN (coils, lamps, heaters) ships a
+  RatedPowerW above its working dissipation in its defaults case;
+  gross overdrive still burns (12 V on the 5 V SRD coil = 2.06 W,
+  far over its 0.5 W rating).

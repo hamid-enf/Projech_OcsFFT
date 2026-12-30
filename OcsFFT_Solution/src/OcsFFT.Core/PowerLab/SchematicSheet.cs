@@ -1209,6 +1209,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RelayDropOutA = 0.0071;
                     comp.RelayContactROhm = 0.10;
                     comp.RelayBounceS = 0.005;
+                    // the burn law judges every Comp-tagged ElR
+                    // against RatedPowerW: the coil's own 0.36 W
+                    // working dissipation must clear the 0.5 W
+                    // rating or a held relay cooks itself in
+                    // ~15 ms (RG-U1: burned=True at 5 V).
+                    comp.RatedPowerW = 0.5;
                     comp.Model3D = "RELAY-SRD"; break;
                 case "relay-g5le-12v":
                     comp.IsRelay = true;
@@ -1217,6 +1223,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RelayDropOutA = 0.0024;
                     comp.RelayContactROhm = 0.05;
                     comp.RelayBounceS = 0.004;
+                    comp.RatedPowerW = 0.45;   // coil 0.30 W nominal
                     comp.Model3D = "RELAY-G5L"; break;
                 // ---- headers / terminal blocks ----
                 case "hdr-1x04":

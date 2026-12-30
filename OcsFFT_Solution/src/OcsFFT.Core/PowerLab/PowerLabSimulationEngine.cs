@@ -4452,22 +4452,24 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int vi = 0; vi < _rs.Count; vi++)
             {
                 ElR vr = _rs[vi];
-                if (vr.Comp != null && vr.Comp.ResVariable
-                    && !vr.Comp.IsSwitch && vr.Comp.ResVarValue > 0.0)
+                if (vr.Comp == null) continue;
+                // R83.2: the trimmer split refreshes off the
+                // ELEMENT's PotSplit flag alone. Nesting it under
+                // ResVariable (the 2-pin potentiometer's comp flag,
+                // which a 3-pin trimmer never sets) froze the wiper
+                // at its build-time position — RG-W2 read the 50 %
+                // voltage after a 25 % slide.
+                if (vr.PotSplit != 0)
                 {
-                    // R83: the 3-pin trimmer's live slider — the wiper
-                    // position splits the total track resistance.
-                    if (vr.PotSplit != 0)
-                    {
-                        double potPos = vr.Comp.PotPosition;
-                        if (!(potPos > 0.0)) potPos = 0.0;
-                        if (potPos > 1.0) potPos = 1.0;
-                        vr.Ohm = Math.Max(1e-3, vr.PotTotal
-                            * (vr.PotSplit == 1 ? potPos : 1.0 - potPos));
-                    }
-                    else
-                        vr.Ohm = vr.Comp.ResVarValue;
+                    double potPos = vr.Comp.PotPosition;
+                    if (!(potPos > 0.0)) potPos = 0.0;
+                    if (potPos > 1.0) potPos = 1.0;
+                    vr.Ohm = Math.Max(1e-3, vr.PotTotal
+                        * (vr.PotSplit == 1 ? potPos : 1.0 - potPos));
                 }
+                else if (vr.Comp.ResVariable
+                    && !vr.Comp.IsSwitch && vr.Comp.ResVarValue > 0.0)
+                    vr.Ohm = vr.Comp.ResVarValue;
             }
 
             // Round-36: pooled per-Step buffers (grow-only, recreated

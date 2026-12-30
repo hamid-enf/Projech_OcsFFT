@@ -3730,18 +3730,25 @@ namespace Enf.OcsFFT.Core
                 PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
                 for (int i = 0; i < 30; i++) e.Step(0.01);
                 double vMid = e.ComponentVoltageV(r2.Id);
-                // wiper at 50 %: a-w = 5k, the 10k load sees
-                // 12 * 10 / (5 + 10) = 8 V
-                SelfTestHost.Check(vMid > 7.3 && vMid < 8.7,
-                    "RG-W1: the trimmer wiper at 50 % divides to "
-                    + "12*10k/(5k+10k) = 8 V (Vr " + vMid.ToString("G4", ic) + ")",
+                // wiper at 50 % with b GROUNDED (this bench): a-w
+                // = 5k to the 12 V rail; w-to-GND = 5k (w-b) in
+                // parallel with the 10k load = 3.33k, so the wiper
+                // sits at 12 * 3.33/(5 + 3.33) = 4.8 V. (The first
+                // cut of this gate forgot the w-b leg existed and
+                // expected the floating-b rheostat value 8 V; the
+                // engine's 4.801 was exact.)
+                SelfTestHost.Check(vMid > 4.1 && vMid < 5.5,
+                    "RG-W1: the trimmer wiper at 50 % divides (b "
+                    + "grounded) to 12*(5k||10k)/(5k+5k||10k) = "
+                    + "4.8 V (Vr " + vMid.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => vMid)} {e.DeviceDebug(t1.Id)}");
-                t1.PotPosition = 0.25;   // a-w = 2.5k -> 12*10/12.5 = 9.6
+                t1.PotPosition = 0.25;   // a-w = 2.5k; w-b = 7.5k;
+                // 7.5k||10k = 4.286k -> 12*4.286/(2.5+4.286) = 7.58 V
                 for (int i = 0; i < 10; i++) e.Step(0.01);
                 double vQ = e.ComponentVoltageV(r2.Id);
-                SelfTestHost.Check(vQ > 8.9 && vQ < 10.3,
+                SelfTestHost.Check(vQ > 6.88 && vQ < 8.28,
                     "RG-W2: sliding the wiper to 25 % retunes the "
-                    + "divider LIVE to 9.6 V (Vr " + vQ.ToString("G4", ic) + ")",
+                    + "divider LIVE to 7.58 V (Vr " + vQ.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => vQ)} {e.DeviceDebug(t1.Id)}");
             }
 
