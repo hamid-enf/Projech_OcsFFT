@@ -3670,8 +3670,8 @@ namespace Enf.OcsFFT.Core
                 sheet.AddLabel("COIL", 0, -3); sheet.AddLabel("GND", 0, 3);
                 sheet.AddLabel("COIL", 13, -2);   // k1.a1
                 sheet.AddLabel("GND", 13, 2);     // k1.a2 — the coil return
-                sheet.AddLabel("SW", 27, -3);     // v2.pos
-                sheet.AddLabel("GND", 27, 3);     // v2.neg
+                sheet.AddLabel("SW", 30, -3);     // v2.pos — pin cell of vsource at (30,0)
+                sheet.AddLabel("GND", 30, 3);     // v2.neg — pin cell of vsource at (30,0)
                 sheet.AddLabel("SW", 19, 0);      // k1.c — the common
                 sheet.AddLabel("NO", 19, 2);      // k1.no
                 sheet.AddLabel("NO", 47, 0);      // rl.1
