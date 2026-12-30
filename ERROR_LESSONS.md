@@ -171,3 +171,26 @@ and testable against a new failure in seconds.
   generated-syntax helper is guilty until the first real compile proves
   it — when no compiler exists in the sandbox, the per-file verification
   script must parse the initializer shape, not just balance delimiters.
+- **L20 | 2026-12-26 | defaults planted behind a guard are dead code (R83.2)** |
+  the R83 family cases (relay/header/trim/tact4/opto/inductor) sat inside
+  ApplyRegDefaults' switch, whose first line is
+  `if (!comp.IsReg) return;` — so IsRelay/IsHeader/IsPot3 were never set
+  and every engine intercept keyed on those flags stayed dark:
+  RG-U/V/W/Y read ~0 V while everything compiled clean (the one
+  surviving symptom was RG-V2's contactR=0.001 generic default).
+  RULE: a defaults case is real only if its applier's guard admits the
+  part — plant each family in an applier it passes (or its own
+  unguarded one), and prove it with a gate that reads the flag's
+  EFFECT (a voltage), never just the catalog row's existence (RG-Z
+  passed throughout while the physics was dark).
+- **L21 | 2026-12-26 | self-test benches must close the loop and drive the input (R83.2)** |
+  two gate-authoring traps shipped together: RG-X2's circuit had NO
+  return leg (v1.neg and r1.2 were never labelled GND), so both
+  readings were open-circuit noise (~1e-7) and the comparison tested
+  nothing; RG-V2 wrote SwitchClosed — the engine's OUTPUT state —
+  instead of SwitchDesired (the user's press), and AdvanceThermal
+  overwrote it from Desired on the next sub-step (owner debug line:
+  `desired=False ... contactR=0.001`). RULE: before asserting any
+  voltage, trace the full current loop on paper — every pin cell
+  labelled or wired, both source polarities returned; and drive the
+  field the engine READS, never the field it WRITES.

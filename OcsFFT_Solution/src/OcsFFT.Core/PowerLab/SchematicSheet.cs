@@ -280,6 +280,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             ApplyLampDefaults(comp, part);
             ApplyOpampDefaults(comp, part);
             ApplyRegDefaults(comp, part);
+            ApplyFamilyDefaults(comp, part);
             ApplyXfmrDefaults(comp, part);
             ApplyFuseDefaults(comp, part);
             ApplyProtectionDefaults(comp, part);
@@ -1101,69 +1102,6 @@ namespace Enf.OcsFFT.Core.PowerLab
                     vout = 3.3; iq = 8.5e-4; isc = 0.30; ilim = 0.30;
                     vdrop0 = 0.28; rseries = 0.35; vdmax = 16.0;
                     vinmax = 16.0; rout = 0.03; rth = 220.0; break;
-                // ---- relays (K) ----
-                case "relay-srd-5v":
-                    comp.IsRelay = true;
-                    comp.RelayCoilROhm = 70.0; comp.RelayCoilH = 0.045;
-                    comp.RelayPullInA = 0.0536; comp.RelayHoldA = 0.015;
-                    comp.RelayDropOutA = 0.0071;
-                    comp.RelayContactROhm = 0.10;
-                    comp.RelayBounceS = 0.005;
-                    comp.Model3D = "RELAY-SRD"; break;
-                case "relay-g5le-12v":
-                    comp.IsRelay = true;
-                    comp.RelayCoilROhm = 480.0; comp.RelayCoilH = 0.12;
-                    comp.RelayPullInA = 0.0188; comp.RelayHoldA = 0.005;
-                    comp.RelayDropOutA = 0.0024;
-                    comp.RelayContactROhm = 0.05;
-                    comp.RelayBounceS = 0.004;
-                    comp.Model3D = "RELAY-G5L"; break;
-                // ---- headers / terminal blocks ----
-                case "hdr-1x04":
-                case "hdr-1x08":
-                case "hdr-2x08":
-                case "hdr-term3":
-                    comp.IsHeader = true;
-                    comp.Model3D = "HDR-BLK"; break;
-                // ---- the 4-pin tact ----
-                case "sw-tact4":
-                    comp.SwitchMomentary = true;
-                    comp.SwitchRatedVoltageV = 12.0;
-                    comp.SwitchRatedCurrentA = 0.05;
-                    comp.SwitchContactROhm = 0.05;
-                    comp.SwitchBounceMs = 5.0;
-                    comp.Model3D = "SW-TACT"; break;
-                // ---- the multiturn trimmer ----
-                case "trim-mt10k":
-                    comp.IsPot3 = true;
-                    comp.Model3D = "TRIM-MT"; break;
-                // ---- the opto family ----
-                case "pc817-opto":
-                    comp.Model3D = "DIP6-OPTO"; break;
-                case "opto-4n35":
-                    comp.OptoCtr = 0.5;
-                    comp.Model3D = "DIP6-OPTO"; break;
-                case "opto-6n137":
-                    comp.OptoCtr = 3.0;
-                    comp.Model3D = "DIP6-OPTO"; break;
-                // ---- the inductor families (final-form params —
-                // the family tables in PowerLabInductorModels carry
-                // the same numbers for the panel) ----
-                case "ind-drum-100u":
-                    comp.Model3D = "L6-8-3";
-                    comp.IndDcrOhm = 0.060; comp.IndIsatA = 3.0;
-                    comp.IndIratedA = 3.0; comp.IndCpF = 8e-12;
-                    comp.RatedPowerW = 0.9; break;
-                case "ind-tor-33u":
-                    comp.Model3D = "TOR-IRON-13";
-                    comp.IndDcrOhm = 0.025; comp.IndIsatA = 8.0;
-                    comp.IndIratedA = 8.0; comp.IndCpF = 25e-12;
-                    comp.RatedPowerW = 2.4; break;
-                case "ind-air-10u":
-                    comp.Model3D = "AIR-DIL-5";
-                    comp.IndDcrOhm = 0.040; comp.IndIsatA = 5.0;
-                    comp.IndIratedA = 5.0; comp.IndCpF = 5e-12;
-                    comp.RatedPowerW = 1.2; break;
                 case "tps5430":
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
@@ -1245,6 +1183,88 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegKiMult = kiMult; comp.RegZeroAboveRef = zeroAboveRef;
             comp.RegSoftMs = softms; comp.RegSync = sync;
             comp.RegVsatLsV = vsatls;
+        }
+
+        /// <summary>R83.2 (dead-defaults fix): the non-regulator
+        /// family cases below were planted inside
+        /// ApplyRegDefaults' switch, behind its `!comp.IsReg`
+        /// early return — relays, headers, the multiturn
+        /// trimmer, the 4-pin tact, the optos and the new
+        /// inductors shipped with IsRelay / IsHeader / IsPot3
+        /// never set, so every engine intercept keyed on
+        /// those flags stayed dark (self-test RG-U/V/W/Y all
+        /// read ~0 V while compiling clean). Extracted
+        /// verbatim; this applier has no family guard.</summary>
+        private static void ApplyFamilyDefaults(
+            SchematicComponent comp, LibraryPart part)
+        {
+            if (comp == null || part == null) return;
+            switch (part.Id)
+            {
+                // ---- relays (K) ----
+                case "relay-srd-5v":
+                    comp.IsRelay = true;
+                    comp.RelayCoilROhm = 70.0; comp.RelayCoilH = 0.045;
+                    comp.RelayPullInA = 0.0536; comp.RelayHoldA = 0.015;
+                    comp.RelayDropOutA = 0.0071;
+                    comp.RelayContactROhm = 0.10;
+                    comp.RelayBounceS = 0.005;
+                    comp.Model3D = "RELAY-SRD"; break;
+                case "relay-g5le-12v":
+                    comp.IsRelay = true;
+                    comp.RelayCoilROhm = 480.0; comp.RelayCoilH = 0.12;
+                    comp.RelayPullInA = 0.0188; comp.RelayHoldA = 0.005;
+                    comp.RelayDropOutA = 0.0024;
+                    comp.RelayContactROhm = 0.05;
+                    comp.RelayBounceS = 0.004;
+                    comp.Model3D = "RELAY-G5L"; break;
+                // ---- headers / terminal blocks ----
+                case "hdr-1x04":
+                case "hdr-1x08":
+                case "hdr-2x08":
+                case "hdr-term3":
+                    comp.IsHeader = true;
+                    comp.Model3D = "HDR-BLK"; break;
+                // ---- the 4-pin tact ----
+                case "sw-tact4":
+                    comp.SwitchMomentary = true;
+                    comp.SwitchRatedVoltageV = 12.0;
+                    comp.SwitchRatedCurrentA = 0.05;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TACT"; break;
+                // ---- the multiturn trimmer ----
+                case "trim-mt10k":
+                    comp.IsPot3 = true;
+                    comp.Model3D = "TRIM-MT"; break;
+                // ---- the opto family ----
+                case "pc817-opto":
+                    comp.Model3D = "DIP6-OPTO"; break;
+                case "opto-4n35":
+                    comp.OptoCtr = 0.5;
+                    comp.Model3D = "DIP6-OPTO"; break;
+                case "opto-6n137":
+                    comp.OptoCtr = 3.0;
+                    comp.Model3D = "DIP6-OPTO"; break;
+                // ---- the inductor families (final-form params —
+                // the family tables in PowerLabInductorModels carry
+                // the same numbers for the panel) ----
+                case "ind-drum-100u":
+                    comp.Model3D = "L6-8-3";
+                    comp.IndDcrOhm = 0.060; comp.IndIsatA = 3.0;
+                    comp.IndIratedA = 3.0; comp.IndCpF = 8e-12;
+                    comp.RatedPowerW = 0.9; break;
+                case "ind-tor-33u":
+                    comp.Model3D = "TOR-IRON-13";
+                    comp.IndDcrOhm = 0.025; comp.IndIsatA = 8.0;
+                    comp.IndIratedA = 8.0; comp.IndCpF = 25e-12;
+                    comp.RatedPowerW = 2.4; break;
+                case "ind-air-10u":
+                    comp.Model3D = "AIR-DIL-5";
+                    comp.IndDcrOhm = 0.040; comp.IndIsatA = 5.0;
+                    comp.IndIratedA = 5.0; comp.IndCpF = 5e-12;
+                    comp.RatedPowerW = 1.2; break;
+            }
         }
 private static void ApplyXfmrDefaults(
             SchematicComponent comp, LibraryPart part)

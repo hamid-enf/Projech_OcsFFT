@@ -4226,26 +4226,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ModelNote = "R83: the 4-pin tact — 1-2 and 3-4 are 1 mOhm internal pair jumpers; one switch element (press, 5 ms bounce, arc, weld) rides between the pairs.",
                 Pins = new PartPin[]
                 {
-                    new PartPin("1", "1", -3, -1.2, PinElectricalType.Passive),
-                    new PartPin("2", "2", 3, -1.2, PinElectricalType.Passive),
-                    new PartPin("3", "3", -3, 1.2, PinElectricalType.Passive),
-                    new PartPin("4", "4", 3, 1.2, PinElectricalType.Passive),
+                    new PartPin("1", "1", -3, -1, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, -1, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, 1, PinElectricalType.Passive),
+                    new PartPin("4", "4", 3, 1, PinElectricalType.Passive),
                 },
                 Symbol = new SymbolPrimitive[]
                 {
-                    SymbolPrimitive.Line(-3, -1.2, -1.4, -1.2),
-                    SymbolPrimitive.Circle(-1.2, -1.2, 0.25),
-                    SymbolPrimitive.Circle(1.2, -1.2, 0.25),
-                    SymbolPrimitive.Line(-1.2, -1.2, 1.2, -1.2),
-                    SymbolPrimitive.Line(1.4, -1.2, 3, -1.2),
-                    SymbolPrimitive.Line(-3, 1.2, -1.4, 1.2),
-                    SymbolPrimitive.Circle(-1.2, 1.2, 0.25),
-                    SymbolPrimitive.Circle(1.2, 1.2, 0.25),
-                    SymbolPrimitive.Line(-1.2, 1.2, 1.2, 1.2),
-                    SymbolPrimitive.Line(1.4, 1.2, 3, 1.2),
-                    SymbolPrimitive.Line(-1.6, -1.2, -1.6, 1.2),
-                    SymbolPrimitive.Line(1.6, -1.2, 1.6, 1.2),
-                    SymbolPrimitive.Line(0, -1.2, 0, -2.0),
+                    SymbolPrimitive.Line(-3, -1, -1.4, -1),
+                    SymbolPrimitive.Circle(-1, -1, 0.25),
+                    SymbolPrimitive.Circle(1, -1, 0.25),
+                    SymbolPrimitive.Line(-1, -1, 1, -1),
+                    SymbolPrimitive.Line(1.4, -1, 3, -1),
+                    SymbolPrimitive.Line(-3, 1, -1.4, 1),
+                    SymbolPrimitive.Circle(-1, 1, 0.25),
+                    SymbolPrimitive.Circle(1, 1, 0.25),
+                    SymbolPrimitive.Line(-1, 1, 1, 1),
+                    SymbolPrimitive.Line(1.4, 1, 3, 1),
+                    SymbolPrimitive.Line(-1.6, -1, -1.6, 1),
+                    SymbolPrimitive.Line(1.6, -1, 1.6, 1),
+                    SymbolPrimitive.Line(0, -1, 0, -2.0),
                     SymbolPrimitive.Line(-0.4, -2.0, 0.4, -2.0)
                 }
             });
