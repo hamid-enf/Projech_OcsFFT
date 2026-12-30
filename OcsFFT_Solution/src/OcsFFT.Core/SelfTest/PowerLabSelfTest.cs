@@ -3686,7 +3686,7 @@ namespace Enf.OcsFFT.Core
                     "RG-U1: SRD relay at 5 V pulls in (71 mA > 53.6 mA) "
                     + "and the NO contact carries the 12 V load (Vrl "
                     + vOn.ToString("G4", ic) + ")",
-                    detail: () => $"{SelfTestHost.V(() => vOn)} {e.DeviceDebug(k1.Id)}");
+                    detail: () => $"{SelfTestHost.V(() => vOn)} {e.DeviceDebug(k1.Id)} | V2src={SelfTestHost.V(() => e.ComponentVoltageV(v2.Id))}");
                 v1.Value = "0.3";   // 4.3 mA — below the 7.1 mA drop-out
                 for (int i = 0; i < 30; i++) e.Step(0.01);
                 double vOff = e.ComponentVoltageV(rl.Id);

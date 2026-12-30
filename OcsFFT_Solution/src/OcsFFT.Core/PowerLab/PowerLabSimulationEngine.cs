@@ -12467,6 +12467,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (r.NcEl != null)
                         sb.Append(" vnc=").Append(Volts(r.NcEl.B)
                             .ToString("G5", CultureInfo.InvariantCulture));
+                    // R83.6: label-bus membership of the contact
+                    // pins (Net=0 = no bus — bus indices are large).
+                    // cbusV ~12 with vc~0 indicts the lead element;
+                    // cnet=0 indicts the label group join itself.
+                    if (r.NoEl != null)
+                    {
+                        int cnet = _vertices[r.NoEl.A].Net;
+                        sb.Append(" cnet=").Append(cnet);
+                        if (cnet >= 0)
+                            sb.Append(" cbusV=").Append(Volts(cnet)
+                                .ToString("G5", CultureInfo.InvariantCulture));
+                        int nnet = _vertices[r.NoEl.B].Net;
+                        sb.Append(" nonet=").Append(nnet);
+                        if (nnet >= 0)
+                            sb.Append(" nobusV=").Append(Volts(nnet)
+                                .ToString("G5", CultureInfo.InvariantCulture));
+                    }
                 }
             }
             // R82.16: the BJT witnesses — the storage-delay gate's
