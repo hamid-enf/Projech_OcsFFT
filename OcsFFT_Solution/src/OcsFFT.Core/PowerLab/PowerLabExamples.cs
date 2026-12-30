@@ -70,7 +70,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             "MCD", "MCDA", "MCG", "MCGA", "PMOS", "PMOSA",
             "IGB", "TRI", "DIA", "LMP", "OPA", "OPB", "OPF", "OPG",
             "OPH", "XFA", "FXB", "FUS", "R5V", "R12V", "RLDO", "RADJ", "RBUCK",
-            "R2576", "R317I", "R15V", "RBOOST", "RFLY", "RFLYC" };
+            "R2576", "R317I", "R15V", "RBOOST", "RFLY", "RFLYC",
+            // R83: the new-family benches (relay + tact, trimmer,
+            // MC34063 buck, LM2576-ADJ adjustable buck)
+            "KREL", "RTRIM", "R340", "R257A" };
 
         public static string TitleOf(string id)
         {
@@ -128,6 +131,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "RFLY") return "Example — AC-DC flyback module 12 V";
             if (id == "RFLYC") return "Example — UC3843 controller flyback";
             if (id == "OPB") return "Example — LM358 non-inverting amp x11 (AC)";
+            if (id == "KREL") return "Example — relay + 4-pin tact driver";
+            if (id == "RTRIM") return "Example — multiturn trimmer divider";
+            if (id == "R340") return "Example — MC34063 buck 5 V";
+            if (id == "R257A") return "Example — LM2576-ADJ adjustable buck";
             return "Example RC";
         }
 
@@ -188,6 +195,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "RFLY") return "AC-DC flyback — 230 VAC to 12 V";
             if (id == "RFLYC") return "UC3843 flyback — controller level";
             if (id == "OPB") return "LM358 non-inverting amp x11";
+            if (id == "KREL") return "Relay SRD — tact driver + bounce";
+            if (id == "RTRIM") return "Trimmer 10k — 3-pin divider";
+            if (id == "R340") return "MC34063 — 40 kHz buck";
+            if (id == "R257A") return "LM2576-ADJ — adjustable buck";
             return "RC — low-pass at fc";
         }
 
@@ -618,6 +629,42 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + "filament, ammeter in the main rail (watch "
                     + "the ~14x cold surge). Set the source to "
                     + "30 V and watch it melt open";
+            if (id == "KREL")
+                return "RELAY BENCH (R83): the 4-pin tact feeds the "
+                    + "2N3904 driver, the driver sinks the SRD-05VDC "
+                    + "coil (~71 mA through 70 ohm — the L/R pull-in "
+                    + "transient and the 53.6 mA pull-in / 7.1 mA "
+                    + "drop-out hysteresis are the real physics), the "
+                    + "1N4148 catches the opening spike, and the Form C "
+                    + "contact switches the 12 V lamp (1.75 A warm). "
+                    + "Press the tact: the coil charges, the armature "
+                    + "pulls in at ~53 mA, the contact bounces ~5 ms, "
+                    + "the lamp lights. Release: the coil decays to the "
+                    + "drop-out floor and the contact opens. VM1 reads "
+                    + "the contact, AM2 the switched current";
+            if (id == "RTRIM")
+                return "MULTITURN TRIMMER (R83): 12 V across the 10k "
+                    + "3-terminal track (a-w-b) with a 10k load and "
+                    + "VM1 on the wiper. Drag the wiper slider in "
+                    + "Properties live — a→w carries PotPosition of "
+                    + "the track, w→b the rest; the divider retunes "
+                    + "mid-run like a real 3296 trimmer";
+            if (id == "R340")
+                return "MC34063 BUCK (R83): 12 V in, ~5 V out at 0.5 A "
+                    + "(10 ohm) through the 100 uH ferrite drum with a "
+                    + "1N5822 catch Schottky and the 15k/5.1k FB "
+                    + "divider on the 1.25 V reference. The IPK pin is "
+                    + "left open — the 1.5 A peak limit folds back "
+                    + "internally; watch the 40 kHz switching ripple "
+                    + "on VM1 and the inductor's soft saturation margin";
+            if (id == "R257A")
+                return "LM2576-ADJ ADJUSTABLE BUCK (R83): the 52 kHz "
+                    + "family at 12 V in with the FB divider (8.2k/2.74k "
+                    + "on the 1.23 V reference) setting ~4.9 V into 5 "
+                    + "ohm — the SAME switching law as R2576 with the "
+                    + "rail set by the divider instead of the internal "
+                    + "tap. Retune either resistor live and the loop "
+                    + "walks to the new rail";
             return "1 kΩ + 100 nF at 1.6 kHz (f_c ≈ 1.59 kHz) — the "
                 + "classic RC low-pass; CH1 across the cap, CH2 "
                 + "across the resistor (∝ branch current)";
@@ -681,6 +728,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "RBOOST") { BuildBoost(sheet); return; }
             if (id == "RFLY") { BuildFlyback(sheet); return; }
             if (id == "RFLYC") { BuildFlybackCtrl(sheet); return; }
+            if (id == "KREL") { BuildKrel(sheet); return; }
+            if (id == "RTRIM") { BuildRtrim(sheet); return; }
+            if (id == "R340") { BuildR340(sheet); return; }
+            if (id == "R257A") { BuildR257adj(sheet); return; }
             BuildRc(sheet);
         }
 
@@ -2674,10 +2725,10 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
             Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
-            Wire(sheet, u1, "adj", rload, "1");
-            WireM(sheet, u1, "adj", rsense, "1", 12, -12);
-            WireM(sheet, rsense, "2", g4, "g", 18, 14);
-            WireM(sheet, rload, "2", u1, "out", 30, -14);
+            Fat(Wire(sheet, u1, "adj", rload, "1"), 60.0);
+            Fat(WireM(sheet, u1, "adj", rsense, "1", 12, -12), 60.0);
+            Fat(WireM(sheet, rsense, "2", g4, "g", 18, 14), 60.0);
+            Fat(WireM(sheet, rload, "2", u1, "out", 30, -14), 60.0);
             Fat(Wire(sheet, c1, "1", u1, "out"), 40.0);
             Fat(WireM(sheet, c1, "2", g2, "g", 33, 14), 40.0);
             Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
@@ -2728,7 +2779,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, v1, "pos", am1, "2"), 100.0);
             Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 100.0);
             Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 100.0);
-            WireM(sheet, cin, "2", g2, "g", 9, 14);
+            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 100.0);
             WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
             Fat(Wire(sheet, u1, "in", l1, "1", 8, -16), 60.0);
             Fat(WireM(sheet, l1, "2", u1, "sw", 14, -20, 21, -20), 60.0);
@@ -2859,21 +2910,21 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, am1, "1", f1, "1", 0, -14), 60.0);
             Fat(Wire(sheet, f1, "2", ntc, "1", 6, -14), 60.0);
             Fat(Wire(sheet, ntc, "2", brg, "AC1", 6, -14), 60.0);
-            Wire(sheet, brg, "AC2", g2, "g");
+            Fat(Wire(sheet, brg, "AC2", g2, "g"), 60.0);
             Fat(Wire(sheet, brg, "P", cbulk, "1"), 60.0);
-            Wire(sheet, brg, "N", cbulk, "2");
-            WireM(sheet, cbulk, "2", g2, "g", 24, 14);
+            Fat(Wire(sheet, brg, "N", cbulk, "2"), 60.0);
+            Fat(WireM(sheet, cbulk, "2", g2, "g", 24, 14), 60.0);
             Fat(Wire(sheet, u1, "vin", cbulk, "1", 41, -20), 60.0);
             Fat(WireM(sheet, xf, "p2", u1, "vin", 63, -20, 41, -20), 60.0);
             Fat(WireM(sheet, q1, "d", xf, "p1", 70, -17), 60.0);
             Wire(sheet, u1, "gate", q1, "g", 55, -16);
-            Wire(sheet, q1, "s", rsense, "1", 55, -11);
+            Fat(Wire(sheet, q1, "s", rsense, "1", 55, -11), 60.0);
             Wire(sheet, q1, "b", q1, "s", 64, -11);
-            WireM(sheet, rsense, "2", g3, "g", 61, 14);
+            Fat(WireM(sheet, rsense, "2", g3, "g", 61, 14), 60.0);
             WireM(sheet, u1, "cs", rsense, "1", 55, -12);
             Fat(Wire(sheet, xf, "s1", d2, "A", 78, -14), 60.0);
             Fat(Wire(sheet, d2, "K", cout, "1"), 60.0);
-            Wire(sheet, xf, "s2", g6, "g");
+            Fat(Wire(sheet, xf, "s2", g6, "g"), 60.0);
             Fat(WireM(sheet, cout, "2", g4, "g", 97, 14), 60.0);
             Fat(WireM(sheet, cout, "1", rload, "1", 94, -20, 102, -20), 60.0);
             Fat(WireM(sheet, rload, "2", g5, "g", 108, 14), 60.0);
@@ -3042,6 +3093,210 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
             StubP(sheet, vm1, "1", l1, "1");
             StubP(sheet, vm1, "2", l1, "2");
+        }
+
+        /// <summary>KREL (R83): the relay bench — the 4-pin tact
+        /// feeds the 2N3904 driver, the driver sinks the SRD-05VDC
+        /// coil (the L/R pull-in transient and the pull-in/drop-out
+        /// hysteresis are the real physics), the 1N4148 catches the
+        /// opening spike, and the Form C contact switches the 12 V
+        /// lamp. Press and release the tact; watch the pull-in at
+        /// ~53 mA, the ~5 ms contact bounce on AM2, and the drop-out
+        /// release. Coil side ~71 mA: 10 mil wires never warm.
+        /// Contact side 1.75 A warm / ~14x cold surge: 100 mil.</summary>
+        private static void BuildKrel(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent s1 = sheet.AddComponent("sw-tact4", 10, -2);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 20, -2);
+            r1.Value = "1k";
+            SchematicComponent q1 = sheet.AddComponent("q-2n3904", 30, 0);
+            SchematicComponent k1 = sheet.AddComponent("relay-srd-5v", 44, -4);
+            SchematicComponent d1 = sheet.AddComponent("d-1n4148", 52, -4);
+            SchematicComponent v2 = sheet.AddComponent("vsource", 0, 12);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 30, 12);
+            SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 66, 12);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 18);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 30, 18);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 66, 18);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 66, 2);
+            Dc(v1, "5");
+            Dc(v2, "12");
+
+            // the coil side (~71 mA) — the tact's pair jumpers and
+            // its ONE contact live inside the part (pins 1-2 / 3-4)
+            Wire(sheet, v1, "pos", s1, "1", 0, -6);
+            Wire(sheet, s1, "3", r1, "1");
+            Wire(sheet, r1, "2", q1, "b");
+            Wire(sheet, q1, "c", k1, "a2", 30, -8, 38, -8);
+            Wire(sheet, k1, "a1", v1, "pos", 44, -10, 6, -10);
+            Wire(sheet, d1, "a", k1, "a2");
+            Wire(sheet, d1, "k", k1, "a1");
+            Wire(sheet, q1, "e", g2, "g");
+            Wire(sheet, v1, "neg", g1, "g");
+
+            // the contact side — the Form C switch under the lamp
+            Fat(Wire(sheet, v2, "pos", am2, "2"), 100.0);
+            Fat(Wire(sheet, am2, "1", k1, "c", 30, 4), 100.0);
+            Fat(Wire(sheet, k1, "no", l1, "1", 52, 4, 62, 4), 100.0);
+            Fat(Wire(sheet, l1, "2", g3, "g"), 100.0);
+            Fat(Wire(sheet, v2, "neg", g1, "g"), 100.0);
+            StubP(sheet, vm1, "1", l1, "1");
+            StubP(sheet, vm1, "2", l1, "2");
+        }
+
+        /// <summary>RTRIM (R83): the multiturn trimmer divider —
+        /// 12 V across the 10k 3-terminal track, a 10k load and VM1
+        /// on the wiper. Drag the TRIMMER slider in Properties and
+        /// the divider retunes LIVE (the PotSplit law reads the
+        /// wiper position every sub-step). ~1.2 mA everywhere:
+        /// 10 mil wires never warm.</summary>
+        private static void BuildRtrim(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent t1 = sheet.AddComponent("trim-mt10k", 16, -2);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 26, 4);
+            r2.Value = "10k";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 26, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 26, -8);
+            Dc(v1, "12");
+
+            Wire(sheet, v1, "pos", am1, "2", 0, -6);
+            Wire(sheet, am1, "1", t1, "a");
+            Wire(sheet, t1, "b", g1, "g");
+            Wire(sheet, v1, "neg", g1, "g");
+            Wire(sheet, t1, "w", r2, "1");
+            Wire(sheet, r2, "2", g2, "g");
+            Wire(sheet, t1, "w", vm1, "1", 22, -8);
+            Wire(sheet, vm1, "2", g2, "g");
+        }
+
+        /// <summary>R340 (R83): the MC34063 buck bench — 12 V in,
+        /// ~5 V out at 0.5 A (10 ohm) through the 100 uH ferrite
+        /// drum (ind-drum-100u) with a 1N5822 catch Schottky and
+        /// the 15k/5.1k divider on the 1.25 V reference. The IPK
+        /// pin is left open — the ~1.5 A peak limit runs inside the
+        /// switching law. Input ~0.2 A + ripple, output 0.5 A:
+        /// 40 mil everywhere (stress <= ~0.25).</summary>
+        private static void BuildR340(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "470u";
+            SchematicComponent u1 = sheet.AddComponent("mc34063", 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            d1.Rotation = 270;
+            SchematicComponent l1 = sheet.AddComponent("ind-drum-100u", 27, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            cout.Value = "220u";
+            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            r1.Value = "10";
+            r1.RatedPowerW = 2.0;
+            SchematicComponent rf1 = sheet.AddComponent("resistor", 36, -26);
+            rf1.Value = "15k";
+            SchematicComponent rf2 = sheet.AddComponent("resistor", 45, -26);
+            rf2.Value = "5.1k";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 51, 14);
+            SchematicComponent g7 = sheet.AddComponent("gnd", 57, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -34);
+            Dc(v1, "12");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 40.0);
+            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 40.0);
+            WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
+            Fat(Wire(sheet, u1, "sw", l1, "1"), 40.0);
+            Fat(Wire(sheet, d1, "K", u1, "sw"), 40.0);
+            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 40.0);
+            Fat(Wire(sheet, l1, "2", am2, "1"), 40.0);
+            Fat(Wire(sheet, am2, "2", cout, "1"), 40.0);
+            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 40.0);
+            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 40.0);
+            Fat(WireM(sheet, r1, "2", g7, "g", 57, 14), 40.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
+            // the 1.25 V reference divider: out -> fb -> gnd
+            Wire(sheet, rf1, "1", cout, "1", 36, -22);
+            Wire(sheet, rf1, "2", u1, "fb", 24, -20);
+            Wire(sheet, rf2, "1", u1, "fb");
+            WireM(sheet, rf2, "2", g6, "g", 45, 14);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", g5, "g");
+        }
+
+        /// <summary>R257A (R83): the LM2576-ADJ adjustable buck —
+        /// the SAME 52 kHz switching law as R2576 with the rail set
+        /// by the external FB divider (8.2k/2.74k on the 1.23 V
+        /// reference -> ~4.9 V into 5 ohm). Retune either divider
+        /// resistor live and the loop walks to the new rail. 1 A
+        /// class: 60 mil everywhere (stress <= ~0.37).</summary>
+        private static void BuildR257adj(SchematicSheet sheet)
+        {
+            SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            cin.Rotation = 90;
+            cin.Value = "470u";
+            SchematicComponent u1 = sheet.AddComponent("lm2576-adj", 18, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            d1.Rotation = 270;
+            SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
+            l1.Value = "68u";
+            l1.IndDcrOhm = 0.05;
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            cout.Value = "220u";
+            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            r1.Value = "5";
+            r1.RatedPowerW = 10.0;
+            SchematicComponent rf1 = sheet.AddComponent("resistor", 36, -26);
+            rf1.Value = "8.2k";
+            SchematicComponent rf2 = sheet.AddComponent("resistor", 45, -26);
+            rf2.Value = "2.74k";
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 51, 14);
+            SchematicComponent g7 = sheet.AddComponent("gnd", 57, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -34);
+            Dc(v1, "12");
+
+            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
+            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
+            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 60.0);
+            WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14);
+            Fat(Wire(sheet, u1, "sw", l1, "1"), 60.0);
+            Fat(Wire(sheet, d1, "K", u1, "sw"), 60.0);
+            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 60.0);
+            Fat(Wire(sheet, l1, "2", am2, "1"), 60.0);
+            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 60.0);
+            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 60.0);
+            Fat(WireM(sheet, r1, "2", g7, "g", 57, 14), 60.0);
+            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
+            // the external FB divider sets the rail
+            Wire(sheet, rf1, "1", cout, "1", 36, -22);
+            Wire(sheet, rf1, "2", u1, "fb", 24, -20);
+            Wire(sheet, rf2, "1", u1, "fb");
+            WireM(sheet, rf2, "2", g6, "g", 45, 14);
+            StubP(sheet, vm1, "1", cout, "1");
+            StubP(sheet, vm1, "2", g5, "g");
         }
 
         /// <summary>Clean deterministic source: no ripple, no noise —

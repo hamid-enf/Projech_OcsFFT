@@ -699,6 +699,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.BjtRthCW = 10.0; comp.BjtTjMaxC = 150.0;
                     comp.RatedPowerW = 12.5; comp.Model3D = "TO126";
                     break;
+                case "q-2n3055":
+                    comp.BjtIsA = 5e-13; comp.BetaHfe = 20.0;
+                    comp.BjtEarlyV = 40.0; comp.BjtVceoV = 60.0;
+                    comp.BjtCjeF = 500e-12; comp.BjtCjcF = 300e-12;
+                    comp.BjtTauF = 3e-8; comp.BjtTauR = 6e-8;
+                    comp.BjtRbOhm = 1.0; comp.BjtRcOhm = 0.03;
+                    comp.BjtReOhm = 0.005; comp.BjtIkfA = 4.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 1.5; comp.BjtTjMaxC = 200.0;
+                    comp.RatedPowerW = 115.0; comp.Model3D = "TO220";
+                    break;
+                case "q-mje13005":
+                    comp.BjtIsA = 8e-14; comp.BetaHfe = 15.0;
+                    comp.BjtEarlyV = 60.0; comp.BjtVceoV = 400.0;
+                    comp.BjtCjeF = 220e-12; comp.BjtCjcF = 90e-12;
+                    comp.BjtTauF = 1.2e-7; comp.BjtTauR = 2e-7;
+                    comp.BjtRbOhm = 2.0; comp.BjtRcOhm = 0.08;
+                    comp.BjtReOhm = 0.01; comp.BjtIkfA = 1.0;
+                    comp.BjtBetaTcPerC = 0.005;
+                    comp.BjtRthCW = 8.0; comp.BjtTjMaxC = 150.0;
+                    comp.RatedPowerW = 75.0; comp.Model3D = "TO220";
+                    break;
+                case "m-irlz34n":
+                    comp.MosVth = 1.6; comp.MosKp = 8.5;
+                    comp.MosCgsF = 700e-12; comp.MosCgdF = 60e-12;
+                    comp.MosCbdF = 400e-12; comp.MosBodyIs = 1e-11;
+                    comp.MosBodyBv = 30.0; comp.MosRthCW = 2.5;
+                    comp.MosTjMaxC = 175.0;
+                    comp.RatedPowerW = 36.0;
+                    comp.Model3D = "TO220";
+                    break;
                 // ---------------- MOSFET exact parts ----------------
                 case "m-2n7000":
                     comp.MosVth = 2.1; comp.MosKp = 0.10576;
@@ -1053,6 +1084,86 @@ namespace Enf.OcsFFT.Core.PowerLab
                     isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 52000.0;
                     vsat = 1.4; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 40.0; rout = 0.01; fold = false; break;
+                // R83: the family gaps the owner listed.
+                case "lm2576-adj":
+                    tclass = 2; vout = 1.23; vref = 1.23; iq = 5e-3;
+                    iqop = 0.010; isc = 4.2; ilim = 4.2; vfb = 1.23;
+                    fsw = 52000.0; vsat = 1.8; vdrop0 = 1.8;
+                    rseries = 0.55; vdmax = 45.0; rout = 0.015;
+                    fold = false; break;
+                case "mc34063":
+                    tclass = 2; vout = 1.25; vref = 1.25; iq = 4e-3;
+                    iqop = 0.010; isc = 1.6; ilim = 1.6; vfb = 1.25;
+                    fsw = 40000.0; vsat = 1.5; vdrop0 = 1.8;
+                    rseries = 0.7; vdmax = 40.0; rout = 0.02;
+                    fold = false; break;
+                case "lp2985-3.3":
+                    vout = 3.3; iq = 8.5e-4; isc = 0.30; ilim = 0.30;
+                    vdrop0 = 0.28; rseries = 0.35; vdmax = 16.0;
+                    vinmax = 16.0; rout = 0.03; rth = 220.0; break;
+                // ---- relays (K) ----
+                case "relay-srd-5v":
+                    comp.IsRelay = true;
+                    comp.RelayCoilROhm = 70.0; comp.RelayCoilH = 0.045;
+                    comp.RelayPullInA = 0.0536; comp.RelayHoldA = 0.015;
+                    comp.RelayDropOutA = 0.0071;
+                    comp.RelayContactROhm = 0.10;
+                    comp.RelayBounceS = 0.005;
+                    comp.Model3D = "RELAY-SRD"; break;
+                case "relay-g5le-12v":
+                    comp.IsRelay = true;
+                    comp.RelayCoilROhm = 480.0; comp.RelayCoilH = 0.12;
+                    comp.RelayPullInA = 0.0188; comp.RelayHoldA = 0.005;
+                    comp.RelayDropOutA = 0.0024;
+                    comp.RelayContactROhm = 0.05;
+                    comp.RelayBounceS = 0.004;
+                    comp.Model3D = "RELAY-G5L"; break;
+                // ---- headers / terminal blocks ----
+                case "hdr-1x04":
+                case "hdr-1x08":
+                case "hdr-2x08":
+                case "hdr-term3":
+                    comp.IsHeader = true;
+                    comp.Model3D = "HDR-BLK"; break;
+                // ---- the 4-pin tact ----
+                case "sw-tact4":
+                    comp.SwitchMomentary = true;
+                    comp.SwitchRatedVoltageV = 12.0;
+                    comp.SwitchRatedCurrentA = 0.05;
+                    comp.SwitchContactROhm = 0.05;
+                    comp.SwitchBounceMs = 5.0;
+                    comp.Model3D = "SW-TACT"; break;
+                // ---- the multiturn trimmer ----
+                case "trim-mt10k":
+                    comp.IsPot3 = true;
+                    comp.Model3D = "TRIM-MT"; break;
+                // ---- the opto family ----
+                case "pc817-opto":
+                    comp.Model3D = "DIP6-OPTO"; break;
+                case "opto-4n35":
+                    comp.OptoCtr = 0.5;
+                    comp.Model3D = "DIP6-OPTO"; break;
+                case "opto-6n137":
+                    comp.OptoCtr = 3.0;
+                    comp.Model3D = "DIP6-OPTO"; break;
+                // ---- the inductor families (final-form params —
+                // the family tables in PowerLabInductorModels carry
+                // the same numbers for the panel) ----
+                case "ind-drum-100u":
+                    comp.Model3D = "L6-8-3";
+                    comp.IndDcrOhm = 0.060; comp.IndIsatA = 3.0;
+                    comp.IndIratedA = 3.0; comp.IndCpF = 8e-12;
+                    comp.RatedPowerW = 0.9; break;
+                case "ind-tor-33u":
+                    comp.Model3D = "TOR-IRON-13";
+                    comp.IndDcrOhm = 0.025; comp.IndIsatA = 8.0;
+                    comp.IndIratedA = 8.0; comp.IndCpF = 25e-12;
+                    comp.RatedPowerW = 2.4; break;
+                case "ind-air-10u":
+                    comp.Model3D = "AIR-DIL-5";
+                    comp.IndDcrOhm = 0.040; comp.IndIsatA = 5.0;
+                    comp.IndIratedA = 5.0; comp.IndCpF = 5e-12;
+                    comp.RatedPowerW = 1.2; break;
                 case "tps5430":
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
@@ -2718,6 +2829,10 @@ private static void ApplyXfmrDefaults(
         public double WireLengthMm(SchematicWire wire)
         {
             if (wire == null) return 0.0;
+            // R83: the user-set copper length wins over the routed
+            // geometry (the properties length field is authoritative).
+            if (wire.LengthMmOverride > 0.0)
+                return wire.LengthMmOverride;
             return PowerLabWirePhysics.LengthMm(wire.Points);
         }
 

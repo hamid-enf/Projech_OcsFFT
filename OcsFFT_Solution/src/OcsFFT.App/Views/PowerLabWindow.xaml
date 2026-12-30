@@ -523,12 +523,23 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Length"
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Length (mm)"
                                                    Margin="0,0,10,6" FontSize="11"
                                                    Foreground="{DynamicResource Brush.Text}" />
-                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="WireLengthText"
-                                                   Margin="0,0,0,6" FontSize="11"
-                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <!-- R83: the copper length is EDITABLE
+                                             right here — the typed value is the
+                                             authoritative length (override); the
+                                             routed geometry stays the fallback. -->
+                                        <DockPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
+                                            <Button Content="Apply" Click="OnWireLengthApply"
+                                                    DockPanel.Dock="Right" Padding="10,2"
+                                                    Margin="6,0,0,0" />
+                                            <TextBox x:Name="WirePropLengthBox" Padding="4,2"
+                                                     FontSize="11" Width="76"
+                                                     VerticalContentAlignment="Center"
+                                                     KeyDown="OnWireLengthKey"
+                                                     ToolTip="Copper length in mm — Enter or Apply. The drawn route is the fallback when you clear this." />
+                                        </DockPanel>
 
                                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Width"
                                                    Margin="0,0,10,6" FontSize="11"
@@ -673,7 +684,8 @@
                                                  FontSize="11"
                                                  VerticalContentAlignment="Center" />
                                     </DockPanel>
-                                    <TextBlock Text="Width edits apply to THIS wire; colour lives in the dock swatch. Physics values use the document ambient."
+                                    <TextBlock x:Name="WireEditHintText"
+                                               Text="Width edits apply to THIS wire; colour lives in the dock swatch. Physics values use the document ambient."
                                                FontSize="10" TextWrapping="Wrap"
                                                Foreground="{DynamicResource Brush.TextDim}" />
                                 </StackPanel>
@@ -1258,6 +1270,96 @@
                                                            Foreground="{DynamicResource Brush.TextDim}"
                                                            Text="contact: closed" />
                                             </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- R83: the relay family — the real
+                                             coil + hysteresis + bounce numbers,
+                                             live in the solver. -->
+                                        <StackPanel x:Name="RelayRow"
+                                                    Visibility="Collapsed"
+                                                    Margin="0,5,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="RELAY"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <TextBlock x:Name="RelayStateText"
+                                                           FontSize="10.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Coil Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayCoilRBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Coil DC resistance (ohms) — the coil L/R transient flows through it" />
+                                                <TextBlock Text="Coil H" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayCoilHBox" Width="52"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Coil inductance (H) — the pull-in delay is real" />
+                                                <TextBlock Text="Contact Ω" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayContactRBox" Width="52"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Closed-contact resistance (ohms)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="0,4,0,0">
+                                                <TextBlock Text="Pull-in A" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayPullInBox" Width="56"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Pull-in current (A) — the armature snaps ON above it" />
+                                                <TextBlock Text="Drop-out A" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayDropOutBox" Width="56"
+                                                         Padding="4,3" FontSize="11" Margin="0,0,8,0"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Drop-out current (A) — the armature releases below it (the hold memory sits between)" />
+                                                <TextBlock Text="Bounce ms" FontSize="10.5"
+                                                           Margin="0,0,4,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                                <TextBox x:Name="RelayBounceBox" Width="48"
+                                                         Padding="4,3" FontSize="11"
+                                                         TextChanged="OnRelayFieldChanged"
+                                                         ToolTip="Contact-bounce window (ms) — the contacts chatter 0.4 ms steps inside it" />
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- R83: the 3-terminal trimmer — the
+                                             live wiper position slider. -->
+                                        <StackPanel x:Name="PotRow"
+                                                    Visibility="Collapsed"
+                                                    Margin="0,5,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="TRIMMER"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Accent}" />
+                                                <TextBlock x:Name="PotPosText"
+                                                           FontSize="10.5"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                            <Slider x:Name="PotPosSlider"
+                                                    Minimum="0" Maximum="100"
+                                                    ValueChanged="OnPotPosChanged"
+                                                    Margin="0,4,0,0"
+                                                    ToolTip="Wiper position % — a→w carries this share of the track, w→b the rest; live in the solve" />
                                         </StackPanel>
 
                                         <!-- Round-67: op-amp datasheet fields —

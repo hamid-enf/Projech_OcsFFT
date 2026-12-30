@@ -236,6 +236,17 @@ namespace Enf.OcsFFT.Core.PowerLab
           // a hot sub-step must not re-derive Sqrt/divides or chase
           // part-id strings (the 1 MHz cost bench caught it).
           public bool ThLawInit;
+          // R83: relay contact element — the conductance is stamped
+          // ONLY when the relay's armature state (plus its bounce
+          // chatter) says closed; an open contact stamps nothing
+          // (the honest air gap, exactly like the switch law).
+          public bool RelayContact;
+          public bool RelayClosed;
+          public double RelayRonOhm;
+          // R83: the 3-pin trimmer split (PotSplit 1 = A->wiper
+          // carries pos, 2 = wiper->B carries 1-pos; 0 = plain).
+          public int PotSplit;
+          public double PotTotal;
           public double ThLawPr, ThLawSetRth, ThLawSetTau;
           public double ThRth, ThTau;
           public bool ThIsMeter;
@@ -1035,6 +1046,19 @@ namespace Enf.OcsFFT.Core.PowerLab
         private readonly List<ElXf> _xfs = new List<ElXf>();
         private readonly List<ElReg> _regs = new List<ElReg>();
         private readonly List<ElOpto> _optos = new List<ElOpto>();
+        // R83: the relay family — coil transient + hysteresis + bounce.
+        private sealed class ElRelay
+        {
+            public SchematicComponent Comp;
+            public ElR Rcoil;      // the coil series resistance
+            public ElL Lcoil;      // the coil inductance (series)
+            public ElR NoEl;       // C -> NO (normally open)
+            public ElR NcEl;       // C -> NC (normally closed; null = Form A)
+            public bool On;        // the armature latch (the memory)
+            public double BounceT; // contact-bounce timer (s)
+            public double ICoilLast;
+        }
+        private readonly List<ElRelay> _rls = new List<ElRelay>();
         private readonly List<ElL> _ls = new List<ElL>();
         private readonly List<ElV> _vs = new List<ElV>();
         private readonly List<ElI> _is = new List<ElI>();
@@ -1858,6 +1882,170 @@ namespace Enf.OcsFFT.Core.PowerLab
                             C = pvO[2], E = pvO[3], Comp = comp
                         });
                     continue;
+                }
+                if (comp.IsHeader)
+                {
+                    // R83: pure terminals — the copper is whatever the
+                    // user wires between the pins; the wires and
+                    // labels create the vertices. No elements.
+                    continue;
+                }
+                if (comp.IsRelay)
+                {
+                    // R83: the relay (K) — the coil is L + R in series
+                    // through an internal node (the real L/R pull-in
+                    // transient), the contacts are state-driven switch
+                    // elements (hysteresis + bounce in CommitRelay;
+                    // the stamp law mirrors the switch's).
+                    if (part.Pins == null || part.Pins.Length != 5)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs five pins (a1 a2 c no nc)");
+                        continue;
+                    }
+                    int[] rptr = new int[5];
+                    bool relayOk = true;
+                    string[] rpin = { "a1", "a2", "c", "no", "nc" };
+                    for (int pi = 0; pi < 5; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, rpin[pi],
+                                out px, out py)) { relayOk = false; break; }
+                        rptr[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + rpin[pi]);
+                        eng._vertices[rptr[pi]].Used = true;
+                        if (pi > 0 && rptr[pi] == rptr[pi - 1])
+                            relayOk = false;
+                    }
+                    if (!relayOk)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": relay pins overlap or are unwired");
+                        continue;
+                    }
+                    int va1 = rptr[0], va2 = rptr[1], vc0 = rptr[2];
+                    int vno = rptr[3], vnc = rptr[4];
+                    // the internal coil node lives FAR off-grid (its
+                    // key must stay a parseable cell for SplitWire's
+                    // key law, but no real segment can reach it) —
+                    // registered through VertexFor so nothing else
+                    // can ever create a twin at that key.
+                    int vcoil = eng.VertexFor(
+                        new GridPoint(1000000, eng._vertices.Count),
+                        comp.Id + ".coil");
+                    eng._vertices[vcoil].Used = true;
+                    double coilR = comp.RelayCoilROhm > 0.0
+                        ? comp.RelayCoilROhm : 70.0;
+                    double coilL = comp.RelayCoilH > 0.0
+                        ? comp.RelayCoilH : 0.05;
+                    ElL lEl = new ElL
+                    { A = va1, B = vcoil, Henry = coilL, Comp = comp };
+                    eng._ls.Add(lEl);
+                    ElR rEl = new ElR
+                    { A = vcoil, B = va2, Ohm = coilR, Comp = comp };
+                    eng._rs.Add(rEl);
+                    double conR = comp.RelayContactROhm > 0.0
+                        ? comp.RelayContactROhm : 0.05;
+                    ElR noEl = new ElR
+                    {
+                        A = vc0, B = vno, Comp = comp,
+                        RelayContact = true, RelayClosed = false,
+                        RelayRonOhm = conR
+                    };
+                    eng._rs.Add(noEl);
+                    ElR ncEl = new ElR
+                    {
+                        A = vc0, B = vnc, Comp = comp,
+                        RelayContact = true, RelayClosed = true,
+                        RelayRonOhm = conR
+                    };
+                    eng._rs.Add(ncEl);
+                    eng._rls.Add(new ElRelay
+                    {
+                        Comp = comp, Rcoil = rEl, Lcoil = lEl,
+                        NoEl = noEl, NcEl = ncEl,
+                        On = false, BounceT = 0.0
+                    });
+                    continue;
+                }
+                if (comp.IsPot3)
+                {
+                    // R83: the 3-terminal trimmer — the wiper splits
+                    // the track by PotPosition; the panel slider moves
+                    // it live through the PotSplit update law.
+                    if (part.Pins == null || part.Pins.Length != 3)
+                    {
+                        eng.Warnings.Add(comp.Id
+                            + ": needs three pins (a w b)");
+                        continue;
+                    }
+                    double pax, pay, pwx, pwy, pbx, pby;
+                    if (!comp.TryPinWorld(part, "a", out pax, out pay)
+                        || !comp.TryPinWorld(part, "w", out pwx, out pwy)
+                        || !comp.TryPinWorld(part, "b", out pbx, out pby))
+                        continue;
+                    int vpa = eng.VertexFor(
+                        PowerLabGeometry.Snap(pax, pay), comp.Id + ".a");
+                    int vpw = eng.VertexFor(
+                        PowerLabGeometry.Snap(pwx, pwy), comp.Id + ".w");
+                    int vpb = eng.VertexFor(
+                        PowerLabGeometry.Snap(pbx, pby), comp.Id + ".b");
+                    eng._vertices[vpa].Used = true;
+                    eng._vertices[vpw].Used = true;
+                    eng._vertices[vpb].Used = true;
+                    double rtot = ParseSpiceValue(comp.Value);
+                    if (double.IsNaN(rtot) || rtot <= 0.0) rtot = 10000.0;
+                    double pos = comp.PotPosition;
+                    if (!(pos > 0.0)) pos = 0.0;
+                    if (pos > 1.0) pos = 1.0;
+                    eng._rs.Add(new ElR
+                    {
+                        A = vpa, B = vpw, Comp = comp,
+                        Ohm = Math.Max(1e-3, rtot * pos),
+                        PotSplit = 1, PotTotal = rtot
+                    });
+                    eng._rs.Add(new ElR
+                    {
+                        A = vpw, B = vpb, Comp = comp,
+                        Ohm = Math.Max(1e-3, rtot * (1.0 - pos)),
+                        PotSplit = 2, PotTotal = rtot
+                    });
+                    continue;
+                }
+                if (comp.IsSwitch && part.Pins != null
+                    && part.Pins.Length == 4)
+                {
+                    // R83: the 4-pin tact — pins 1-2 and 3-4 are
+                    // internally common pairs; ONE contact element
+                    // (the real switch machinery: press, bounce, arc,
+                    // weld) rides between the pairs.
+                    int[] tptr = new int[4];
+                    string[] tpin = { "1", "2", "3", "4" };
+                    bool tactOk = true;
+                    for (int pi = 0; pi < 4; pi++)
+                    {
+                        double px, py;
+                        if (!comp.TryPinWorld(part, tpin[pi],
+                                out px, out py)) { tactOk = false; break; }
+                        tptr[pi] = eng.VertexFor(
+                            PowerLabGeometry.Snap(px, py),
+                            comp.Id + "." + tpin[pi]);
+                        eng._vertices[tptr[pi]].Used = true;
+                    }
+                    if (tactOk && tptr[0] != tptr[2])
+                    {
+                        eng._rs.Add(new ElR
+                        { A = tptr[0], B = tptr[1], Ohm = 1e-3 });
+                        eng._rs.Add(new ElR
+                        { A = tptr[2], B = tptr[3], Ohm = 1e-3 });
+                        eng._rs.Add(new ElR
+                        {
+                            A = tptr[0], B = tptr[2], Comp = comp,
+                            SwitchSlot = 0
+                        });
+                        continue;
+                    }
                 }
                 if (comp.IsReg)
                 {
@@ -3039,6 +3227,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 return p.Key.CompareTo(q.Key);
             });
 
+            // R83: the copper-length override — the properties field
+            // is AUTHORITATIVE: the sub-edges scale so the wire's
+            // total electrical length IS the typed length (R, Lw, Cw
+            // and the thermal burn model all follow it); the routed
+            // geometry stays the fallback when the field is cleared.
+            double spanLen = attach[attach.Count - 1].Key
+                - attach[0].Key;
+            double lenScale = 1.0;
+            if (edge.SheetWire != null
+                && edge.SheetWire.LengthMmOverride > 0.0
+                && spanLen > 1e-9)
+            {
+                lenScale = edge.SheetWire.LengthMmOverride / spanLen;
+                if (lenScale < 1e-6) lenScale = 1e-6;
+            }
+
             // Consecutive attachment points define the sub-paths.
             for (int i = 0; i + 1 < attach.Count; i++)
             {
@@ -3049,6 +3253,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (cells == null || cells.Count < 2) continue;
                 double lenMm = PowerLabWirePhysics.LengthMm(cells);
                 if (lenMm <= 0.0) continue;
+                lenMm *= lenScale;
                 edge.Subs.Add(new WireSub
                 {
                     A = attach[i].Value,
@@ -3692,6 +3897,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _ts[i].AvgW = 0;
                 _ts[i].HoldS = 0;
             }
+            for (int i = 0; i < _rls.Count; i++)
+            {
+                _rls[i].On = false;
+                _rls[i].BounceT = 0.0;
+                _rls[i].ICoilLast = 0.0;
+                if (_rls[i].NoEl != null) _rls[i].NoEl.RelayClosed = false;
+                if (_rls[i].NcEl != null) _rls[i].NcEl.RelayClosed = true;
+            }
             for (int i = 0; i < _xs.Count; i++)
             {
                 _xs[i].On = false;
@@ -4241,7 +4454,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElR vr = _rs[vi];
                 if (vr.Comp != null && vr.Comp.ResVariable
                     && !vr.Comp.IsSwitch && vr.Comp.ResVarValue > 0.0)
-                    vr.Ohm = vr.Comp.ResVarValue;
+                {
+                    // R83: the 3-pin trimmer's live slider — the wiper
+                    // position splits the total track resistance.
+                    if (vr.PotSplit != 0)
+                    {
+                        double potPos = vr.Comp.PotPosition;
+                        if (!(potPos > 0.0)) potPos = 0.0;
+                        if (potPos > 1.0) potPos = 1.0;
+                        vr.Ohm = Math.Max(1e-3, vr.PotTotal
+                            * (vr.PotSplit == 1 ? potPos : 1.0 - potPos));
+                    }
+                    else
+                        vr.Ohm = vr.Comp.ResVarValue;
+                }
             }
 
             // Round-36: pooled per-Step buffers (grow-only, recreated
@@ -4976,6 +5202,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         CommitOpamps(hStep);
                         CommitReg(hStep);
                         CommitOpto(hStep);
+                        CommitRelay(hStep);
                         // R82.11 (owner bug 3): this piece is banked;
                         // the remaining span (if any) solves next as
                         // its own piece.
@@ -5020,6 +5247,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         CommitOpamps(hStep);
                         CommitReg(hStep);
                         CommitOpto(hStep);
+                        CommitRelay(hStep);
                         // R82.11.8: the commit re-integrated the
                         // transformer history from the damped
                         // (diverged) iterate — put the flux back to
@@ -5797,6 +6025,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // conducts while open — 20 Ω at factor 2.
                         StampG(a, rr.A, rr.B,
                             (rr.Comp.SwitchArcFactor - 1.0) * 0.05);
+                    }
+                    continue;
+                }
+                if (rr.RelayContact)
+                {
+                    // R83: the relay contact — closed stamps the
+                    // contact resistance with the bounce-spark
+                    // chatter (±10 % per sub-step, the switch's law);
+                    // open stamps NOTHING (an honest air gap).
+                    if (rr.RelayClosed)
+                    {
+                        double crR = rr.RelayRonOhm;
+                        if (crR <= 0.0) crR = 1e-3;
+                        double cgR = 1.0 / crR;
+                        cgR *= 1.0 + 0.10 * NextGaussian();
+                        if (cgR < 1e-9) cgR = 1e-9;
+                        StampG(a, rr.A, rr.B, cgR);
                     }
                     continue;
                 }
@@ -10975,6 +11220,72 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// current from its companion, collector current from
         /// the sink Norton, and the LED abs-max burn (50 mA,
         /// sustained 10 ms, the usual law).</summary>
+        /// <summary>R83: commit the relay family — the coil current
+        /// from the committed solve drives the armature through the
+        /// real hysteresis (ON at pull-in, stays ON while above
+        /// drop-out — the hold memory), and each transition opens the
+        /// contact-bounce window (the chatter alternates the contacts
+        /// every 0.4 ms inside it, then they settle). The contact
+        /// elements carry the state into the next stamp.</summary>
+        private void CommitRelay(double h)
+        {
+            for (int i = 0; i < _rls.Count; i++)
+            {
+                ElRelay r = _rls[i];
+                if (r.Comp == null) continue;
+                if (r.Comp.Burned)
+                {
+                    // the burned coil is dead; the contacts relax
+                    r.On = false;
+                    r.BounceT = 0.0;
+                    if (r.NoEl != null) r.NoEl.RelayClosed = false;
+                    if (r.NcEl != null) r.NcEl.RelayClosed = true;
+                    r.ICoilLast = 0.0;
+                    continue;
+                }
+                double iCoil = 0.0;
+                if (r.Rcoil != null && r.Rcoil.Ohm > 0.0)
+                    iCoil = (Volts(r.Rcoil.A) - Volts(r.Rcoil.B))
+                        / r.Rcoil.Ohm;
+                r.ICoilLast = iCoil;
+                double mag = Math.Abs(iCoil);
+                double iPull = r.Comp.RelayPullInA > 0.0
+                    ? r.Comp.RelayPullInA : 0.053;
+                double iDrop = r.Comp.RelayDropOutA > 0.0
+                    ? r.Comp.RelayDropOutA : 0.007;
+                if (!(r.Comp.RelayDropOutA > 0.0)) iDrop = iPull * 0.13;
+                bool wasOn = r.On;
+                if (!r.On && mag >= iPull)
+                {
+                    r.On = true;
+                    r.BounceT = r.Comp.RelayBounceS > 0.0
+                        ? r.Comp.RelayBounceS : 0.005;
+                }
+                else if (r.On && mag <= iDrop)
+                {
+                    r.On = false;
+                    r.BounceT = r.Comp.RelayBounceS > 0.0
+                        ? r.Comp.RelayBounceS : 0.005;
+                }
+                // the bounce chatter: inside the window the contacts
+                // alternate every 0.4 ms (real relay swing 1-10 ms);
+                // after it they sit at the armature state.
+                bool settled = r.On;
+                if (r.BounceT > 0.0)
+                {
+                    r.BounceT -= h;
+                    double window = r.Comp.RelayBounceS > 0.0
+                        ? r.Comp.RelayBounceS : 0.005;
+                    double elapsed = window - r.BounceT;
+                    if (r.BounceT > 0.0
+                        && ((long)(elapsed / 4e-4) & 1) == 1L)
+                        settled = !r.On;
+                }
+                if (r.NoEl != null) r.NoEl.RelayClosed = settled;
+                if (r.NcEl != null) r.NcEl.RelayClosed = !settled;
+            }
+        }
+
         private void CommitOpto(double h)
         {
             for (int i = 0; i < _optos.Count; i++)

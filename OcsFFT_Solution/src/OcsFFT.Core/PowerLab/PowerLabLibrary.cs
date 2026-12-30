@@ -30,7 +30,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // — the operator drops a supply and immediately grabs
             // its readouts — then the rest of the shelf.
             "Sources", "Meters", "Passives", "Semiconductors",
-            "Amplifiers", "Power", "Protection", "Regulators"
+            "Amplifiers", "Power", "Protection", "Regulators",
+            "Relays", "Connectors"
         };
 
         public static readonly LibraryPart[] All = SeedTree();
@@ -70,7 +71,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "npn":
                 case "q-2n3904": case "q-bc547": case "q-bc337":
                 case "q-2n2222": case "q-tip31c": case "q-tip120":
-                case "q-bd139":
+                case "q-bd139": case "q-2n3055": case "q-mje13005":
                     return "NPN transistors";
                 case "pnp":
                 case "q-2n3906": case "q-bc557": case "q-bc327":
@@ -80,6 +81,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case "m-2n7000": case "m-ao3400":
                 case "m-irfz44n": case "m-irlz44n":
                 case "m-irf540n": case "m-irl540n": case "m-irf3205":
+                case "m-irlz34n":
                     return "NMOS transistors";
                 case "pmos":
                 case "m-ao3401": case "m-irf4905": case "m-irf9530n":
@@ -159,7 +161,21 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (id == "potentiometer") return "Potentiometers";
             if (id == "cap" || id == "cap-pol" || id == "cap-var")
                 return "Capacitors";
-            if (id == "ind") return "Inductors";
+            if (id == "ind" || id.StartsWith("ind-", StringComparison.Ordinal))
+                return "Inductors";
+            if (id.StartsWith("relay-", StringComparison.Ordinal))
+                return "Relays";
+            if (id.StartsWith("hdr-", StringComparison.Ordinal))
+                return "Headers & terminals";
+            if (id.StartsWith("opto-", StringComparison.Ordinal)
+                || id == "pc817-opto") return "Optocouplers";
+            if (id.StartsWith("lm2576", StringComparison.Ordinal)
+                || id == "mc34063" || id.StartsWith("lp2985", StringComparison.Ordinal)
+                || id.StartsWith("tps5430", StringComparison.Ordinal)
+                || id.StartsWith("mp1584", StringComparison.Ordinal)
+                || id.StartsWith("mt3608", StringComparison.Ordinal)
+                || id.StartsWith("xl6009", StringComparison.Ordinal))
+                return "Switching regulators";
             if (id == "vsource" || id == "isource") return "Sources";
             if (id == "gnd") return "Ground";
             // Fallbacks keep every future part inside a branch.
@@ -281,6 +297,251 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(1.5, 0, 3, 0),
                     SymbolPrimitive.Line(0, -1.7, 0, -1),
                     SymbolPrimitive.Line(-0.6, -1.7, 0.6, -1.7)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "hdr-1x04",
+                Name = "Pin header 1x04 2.54 mm",
+                Category = "Connectors",
+                Designator = "J",
+                Description = "Single-row 2.54 mm pin header, 4 positions (the standard interconnect strip). Pins 1-4 top to bottom.",
+                DefaultValue = "Pin-4",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: pure terminals — the copper is whatever the user wires between the pins (wires heat and burn by their own gauge).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, -3, PinElectricalType.Passive),
+                    new PartPin("2", "2", -3, -1, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, 1, PinElectricalType.Passive),
+                    new PartPin("4", "4", -3, 3, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -3, -1.4, -3)
+                    SymbolPrimitive.Line(-3, -1, -1.4, -1)
+                    SymbolPrimitive.Line(-3, 1, -1.4, 1)
+                    SymbolPrimitive.Line(-3, 3, -1.4, 3)
+                    SymbolPrimitive.Rectangle(-1.4, -3.6, 1.4, 3.6)
+                    SymbolPrimitive.Rectangle(-1.0, -3.4, -0.4, -2.6)
+                    SymbolPrimitive.Rectangle(-1.0, -1.4, -0.4, -0.6)
+                    SymbolPrimitive.Rectangle(-1.0, 0.6, -0.4, 1.4)
+                    SymbolPrimitive.Rectangle(-1.0, 2.6, -0.4, 3.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "hdr-1x08",
+                Name = "Pin header 1x08 2.54 mm",
+                Category = "Connectors",
+                Designator = "J",
+                Description = "Single-row 2.54 mm pin header, 8 positions. Pins 1-8 top to bottom.",
+                DefaultValue = "Pin-8",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: pure terminals — the copper is whatever the user wires between the pins (wires heat and burn by their own gauge).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, -7, PinElectricalType.Passive),
+                    new PartPin("2", "2", -3, -5, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, -3, PinElectricalType.Passive),
+                    new PartPin("4", "4", -3, -1, PinElectricalType.Passive),
+                    new PartPin("5", "5", -3, 1, PinElectricalType.Passive),
+                    new PartPin("6", "6", -3, 3, PinElectricalType.Passive),
+                    new PartPin("7", "7", -3, 5, PinElectricalType.Passive),
+                    new PartPin("8", "8", -3, 7, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -7, -1.4, -7)
+                    SymbolPrimitive.Line(-3, -5, -1.4, -5)
+                    SymbolPrimitive.Line(-3, -3, -1.4, -3)
+                    SymbolPrimitive.Line(-3, -1, -1.4, -1)
+                    SymbolPrimitive.Line(-3, 1, -1.4, 1)
+                    SymbolPrimitive.Line(-3, 3, -1.4, 3)
+                    SymbolPrimitive.Line(-3, 5, -1.4, 5)
+                    SymbolPrimitive.Line(-3, 7, -1.4, 7)
+                    SymbolPrimitive.Rectangle(-1.4, -7.6, 1.4, 7.6)
+                    SymbolPrimitive.Rectangle(-1.0, -7.4, -0.4, -6.6)
+                    SymbolPrimitive.Rectangle(-1.0, -5.4, -0.4, -4.6)
+                    SymbolPrimitive.Rectangle(-1.0, -3.4, -0.4, -2.6)
+                    SymbolPrimitive.Rectangle(-1.0, -1.4, -0.4, -0.6)
+                    SymbolPrimitive.Rectangle(-1.0, 0.6, -0.4, 1.4)
+                    SymbolPrimitive.Rectangle(-1.0, 2.6, -0.4, 3.4)
+                    SymbolPrimitive.Rectangle(-1.0, 4.6, -0.4, 5.4)
+                    SymbolPrimitive.Rectangle(-1.0, 6.6, -0.4, 7.4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "hdr-2x08",
+                Name = "Pin header 2x08 2.54 mm",
+                Category = "Connectors",
+                Designator = "J",
+                Description = "Double-row 2.54 mm pin header, 2x8 = 16 positions (pins 1-8 row A, 9-16 row B).",
+                DefaultValue = "Pin-8",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: pure terminals — the copper is whatever the user wires between the pins (wires heat and burn by their own gauge).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, -7, PinElectricalType.Passive),
+                    new PartPin("9", "9", 3, -7, PinElectricalType.Passive),
+                    new PartPin("2", "2", -3, -5, PinElectricalType.Passive),
+                    new PartPin("10", "10", 3, -5, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, -3, PinElectricalType.Passive),
+                    new PartPin("11", "11", 3, -3, PinElectricalType.Passive),
+                    new PartPin("4", "4", -3, -1, PinElectricalType.Passive),
+                    new PartPin("12", "12", 3, -1, PinElectricalType.Passive),
+                    new PartPin("5", "5", -3, 1, PinElectricalType.Passive),
+                    new PartPin("13", "13", 3, 1, PinElectricalType.Passive),
+                    new PartPin("6", "6", -3, 3, PinElectricalType.Passive),
+                    new PartPin("14", "14", 3, 3, PinElectricalType.Passive),
+                    new PartPin("7", "7", -3, 5, PinElectricalType.Passive),
+                    new PartPin("15", "15", 3, 5, PinElectricalType.Passive),
+                    new PartPin("8", "8", -3, 7, PinElectricalType.Passive),
+                    new PartPin("16", "16", 3, 7, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -7, -1.4, -7)
+                    SymbolPrimitive.Line(3, -7, 1.4, -7)
+                    SymbolPrimitive.Line(-3, -5, -1.4, -5)
+                    SymbolPrimitive.Line(3, -5, 1.4, -5)
+                    SymbolPrimitive.Line(-3, -3, -1.4, -3)
+                    SymbolPrimitive.Line(3, -3, 1.4, -3)
+                    SymbolPrimitive.Line(-3, -1, -1.4, -1)
+                    SymbolPrimitive.Line(3, -1, 1.4, -1)
+                    SymbolPrimitive.Line(-3, 1, -1.4, 1)
+                    SymbolPrimitive.Line(3, 1, 1.4, 1)
+                    SymbolPrimitive.Line(-3, 3, -1.4, 3)
+                    SymbolPrimitive.Line(3, 3, 1.4, 3)
+                    SymbolPrimitive.Line(-3, 5, -1.4, 5)
+                    SymbolPrimitive.Line(3, 5, 1.4, 5)
+                    SymbolPrimitive.Line(-3, 7, -1.4, 7)
+                    SymbolPrimitive.Line(3, 7, 1.4, 7)
+                    SymbolPrimitive.Rectangle(-1.4, -7.6, 1.4, 7.6)
+                    SymbolPrimitive.Circle(0, 0, 0.3)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "hdr-term3",
+                Name = "Screw terminal 3-way",
+                Category = "Connectors",
+                Designator = "J",
+                Description = "3-way 5.08 mm screw terminal block (the panel-wiring classic: PSU+, PSU-, load). Pins 1-3.",
+                DefaultValue = "TERM-3",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: pure terminals — the copper is whatever the user wires between the pins.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, -2, PinElectricalType.Passive),
+                    new PartPin("2", "2", -3, 0, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.6, 2.6)
+                    SymbolPrimitive.Circle(0.2, -2, 0.35)
+                    SymbolPrimitive.Circle(0.2, 0, 0.35)
+                    SymbolPrimitive.Circle(0.2, 2, 0.35)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "trim-mt10k",
+                Name = "Multiturn trimmer 10k (25 turn)",
+                Category = "Passives",
+                Designator = "R",
+                Description = "25-turn wirewound trimmer 10k (3296-class). Three real terminals a w b — the wiper splits the track by PotPosition; drag the slider in Properties live.",
+                DefaultValue = "10k",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: two track segments (a-w carries PotPosition, w-b the rest) — a real 3-terminal potentiometer, not a rheostat.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, 0, PinElectricalType.Passive),
+                    new PartPin("w", "W", 0, -3, PinElectricalType.Passive),
+                    new PartPin("b", "B", 3, 0, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.5, 0)
+                    SymbolPrimitive.Rectangle(-1.5, -1, 1.5, 1)
+                    SymbolPrimitive.Line(1.5, 0, 3, 0)
+                    SymbolPrimitive.Line(0, -1, 0, -1.8)
+                    SymbolPrimitive.Polyline(-0.5, -1.8, 0.5, -1.8, 0, -2.6, -0.5, -1.8)
+                    SymbolPrimitive.Line(0, -2.6, 0, -3)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "relay-srd-5v",
+                Name = "Relay SRD-05VDC-SL-C",
+                Category = "Relays",
+                Designator = "K",
+                Description = "Songle SRD-05VDC-SL-C miniature relay: 5 V coil (70 ohm, pull-in 53.6 mA / hold 15 mA / drop-out 7.1 mA), 10 A Form C contacts (c no nc). Coil L/R transient, armature hysteresis and contact bounce are real.",
+                DefaultValue = "SRD-5V",
+                SpiceTemplate = "K{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "R83 relay physics: coil L/R transient (45 mH + 70 ohm), pull-in/hold/drop-out current hysteresis (the armature memory), 5 ms contact bounce (0.4 ms chatter windows), contact resistance 0.1 ohm stamped only when closed.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a1", "A1", -3, -2, PinElectricalType.Passive),
+                    new PartPin("a2", "A2", -3, 2, PinElectricalType.Passive),
+                    new PartPin("c", "C", 3, 0, PinElectricalType.Passive),
+                    new PartPin("no", "NO", 3, 2, PinElectricalType.Passive),
+                    new PartPin("nc", "NC", 3, -2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Rectangle(-1.6, -2, 1.6, 2)
+                    SymbolPrimitive.Line(-3, -2, -1.6, -2)
+                    SymbolPrimitive.Line(-3, 2, -1.6, 2)
+                    SymbolPrimitive.Line(1.6, 0, 3, 0)
+                    SymbolPrimitive.Line(2.3, 0, 2.3, -1.4)
+                    SymbolPrimitive.Line(2.3, -1.4, 3, -1.4)
+                    SymbolPrimitive.Line(2.3, 0, 2.3, 1.4)
+                    SymbolPrimitive.Line(2.3, 1.4, 3, 1.4)
+                    SymbolPrimitive.Line(2.55, -1.7, 2.55, -1.1)
+                    SymbolPrimitive.Line(2.55, 1.1, 2.55, 1.7)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "relay-g5le-12v",
+                Name = "Relay G5LE-14-DC12",
+                Category = "Relays",
+                Designator = "K",
+                Description = "Omron G5LE-14-DC12 power relay: 12 V coil (480 ohm, pull-in 18.8 mA / hold 5 mA / drop-out 2.4 mA), 10 A Form C contacts (c no nc). Coil L/R transient, armature hysteresis and contact bounce are real.",
+                DefaultValue = "G5LE-12V",
+                SpiceTemplate = "K{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "R83 relay physics: coil L/R transient (120 mH + 480 ohm), pull-in/hold/drop-out current hysteresis (the armature memory), 4 ms contact bounce (0.4 ms chatter windows), contact resistance 0.05 ohm stamped only when closed.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a1", "A1", -3, -2, PinElectricalType.Passive),
+                    new PartPin("a2", "A2", -3, 2, PinElectricalType.Passive),
+                    new PartPin("c", "C", 3, 0, PinElectricalType.Passive),
+                    new PartPin("no", "NO", 3, 2, PinElectricalType.Passive),
+                    new PartPin("nc", "NC", 3, -2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Rectangle(-1.6, -2, 1.6, 2)
+                    SymbolPrimitive.Line(-3, -2, -1.6, -2)
+                    SymbolPrimitive.Line(-3, 2, -1.6, 2)
+                    SymbolPrimitive.Line(1.6, 0, 3, 0)
+                    SymbolPrimitive.Line(2.3, 0, 2.3, -1.4)
+                    SymbolPrimitive.Line(2.3, -1.4, 3, -1.4)
+                    SymbolPrimitive.Line(2.3, 0, 2.3, 1.4)
+                    SymbolPrimitive.Line(2.3, 1.4, 3, 1.4)
+                    SymbolPrimitive.Line(2.55, -1.7, 2.55, -1.1)
+                    SymbolPrimitive.Line(2.55, 1.1, 2.55, 1.7)
                 }
             });
 
@@ -1190,6 +1451,90 @@ namespace Enf.OcsFFT.Core.PowerLab
             });
             parts.Add(new LibraryPart
             {
+                Id = "lm2576-adj",
+                Name = "LM2576-ADJ buck 3 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LM2576-ADJ SIMPLE SWITCHER 52 kHz 3 A adjustable buck (1.23 V ref). Pins in fb gnd sw onoff (left open = ON); external L, catch diode and the FB divider complete the converter.",
+                DefaultValue = "ADJ",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "Round-74 switching model (datasheet typ): 52 kHz voltage-mode PWM buck with the external FB divider setting the rail; cycle-by-cycle ~4.2 A peak limit with frequency foldback, Vsat(I) conduction loss, ON/OFF pin (wire high to shut down; open = on).",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VIN", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("sw", "SW", 3, 0, PinElectricalType.Power),
+                    new PartPin("onoff", "ON/OFF", -3, 4, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Rectangle(-1.2, -2.6, 1.2, 2.6)
+                    SymbolPrimitive.Line(1.2, 0, 3, 0)
+                    SymbolPrimitive.Polyline(-0.9, -1.6, -0.3, -1.6, -0.3, -0.8, -0.9, -0.8, -0.9, -1.6)
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "mc34063",
+                Name = "MC34063 switching 1.5 A",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "onsemi MC34063A DC-DC converter (1.5 A switch, 1.25 V ref, 40 V in). Pins in fb gnd sw ipk; external L, catch diode, timing sense and the FB divider complete the converter (buck, boost or inverting).",
+                DefaultValue = "MC34063",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {n5} {value}",
+                ModelNote = "R83 switching model (datasheet typ): saturating NPN switch at ~1.5 A peak limit (Ipk pin sense folded into the internal cycle limit), 1.25 V comparator reference on FB, 40 kHz-class PWM; wire the classic buck/boost ring around it.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "VCC", -3, -2, PinElectricalType.Power),
+                    new PartPin("fb", "FB", -3, 0, PinElectricalType.Passive),
+                    new PartPin("gnd", "GND", -3, 2, PinElectricalType.Power),
+                    new PartPin("sw", "SW-C/E", 3, 0, PinElectricalType.Power),
+                    new PartPin("ipk", "IPK", -3, 4, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 0, -1.2, 0)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Rectangle(-1.2, -2.8, 1.2, 2.8)
+                    SymbolPrimitive.Line(1.2, 0, 3, 0)
+                    SymbolPrimitive.Line(-3, 4, -1.2, 4)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "lp2985-3.3",
+                Name = "LP2985-3.3 LDO 150 mA",
+                Category = "Regulators",
+                Designator = "U",
+                Description = "TI LP2985 fixed 3.3 V micropower LDO, 150 mA class (SOT-23-5, 150 mV dropout at light load, 850 uA Iq, BP bypass pin unmodelled). Pins in adj out — adj is the device GND.",
+                DefaultValue = "3.3",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "R83 linear model (datasheet typ): fixed 3.3 V rail, 150 mA current limit, low dropout knee, thermal shutdown with restart hysteresis, junction thermal march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("in", "IN", -3, -2, PinElectricalType.Power),
+                    new PartPin("adj", "GND", -3, 2, PinElectricalType.Passive),
+                    new PartPin("out", "OUT", 3, 0, PinElectricalType.Power),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Line(1.2, 0, 3, 0)
+                    SymbolPrimitive.Rectangle(-1.2, -2.2, 1.2, 2.2)
+                    SymbolPrimitive.Line(0.2, -1.4, 0.2, 1.4)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
                 Id = "tps5430",
                 Name = "TPS5430 buck 3 A adjustable",
                 Category = "Regulators",
@@ -1475,6 +1820,65 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(-0.6, 0, -0.2, 0),
                     SymbolPrimitive.Line(-0.45, -0.5, -0.15, -0.2),
                     SymbolPrimitive.Line(-0.45, 0.5, -0.15, 0.2)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "opto-4n35",
+                Name = "4N35 optocoupler",
+                Category = "Semiconductors",
+                Designator = "U",
+                Description = "4N35 general-purpose 6-pin optocoupler (CTR 50-300 % class, 5 kVrms isolation, the classic hobby isolation part). Pins a k c e (base/NC pins unmodelled).",
+                DefaultValue = "4N35",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-77 optocoupler model with CTR 50 % typ (edit OptoCtr in Properties for the rank spread): LED input as an exponential junction, output as a CTR-controlled sink with a 0.3 V saturation knee.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, -2, PinElectricalType.Passive),
+                    new PartPin("k", "K", -3, 2, PinElectricalType.Passive),
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Line(3, -2, 1.2, -2)
+                    SymbolPrimitive.Line(3, 2, 1.2, 2)
+                    SymbolPrimitive.Rectangle(-1.2, -2.4, 1.2, 2.4)
+                    SymbolPrimitive.Polyline(-1.0, -1.4, -0.2, -1.4, -0.2, -0.6, -1.0, -0.6, -1.0, -1.4)
+                    SymbolPrimitive.Polyline(1.0, -1.4, 0.2, -1.4, 0.2, -0.6, 1.0, -0.6, 1.0, -1.4)
+                    SymbolPrimitive.Polyline(-0.9, 1.3, -0.5, 1.5, -0.9, 1.7, -0.9, 1.3)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "opto-6n137",
+                Name = "6N137 high-speed optocoupler",
+                Category = "Semiconductors",
+                Designator = "U",
+                Description = "6N137 high-speed logic-output optocoupler (10 Mbit/s class, CTR-equivalent gain far above unity at the decision threshold). Pins a k c e — the analogue core is modelled with gain 3; the logic output snaps at the knee.",
+                DefaultValue = "6N137",
+                SpiceTemplate = "X{ref} {n1} {n2} {n3} {n4} {value}",
+                ModelNote = "Round-77 optocoupler model with CTR 300 % equivalent (edit OptoCtr in Properties): LED input junction, CTR-controlled sink — fast single-channel isolation for the lab's digital rail feedback.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("a", "A", -3, -2, PinElectricalType.Passive),
+                    new PartPin("k", "K", -3, 2, PinElectricalType.Passive),
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -2, -1.2, -2)
+                    SymbolPrimitive.Line(-3, 2, -1.2, 2)
+                    SymbolPrimitive.Line(3, -2, 1.2, -2)
+                    SymbolPrimitive.Line(3, 2, 1.2, 2)
+                    SymbolPrimitive.Rectangle(-1.2, -2.4, 1.2, 2.4)
+                    SymbolPrimitive.Polyline(-1.0, -1.4, -0.2, -1.4, -0.2, -0.6, -1.0, -0.6, -1.0, -1.4)
+                    SymbolPrimitive.Polyline(1.0, -1.4, 0.2, -1.4, 0.2, -0.6, 1.0, -0.6, 1.0, -1.4)
+                    SymbolPrimitive.Polyline(-0.9, 1.3, -0.5, 1.5, -0.9, 1.7, -0.9, 1.3)
                 }
             });
 
@@ -2351,6 +2755,92 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(0.85, 1.95, 0.3, 1.4),
                     SymbolPrimitive.Line(0.3, 1.4, 0.4, 1.9),
                     SymbolPrimitive.Line(0.3, 1.4, 0.8, 1.6)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "q-2n3055",
+                Name = "2N3055 NPN 60 V / 15 A",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "2N3055 classic NPN power transistor 60 V / 15 A / 115 W (TO-3, beta ~20-70 at load, the lab bench classic for linear supplies and sinks). Pins: C B E.",
+                DefaultValue = "2N3055",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "R83 junction model (datasheet typ): low beta at load (Ikf ~4 A), 60 V Vceo, TO-3 thermal (1.5 C/W junction-case, 200 C max) with junction march and burn.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(3, -2, 1.2, -2)
+                    SymbolPrimitive.Line(3, 2, 1.2, 2)
+                    SymbolPrimitive.Line(-3, 0, -0.4, 0)
+                    SymbolPrimitive.Circle(0.7, 0, 1.7)
+                    SymbolPrimitive.Line(0.2, -1.5, 0.2, 1.5)
+                    SymbolPrimitive.Line(-0.4, -0.9, 0.2, -0.4)
+                    SymbolPrimitive.Polyline(-0.4, -0.9, -0.45, -0.45, -0.05, -0.35)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "q-mje13005",
+                Name = "MJE13005 NPN 400 V / 4 A",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "MJE13005 high-voltage NPN switching transistor 400 V / 4 A / 75 W (TO-220, beta ~15-40, CFL and offline converter switch). Pins: C B E.",
+                DefaultValue = "MJE13005",
+                SpiceTemplate = "Q{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "R83 junction model (datasheet typ): 400 V Vceo, slow switch (TauF ~120 ns, storage charge visible), 8 C/W junction thermal, 150 C max.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("c", "C", 3, -2, PinElectricalType.Passive),
+                    new PartPin("b", "B", -3, 0, PinElectricalType.Input),
+                    new PartPin("e", "E", 3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(3, -2, 1.2, -2)
+                    SymbolPrimitive.Line(3, 2, 1.2, 2)
+                    SymbolPrimitive.Line(-3, 0, -0.4, 0)
+                    SymbolPrimitive.Circle(0.7, 0, 1.7)
+                    SymbolPrimitive.Line(0.2, -1.5, 0.2, 1.5)
+                    SymbolPrimitive.Line(-0.4, -0.9, 0.2, -0.4)
+                    SymbolPrimitive.Polyline(-0.4, -0.9, -0.45, -0.45, -0.05, -0.35)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "m-irlz34n",
+                Name = "IRLZ34N NMOS 30 V logic gate",
+                Category = "Semiconductors",
+                Designator = "Q",
+                Description = "IRLZ34N logic-level NMOS 30 V / 18 A (TO-220, Vth 1.0-2.0 V — drives straight from 5 V logic). Pins: G D S.",
+                DefaultValue = "IRLZ34N",
+                SpiceTemplate = "M{ref} {n1} {n2} {n3} {value}",
+                ModelNote = "R83 junction model (datasheet typ): Vth 1.6 V, 36 W TO-220 thermal, body diode 30 V, gate charge visible.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("g", "G", -3, 0, PinElectricalType.Input),
+                    new PartPin("d", "D", 3, -2, PinElectricalType.Passive),
+                    new PartPin("s", "S", 3, 2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(3, -2, 1.2, -2)
+                    SymbolPrimitive.Line(3, 2, 1.2, 2)
+                    SymbolPrimitive.Line(-3, 0, -0.4, 0)
+                    SymbolPrimitive.Circle(0.7, 0, 1.7)
+                    SymbolPrimitive.Line(-0.4, -1.5, -0.4, 1.5)
+                    SymbolPrimitive.Line(-0.1, -1.5, -0.1, 1.5)
+                    SymbolPrimitive.Line(-0.1, -0.9, 1.0, -0.9)
+                    SymbolPrimitive.Line(-0.1, 0.9, 1.0, 0.9)
+                    SymbolPrimitive.Line(1.0, -0.9, 1.0, -2.0)
+                    SymbolPrimitive.Line(1.0, 0.9, 1.0, 2.0)
                 }
             });
 
@@ -3450,6 +3940,74 @@ namespace Enf.OcsFFT.Core.PowerLab
                     SymbolPrimitive.Line(0.4, -2.4, 0.4, 2.4)
                 }
             });
+            parts.Add(new LibraryPart
+            {
+                Id = "ind-drum-100u",
+                Name = "Ferrite drum choke 100 uH 3 A",
+                Category = "Power",
+                Designator = "L",
+                Description = "Radial ferrite drum choke 100 uH / 3 A class (8x10 mm drum, the standard switcher energy choke; saturates near 4 A). Pins: 1 2.",
+                DefaultValue = "100u",
+                SpiceTemplate = "L{ref} {n1} {n2} {value}",
+                ModelNote = "R83 inductor family (ferrite drum): series L with winding R ~60 mOhm, core-loss parallel R, soft saturation knee near the 3 A rating — the L6-8 drum silhouette.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0)
+                    SymbolPrimitive.Polyline(-1.8, 0, -1.5, 0.8, -0.9, 0.8, -0.6, 0, -0.3, 0.8, 0.3, 0.8, 0.6, 0, 0.9, 0.8, 1.5, 0.8, 1.8, 0)
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ind-tor-33u",
+                Name = "Iron-powder toroid 33 uH 8 A",
+                Category = "Power",
+                Designator = "L",
+                Description = "Iron-powder toroid (T-130 class, red) 33 uH / 8 A — the classic buck output and PFC choke core: low loss, gentle saturation. Pins: 1 2.",
+                DefaultValue = "33u",
+                SpiceTemplate = "L{ref} {n1} {n2} {value}",
+                ModelNote = "R83 inductor family (iron-powder toroid): series L with winding R ~25 mOhm, very soft saturation (iron-powder's distributed gap) — the toroid silhouette.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0)
+                    SymbolPrimitive.Polyline(-1.8, 0, -1.5, 0.8, -0.9, 0.8, -0.6, 0, -0.3, 0.8, 0.3, 0.8, 0.6, 0, 0.9, 0.8, 1.5, 0.8, 1.8, 0)
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
+
+            parts.Add(new LibraryPart
+            {
+                Id = "ind-air-10u",
+                Name = "Air-core coil 10 uH 5 A",
+                Category = "Power",
+                Designator = "L",
+                Description = "Air-core coil 10 uH / 5 A (single-layer solenoid, no core to saturate — RF tanks and snubbers). Pins: 1 2.",
+                DefaultValue = "10u",
+                SpiceTemplate = "L{ref} {n1} {n2} {value}",
+                ModelNote = "R83 inductor family (air core): series L with winding R ~40 mOhm, NO saturation (mu_r = 1) — the hollow solenoid silhouette.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, 0, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, 0, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, 0, -1.8, 0)
+                    SymbolPrimitive.Polyline(-1.8, 0, -1.5, 0.8, -0.9, 0.8, -0.6, 0, -0.3, 0.8, 0.3, 0.8, 0.6, 0, 0.9, 0.8, 1.5, 0.8, 1.8, 0)
+                    SymbolPrimitive.Line(1.8, 0, 3, 0)
+                }
+            });
 
             parts.Add(new LibraryPart
             {
@@ -3654,6 +4212,41 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the button: stem + bar above the blade
                     SymbolPrimitive.Line(1.0, -1.5, 1.0, -2.2),
                     SymbolPrimitive.Line(-0.4, -2.2, 2.4, -2.2)
+                }
+            });
+            parts.Add(new LibraryPart
+            {
+                Id = "sw-tact4",
+                Name = "Tact Pushbutton 4-pin",
+                Category = "Power",
+                Designator = "S",
+                Description = "Momentary tactile pushbutton, 4-pin 6x6 (pins 1-2 internally common, 3-4 internally common — ONE real contact between the pairs, exactly the physical part's plate). Press and release in the lab.",
+                DefaultValue = "0.05",
+                SpiceTemplate = "R{ref} {n1} {n2} {value}",
+                ModelNote = "R83: the 4-pin tact — 1-2 and 3-4 are 1 mOhm internal pair jumpers; one switch element (press, 5 ms bounce, arc, weld) rides between the pairs.",
+                Pins = new PartPin[]
+                {
+                    new PartPin("1", "1", -3, -1.2, PinElectricalType.Passive),
+                    new PartPin("2", "2", 3, -1.2, PinElectricalType.Passive),
+                    new PartPin("3", "3", -3, 1.2, PinElectricalType.Passive),
+                    new PartPin("4", "4", 3, 1.2, PinElectricalType.Passive),
+                },
+                Symbol = new SymbolPrimitive[]
+                {
+                    SymbolPrimitive.Line(-3, -1.2, -1.4, -1.2)
+                    SymbolPrimitive.Circle(-1.2, -1.2, 0.25)
+                    SymbolPrimitive.Circle(1.2, -1.2, 0.25)
+                    SymbolPrimitive.Line(-1.2, -1.2, 1.2, -1.2)
+                    SymbolPrimitive.Line(1.4, -1.2, 3, -1.2)
+                    SymbolPrimitive.Line(-3, 1.2, -1.4, 1.2)
+                    SymbolPrimitive.Circle(-1.2, 1.2, 0.25)
+                    SymbolPrimitive.Circle(1.2, 1.2, 0.25)
+                    SymbolPrimitive.Line(-1.2, 1.2, 1.2, 1.2)
+                    SymbolPrimitive.Line(1.4, 1.2, 3, 1.2)
+                    SymbolPrimitive.Line(-1.6, -1.2, -1.6, 1.2)
+                    SymbolPrimitive.Line(1.6, -1.2, 1.6, 1.2)
+                    SymbolPrimitive.Line(0, -1.2, 0, -2.0)
+                    SymbolPrimitive.Line(-0.4, -2.0, 0.4, -2.0)
                 }
             });
             parts.Add(new LibraryPart

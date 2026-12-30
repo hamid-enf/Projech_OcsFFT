@@ -680,8 +680,17 @@ namespace Enf.OcsFFT.App.Views
             double z = PowerLabWirePhysics.ImpedanceOhm(len, dia, 1.0e6,
                 temp, rh);
             double cap = PowerLabWirePhysics.CapacitanceF(len, dia);
-            WireLengthText.Text = len.ToString("F1",
-                CultureInfo.InvariantCulture) + " mm";
+            WirePropLengthBox.Text = len.ToString("F1",
+                CultureInfo.InvariantCulture);
+            double routed = PowerLabWirePhysics.LengthMm(wire.Points);
+            WireEditHintText.Text = wire.LengthMmOverride > 0.0
+                ? "Copper override " + wire.LengthMmOverride.ToString("F1",
+                    CultureInfo.InvariantCulture)
+                + " mm (routed geometry is " + routed.ToString("F1",
+                    CultureInfo.InvariantCulture) + " mm). Width edits apply to THIS wire; colour lives in the dock swatch."
+                : "Routed geometry " + routed.ToString("F1",
+                    CultureInfo.InvariantCulture)
+                + " mm — typing a length here sets the copper override. Width edits apply to THIS wire; colour lives in the dock swatch.";
             WireWidthText.Text = dia.ToString("0.#",
                 CultureInfo.InvariantCulture) + " mil ("
                 + PowerLabWirePhysics.MilToMm(dia).ToString("0.##",
@@ -707,6 +716,62 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture);
             WirePropUnitBox.SelectedIndex = 0;
             UpdateLivePanels();
+        }
+
+        /// <summary>R83: the compact copper-length edit — the typed
+        /// value becomes the wire's authoritative length (the routed
+        /// geometry stays as the fallback when the field is cleared).
+        /// One undo step; the physics card and the sheet refresh.</summary>
+        private void OnWireLengthApply(object sender, RoutedEventArgs e)
+        {
+            ApplyWireLengthEdit();
+        }
+
+        private void OnWireLengthKey(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+                ApplyWireLengthEdit();
+        }
+
+        private void ApplyWireLengthEdit()
+        {
+            SchematicWire wire = _selectedWireId != null
+                ? _doc.Sheet.FindWire(_selectedWireId) : null;
+            if (wire == null)
+            {
+                SetStatus("Select a wire first.");
+                return;
+            }
+            string text = WirePropLengthBox.Text;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                // clearing the field returns the wire to its routed
+                // geometry (the honest fallback)
+                PushUndo();
+                wire.LengthMmOverride = 0.0;
+                MarkDirty();
+                RefreshSheet();
+                ShowWireProperties(wire);
+                SetStatus("Wire " + wire.Id
+                    + " length back to the routed geometry.");
+                return;
+            }
+            double value;
+            if (!double.TryParse(text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value)
+                || value <= 0.0)
+            {
+                SetStatus("Enter a positive length in mm.");
+                return;
+            }
+            PushUndo();
+            wire.LengthMmOverride = value;
+            MarkDirty();
+            RefreshSheet();
+            ShowWireProperties(wire);
+            SetStatus("Wire " + wire.Id + " copper length set to "
+                + value.ToString("F1", CultureInfo.InvariantCulture)
+                + " mm.");
         }
 
         /// <summary>Properties-tab width edit: applies to THIS wire
@@ -1578,6 +1643,42 @@ namespace Enf.OcsFFT.App.Views
                 IndMaxTBox.Text = component.IndMaxTempC.ToString("0.#",
                     CultureInfo.InvariantCulture);
             }
+            bool isRelay = component.IsRelay;
+            RelayRow.Visibility = isRelay
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isRelay)
+            {
+                RelayCoilRBox.Text = component.RelayCoilROhm
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                RelayCoilHBox.Text = component.RelayCoilH
+                    .ToString("0.###", CultureInfo.InvariantCulture);
+                RelayContactRBox.Text = component.RelayContactROhm
+                    .ToString("0.####", CultureInfo.InvariantCulture);
+                RelayPullInBox.Text = component.RelayPullInA
+                    .ToString("0.####", CultureInfo.InvariantCulture);
+                RelayDropOutBox.Text = component.RelayDropOutA
+                    .ToString("0.####", CultureInfo.InvariantCulture);
+                RelayBounceBox.Text = (component.RelayBounceS * 1000.0)
+                    .ToString("0.#", CultureInfo.InvariantCulture);
+                RelayStateText.Text = "coil " + component.RelayCoilROhm
+                    .ToString("0.#", CultureInfo.InvariantCulture)
+                    + " Ω · pull-in " + component.RelayPullInA
+                    .ToString("0.###", CultureInfo.InvariantCulture)
+                    + " A · drop-out " + component.RelayDropOutA
+                    .ToString("0.###", CultureInfo.InvariantCulture) + " A";
+            }
+            bool isPot3 = component.IsPot3;
+            PotRow.Visibility = isPot3
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (isPot3)
+            {
+                _syncingPanel = true;
+                PotPosSlider.Value = component.PotPosition * 100.0;
+                _syncingPanel = false;
+                PotPosText.Text = "wiper at "
+                    + (component.PotPosition * 100.0).ToString("0.#",
+                        CultureInfo.InvariantCulture) + " %";
+            }
             bool isSwitch = component.IsSwitch;
             SwitchRow.Visibility = isSwitch
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -1828,7 +1929,8 @@ namespace Enf.OcsFFT.App.Views
         private static readonly string[] NoModels = new string[0];
         // Round-24: capacitor families (ChilaBoard STEP names).
         private static readonly string[] CapThtModels =
-            { "D5", "D6", "D8", "EL5x7", "EL6x7", "EL10x16", "EL10x25" };
+            { "D5", "D6", "D8", "FILM-BOX", "TANT-DROP",
+              "EL5x7", "EL6x7", "EL10x16", "EL10x25" };
         private static readonly string[] CapSmdModels =
             { "0402", "0603", "0805", "1206" };
         // Round-28: the inductor shelf lives in Core — every
@@ -2679,6 +2781,292 @@ namespace Enf.OcsFFT.App.Views
                     Brushes.Black));
         }
 
+        // ======================================= R83 family bodies
+
+        /// <summary>R83: a torus arc — the toroid's core ring and
+        /// its winding wraps. flat=true rings in the XZ plane (a
+        /// toroid lying on the board); flat=false rings in YZ
+        /// (a solenoid stacked along +X). Partial arcs are allowed
+        /// (theta0..theta1) so the copper wraps sit ON the core.</summary>
+        private static GeometryModel3D TorusArc(double cx, double cy,
+            double cz, double r, double tube, double theta0,
+            double theta1, Brush brush, bool flat)
+        {
+            // flat=true: the ring lies in the XZ plane (a toroid
+            // sitting on the board). flat=false: the ring stands in
+            // the YZ plane (a solenoid turn stacked along +X).
+            const int seg = 24, side = 8;
+            var mesh = new MeshGeometry3D();
+            int stride = side + 1;
+            for (int s = 0; s <= seg; s++)
+            {
+                double th = theta0 + (theta1 - theta0) * s / seg;
+                for (int t = 0; t <= side; t++)
+                {
+                    double ph = 2.0 * Math.PI * t / side;
+                    double ring = r + Math.Cos(ph) * tube;
+                    mesh.Positions.Add(flat
+                        ? new Point3D(
+                            cx + ring * Math.Cos(th),
+                            cy + Math.Sin(ph) * tube,
+                            cz + ring * Math.Sin(th))
+                        : new Point3D(
+                            cx + Math.Cos(ph) * tube,
+                            cy + ring * Math.Cos(th),
+                            cz + ring * Math.Sin(th)));
+                }
+            }
+            for (int s = 0; s < seg; s++)
+            {
+                for (int t = 0; t < side; t++)
+                {
+                    int i0 = s * stride + t, i1 = i0 + 1;
+                    int i2 = (s + 1) * stride + t, i3 = i2 + 1;
+                    mesh.TriangleIndices.Add(i0);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i3);
+                }
+            }
+            mesh.Freeze();
+            var m = new GeometryModel3D(mesh,
+                new DiffuseMaterial(brush));
+            m.Freeze();
+            return m;
+        }
+
+        /// <summary>R83: the cap silhouettes the ChilaBoard bake does
+        /// not carry — the film BOX (flat epoxy slab, the family's
+        /// real shape) and the solid-tantalum teardrop with its
+        /// polarity band. The graphic follows the dielectric.</summary>
+        private static void AddCapProcedural(Model3DGroup body,
+            string key)
+        {
+            const double k = 0.42;
+            Brush tin = Brushes.Silver;
+            if (key == "TANT-DROP")
+            {
+                // solid tantalum: the purple epoxy teardrop —
+                // box body + rounded nose + the polarity band.
+                Brush purple = new SolidColorBrush(
+                    Color.FromRgb(0xB0, 0x6A, 0xC4));
+                double l = 6.4 * k, h = 3.4 * k, w = 4.0 * k;
+                body.Children.Add(BoxModel(0, h / 2 + 0.2, 0,
+                    l, h, w, purple));
+                body.Children.Add(BoxModel(l * 0.40, h / 2 + 0.2, 0,
+                    l * 0.26, h * 0.82, w * 0.82, purple));
+                body.Children.Add(BoxModel(-l * 0.30, h / 2 + 0.2, 0,
+                    l * 0.12, h * 1.02, w * 1.02, Brushes.Wheat));
+                body.Children.Add(BoxModel(-l / 2 - 1.2, 0.16, 0,
+                    2.2, 0.32, 0.7, tin));
+                body.Children.Add(BoxModel(l / 2 + 1.2, 0.16, 0,
+                    2.2, 0.32, 0.7, tin));
+                return;
+            }
+            if (key == "FILM-BOX")
+            {
+                // polyester film: the flat rectangular epoxy box,
+                // wider than tall, with the light top face.
+                Brush shell = new SolidColorBrush(
+                    Color.FromRgb(0x2C, 0x3A, 0x52));
+                Brush face = new SolidColorBrush(
+                    Color.FromRgb(0xD8, 0xDC, 0xE4));
+                double l = 10.0 * k, h = 5.0 * k, w = 6.4 * k;
+                body.Children.Add(BoxModel(0, h / 2 + 0.2, 0,
+                    l, h, w, shell));
+                body.Children.Add(BoxModel(0, h + 0.24, 0,
+                    l * 0.96, 0.12, w * 0.92, face));
+                body.Children.Add(BoxModel(-l / 2 - 1.2, 0.16, 0,
+                    2.2, 0.32, 0.6, tin));
+                body.Children.Add(BoxModel(l / 2 + 1.2, 0.16, 0,
+                    2.2, 0.32, 0.6, tin));
+                return;
+            }
+            // generic ceramic disc (the D5 silhouette, procedural)
+            Brush disc = new SolidColorBrush(
+                Color.FromRgb(0xC8, 0xA8, 0x60));
+            body.Children.Add(BandCylinder(-2.2, 2.2, 2.0, disc));
+            body.Children.Add(BoxModel(-3.6, 0.16, 0, 1.6, 0.3, 0.5, tin));
+            body.Children.Add(BoxModel(3.6, 0.16, 0, 1.6, 0.3, 0.5, tin));
+        }
+
+        /// <summary>R83: the inductor family gaps — iron-powder and
+        /// ferrite toroids (real rings with copper wraps), the
+        /// air-core solenoid (rings and NOTHING inside), the
+        /// shielded drum.</summary>
+        private static void AddInductorProcedural(Model3DGroup body,
+            string key)
+        {
+            const double k = 0.42;
+            Brush tin = Brushes.Silver;
+            Brush copper = new SolidColorBrush(
+                Color.FromRgb(0xC4, 0x7A, 0x3A));
+            if (key == "AIR-DIL-5")
+            {
+                // air-core solenoid: copper rings along +X, hollow.
+                double l = 12.0 * k, r = 5.0 * k, lead = 1.2;
+                for (int i = 0; i < 6; i++)
+                {
+                    double x = -l / 2 + l * i / 5.0;
+                    body.Children.Add(TorusArc(0, 0, x, r, 0.9 * k,
+                        0, 2.0 * Math.PI, copper, false));
+                }
+                body.Children.Add(BoxModel(-l / 2 - lead, 0, 0,
+                    lead * 2, 0.3, 0.5, tin));
+                body.Children.Add(BoxModel(l / 2 + lead, 0, 0,
+                    lead * 2, 0.3, 0.5, tin));
+                return;
+            }
+            if (key == "TOR-IRON-13" || key == "TOR-FE-14")
+            {
+                // toroid lying flat: the core ring + five copper
+                // wraps riding on it; iron-powder is red-brown,
+                // ferrite is dark gray.
+                bool iron = key == "TOR-IRON-13";
+                Brush core = iron
+                    ? new SolidColorBrush(Color.FromRgb(0xB0, 0x5A, 0x30))
+                    : new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x50));
+                double r = 6.0 * k, tube = 2.6 * k;
+                body.Children.Add(TorusArc(0, tube + 0.2, 0, r, tube,
+                    0, 2.0 * Math.PI, core, true));
+                for (int i = 0; i < 5; i++)
+                {
+                    double a = 2.0 * Math.PI * i / 5.0 + 0.15;
+                    body.Children.Add(TorusArc(0, tube + 0.2, 0, r,
+                        tube * 1.14, a, a + 0.62, copper, true));
+                }
+                body.Children.Add(BoxModel(r + tube + 1.0, 0.16, 0,
+                    1.8, 0.3, 0.5, tin));
+                body.Children.Add(BoxModel(-r - tube - 1.0, 0.16, 0,
+                    1.8, 0.3, 0.5, tin));
+                return;
+            }
+            if (key == "DRUM-SHLD-8")
+            {
+                // shielded ferrite drum: gray drum + copper winding
+                // band + the ferrite cup top.
+                double l = 8.0 * k, r = 4.0 * k;
+                body.Children.Add(BandCylinder(-l / 2, l / 2, r,
+                    Brushes.DarkGray));
+                body.Children.Add(BandCylinder(-l * 0.22, l * 0.22,
+                    r * 1.08, copper));
+                body.Children.Add(BandCylinder(l / 2, l / 2 + 1.2,
+                    r * 1.18, Brushes.Gray));
+                body.Children.Add(BandCylinder(-l / 2 - 1.2, -l / 2,
+                    r * 1.18, Brushes.Gray));
+                body.Children.Add(BoxModel(-l / 2 - 2.0, 0, 0,
+                    1.8, 0.3, 0.5, tin));
+                body.Children.Add(BoxModel(l / 2 + 2.0, 0, 0,
+                    1.8, 0.3, 0.5, tin));
+                return;
+            }
+            // default: the bare ferrite drum silhouette
+            double dl = 8.0 * k, dr = 4.0 * k;
+            body.Children.Add(BandCylinder(-dl / 2, dl / 2, dr,
+                Brushes.DarkGray));
+            body.Children.Add(BandCylinder(-dl * 0.25, dl * 0.25,
+                dr * 1.06, copper));
+            body.Children.Add(BoxModel(-dl / 2 - 1.6, 0, 0,
+                1.8, 0.3, 0.5, tin));
+            body.Children.Add(BoxModel(dl / 2 + 1.6, 0, 0,
+                1.8, 0.3, 0.5, tin));
+        }
+
+        /// <summary>R83: the relay body — the real cube in the
+        /// family's colors (SRD blue, G5LE pale gray), the clear
+        /// armature window on top, and the real pin row beneath.</summary>
+        private static void AddRelayProcedural(Model3DGroup body,
+            string key)
+        {
+            const double k = 0.42;
+            Brush shell = key == "RELAY-G5L"
+                ? new SolidColorBrush(Color.FromRgb(0xD8, 0xD6, 0xCC))
+                : new SolidColorBrush(Color.FromRgb(0x2A, 0x54, 0xA0));
+            Brush window = new SolidColorBrush(
+                Color.FromRgb(0xE8, 0xE8, 0xE0));
+            Brush tin = Brushes.Silver;
+            double l = 12.4 * k, h = 9.8 * k, w = 10.0 * k;
+            body.Children.Add(BoxModel(0, h / 2 + 0.5, 0, l, h, w, shell));
+            body.Children.Add(BoxModel(0, h + 0.55, 0,
+                l * 0.5, 0.14, w * 0.42, window));
+            // five pins: coil pair on one edge, contact trio opposite
+            double[] px = { -l * 0.30, -l * 0.18, l * 0.18, l * 0.30, 0.0 };
+            double[] pz = { -w * 0.36, -w * 0.36, w * 0.36, w * 0.36, w * 0.36 };
+            for (int i = 0; i < 5; i++)
+                body.Children.Add(BoxModel(px[i], 0.25, pz[i],
+                    0.34, 0.5, 0.9, tin));
+        }
+
+        /// <summary>R83: the header block — black plastic with the
+        /// gold pin row (1x04) or two rows (2x08).</summary>
+        private static void AddHeaderProcedural(Model3DGroup body,
+            string key)
+        {
+            const double k = 0.42;
+            Brush plastic = new SolidColorBrush(
+                Color.FromRgb(0x1C, 0x1C, 0x20));
+            Brush gold = new SolidColorBrush(
+                Color.FromRgb(0xC8, 0xA2, 0x30));
+            double pitch = 2.54 * k;
+            bool dbl = key == "HDR-2X08";
+            int cols = dbl ? 2 : 1;
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    double x = (c - (cols - 1) / 2.0) * pitch * 2.0;
+                    double z = (r - 1.5) * pitch;
+                    body.Children.Add(BoxModel(x, 0.5, z,
+                        0.5, pitch * 1.6, 0.5, gold));
+                }
+            }
+            body.Children.Add(BoxModel(0, pitch * 1.6 + 0.6, 0,
+                (cols - 1) * pitch * 2.0 + 1.2, 1.4, 4 * pitch + 0.8,
+                plastic));
+        }
+
+        /// <summary>R83: the multiturn trimmer — the blue 3296 block,
+        /// the brass trim screw on top, three real terminals.</summary>
+        private static void AddTrimProcedural(Model3DGroup body)
+        {
+            const double k = 0.42;
+            Brush shell = new SolidColorBrush(
+                Color.FromRgb(0x2A, 0x5A, 0xC8));
+            Brush brass = new SolidColorBrush(
+                Color.FromRgb(0xB8, 0x9A, 0x40));
+            Brush tin = Brushes.Silver;
+            double l = 10.0 * k, h = 5.0 * k, w = 5.0 * k;
+            body.Children.Add(BoxModel(0, h / 2 + 0.2, 0, l, h, w, shell));
+            body.Children.Add(BandCylinder(-0.5, 0.5, 1.3, brass));
+            body.Children.Add(BoxModel(0, h + 1.75, 0,
+                0.24, 0.5, 2.2, brass));
+            double[] px = { -l * 0.36, l * 0.36, 0.0 };
+            double[] pz = { -w * 0.30, -w * 0.30, w * 0.30 };
+            for (int i = 0; i < 3; i++)
+                body.Children.Add(BoxModel(px[i], 0.2, pz[i],
+                    0.3, 0.4, 0.8, tin));
+        }
+
+        /// <summary>R83: the DIP-6 optocoupler — black epoxy body,
+        /// four leads, the emitter dot on the face.</summary>
+        private static void AddOptoProcedural(Model3DGroup body)
+        {
+            const double k0 = 0.42;
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            double l = 9.6 * k0, h = 5.6 * k0, w = 7.0 * k0;
+            body.Children.Add(BoxModel(0, h / 2 + 0.3, 0, l, h, w, epoxy));
+            body.Children.Add(BoxModel(0, h + 0.34, 0,
+                l * 0.28, 0.1, w * 0.30, Brushes.White));
+            double[] px = { -l * 0.30, -l * 0.10, l * 0.10, l * 0.30 };
+            for (int i = 0; i < 4; i++)
+                body.Children.Add(BoxModel(px[i], 0.15,
+                    i < 2 ? -w * 0.34 : w * 0.34,
+                    0.3, 0.3, 1.0, tin));
+        }
+
         private static void AddDipProcedural(Model3DGroup body)
         {
             Brush epoxy = Brushes.Black;
@@ -2903,6 +3291,28 @@ namespace Enf.OcsFFT.App.Views
                     ? "SW-TOGGLE"
                     : comp.Model3D;
             }
+            else if (comp.IsRelay)
+            {
+                // R83: the relay family — the Model3D set at
+                // placement picks the body (SRD blue cube, G5LE
+                // pale cube); the key drives the procedural body.
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? "RELAY-SRD" : comp.Model3D;
+            }
+            else if (comp.IsHeader)
+            {
+                meshKey = "HDR-BLK";
+            }
+            else if (comp.IsPot3)
+            {
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? "TRIM-MT" : comp.Model3D;
+            }
+            else if (comp.IsOpto)
+            {
+                meshKey = string.IsNullOrEmpty(comp.Model3D)
+                    ? "DIP6-OPTO" : comp.Model3D;
+            }
             else if (comp.IsDiode)
             {
                 // Round-5: the baked diode/LED bodies (Model3D set
@@ -3066,6 +3476,51 @@ namespace Enf.OcsFFT.App.Views
                 // Round-69: glass 5x20 cartridge / 1206 chip fuse
                 // bodies (a blown element darkens its end caps).
                 AddFuseProcedural(body, comp);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsRelay)
+            {
+                // R83: the relay body — cube + clear armature window
+                // + the real pin row, in the family's own colors.
+                AddRelayProcedural(body, meshKey ?? "RELAY-SRD");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsHeader)
+            {
+                // R83: the header block — black plastic + the gold
+                // pin row(s).
+                AddHeaderProcedural(body, meshKey ?? "HDR-BLK");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsPot3)
+            {
+                // R83: the multiturn trimmer — blue block + the
+                // brass trim screw + three real terminals.
+                AddTrimProcedural(body);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsOpto)
+            {
+                // R83: the DIP-6 optocoupler — black epoxy body,
+                // four leads, the emitter dot on the face.
+                AddOptoProcedural(body);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var")
+            {
+                // R83: cap silhouettes the STEP bake does not carry —
+                // the film BOX and the tantalum teardrop (the family
+                // law: the graphic follows the dielectric).
+                AddCapProcedural(body, meshKey ?? "D5");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "ind")
+            {
+                // R83: the inductor family gaps — iron-powder and
+                // ferrite toroids, the air-core solenoid, the
+                // shielded drum (real silhouettes, real colors).
+                AddInductorProcedural(body, meshKey ?? "L6-8-3");
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else
@@ -4954,6 +5409,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnCapTypeChanged(object sender,
             SelectionChangedEventArgs e)
         {
+            // R83: the panel sync drives this box too (the sync sets
+            // SelectedIndex to the component's own family) — a user
+            // pick applies the family, a sync pick must NOT stomp
+            // the component's live fields or its 3D model.
+            if (_syncingPanel) return;
             SchematicComponent comp = CapComp();
             if (comp == null) return;
             ComboBoxItem item = CapTypeBox.SelectedItem as ComboBoxItem;
@@ -5036,6 +5496,16 @@ namespace Enf.OcsFFT.App.Views
                 comp.CapTanDelta = 0.025;
             }
             comp.CapType = type;
+            // R83: the 3D graphic follows the dielectric family —
+            // film shows the film BOX, tantalum the teardrop blob,
+            // electrolytic/polymer their aluminum cans, ceramic the
+            // disc (the owner's family-consistency law).
+            comp.Model3D = type == "Film" ? "FILM-BOX"
+                : type == "Tantalum" ? "TANT-DROP"
+                : type == "Electrolytic" ? "EL6x7"
+                : type == "Polymer" ? "EL5x7"
+                : "D5";
+            BuildCube(comp);
             CapEsrBox.Text = comp.CapEsrOhm.ToString("0.####",
                 CultureInfo.InvariantCulture);
             CapRatedBox.Text = comp.RatedVoltageV.ToString("0.#",
@@ -5196,6 +5666,56 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("rated switching voltage = "
                 + d.ToString("0.###", CultureInfo.InvariantCulture)
                 + " V — breaking across more than this arcs.");
+        }
+
+        private static double ParseRelayField(string text, double fallback)
+        {
+            double v;
+            if (!double.TryParse(text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out v) || v < 0.0)
+                return fallback;
+            return v;
+        }
+
+        /// <summary>R83: the relay datasheet fields apply live —
+        /// the solver reads them straight from the component on
+        /// every step (coil law, hysteresis, bounce window).</summary>
+        private void OnRelayFieldChanged(object sender,
+            TextChangedEventArgs e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || !comp.IsRelay) return;
+            comp.RelayCoilROhm = Math.Max(0.1, ParseRelayField(
+                RelayCoilRBox.Text, comp.RelayCoilROhm));
+            comp.RelayCoilH = Math.Max(1e-9, ParseRelayField(
+                RelayCoilHBox.Text, comp.RelayCoilH));
+            comp.RelayContactROhm = Math.Max(1e-4, ParseRelayField(
+                RelayContactRBox.Text, comp.RelayContactROhm));
+            comp.RelayPullInA = Math.Max(1e-6, ParseRelayField(
+                RelayPullInBox.Text, comp.RelayPullInA));
+            comp.RelayDropOutA = Math.Max(0.0, ParseRelayField(
+                RelayDropOutBox.Text, comp.RelayDropOutA));
+            comp.RelayBounceS = Math.Max(0.0, ParseRelayField(
+                RelayBounceBox.Text, comp.RelayBounceS)) / 1000.0;
+            MarkDirty();
+        }
+
+        /// <summary>R83: the trimmer wiper slider — PotPosition is
+        /// read by the solve's PotSplit law on every sub-step, so
+        /// dragging retunes the divider live.</summary>
+        private void OnPotPosChanged(object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingPanel) return;
+            SchematicComponent comp = PhysicalComp();
+            if (comp == null || !comp.IsPot3) return;
+            comp.PotPosition = Math.Max(0.0, Math.Min(1.0,
+                e.NewValue / 100.0));
+            PotPosText.Text = "wiper at "
+                + (comp.PotPosition * 100.0).ToString("0.#",
+                    CultureInfo.InvariantCulture) + " %";
+            MarkDirty();
         }
 
         private void OnSwitchAmpsChanged(object sender,

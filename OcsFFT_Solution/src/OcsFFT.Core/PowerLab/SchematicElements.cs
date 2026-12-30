@@ -423,7 +423,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                         || partId.StartsWith("ams1117", StringComparison.Ordinal)
                         || partId.StartsWith("mcp1700", StringComparison.Ordinal)
                         || partId.StartsWith("lm2576-", StringComparison.Ordinal)
-                        || partId.StartsWith("lm2596-", StringComparison.Ordinal)));
+                        || partId.StartsWith("lm2596-", StringComparison.Ordinal)
+                        // R83: the family-gap rows
+                        || partId == "mc34063"
+                        || partId.StartsWith("lp2985", StringComparison.Ordinal)));
         }
 
         [JsonIgnore]
@@ -437,7 +440,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// across the barrier (StampOpto).</summary>
         public static bool IsOptoPartId(string partId)
         {
-            return partId == "pc817-opto";
+            return partId == "pc817-opto"
+                || partId == "opto-4n35"
+                || partId == "opto-6n137";
         }
 
         [JsonIgnore]
@@ -567,6 +572,41 @@ namespace Enf.OcsFFT.Core.PowerLab
         // Round-77: optocoupler current transfer ratio (typ
         // 1.0 = 100% CTR for the generic PC817 rank).
         public double OptoCtr { get; set; } = 1.0;
+
+        // ---- R83: the relay family + multi-pin parts -----------
+        /// <summary>The electromagnetic relay (K): a coil with real
+        /// L/R transient and pull-in/hold/drop-out hysteresis driving
+        /// its contacts. Set by the relay part rows.</summary>
+        public bool IsRelay { get; set; }
+        /// <summary>Pure multi-pin terminals (pin headers, screw
+        /// terminal blocks) — no internal elements; the copper is
+        /// whatever the user wires between the pins.</summary>
+        public bool IsHeader { get; set; }
+        /// <summary>Three-terminal trimmer/potentiometer: the wiper
+        /// splits the track by PotPosition (0..1).</summary>
+        public bool IsPot3 { get; set; }
+        /// <summary>The trimmer wiper position, 0 = end A.</summary>
+        public double PotPosition { get; set; } = 0.5;
+        /// <summary>Coil DC resistance at ambient (copper).</summary>
+        public double RelayCoilROhm { get; set; } = 70.0;
+        /// <summary>Coil inductance (the armature-off value; the
+        /// pulled-in value is lower but the coil transient dominates
+        /// through the L/R time constant either way).</summary>
+        public double RelayCoilH { get; set; } = 0.05;
+        /// <summary>Must-operate (pull-in) coil current — the
+        /// datasheet's "must operate" voltage over Rcoil.</summary>
+        public double RelayPullInA { get; set; } = 0.053;
+        /// <summary>Hold current (stays pulled below pull-in).</summary>
+        public double RelayHoldA { get; set; } = 0.015;
+        /// <summary>Must-release (drop-out) coil current — the
+        /// hysteresis anchor: OFF only below this.</summary>
+        public double RelayDropOutA { get; set; } = 0.007;
+        /// <summary>Contact resistance per pole (closed).</summary>
+        public double RelayContactROhm { get; set; } = 0.05;
+        /// <summary>Contact bounce window after each transition
+        /// (real relays bounce 1-10 ms; the chatter alternates the
+        /// contact every 0.4 ms inside the window).</summary>
+        public double RelayBounceS { get; set; } = 0.005;
 
         /// <summary>Polarity is a property of the exact part number
         /// (round-65): the PNP BJT ids. The engine's equivalent-NPN
@@ -1403,6 +1443,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// first-class units (Altium carries both; so do we — convert
         /// through PowerLabWirePhysics).</summary>
         public double DiameterMils { get; set; }
+
+        /// <summary>R83: the user-set copper length override (mm) —
+        /// 0 = the routed geometry decides. The panel's compact length
+        /// field writes it; the physics reads it through WireLengthMm
+        /// so a user-set 300 mm of real wire carries its honest
+        /// resistance regardless of the drawing.</summary>
+        public double LengthMmOverride { get; set; }
 
         /// <summary>Visual colour as ARGB (null = default wire colour).
         /// COSMETIC ONLY — colour never enters the netlist, the

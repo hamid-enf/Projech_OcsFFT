@@ -1397,7 +1397,8 @@ namespace Enf.OcsFFT.Core
                 "PNP", "MCS", "MCD", "MCG", "PMOS", "SW", "POT",
                 "INDX", "IGB", "TRI", "LMP", "FUS", "R5V", "R12V",
                 "RLDO", "RADJ", "RBUCK", "R2576", "R317I", "R15V",
-                "RBOOST", "RFLY", "RFLYC" };
+                "RBOOST", "RFLY", "RFLYC", "KREL", "RTRIM", "R340",
+                "R257A" };
             for (int dci = 0; dci < dcIds.Length; dci++)
             {
                 bool dcOk = false;
@@ -3615,7 +3616,7 @@ namespace Enf.OcsFFT.Core
                     "lm7905", "lm7912", "lm337", "lm2576-5.0",
                     "tps5430", "mp1584", "mt3608", "xl6009",
                     "icl7660", "tl431", "b0505s-1w", "acdc-flyback-12",
-                    "uc3843-fly" };
+                    "uc3843-fly", "lm2576-adj", "mc34063", "lp2985-3.3" };
                 bool allFound = true;
                 for (int i = 0; i < ids.Length; i++)
                 {
@@ -3625,9 +3626,222 @@ namespace Enf.OcsFFT.Core
                         allFound = false;
                 }
                 SelfTestHost.Check(allFound,
-                    "RG-G: all 33 regulator rows are catalogued in the "
-                    + "Regulators category",
+                    "RG-G: all 36 regulator rows are catalogued in the "
+                    + "Regulators category (R83 added lm2576-adj, "
+                    + "mc34063, lp2985-3.3)",
                     detail: () => $"{SelfTestHost.V(() => allFound)}");
+            }
+
+            // ---- RG-U: the relay — pull-in hysteresis + drop-out ----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent k1 = sheet.AddComponent("relay-srd-5v", 16, 0);
+                SchematicComponent v2 = sheet.AddComponent("vsource", 30, 0);
+                SchematicComponent rl = sheet.AddComponent("resistor", 50, 0);
+                rl.Value = "100";
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddComponent("gnd", 50, 14);
+                v1.Value = "5";
+                v2.Value = "12";
+                sheet.AddLabel("COIL", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("COIL", 13, -2);   // k1.a1
+                sheet.AddLabel("GND", 13, 2);     // k1.a2 — the coil return
+                sheet.AddLabel("SW", 27, -3);     // v2.pos
+                sheet.AddLabel("GND", 27, 3);     // v2.neg
+                sheet.AddLabel("SW", 19, 0);      // k1.c — the common
+                sheet.AddLabel("NO", 19, 2);      // k1.no
+                sheet.AddLabel("NO", 47, 0);      // rl.1
+                sheet.AddLabel("GND", 53, 0);     // rl.2
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double vOn = e.ComponentVoltageV(rl.Id);
+                // the coil at 5/70 = 71 mA clears the 53.6 mA pull-in
+                // (tau = 45 mH / 70 ohm = 643 us — long settled at 0.3 s)
+                SelfTestHost.Check(vOn > 11.5,
+                    "RG-U1: SRD relay at 5 V pulls in (71 mA > 53.6 mA) "
+                    + "and the NO contact carries the 12 V load (Vrl "
+                    + vOn.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vOn)} {e.DeviceDebug(k1.Id)}");
+                v1.Value = "0.3";   // 4.3 mA — below the 7.1 mA drop-out
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double vOff = e.ComponentVoltageV(rl.Id);
+                SelfTestHost.Check(vOff < 0.2,
+                    "RG-U2: at 4.3 mA the armature drops out (below the "
+                    + "7.1 mA floor) and the NO contact opens (Vrl "
+                    + vOff.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vOff)} {e.DeviceDebug(k1.Id)}");
+            }
+
+            // ---- RG-V: the 4-pin tact — one contact, two pairs -----
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent s1 = sheet.AddComponent("sw-tact4", 12, -2);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 26, -2);
+                r1.Value = "1k";
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddComponent("gnd", 26, 14);
+                v1.Value = "5";
+                sheet.AddLabel("P5", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("P5", 9, -3);      // s1.1 (pair A)
+                sheet.AddLabel("MID", 9, -1);     // s1.3 (pair B)
+                sheet.AddLabel("MID", 23, -2);    // r1.1
+                sheet.AddLabel("GND", 29, -2);    // r1.2 — the load return
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double vOpen = e.ComponentVoltageV(r1.Id);
+                SelfTestHost.Check(vOpen < 0.5,
+                    "RG-V1: the 4-pin tact releases with NO path between "
+                    + "the 1-2 and 3-4 pairs (Vr " + vOpen.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vOpen)} {e.DeviceDebug(s1.Id)}");
+                s1.SwitchClosed = true;
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double vClosed = e.ComponentVoltageV(r1.Id);
+                SelfTestHost.Check(vClosed > 4.5,
+                    "RG-V2: pressed, the ONE contact joins the pairs and "
+                    + "the 1k load sees ~5 V (Vr " + vClosed.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vClosed)} {e.DeviceDebug(s1.Id)}");
+            }
+
+            // ---- RG-W: the trimmer — the live 3-pin PotSplit -------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent t1 = sheet.AddComponent("trim-mt10k", 16, -2);
+                SchematicComponent r2 = sheet.AddComponent("resistor", 28, -2);
+                r2.Value = "10k";
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddComponent("gnd", 28, 14);
+                v1.Value = "12";
+                sheet.AddLabel("IN", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("IN", 13, -2);     // t1.a
+                sheet.AddLabel("MID", 16, -5);    // t1.w (the wiper)
+                sheet.AddLabel("MID", 25, -2);    // r2.1
+                sheet.AddLabel("GND", 19, -2);    // t1.b
+                sheet.AddLabel("GND", 31, -2);    // r2.2 — the load return
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double vMid = e.ComponentVoltageV(r2.Id);
+                // wiper at 50 %: a-w = 5k, the 10k load sees
+                // 12 * 10 / (5 + 10) = 8 V
+                SelfTestHost.Check(vMid > 7.3 && vMid < 8.7,
+                    "RG-W1: the trimmer wiper at 50 % divides to "
+                    + "12*10k/(5k+10k) = 8 V (Vr " + vMid.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vMid)} {e.DeviceDebug(t1.Id)}");
+                t1.PotPosition = 0.25;   // a-w = 2.5k -> 12*10/12.5 = 9.6
+                for (int i = 0; i < 10; i++) e.Step(0.01);
+                double vQ = e.ComponentVoltageV(r2.Id);
+                SelfTestHost.Check(vQ > 8.9 && vQ < 10.3,
+                    "RG-W2: sliding the wiper to 25 % retunes the "
+                    + "divider LIVE to 9.6 V (Vr " + vQ.ToString("G4", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vQ)} {e.DeviceDebug(t1.Id)}");
+            }
+
+            // ---- RG-X: the copper-length override ------------------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 16, 0);
+                r1.Value = "10k";
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddComponent("gnd", 16, 14);
+                v1.Value = "5";
+                SchematicWire w = sheet.AddWire(
+                    WireEndpoint.OnPin(v1.Id, "pos"),
+                    WireEndpoint.OnPin(r1.Id, "1"));
+                double routed = sheet.WireLengthMm(w);
+                w.LengthMmOverride = 123.4;
+                double forced = sheet.WireLengthMm(w);
+                w.LengthMmOverride = 0.0;
+                double again = sheet.WireLengthMm(w);
+                SelfTestHost.Check(routed > 0.0 && forced == 123.4
+                    && again == routed,
+                    "RG-X: WireLengthMm honors the copper override "
+                    + "(routed " + routed.ToString("G3", ic)
+                    + " mm, forced 123.4, cleared back to routed)",
+                    detail: () => $"{SelfTestHost.V(() => routed)} | {SelfTestHost.V(() => forced)} | {SelfTestHost.V(() => again)}");
+
+                // and the override reaches the PHYSICS: a longer
+                // copper length drops more voltage across the wire
+                var sheetB = new SchematicSheet();
+                SchematicComponent vb1 = sheetB.AddComponent("vsource", 0, 0);
+                SchematicComponent rb1 = sheetB.AddComponent("resistor", 16, 0);
+                rb1.Value = "10k";
+                sheetB.AddComponent("gnd", 0, 14);
+                sheetB.AddComponent("gnd", 16, 14);
+                vb1.Value = "5";
+                SchematicWire wb = sheetB.AddWire(
+                    WireEndpoint.OnPin(vb1.Id, "pos"),
+                    WireEndpoint.OnPin(rb1.Id, "1"));
+                wb.LengthMmOverride = 123.4;
+                PowerLabSimulationEngine eB = TestCreate(sheetB, amb, null);
+                for (int i = 0; i < 10; i++) eB.Step(0.01);
+                double vForced = eB.ComponentVoltageV(rb1.Id);
+                PowerLabSimulationEngine eA = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 10; i++) eA.Step(0.01);
+                double vRouted = eA.ComponentVoltageV(r1.Id);
+                SelfTestHost.Check(vForced < vRouted - 1e-5,
+                    "RG-X2: the override scales the copper physics — "
+                    + "123.4 mm of 10-mil wire (~0.24 ohm) drops ~2.4x "
+                    + "more than the short routed leg (Vr forced "
+                    + vForced.ToString("G6", ic) + " < routed "
+                    + vRouted.ToString("G6", ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => vForced)} | {SelfTestHost.V(() => vRouted)}");
+            }
+
+            // ---- RG-Y: headers pass terminals through cleanly ------
+            {
+                var sheet = new SchematicSheet();
+                SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+                SchematicComponent h1 = sheet.AddComponent("hdr-1x04", 14, -2);
+                SchematicComponent r1 = sheet.AddComponent("resistor", 30, -2);
+                r1.Value = "1k";
+                sheet.AddComponent("gnd", 0, 14);
+                sheet.AddComponent("gnd", 30, 14);
+                v1.Value = "5";
+                sheet.AddLabel("P5", 0, -3); sheet.AddLabel("GND", 0, 3);
+                sheet.AddLabel("P5", 11, -5);     // h1.1
+                sheet.AddLabel("P5", 27, -2);     // r1.1 — copper through
+                                                  // the header's pin cell
+                sheet.AddLabel("GND", 33, -2);    // r1.2 — the load return
+                sheet.AddLabel("GND", 0, 14);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                for (int i = 0; i < 30; i++) e.Step(0.01);
+                double v = e.ComponentVoltageV(r1.Id);
+                SelfTestHost.Check(v > 4.5 && e.Warnings.Count == 0,
+                    "RG-Y: the 1x04 header is pure terminals — copper "
+                    + "joins through its pin cell with no warnings (Vr "
+                    + v.ToString("G4", ic) + ", warnings "
+                    + e.Warnings.Count.ToString(ic) + ")",
+                    detail: () => $"{SelfTestHost.V(() => v)} | {e.Warnings.Count}");
+            }
+
+            // ---- RG-Z: the R83 catalog rows exist ------------------
+            {
+                string[] ids = { "relay-srd-5v", "relay-g5le-12v",
+                    "hdr-1x04", "hdr-1x08", "hdr-2x08", "hdr-term3",
+                    "trim-mt10k", "sw-tact4", "opto-4n35", "opto-6n137",
+                    "ind-drum-100u", "ind-tor-33u", "ind-air-10u",
+                    "q-2n3055", "q-mje13005", "m-irlz34n",
+                    "lm2576-adj", "mc34063", "lp2985-3.3" };
+                bool allFound = true;
+                for (int i = 0; i < ids.Length; i++)
+                    if (PowerLabLibrary.Find(ids[i]) == null) allFound = false;
+                LibraryPart rk = PowerLabLibrary.Find("relay-srd-5v");
+                LibraryPart hc = PowerLabLibrary.Find("hdr-1x04");
+                bool families = rk != null && rk.Category == "Relays"
+                    && rk.Pins != null && rk.Pins.Length == 5
+                    && hc != null && hc.Category == "Connectors";
+                SelfTestHost.Check(allFound && families,
+                    "RG-Z: all 19 R83 rows are catalogued — relays in "
+                    + "Relays (5 pins a1 a2 c no nc), headers in "
+                    + "Connectors, optos/inductors/transistors/regs in "
+                    + "their shelves",
+                    detail: () => $"{SelfTestHost.V(() => allFound)} | {SelfTestHost.V(() => families)}");
             }
         }
 
@@ -3635,8 +3849,8 @@ namespace Enf.OcsFFT.Core
 
         private static void CatalogueIsCompleteAndPinned()
         {
-            SelfTestHost.CheckEqual(196, PowerLabLibrary.All.Length,
-                "the Power Lab ships 196 parts (45 stock rows + 58"
+            SelfTestHost.CheckEqual(215, PowerLabLibrary.All.Length,
+                "the Power Lab ships 215 parts (45 stock rows + 58"
                 + " generated family/probe/variable rows — round-39"
                 + " added the potentiometer and variable capacitor;"
                 + " round-16 removed Run-3's duplicate diode row;"
@@ -3656,11 +3870,13 @@ namespace Enf.OcsFFT.Core
                 + " round-75 added the acdc-flyback-12 module"
                 + " (and soft-start + synchronous stamps;"
                 + " round-76 added the uc3843-fly controller;"
-                + " round-77 added the pc817-opto))");
-            SelfTestHost.CheckEqual(8, PowerLabLibrary.Categories.Length,
-                "the library has eight categories (round-69 added"
+                + " round-77 added the pc817-opto); R83 added 19"
+                + " rows — relays x2, headers x4, trimmer, tact-4,"
+                + " optos x2, inductors x3, transistors x3, regs x3))");
+            SelfTestHost.CheckEqual(10, PowerLabLibrary.Categories.Length,
+                "the library has ten categories (round-69 added"
                 + " Protection for the fuses; round-71 added"
-                + " Regulators)");
+                + " Regulators; R83 added Relays and Connectors)");
 
             LibraryPart resistor = PowerLabLibrary.Find("resistor");
             SelfTestHost.Check(resistor != null, "the resistor is in the catalog", detail: () => $"{SelfTestHost.V(() => resistor)}");

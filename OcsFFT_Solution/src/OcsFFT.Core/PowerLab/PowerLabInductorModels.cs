@@ -65,7 +65,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Through-hole keys (the whole PASSIVE_THD set).</summary>
         public static readonly string[] ThtKeys =
         {
-            "L6-8-3", "IND10x12", "IND7x3"
+            "L6-8-3", "IND10x12", "IND7x3",
+            // R83: the traditional families the owner listed —
+            // iron-powder toroid, ferrite toroid, air-core
+            // solenoid, shielded ferrite drum (procedural bodies
+            // in the window; the STEP bake joins when ready).
+            "TOR-IRON-13", "TOR-FE-14", "AIR-DIL-5", "DRUM-SHLD-8"
         };
 
         /// <summary>SMD keys (chips with their own bodies + every
@@ -97,6 +102,20 @@ namespace Enf.OcsFFT.Core.PowerLab
             t["L6-8-3"] = F(0.10, 2.0, 1.0, 125.0, 8e-12, 100e-6);
             t["IND10x12"] = F(0.055, 3.5, 2.0, 125.0, 15e-12, 100e-6);
             t["IND7x3"] = F(0.28, 0.9, 0.55, 125.0, 3e-12, 10e-6);
+            // --- R83: the traditional-family gaps ---
+            // iron-powder toroid (T-130 red): the distributed gap
+            // gives very soft saturation and big current; winding
+            // R is short (thick single turn layers).
+            t["TOR-IRON-13"] = F(0.025, 8.0, 8.0, 125.0, 25e-12, 33e-6);
+            // ferrite toroid (FT-140 gray): higher permeability,
+            // earlier saturation, common in EMI filters and RF.
+            t["TOR-FE-14"] = F(0.040, 5.0, 5.0, 125.0, 35e-12, 100e-6);
+            // air-core solenoid: NOTHING to saturate (mu_r = 1) —
+            // RF tanks, snubbers; tiny winding Cp (spaced turns).
+            t["AIR-DIL-5"] = F(0.040, 5.0, 5.0, 125.0, 5e-12, 10e-6);
+            // shielded ferrite drum: the closed cup lifts the
+            // saturation a touch over the bare drum and kills EMI.
+            t["DRUM-SHLD-8"] = F(0.055, 3.0, 3.0, 125.0, 10e-12, 100e-6);
             // --- chip inductors: package class, one step per size ---
             t["IND0402"] = F(0.35, 0.35, 0.28, 125.0, 0.3e-12, 220e-9);
             t["IND0603"] = F(0.25, 0.50, 0.40, 125.0, 0.4e-12, 470e-9);

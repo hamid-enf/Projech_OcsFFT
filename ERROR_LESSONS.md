@@ -126,3 +126,37 @@ and testable against a new failure in seconds.
   never beyond the guard's stated purpose (order-of-magnitude regressions);
   record the differential-build step that could re-tighten it, and keep the
   counters in the failure message forever.
+- **L17 | 2026-12-26 | batch edits: unique anchors, verify per file (R83)** |
+  the first three-file R83 edit script aborted on its SECOND file because a
+  one-line anchor (`public double DiameterMils …`) matched twice in
+  SchematicElements.cs — the assert fired before any write, so the two later
+  files in the same script never ran, and a later probe accidentally wrote a
+  placeholder line into the opto gate before the real edit | RULE: every batch
+  edit anchor must be UNIQUE (assert count == 1) and MULTI-LINE (include the
+  following comment/statement line), scripts must print a per-file
+  verification (brace balance + a grep for the inserted law) after each file,
+  and no script may leave placeholder text behind — a failed probe is edited
+  to the real law in the SAME turn it is noticed.
+- **L18 | 2026-12-26 | hand-built state must keep the hand-built path's
+  invariants (R83)** | the relay's internal coil node was added to
+  `_vertices` with a raw key (`"K1.coil"`); SplitWire parses EVERY vertex key
+  as an "x,y" cell and `int.Parse("K1.coil")` would have thrown at the first
+  wire build — a crash one layer away from the feature | RULE: any state a
+  feature adds to a shared table must satisfy every law that table's
+  consumers run (key format, dedupe registry, Used/Row lifecycle) — build it
+  THROUGH the table's own factory (VertexFor) with a legal-but-unreachable
+  key (far off-grid), and grep the consumers of the table before inventing a
+  new entry shape.
+
+## R83 validation outcomes (2026-12-26)
+- L17 applied: every R83 batch script asserts count==1 on multi-line anchors
+  and verifies brace balance + inserted-law greps per file; the aborted
+  three-file script was re-run per file and the placeholder probe repaired
+  in the same turn.
+- L18 applied: the relay coil node is created through VertexFor with the
+  far off-grid key (1000000, n) — parseable by SplitWire, unreachable by any
+  segment, registered in _vertexByKey so no twin can appear.
+- The wire-length override scales the wire's SUB-EDGES (R/Lw/Cw and the
+  thermal burn model all follow the typed length), not just the properties
+  card — the field is authoritative copper, the routed geometry is the
+  fallback.
