@@ -682,6 +682,7 @@ namespace Enf.OcsFFT.App.Views
             double cap = PowerLabWirePhysics.CapacitanceF(len, dia);
             WirePropLengthBox.Text = len.ToString("F1",
                 CultureInfo.InvariantCulture);
+            UpdateWireLengthMilHint();
             double routed = PowerLabWirePhysics.LengthMm(wire.Points);
             WireEditHintText.Text = wire.LengthMmOverride > 0.0
                 ? "Copper override " + wire.LengthMmOverride.ToString("F1",
@@ -725,6 +726,29 @@ namespace Enf.OcsFFT.App.Views
         private void OnWireLengthApply(object sender, RoutedEventArgs e)
         {
             ApplyWireLengthEdit();
+        }
+
+        private void OnWireLengthTextChanged(object sender,
+            System.Windows.Controls.TextChangedEventArgs e)
+        {
+            UpdateWireLengthMilHint();
+        }
+
+        /// <summary>Round-86: the length box speaks mm; the faint
+        /// suffix shows the same length in mils (live while typing).</summary>
+        private void UpdateWireLengthMilHint()
+        {
+            if (WirePropLengthBox == null || WirePropLengthMilHint == null)
+                return;
+            double mm;
+            WirePropLengthMilHint.Text =
+                double.TryParse(WirePropLengthBox.Text,
+                    System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out mm) && mm > 0.0
+                    ? "\u2248 " + PowerLabWirePhysics.MmToMil(mm)
+                        .ToString("F0", CultureInfo.InvariantCulture)
+                        + " mil"
+                    : "";
         }
 
         private void OnWireLengthKey(object sender, System.Windows.Input.KeyEventArgs e)
@@ -1360,6 +1384,17 @@ namespace Enf.OcsFFT.App.Views
             PushUndo();
             SchematicComponent placed = _doc.Sheet.AddComponent(
                 _pendingPartId, cell.X, cell.Y);
+            // Round-86: a freshly placed source ships current-
+            // limited at the 5 A preset (real supplies limit) --
+            // the checkbox in Properties still owns the toggle.
+            if (placed != null
+                && (placed.PartId == "vsource"
+                    || placed.PartId == "isource"
+                    || placed.PartId == "pulse"))
+            {
+                placed.SourceCurrentLimited = true;
+                placed.SourceCurrentLimitA = 5.0;
+            }
             if (placed == null)
             {
                 DiscardTopUndo();
@@ -8433,6 +8468,15 @@ namespace Enf.OcsFFT.App.Views
                     int subCap = PowerLabSimulationEngine
                         .MaxSubstepsPerStep;
                     int wallFit = 0;
+                    // Round-86 (owner 2026-12-30 log): seed the
+                    // cost EMA before the first measured tick --
+                    // with no history the first Step free-ran
+                    // 65536 substeps for 6.5 s (the LM2576 first-
+                    // press freeze). 20 us is a conservative
+                    // mid-range bench cost; the EMA (0.25/tick)
+                    // replaces it within a few ticks.
+                    if (_substepCostS <= 0.0)
+                        _substepCostS = 20e-6;
                     if (_substepCostS > 0.0)
                     {
                         // Round-44e: 0.5 -> 0.75 — the effective
@@ -8473,7 +8517,18 @@ namespace Enf.OcsFFT.App.Views
                         double c0 = (double)wallFit * boostSnap;
                         if (_substepCostS > 0.0)
                         {
-                            int wallCap = (int)(0.4
+                            // Round-86: the wall slot scales with
+                            // the speed coefficient (x1 keeps the
+                            // 0.4 s law bit-identical; x10 buys a
+                            // 4 s transient slot). In steady state
+                            // the engine's cycle skip spends the
+                            // debt as jumps, so speed finally
+                            // changes the pace everywhere.
+                            double wallSlotS = 0.4
+                                * System.Math.Min(
+                                    System.Math.Max(speed, 1.0),
+                                    10.0);
+                            int wallCap = (int)(wallSlotS
                                 / _substepCostS);
                             if (wallCap < 256) wallCap = 256;
                             if (c0 > wallCap) c0 = wallCap;

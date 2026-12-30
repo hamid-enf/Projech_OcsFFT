@@ -1020,6 +1020,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] _skipSnapResI;
         private double[] _skipSnapDioV;
         private double[] _skipSnapTemp;
+        // Round-86: switching-reg control state at the span
+        // boundary (drift-judged in SkipDrift; the jump keeps the
+        // boundary values, periodicity makes that exact).
+        private double[] _skipSnapRegPhase;
+        private double[] _skipSnapRegInteg;
+        private double[] _skipSnapRegDuty;
+        private double[] _skipSnapRegFreq;
+        private double[] _skipSnapRegIAvg;
+        private double[] _skipSnapRegSoft;
+        private double[] _skipSnapRegFlags;
         private double[] _skipSumR;
         private double[] _skipPeakR;
         private double[] _skipSumD;
@@ -4197,7 +4207,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // (owner's 2026-12-7 log, x1000). The
                         // servo's boost still lifts the budget
                         // up to that bound; it cannot exceed it.
-                        double ceilServo = 0.4 / costNow;
+                        // Round-86: the 0.4 s slot is the WINDOW's
+                        // x1 law (its wallCap); the engine clamp is
+                        // only the hard safety now (4 s of steps at
+                        // the measured cost) so speed > 1 ceilings
+                        // pass through -- at x1 the window already
+                        // caps at its 0.4 s slot, bit-identical.
+                        double ceilServo = 4.0 / costNow;
                         if (ceilServo < 200000.0)
                             ceilServo = 200000.0;
                         capAbs = stepCeiling;
@@ -14111,6 +14127,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // together). Heating here on dv²/Rs alone pinned
                 // every conducting diode at ambient.
                 if (c.IsDiode) continue;
+                // Round-86: a relay CONTACT element never takes
+                // body heat either -- it shares the relay comp
+                // (and its ThermalTempC) with the coil element,
+                // and its Ohm=0 sentinel is the only thing that
+                // kept dv^2/R_eff (floored at 1e-12!) from cooking
+                // the comp at first pull-in under load (owner's
+                // KREL instant-burn report). The contact's failure
+                // law is weld/arc-class, never body temperature.
+                if (er.RelayContact) continue;
                 // Round-33 (the owner's2300 °C open-switch runaway):
                 // an OPEN switch contact carries no current — but
                 // the old law heated it on dv²/R with the FULL
@@ -14583,17 +14608,27 @@ for (int i = 0; i < _ls.Count; i++)
             // so any new-family element denies the skip (reason 5,
             // the same class as a switch sheet).
             bool hasSwReg = false;
+            bool hasPwmDisallow = false;
             for (int ri = 0; ri < _regs.Count; ri++)
             {
-                if (_regs[ri].Comp != null
-                    && (_regs[ri].Comp.RegTopologyClass == 2
-                        || _regs[ri].Comp.RegTopologyClass == 3
-                        || _regs[ri].Comp.RegTopologyClass == 10))
-                { hasSwReg = true; break; }
+                SchematicComponent rcx = _regs[ri].Comp;
+                if (rcx == null) continue;
+                if (rcx.RegTopologyClass == 2
+                    || rcx.RegTopologyClass == 3
+                    || rcx.RegTopologyClass == 10)
+                    hasSwReg = true;
+                // Classes 4/7/9 stamp averaged laws whose internal
+                // timers the boundary snapshot does not carry --
+                // they keep the AC-source skip only, never the
+                // PWM-grid skip below.
+                else if (rcx.RegTopologyClass == 4
+                    || rcx.RegTopologyClass == 7
+                    || rcx.RegTopologyClass == 9)
+                    hasPwmDisallow = true;
             }
             if (!allow || _sheet == null || _sheetHasSwitch
                 || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
-                || _lamps.Count > 0 || hasSwReg)
+                || _lamps.Count > 0 || _rls.Count > 0)
             {
                 LastSkipDenyReason = 5;
                 return;
@@ -14644,6 +14679,87 @@ for (int i = 0; i < _ls.Count; i++)
             }
             if (f0 <= 0.0)
             {
+                // Round-86 (owner 2026-12-30): a DC-fed PWM bench
+                // skips on the REGULATOR's oscillator instead of a
+                // source period. Every switching example (LM2576 /
+                // LM2596 / MC34063 / MT3608 / UC3843, 40 kHz --
+                // 1.2 MHz) was denied reason 5 here and crawled at
+                // ms-scale while the speed buttons only grew servo
+                // debt -- the owner's "speed coefficient has no
+                // effect". The span stays whole oscillator periods
+                // (Phase-aligned by construction), and SkipDrift
+                // now judges the reg control state, so a settling
+                // loop is marched, never jumped.
+                if (!hasSwReg || hasPwmDisallow)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
+                for (int i = 0; i < _vs.Count; i++)
+                {
+                    ElV v = _vs[i];
+                    if (v.Wave != 0
+                        || (v.Comp != null && v.Comp.SourceVariable)
+                        || v.NoiseRms > 1e-12 || v.RippleVpp > 0.0)
+                    {
+                        LastSkipDenyReason = 5;
+                        return;
+                    }
+                }
+                for (int i = 0; i < _is.Count; i++)
+                {
+                    ElI s = _is[i];
+                    if (s.Wave != 0
+                        || (s.Comp != null && s.Comp.SourceVariable)
+                        || s.NoiseRms > 1e-12 || s.RippleVpp > 0.0)
+                    {
+                        LastSkipDenyReason = 5;
+                        return;
+                    }
+                }
+                double fr = 0.0;
+                for (int ri2 = 0; ri2 < _regs.Count; ri2++)
+                {
+                    ElReg rr = _regs[ri2];
+                    SchematicComponent rc = rr.Comp;
+                    if (rc == null || rc.Burned
+                        || rc.RegFswHz <= 0.0) continue;
+                    if (rc.RegTopologyClass != 2
+                        && rc.RegTopologyClass != 3
+                        && rc.RegTopologyClass != 10) continue;
+                    if (rc.RegVdmaxV > 0.0
+                        && Volts(rr.In) - Volts(rr.Gnd)
+                            > rc.RegVdmaxV)
+                    {
+                        // Abs-max puncture pending: the march
+                        // must judge the 10 ms hold itself.
+                        LastSkipDenyReason = 5;
+                        return;
+                    }
+                    double fs2 = rr.FreqScale;
+                    if (fs2 < 0.05) fs2 = 0.05;
+                    else if (fs2 > 1.0) fs2 = 1.0;
+                    double f2 = rc.RegFswHz * fs2;
+                    if (f2 <= 0.0) continue;
+                    if (fr == 0.0) fr = f2;
+                    else if (Math.Abs(f2 - fr) > 1e-9 * fr)
+                    {
+                        LastSkipDenyReason = 5;
+                        return;
+                    }
+                }
+                if (fr <= 0.0)
+                {
+                    LastSkipDenyReason = 5;
+                    return;
+                }
+                f0 = fr;
+            }
+            else if (hasSwReg)
+            {
+                // AC source under a live PWM oscillator: the two
+                // grids are incommensurate in general -- keep the
+                // old denial (reason 5).
                 LastSkipDenyReason = 5;
                 return;
             }
@@ -14721,6 +14837,13 @@ for (int i = 0; i < _ls.Count; i++)
             _skipSnapDioV = new double[_ds.Count];
             int nc = _sheet != null ? _sheet.Components.Count : 0;
             _skipSnapTemp = new double[nc];
+            _skipSnapRegPhase = new double[_regs.Count];
+            _skipSnapRegInteg = new double[_regs.Count];
+            _skipSnapRegDuty = new double[_regs.Count];
+            _skipSnapRegFreq = new double[_regs.Count];
+            _skipSnapRegIAvg = new double[_regs.Count];
+            _skipSnapRegSoft = new double[_regs.Count];
+            _skipSnapRegFlags = new double[_regs.Count];
             SkipResetSpanAccum();
         }
 
@@ -14797,8 +14920,32 @@ for (int i = 0; i < _ls.Count; i++)
                         ? comp.ThermalTempC : 0.0;
                 }
             }
+            if (_skipSnapRegPhase != null)
+            {
+                int nr = Math.Min(_regs.Count,
+                    _skipSnapRegPhase.Length);
+                for (int i = 0; i < nr; i++)
+                {
+                    ElReg rr = _regs[i];
+                    _skipSnapRegPhase[i] = rr.Phase;
+                    _skipSnapRegInteg[i] = rr.Integ;
+                    _skipSnapRegDuty[i] = rr.Duty;
+                    _skipSnapRegFreq[i] = rr.FreqScale;
+                    _skipSnapRegIAvg[i] = rr.IswAvg;
+                    _skipSnapRegSoft[i] = rr.SoftT;
+                    _skipSnapRegFlags[i] = RegFlags(rr);
+                }
+            }
             _skipSnapBurnPend = _pendingBurned.Count
                 + _pendingBroken.Count;
+        }
+
+        private static double RegFlags(ElReg r)
+        {
+            return (r.SwOn ? 1.0 : 0.0)
+                + (r.Tripped ? 2.0 : 0.0)
+                + (r.UvloOn ? 4.0 : 0.0)
+                + (r.BurstOn ? 8.0 : 0.0);
         }
 
         /// <summary>Round-63: worst fast-state drift between the
@@ -14870,6 +15017,50 @@ for (int i = 0; i < _ls.Count; i++)
                 double d = Math.Abs(_ds[i].Vprev
                     - _skipSnapDioV[i]) / dScale;
                 if (d > drift) drift = d;
+            }
+            // Round-86: switching-reg control state -- a span is
+            // jumpable only when the loop itself repeats: phase
+            // aligned to <0.5% of a cycle, integrator / duty /
+            // foldback settled, burst + trip latches unchanged.
+            // A settling loop keeps marching (its drift spends
+            // the 4e-3 jump budget in small honest chunks).
+            if (_skipSnapRegPhase != null)
+            {
+                int nr = Math.Min(_regs.Count,
+                    _skipSnapRegPhase.Length);
+                for (int i = 0; i < nr; i++)
+                {
+                    ElReg rr = _regs[i];
+                    double dp = Math.Abs(rr.Phase
+                        - _skipSnapRegPhase[i]);
+                    if (dp > 0.5) dp = 1.0 - dp;
+                    double d = dp / 0.005;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(rr.Integ
+                        - _skipSnapRegInteg[i]) / 0.01;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(rr.Duty
+                        - _skipSnapRegDuty[i]) / 0.01;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(rr.FreqScale
+                        - _skipSnapRegFreq[i]) / 0.01;
+                    if (d > drift) drift = d;
+                    d = Math.Abs(rr.IswAvg
+                        - _skipSnapRegIAvg[i]) / 0.02;
+                    if (d > drift) drift = d;
+                    if (_skipSnapRegFlags[i] != RegFlags(rr))
+                        drift = 1.0;
+                    SchematicComponent rc2 = rr.Comp;
+                    if (rc2 != null && rc2.RegSoftMs > 0.0)
+                    {
+                        double rampEnd = rc2.RegSoftMs * 1e-3;
+                        double nowS = Math.Min(rr.SoftT, rampEnd);
+                        double wasS = Math.Min(
+                            _skipSnapRegSoft[i], rampEnd);
+                        d = Math.Abs(nowS - wasS) / 0.002;
+                        if (d > drift) drift = d;
+                    }
+                }
             }
             return drift;
         }

@@ -534,9 +534,16 @@
                                             <Button Content="Apply" Click="OnWireLengthApply"
                                                     DockPanel.Dock="Right" Padding="10,2"
                                                     Margin="6,0,0,0" />
+                                            <TextBlock x:Name="WirePropLengthMilHint"
+                                                       DockPanel.Dock="Right"
+                                                       Margin="6,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="10" Opacity="0.55"
+                                                       Foreground="{DynamicResource Brush.Text}" />
                                             <TextBox x:Name="WirePropLengthBox" Padding="4,2"
-                                                     FontSize="11" Width="76"
+                                                     FontSize="11" MinWidth="110"
                                                      VerticalContentAlignment="Center"
+                                                     TextChanged="OnWireLengthTextChanged"
                                                      KeyDown="OnWireLengthKey"
                                                      ToolTip="Copper length in mm — Enter or Apply. The drawn route is the fallback when you clear this." />
                                         </DockPanel>

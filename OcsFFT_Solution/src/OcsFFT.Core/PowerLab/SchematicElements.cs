@@ -1339,7 +1339,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// source never pushes more than the setpoint into the
         /// circuit — the voltage falls to whatever keeps it there.</summary>
         public bool SourceCurrentLimited { get; set; }
-        public double SourceCurrentLimitA { get; set; } = 1.0;
+        // Round-86 (owner 2026-12-30): a real bench supply is
+        // always current-limited -- the preset value is 5 A, and
+        // example/placed sources ship LIMITED at this value (the
+        // unlimited ideal source let inrush spikes cook input
+        // bridges and read 10 A on innocent ammeters).
+        public double SourceCurrentLimitA { get; set; } = 5.0;
 
         // ---------------------------------------------------------- round-19
         // The PHYSICAL part behind the symbol (library phase, resistors

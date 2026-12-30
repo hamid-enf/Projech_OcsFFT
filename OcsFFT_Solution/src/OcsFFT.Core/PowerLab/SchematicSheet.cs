@@ -1256,6 +1256,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // rating or a held relay cooks itself in
                     // ~15 ms (RG-U1: burned=True at 5 V).
                     comp.RatedPowerW = 0.5;
+                    // Round-86: the coil body's own thermal law --
+                    // the generic 130/prL film law put a held coil
+                    // at ~118 C; a real SRD coil rises ~45 K.
+                    comp.ResRthCW = 55.0;
+                    comp.ResMaxTempC = 130.0;
                     comp.Model3D = "RELAY-SRD"; break;
                 case "relay-g5le-12v":
                     comp.IsRelay = true;
@@ -1265,6 +1270,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RelayContactROhm = 0.05;
                     comp.RelayBounceS = 0.004;
                     comp.RatedPowerW = 0.45;   // coil 0.30 W nominal
+                    comp.ResRthCW = 60.0;      // Round-86: coil body law (see SRD)
+                    comp.ResMaxTempC = 130.0;
                     comp.Model3D = "RELAY-G5L"; break;
                 // ---- headers / terminal blocks ----
                 case "hdr-1x04":

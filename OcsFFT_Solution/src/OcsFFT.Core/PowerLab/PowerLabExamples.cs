@@ -685,8 +685,35 @@ namespace Enf.OcsFFT.Core.PowerLab
                 + "across the resistor (∝ branch current)";
         }
 
+        /// <summary>Round-86: every example source ships current-
+        /// limited at the 5 A preset (real supplies limit; the
+        /// unlimited ideal let switch-on inrush cook bridges and
+        /// exaggerate meter spikes). Self-tests build their own
+        /// ideal sources, so this shapes live benches only.</summary>
+        private static void PresetSourceLimits(SchematicSheet sheet, string id)
+        {
+            if (sheet == null) return;
+            for (int i = 0; i < sheet.Components.Count; i++)
+            {
+                SchematicComponent c = sheet.Components[i];
+                if (c == null) continue;
+                if (c.PartId == "vsource" || c.PartId == "isource"
+                    || c.PartId == "pulse")
+                {
+                    c.SourceCurrentLimited = true;
+                    c.SourceCurrentLimitA = id == "FUS" ? 10.0 : 5.0;   // FUS: 24 V / 4 ohm draws 6 A by design
+                }
+            }
+        }
+
         /// <summary>Populate a fresh sheet with the example circuit.</summary>
         public static void Populate(string id, SchematicSheet sheet)
+        {
+            PopulateCore(id, sheet);
+            PresetSourceLimits(sheet, id);
+        }
+
+        private static void PopulateCore(string id, SchematicSheet sheet)
         {
             if (sheet == null) return;
             if (id == "RL") { BuildRl(sheet); return; }
@@ -2580,36 +2607,31 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// the load.</summary>
         private static void BuildXfa(SchematicSheet sheet)
         {
-            // Round-70: straight primary/secondary runs (the arch
-            // is gone), and the secondary return grounds (g2, g3)
-            // are named SGND — an ISOLATED reference domain, as a
-            // real transformer secondary floats. Only the primary
-            // ground is the common node 0.
             SchematicComponent v1 = sheet.AddComponent("vsource", 6, 1);
+            v1.Value = "SINE(0 325 50)";
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
             SchematicComponent t1 = sheet.AddComponent("tx-ei48-5va", 24, 0);
             SchematicComponent r1 = sheet.AddComponent("resistor", 40, 1);
             r1.Rotation = 90;
+            r1.Value = "12";
+            r1.RatedPowerW = 25.0;
             SchematicComponent g1 = sheet.AddComponent("gnd", 20, 8);
             SchematicComponent g2 = sheet.AddComponent("gnd", 28, 8);
             SchematicComponent g3 = sheet.AddComponent("gnd", 40, 8);
-            g2.GroundName = "SGND";   // isolated secondary reference
-            g3.GroundName = "SGND";
             SchematicComponent ch1 = sheet.AddComponent("ch1", 0, -3);
             ch1.Rotation = 90;
             SchematicComponent ch2 = sheet.AddComponent("ch2", 52, 1);
             ch2.Rotation = 90;
-            v1.Value = "SINE(0 325 50)";
-            v1.SourceNoise = 0.0;
-            v1.SourceRipple = 0.0;
-            r1.Value = "12";
-            r1.RatedPowerW = 25.0;
+            g2.GroundName = "SGND";
+            g3.GroundName = "SGND";
 
-            Wire(sheet, v1, "pos", t1, "p1");
+            WireM(sheet, v1, "pos", t1, "p1");
             WireM(sheet, v1, "neg", t1, "p2", 6, 2);
-            Wire(sheet, t1, "p2", g1, "g");
-            Wire(sheet, t1, "s2", g2, "g");
-            Fat(Wire(sheet, t1, "s1", r1, "1"), 40.0);
-            Fat(Wire(sheet, r1, "2", g3, "g"), 40.0);
+            WireM(sheet, t1, "p2", g1, "g");
+            Fat(WireM(sheet, t1, "s1", r1, "1"), 40.0);
+            Fat(WireM(sheet, r1, "2", g3, "g"), 40.0);
+            WireM(sheet, t1, "s2", g2, "g");
             WireM(sheet, v1, "pos", ch1, "1", 2, -2, 2, -6);
             WireM(sheet, ch1, "2", v1, "neg", 4, 0, 4, 4);
             StubP(sheet, ch2, "1", r1, "1");
@@ -2624,53 +2646,46 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildFxb(SchematicSheet sheet)
         {
             SchematicComponent pg = sheet.AddComponent("pulse", 6, 1);
+            pg.Value = "SQUARE(0 12 10k 50)";
+            pg.SourceNoise = 0.0;
+            pg.SourceRipple = 0.0;
             SchematicComponent rs = sheet.AddComponent("resistor", 16, -2);
+            rs.Value = "10";
+            rs.RatedPowerW = 15.0;   // Round-86: primary charge pulses ~1 A peak -- 5 W specimen cooked at switch-on (owner burn report)
             SchematicComponent t1 = sheet.AddComponent("tx-ee16-pulse", 30, 0);
             SchematicComponent d1 = sheet.AddComponent("d-1n4148", 44, -2);
+            d1.DiodePowerW = 2.0;   // Round-86: the 1N4148's 0.5 W sheet rating burned on the reservoir charge pulses; 2 W specimen
+            d1.RatedPowerW = 2.0;
             SchematicComponent c1 = sheet.AddComponent("cap-pol", 56, -2);
+            c1.Value = "100u";
             SchematicComponent rl = sheet.AddComponent("resistor", 68, -2);
+            rl.Value = "1k";
             SchematicComponent g1 = sheet.AddComponent("gnd", 26, 8);
             SchematicComponent g2 = sheet.AddComponent("gnd", 6, 8);
             SchematicComponent g3 = sheet.AddComponent("gnd", 71, 4);
             SchematicComponent g4 = sheet.AddComponent("gnd", 34, 8);
             SchematicComponent g5 = sheet.AddComponent("gnd", 59, 6);
-            // Round-70: the secondary return grounds are named
-            // SGND — an isolated reference domain (the primary
-            // grounds g1/g2 stay the common node 0), so the EE16's
-            // isolation is real on the sheet, not just in the text.
-            g3.GroundName = "SGND";
-            g4.GroundName = "SGND";
-            g5.GroundName = "SGND";
             SchematicComponent ch1 = sheet.AddComponent("ch1", 0, 0);
             ch1.Rotation = 90;
             SchematicComponent ch2 = sheet.AddComponent("ch2", 53, -10);
             ch2.Rotation = 90;
-            pg.Value = "SQUARE(0 12 10k 50)";
-            pg.SourceNoise = 0.0;
-            pg.SourceRipple = 0.0;
-            rs.Value = "10";
-            rs.RatedPowerW = 5.0;
-            c1.Value = "100u";
-            rl.Value = "1k";
+            g3.GroundName = "SGND";
+            g4.GroundName = "SGND";
+            g5.GroundName = "SGND";
 
-            Fat(Wire(sheet, pg, "pos", rs, "1"), 40.0);
-            Fat(Wire(sheet, rs, "2", t1, "p1"), 40.0);
-            WireM(sheet, t1, "p2", g1, "g", 26, 2, 26, 8);
-            Wire(sheet, pg, "neg", g2, "g");
-            Fat(Wire(sheet, t1, "s1", d1, "A"), 40.0);
-            Fat(Wire(sheet, d1, "K", c1, "1"), 40.0);
-            Wire(sheet, c1, "2", rl, "1");
-            WireM(sheet, rl, "2", g3, "g", 71, -2, 71, 4);
-            WireM(sheet, t1, "s2", g4, "g", 34, 2, 34, 8);
-            WireM(sheet, c1, "2", g5, "g", 59, -2, 59, 6);
+            Fat(WireM(sheet, pg, "pos", rs, "1"), 40.0);
+            Fat(WireM(sheet, rs, "2", t1, "p1"), 40.0);
+            WireM(sheet, t1, "p2", g1, "g");
+            WireM(sheet, pg, "neg", g2, "g");
+            Fat(WireM(sheet, t1, "s1", d1, "A"), 40.0);
+            Fat(WireM(sheet, d1, "K", c1, "1"), 40.0);
+            WireM(sheet, c1, "2", rl, "1");
+            WireM(sheet, c1, "2", g5, "g");
+            WireM(sheet, rl, "2", g3, "g");
+            WireM(sheet, t1, "s2", g4, "g");
             StubP(sheet, ch1, "1", pg, "pos");
             StubP(sheet, ch1, "2", pg, "neg");
             StubP(sheet, ch2, "1", c1, "1");
-            // R82.12: the reference used to ride the g6 SGND ground
-            // symbol — reachable only through the 1 m0hm ground-name
-            // tie from g5. A direct stub onto the reservoir's own
-            // return node (c1.2, shared with rl.1) makes the probe
-            // path independent of the ground-tie machinery.
             StubP(sheet, ch2, "2", c1, "2");
         }
 
@@ -2720,34 +2735,38 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildLm317Current(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "8");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent u1 = sheet.AddComponent("lm317", 18, -14);
-            SchematicComponent rload = sheet.AddComponent("resistor", 27, -12);
-            rload.Value = "4.7";
-            rload.RatedPowerW = 10.0;
-            SchematicComponent rsense = sheet.AddComponent("resistor", 15, 0);
+            SchematicComponent u1 = sheet.AddComponent("lm317", 20, -14);
+            SchematicComponent rsense = sheet.AddComponent("resistor", 26, -10);
+            rsense.Rotation = 90;
             rsense.Value = "1.25";
             rsense.RatedPowerW = 5.0;   // R85: carries the full ~1.05 A (1.38 W) -- the 0.25 W default burned it
-            SchematicComponent c1 = sheet.AddComponent("cap-pol", 30, -14);
+            SchematicComponent rload = sheet.AddComponent("resistor", 32, -2);
+            rload.Rotation = 90;
+            rload.Value = "4.7";
+            rload.RatedPowerW = 10.0;
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 38, -8);
+            c1.Rotation = 90;
             c1.Value = "100u";
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 33, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 18, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
-            Dc(v1, "8");
+            SchematicComponent g2 = sheet.AddComponent("gnd", 32, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 29, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 26, 4);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
-            Fat(Wire(sheet, u1, "adj", rload, "1"), 60.0);
-            Fat(WireM(sheet, u1, "adj", rsense, "1", 12, -12), 60.0);
-            Fat(WireM(sheet, rsense, "2", g4, "g", 18, 14), 60.0);
-            Fat(WireM(sheet, rload, "2", u1, "out", 30, -14), 60.0);
-            Fat(Wire(sheet, c1, "1", u1, "out"), 40.0);
-            Fat(WireM(sheet, c1, "2", g2, "g", 33, 14), 40.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
-            StubP(sheet, vm1, "1", u1, "out");
-            StubP(sheet, vm1, "2", g4, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, u1, "out", c1, "1", 38, -14), 40.0);
+            Fat(WireM(sheet, u1, "out", rsense, "1", 26, -14), 40.0);
+            Fat(WireM(sheet, rsense, "2", u1, "adj", 13, -7, 13, -12), 60.0);
+            Fat(WireM(sheet, rsense, "2", rload, "1", 32, -7), 60.0);
+            Fat(WireM(sheet, rload, "2", g2, "g"), 60.0);
+            Fat(WireM(sheet, c1, "2", g3, "g"), 40.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 40.0);
+            WireM(sheet, vm1, "1", u1, "out", 10, 4, 10, -14);
+            WireM(sheet, vm1, "2", g4, "g");
         }
 
         /// <summary>Round-74: MT3608 boost bench (RBOOST) — 5 V
@@ -2760,56 +2779,59 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildBoost(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "5");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "47u";
-            SchematicComponent l1 = sheet.AddComponent("ind", 11, -14);
+            SchematicComponent l1 = sheet.AddComponent("ind", 11, -21);
             l1.Value = "10u";
-            SchematicComponent u1 = sheet.AddComponent("mt3608", 18, -14);
-            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 24, -7);
-            d1.Rotation = 90;
-            SchematicComponent am2 = sheet.AddComponent("ammeter", 30, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 42, -14);
+            SchematicComponent u1 = sheet.AddComponent("mt3608", 20, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 27, -8);
+            d1.Rotation = 270;
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -8);
+            cout.Rotation = 90;
             cout.Value = "470u";
             SchematicComponent rload = sheet.AddComponent("resistor", 51, -14);
             rload.Value = "24";
             rload.RatedPowerW = 10.0;
-            SchematicComponent rfb1 = sheet.AddComponent("resistor", 36, -8);
+            SchematicComponent rfb1 = sheet.AddComponent("resistor", 36, -6);
+            rfb1.Rotation = 90;
             rfb1.Value = "22.8k";
-            SchematicComponent rfb2 = sheet.AddComponent("resistor", 36, 2);
+            SchematicComponent rfb2 = sheet.AddComponent("resistor", 36, 3);
+            rfb2.Rotation = 90;
             rfb2.Value = "1.2k";
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 12, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
             SchematicComponent g5 = sheet.AddComponent("gnd", 45, 14);
             SchematicComponent g6 = sheet.AddComponent("gnd", 54, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -24);
-            Dc(v1, "5");
+            SchematicComponent g7 = sheet.AddComponent("gnd", 36, 14);
+            SchematicComponent g8 = sheet.AddComponent("gnd", 48, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 41, 0);
 
-            // R82.12: 100 mil (5 A class) — the boost input carries
-            // the full pulsed inductor current; 60 mil burned.
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 100.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 100.0);
-            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 100.0);
-            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 100.0);
-            Fat(WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14), 100.0);   // R85: the GND pin carries the full pulsed input return
-            Fat(Wire(sheet, u1, "in", l1, "1", 8, -16), 60.0);
-            Fat(WireM(sheet, l1, "2", u1, "sw", 14, -20, 21, -20), 60.0);
-            Fat(Wire(sheet, d1, "A", u1, "sw"), 100.0);
-            Fat(WireM(sheet, d1, "K", am2, "1", 30, -4), 100.0);
-            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
-            Fat(WireM(sheet, cout, "2", g5, "g", 45, 14), 60.0);
-            Fat(WireM(sheet, cout, "1", rload, "1", 45, -20, 54, -20), 60.0);
-            Fat(WireM(sheet, rload, "2", g6, "g", 57, 14), 60.0);
-            WireM(sheet, rfb1, "1", cout, "1", 33, -14);
-            Wire(sheet, rfb1, "2", rfb2, "1", 39, 2);
-            WireM(sheet, rfb2, "2", g5, "g", 39, 14);
-            WireM(sheet, u1, "fb", rfb1, "2", 12, -14, 12, -2, 39, -2);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", g5, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 100.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16, 11, -16), 100.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 100.0);
+            Fat(WireM(sheet, cin, "2", g2, "g"), 100.0);
+            Fat(WireM(sheet, u1, "in", l1, "1", 11, -16, 11, -21), 60.0);
+            Fat(WireM(sheet, l1, "2", u1, "sw", 23, -21), 60.0);
+            Fat(WireM(sheet, u1, "gnd", g3, "g", 15, -12), 100.0);
+            WireM(sheet, u1, "fb", rfb1, "2", 18, -14, 18, -6, 33, -6, 33, -3);
+            Fat(WireM(sheet, u1, "sw", d1, "K", 27, -14), 100.0);
+            Fat(WireM(sheet, d1, "A", am2, "1", 34, -5, 34, -14), 100.0);
+            Fat(WireM(sheet, am2, "2", rload, "1", 45, -14), 60.0);
+            Fat(WireM(sheet, am2, "2", cout, "1", 45, -14), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, rload, "2", g6, "g"), 60.0);
+            WireM(sheet, rfb1, "1", am2, "2", 39, -9);
+            WireM(sheet, rfb1, "2", rfb2, "1");
+            WireM(sheet, rfb2, "2", g7, "g");
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 100.0);
+            WireM(sheet, vm1, "1", am2, "2", 39, 0);
+            WireM(sheet, vm1, "2", g8, "g", 48, 0);
         }
 
         /// <summary>Round-75: isolated AC-DC flyback module bench
@@ -2820,37 +2842,39 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildFlyback(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
-            SchematicComponent u1 = sheet.AddComponent("acdc-flyback-12", 24, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 40, -14);
-            cout.Value = "470u";
-            SchematicComponent rload = sheet.AddComponent("resistor", 52, -14);
-            rload.Value = "12";
-            rload.RatedPowerW = 25.0;
-            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 27, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 43, 14);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 58, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 40, -26);
             v1.Value = "SINE(0 325 50)";
             v1.SourceNoise = 0.0;
             v1.SourceRipple = 0.0;
             v1.SourceRpOhm = 0.0;
             v1.SourceRnOhm = 0.0;
             v1.SourceVarFreqHz = 50.0;
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent u1 = sheet.AddComponent("acdc-flyback-12", 20, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 38, -8);
+            cout.Rotation = 90;
+            cout.Value = "470u";
+            SchematicComponent rload = sheet.AddComponent("resistor", 47, -16);
+            rload.Value = "12";
+            rload.RatedPowerW = 25.0;
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 23, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 50, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 41, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 38, 0);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", u1, "l", 12, -16), 60.0);
-            Fat(WireM(sheet, v1, "neg", u1, "n", 12, 6), 60.0);
-            Fat(Wire(sheet, u1, "out", cout, "1", 33, -16), 60.0);
-            Fat(WireM(sheet, u1, "ognd", g3, "g", 33, 14), 60.0);   // R85: the 1 A output return
-            Fat(WireM(sheet, cout, "2", g4, "g", 43, 14), 60.0);
-            Fat(WireM(sheet, cout, "1", rload, "1", 40, -20, 52, -20), 60.0);
-            Fat(WireM(sheet, rload, "2", g5, "g", 58, 14), 60.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", g4, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", u1, "l", 0, -16), 60.0);
+            Fat(WireM(sheet, v1, "neg", u1, "n", 6, 3, 6, -12), 60.0);
+            Fat(WireM(sheet, u1, "ognd", g3, "g"), 60.0);
+            Fat(WireM(sheet, u1, "out", rload, "1", 38, -16), 60.0);
+            Fat(WireM(sheet, u1, "out", cout, "1", 38, -16), 60.0);
+            Fat(WireM(sheet, cout, "2", g4, "g"), 60.0);
+            Fat(WireM(sheet, rload, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", cout, "1", 35, -11);
+            WireM(sheet, vm1, "2", g6, "g");
         }
 
         /// <summary>Round-76: controller-level flyback bench
@@ -2864,33 +2888,31 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildFlybackCtrl(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            v1.Value = "SINE(0 325 50)";
+            v1.SourceNoise = 0.0;
+            v1.SourceRipple = 0.0;
+            v1.SourceRpOhm = 0.0;
+            v1.SourceRnOhm = 0.0;
+            v1.SourceVarFreqHz = 50.0;
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            // R82.12: the bench burned from the bridge outward — the
-            // mains charged the 47 uF bulk DIRECTLY (SourceRpOhm = 0,
-            // no series part): a theoretical kA-class inrush against
-            // the MB10S's 1 A rating, every run, from substep 1. A
-            // real 230 V flyback never does this — mains impedance
-            // plus an NTC inrush limiter and a fuse are the standard
-            // front end. Fuse (1 A slow) + 10 ohm NTC (cold; ~1 ohm
-            // hot — modelled at the cold value, the conservative
-            // inrush case) now sit between the ammeter and the
-            // bridge: inrush peaks at ~33 A for <1 ms and decays with
-            // tau = 470 us, the bridge sees its real surge profile.
-            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 4, -14);   // R85: was 4 cells from the NTC -- bodies overlapped
-            SchematicComponent ntc = sheet.AddComponent("resistor", 12, -14);
+            SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 8, -16);   // R85: was 4 cells from the NTC -- bodies overlapped
+            SchematicComponent ntc = sheet.AddComponent("resistor", 17, -16);
             ntc.Value = "10";
             ntc.RatedPowerW = 5.0;   // R85: inrush-surge rated (the limiter job)
-            SchematicComponent brg = sheet.AddComponent("d-bridge", 18, -14);
-            SchematicComponent cbulk = sheet.AddComponent("cap-pol", 28, -14);
-            cbulk.Rotation = 270;
+            SchematicComponent brg = sheet.AddComponent("d-bridge", 26, -16);
+            brg.DiodePowerW = 3.0;   // Round-86: 2 A-class bridge specimen (the 1.5 W generic cooked on bulk-charge inrush -- owner report)
+            brg.RatedPowerW = 3.0;
+            SchematicComponent cbulk = sheet.AddComponent("cap-pol", 38, -10);
+            cbulk.Rotation = 90;
             cbulk.Value = "47u";
-            SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 44, -14);
-            SchematicComponent q1 = sheet.AddComponent("nmos", 58, -14);
-            SchematicComponent rsense = sheet.AddComponent("resistor", 58, -6);
+            SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 54, -13);
+            SchematicComponent q1 = sheet.AddComponent("nmos", 70, -16);
+            SchematicComponent rsense = sheet.AddComponent("resistor", 70, -6);
+            rsense.Rotation = 90;
             rsense.Value = "0.47";
             rsense.RatedPowerW = 2.0;   // R85: primary-peak sense dissipation
-            SchematicComponent xf = sheet.AddComponent("transformer", 74, -14);
+            SchematicComponent xf = sheet.AddComponent("transformer", 84, -16);
             xf.Value = "8:1";
             xf.XfRatioN = 0.125;
             xf.XfLmH = 220e-6;
@@ -2898,93 +2920,97 @@ namespace Enf.OcsFFT.Core.PowerLab
             xf.XfR1Ohm = 0.35;
             xf.XfR2Ohm = 0.02;
             xf.XfLlk1H = 2e-6;
-            SchematicComponent d2 = sheet.AddComponent("d-1n5822", 86, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 94, -14);
+            SchematicComponent d2 = sheet.AddComponent("d-1n5822", 96, -16);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 112, -10);
+            cout.Rotation = 90;
             cout.Value = "470u";
-            SchematicComponent rload = sheet.AddComponent("resistor", 102, -14);
+            SchematicComponent rload = sheet.AddComponent("resistor", 118, -16);
             rload.Value = "12";
             rload.RatedPowerW = 25.0;
-            SchematicComponent rfb1 = sheet.AddComponent("resistor", 94, -8);
+            SchematicComponent rfb1 = sheet.AddComponent("resistor", 118, -2);
+            rfb1.Rotation = 90;
             rfb1.Value = "38k";
-            SchematicComponent rfb2 = sheet.AddComponent("resistor", 94, 2);
+            SchematicComponent rfb2 = sheet.AddComponent("resistor", 118, 8);
+            rfb2.Rotation = 90;
             rfb2.Value = "10k";
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 18, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 58, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 97, 14);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 108, 14);
-            SchematicComponent g6 = sheet.AddComponent("gnd", 78, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 94, -26);
-            v1.Value = "SINE(0 325 50)";
-            v1.SourceNoise = 0.0;
-            v1.SourceRipple = 0.0;
-            v1.SourceRpOhm = 0.0;
-            v1.SourceRnOhm = 0.0;
-            v1.SourceVarFreqHz = 50.0;
+            SchematicComponent g2 = sheet.AddComponent("gnd", 24, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 45, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 70, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 88, 14);
+            SchematicComponent g7 = sheet.AddComponent("gnd", 112, 14);
+            SchematicComponent g8 = sheet.AddComponent("gnd", 121, 14);
+            SchematicComponent g9 = sheet.AddComponent("gnd", 118, 14);
+            SchematicComponent g10 = sheet.AddComponent("gnd", 109, 14);
+            SchematicComponent g11 = sheet.AddComponent("gnd", 16, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 106, 2);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", f1, "1", 0, -14), 60.0);
-            Fat(Wire(sheet, f1, "2", ntc, "1"), 60.0);
-            Fat(Wire(sheet, ntc, "2", brg, "AC1", 6, -14), 60.0);
-            Fat(Wire(sheet, brg, "AC2", g2, "g"), 60.0);
-            Fat(Wire(sheet, brg, "P", cbulk, "1"), 60.0);
-            Fat(Wire(sheet, brg, "N", cbulk, "2"), 60.0);
-            Fat(WireM(sheet, cbulk, "2", g2, "g", 24, 14), 60.0);
-            Fat(Wire(sheet, u1, "vin", cbulk, "1", 41, -20), 60.0);
-            Fat(WireM(sheet, xf, "p2", u1, "vin", 63, -20, 41, -20), 60.0);
-            Fat(WireM(sheet, q1, "d", xf, "p1", 70, -17), 60.0);
-            Wire(sheet, u1, "gate", q1, "g", 55, -16);
-            Fat(Wire(sheet, q1, "s", rsense, "1", 55, -11), 60.0);
-            Wire(sheet, q1, "b", q1, "s", 64, -11);
-            Fat(WireM(sheet, rsense, "2", g3, "g", 61, 14), 60.0);
-            Fat(WireM(sheet, u1, "cs", rsense, "1", 55, -12), 60.0);   // R85: carries the 1.9 A primary peak
-            Fat(Wire(sheet, u1, "gnd", g3, "g", 41, 14), 60.0);   // R85: the controller GND pin, tied at last (it floated)
-            Fat(Wire(sheet, xf, "s1", d2, "A", 78, -14), 60.0);
-            Fat(Wire(sheet, d2, "K", cout, "1"), 60.0);
-            Fat(Wire(sheet, xf, "s2", g6, "g"), 60.0);
-            Fat(WireM(sheet, cout, "2", g4, "g", 97, 14), 60.0);
-            Fat(WireM(sheet, cout, "1", rload, "1", 94, -20, 102, -20), 60.0);
-            Fat(WireM(sheet, rload, "2", g5, "g", 108, 14), 60.0);
-            Wire(sheet, rfb1, "1", cout, "1");
-            Wire(sheet, rfb1, "2", rfb2, "1", 97, 2);
-            Wire(sheet, rfb2, "2", g4, "g");
-            WireM(sheet, u1, "fb", rfb2, "1", 36, -18, 92, -18, 92, -1);   // R85: lane lifted over the top rail so the GND pin can drop clear of it
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", cout, "2");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", f1, "1", 0, -16), 60.0);
+            Fat(WireM(sheet, f1, "2", ntc, "1"), 60.0);
+            Fat(WireM(sheet, ntc, "2", brg, "AC1"), 60.0);
+            Fat(WireM(sheet, brg, "AC2", g2, "g", 24, -16), 60.0);
+            Fat(WireM(sheet, brg, "N", g11, "g", 19, -19, 19, -8, 16, -8), 60.0);
+            Fat(WireM(sheet, brg, "P", cbulk, "1"), 60.0);
+            Fat(WireM(sheet, cbulk, "1", u1, "vin", 47, -13, 47, -15), 60.0);
+            Fat(WireM(sheet, cbulk, "2", g3, "g"), 60.0);
+            Fat(WireM(sheet, u1, "gnd", g4, "g", 45, -11), 60.0);
+            WireM(sheet, u1, "gate", q1, "g", 67, -15);
+            Fat(WireM(sheet, u1, "cs", q1, "s", 70, -11), 60.0);
+            Fat(WireM(sheet, q1, "s", rsense, "1"), 60.0);
+            WireM(sheet, q1, "b", q1, "s", 73, -13);
+            Fat(WireM(sheet, rsense, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, q1, "d", xf, "p1", 76, -19, 76, -18), 60.0);
+            Fat(WireM(sheet, xf, "p2", u1, "vin", 80, -8, 47, -8, 47, -13, 47, -15), 60.0);
+            WireM(sheet, u1, "fb", rfb1, "2", 48, -13, 48, -24, 116, -24, 116, 1);
+            Fat(WireM(sheet, xf, "s1", d2, "A", 93, -18), 60.0);
+            Fat(WireM(sheet, xf, "s2", g6, "g"), 60.0);
+            Fat(WireM(sheet, d2, "K", rload, "1", 112, -16), 60.0);
+            Fat(WireM(sheet, d2, "K", cout, "1", 112, -16), 60.0);
+            Fat(WireM(sheet, rload, "1", rfb1, "1", 118, -16), 60.0);
+            Fat(WireM(sheet, cout, "2", g7, "g"), 60.0);
+            WireM(sheet, rfb1, "2", rfb2, "1");
+            WireM(sheet, rfb2, "2", g9, "g");
+            Fat(WireM(sheet, rload, "2", g8, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", d2, "K", 103, -16);
+            WireM(sheet, vm1, "2", g10, "g");
         }
 
         private static void BuildRegFixed(SchematicSheet sheet,
             string partId, string vin, string rload, double rWatts)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, vin);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent u1 = sheet.AddComponent(partId, 18, -14);
-            SchematicComponent am2 = sheet.AddComponent("ammeter", 27, -14);
-            SchematicComponent c1 = sheet.AddComponent("cap-pol", 36, -14);
+            SchematicComponent u1 = sheet.AddComponent(partId, 20, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 30, -14);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 38, -8);
+            c1.Rotation = 90;
             c1.Value = "100u";
-            SchematicComponent r1 = sheet.AddComponent("resistor", 45, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 47, -14);
             r1.Value = rload;
             r1.RatedPowerW = rWatts;
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 48, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 39, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 15, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
-            Dc(v1, vin);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 17, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 38, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 33, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 50, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 30, 0);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
-            Fat(Wire(sheet, u1, "out", am2, "1"), 40.0);
-            Fat(Wire(sheet, am2, "2", c1, "1"), 40.0);
-            Fat(WireM(sheet, c1, "2", g3, "g", 39, 14), 40.0);
-            Fat(WireM(sheet, c1, "1", r1, "1", 36, -20, 45, -20), 40.0);
-            Fat(WireM(sheet, r1, "2", g2, "g", 48, 14), 40.0);
-            WireM(sheet, u1, "adj", g4, "g", 15, 14);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
-            StubP(sheet, vm1, "1", u1, "out");
-            StubP(sheet, vm1, "2", u1, "adj");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, u1, "out", am2, "1"), 40.0);
+            Fat(WireM(sheet, am2, "2", r1, "1"), 40.0);
+            Fat(WireM(sheet, am2, "2", c1, "1", 38, -14), 40.0);
+            Fat(WireM(sheet, c1, "2", g3, "g"), 40.0);
+            Fat(WireM(sheet, r1, "2", g5, "g"), 40.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 40.0);
+            WireM(sheet, u1, "adj", g4, "g");
+            WireM(sheet, vm1, "1", am2, "1");
+            WireM(sheet, vm1, "2", g2, "g");
         }
 
         /// <summary>Round-71 (RADJ): the LM317 floating-reference
@@ -2994,37 +3020,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildRegAdj(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "15");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent u1 = sheet.AddComponent("lm317", 18, -14);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 27, -12);
+            SchematicComponent u1 = sheet.AddComponent("lm317", 20, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 26, -10);
+            r1.Rotation = 90;
             r1.Value = "240";
-            SchematicComponent r2 = sheet.AddComponent("resistor", 15, 0);
+            SchematicComponent r2 = sheet.AddComponent("resistor", 13, 0);
+            r2.Rotation = 90;
             r2.Value = "1.5k";
-            SchematicComponent c1 = sheet.AddComponent("cap-pol", 30, -14);
+            SchematicComponent c1 = sheet.AddComponent("cap-pol", 30, -8);
+            c1.Rotation = 90;
             c1.Value = "100u";
             SchematicComponent rload = sheet.AddComponent("resistor", 39, -14);
             rload.Value = "100";
             rload.RatedPowerW = 10.0;
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 13, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 30, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 42, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 33, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 18, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -26);
-            Dc(v1, "15");
+            SchematicComponent g5 = sheet.AddComponent("gnd", 33, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 30, 4);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
-            Wire(sheet, u1, "adj", r1, "1");
-            WireM(sheet, u1, "adj", r2, "1", 12, -12);
-            WireM(sheet, r2, "2", g4, "g", 18, 14);
-            WireM(sheet, r1, "2", u1, "out", 30, -14);
-            Fat(WireM(sheet, c1, "2", g3, "g", 33, 14), 40.0);
-            Fat(WireM(sheet, c1, "1", rload, "1", 30, -20, 39, -20), 40.0);
-            Fat(WireM(sheet, rload, "2", g2, "g", 42, 14), 40.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
-            StubP(sheet, vm1, "1", u1, "out");
-            StubP(sheet, vm1, "2", g4, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, u1, "out", rload, "1", 30, -14), 40.0);
+            WireM(sheet, u1, "out", r1, "1", 26, -14);
+            WireM(sheet, r1, "2", u1, "adj", 26, -12);
+            WireM(sheet, u1, "adj", r2, "1", 13, -12);
+            WireM(sheet, r2, "2", g4, "g");
+            Fat(WireM(sheet, rload, "1", c1, "1", 30, -14), 40.0);
+            Fat(WireM(sheet, c1, "2", g3, "g"), 40.0);
+            Fat(WireM(sheet, rload, "2", g2, "g"), 40.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 40.0);
+            WireM(sheet, vm1, "1", u1, "out", 8, 4, 8, -14);
+            WireM(sheet, vm1, "2", g5, "g");
         }
 
         /// <summary>Round-72 (RBUCK): the LM2596-5.0 buck bench
@@ -3038,49 +3069,51 @@ namespace Enf.OcsFFT.Core.PowerLab
             string partId, string indVal)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
-            SchematicComponent u1 = sheet.AddComponent(partId, 18, -14);
-            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            SchematicComponent u1 = sheet.AddComponent(partId, 20, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 26, -8);
             d1.Rotation = 270;
-            SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
+            SchematicComponent l1 = sheet.AddComponent("ind", 32, -14);
             l1.Value = indVal;
             l1.IndDcrOhm = 0.05;
-            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 41, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 50, -8);
+            cout.Rotation = 90;
             cout.Value = "220u";
-            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 56, -14);
             r1.Value = "5";
             r1.RatedPowerW = 10.0;
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
-            SchematicComponent g6 = sheet.AddComponent("gnd", 57, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -24);
-            Dc(v1, "12");
+            SchematicComponent g3 = sheet.AddComponent("gnd", 13, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 26, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 50, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 59, 14);
+            SchematicComponent g8 = sheet.AddComponent("gnd", 47, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 2);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
-            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
-            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 60.0);   // R85: CIN return pulse current
-            WireM(sheet, u1, "fb", l1, "2", 18, -14, 18, -20, 30, -20);
-            Fat(WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14), 60.0);   // R85: switch return current
-            Fat(Wire(sheet, u1, "sw", l1, "1"), 60.0);
-            Fat(Wire(sheet, d1, "K", u1, "sw"), 60.0);
-            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 60.0);
-            Fat(Wire(sheet, l1, "2", am2, "1"), 60.0);
-            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
-            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 60.0);
-            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 60.0);
-            Fat(WireM(sheet, r1, "2", g6, "g", 57, 14), 60.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", g5, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
+            Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
+            WireM(sheet, u1, "fb", l1, "2", 18, -14, 18, -20, 31, -20, 31, -14);
+            Fat(WireM(sheet, u1, "sw", l1, "1", 26, -14), 60.0);
+            Fat(WireM(sheet, u1, "sw", d1, "K", 26, -14), 60.0);
+            Fat(WireM(sheet, d1, "A", g4, "g"), 60.0);
+            Fat(WireM(sheet, l1, "2", am2, "1"), 60.0);
+            Fat(WireM(sheet, am2, "2", r1, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, am2, "2", cout, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, r1, "2", g6, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", am2, "2", 44, 2);
+            WireM(sheet, vm1, "2", g8, "g");
         }
 
         /// <summary>LMP (round-66): 12 V/21 W incandescent lamp
@@ -3093,23 +3126,20 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildLmp(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
-            SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 16, -14);
-            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 19, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 16, -24);
             Dc(v1, "6");
+            SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
+            am1.Rotation = 90;
+            SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 20, -14);
+            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 23, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -2);
 
-            // Round-68: the 12V/21W filament at 6 V draws ~1.1 A
-            // sustained — 60 mil (3.1 A rating, stress 0.13); the
-            // 10-mil default melts (stress target ~1.7).
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", l1, "1", 0, -14), 60.0);
-            Fat(Wire(sheet, l1, "2", g2, "g"), 60.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            StubP(sheet, vm1, "1", l1, "1");
-            StubP(sheet, vm1, "2", l1, "2");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", l1, "1", 0, -14), 60.0);
+            Fat(WireM(sheet, l1, "2", g2, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", l1, "1", 21, -14);
+            WireM(sheet, vm1, "2", l1, "2", 27, -2, 27, -14);
         }
 
         /// <summary>KREL (R83): the relay bench — the 4-pin tact
@@ -3124,42 +3154,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildKrel(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
-            SchematicComponent s1 = sheet.AddComponent("sw-tact4", 10, -2);
-            SchematicComponent r1 = sheet.AddComponent("resistor", 20, -2);
+            Dc(v1, "5");
+            SchematicComponent s1 = sheet.AddComponent("sw-tact4", 12, -8);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 20, -8);
             r1.Value = "1k";
-            SchematicComponent q1 = sheet.AddComponent("q-2n3904", 30, 0);
-            SchematicComponent k1 = sheet.AddComponent("relay-srd-5v", 44, -4);
-            SchematicComponent d1 = sheet.AddComponent("d-1n4148", 52, -4);
+            SchematicComponent q1 = sheet.AddComponent("q-2n3904", 30, -4);
+            SchematicComponent k1 = sheet.AddComponent("relay-srd-5v", 44, -6);
+            SchematicComponent d1 = sheet.AddComponent("d-1n4148", 38, -10);
+            d1.Rotation = 270;
             SchematicComponent v2 = sheet.AddComponent("vsource", 0, 12);
+            Dc(v2, "12");
             SchematicComponent am2 = sheet.AddComponent("ammeter", 30, 12);
             SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 66, 12);
-            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 18);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 30, 18);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 66, 18);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 66, 2);
-            Dc(v1, "5");
-            Dc(v2, "12");
+            SchematicComponent g1 = sheet.AddComponent("gnd", -4, 16);
+            SchematicComponent gq = sheet.AddComponent("gnd", 24, 16);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 69, 16);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 0, 16);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 60, 2);
 
-            // the coil side (~71 mA) — the tact's pair jumpers and
+            // the coil side (~71 mA) -- the tact's pair jumpers and
             // its ONE contact live inside the part (pins 1-2 / 3-4)
-            Wire(sheet, v1, "pos", s1, "1", 0, -6);
-            Wire(sheet, s1, "3", r1, "1");
-            Wire(sheet, r1, "2", q1, "b");
-            WireM(sheet, q1, "c", k1, "a2", 30, -8, 38, -8);
-            WireM(sheet, k1, "a1", v1, "pos", 44, -10, 6, -10);
-            Wire(sheet, d1, "A", k1, "a2");
-            Wire(sheet, d1, "K", k1, "a1");
-            Wire(sheet, q1, "e", g2, "g");
-            Wire(sheet, v1, "neg", g1, "g");
-
-            // the contact side — the Form C switch under the lamp
-            Fat(Wire(sheet, v2, "pos", am2, "2"), 100.0);
-            Fat(Wire(sheet, am2, "1", k1, "c", 30, 4), 100.0);
-            Fat(WireM(sheet, k1, "no", l1, "1", 52, 4, 62, 4), 100.0);
-            Fat(Wire(sheet, l1, "2", g3, "g"), 100.0);
-            Fat(Wire(sheet, v2, "neg", g1, "g"), 100.0);
-            StubP(sheet, vm1, "1", l1, "1");
-            StubP(sheet, vm1, "2", l1, "2");
+            WireM(sheet, v1, "pos", s1, "1", 0, -9);
+            WireM(sheet, s1, "3", r1, "1", 9, -4, 17, -4);
+            WireM(sheet, r1, "2", q1, "b", 27, -8);
+            WireM(sheet, q1, "c", k1, "a2", 38, -6, 38, -4);
+            WireM(sheet, q1, "e", gq, "g", 24, -2);
+            WireM(sheet, k1, "a1", v1, "pos", 41, -12, 0, -12);
+            WireM(sheet, d1, "K", k1, "a1", 43, -13, 43, -8);
+            WireM(sheet, d1, "A", k1, "a2", 38, -4);
+            WireM(sheet, v1, "neg", g1, "g", -4, 3);
+            Fat(WireM(sheet, v2, "pos", am2, "2", 6, 9, 6, 19, 33, 19), 100.0);
+            Fat(WireM(sheet, am2, "1", k1, "c", 27, 0, 52, 0, 52, -6), 100.0);
+            Fat(WireM(sheet, k1, "no", l1, "1", 56, -4, 56, 12), 100.0);
+            Fat(WireM(sheet, l1, "2", g3, "g"), 100.0);
+            Fat(WireM(sheet, v2, "neg", g4, "g"), 100.0);
+            WireM(sheet, vm1, "1", l1, "1", 56, 2, 56, 12);
+            WireM(sheet, vm1, "2", l1, "2", 69, 2);
         }
 
         /// <summary>RTRIM (R83): the multiturn trimmer divider —
@@ -3171,24 +3201,28 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildRtrim(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent t1 = sheet.AddComponent("trim-mt10k", 16, -2);
-            SchematicComponent r2 = sheet.AddComponent("resistor", 30, 4);
+            SchematicComponent t1 = sheet.AddComponent("trim-mt10k", 18, -12);
+            t1.PotPosition = 0.5;   // Round-86: explicit mid-track -- the part default left the wiper at the grounded end (owner read ~230 uV)
+            SchematicComponent r2 = sheet.AddComponent("resistor", 18, 2);
+            r2.Rotation = 90;
             r2.Value = "10k";
-            SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
-            SchematicComponent g2 = sheet.AddComponent("gnd", 30, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 30, -8);
-            Dc(v1, "12");
+            SchematicComponent g1 = sheet.AddComponent("gnd", 27, 14);
+            SchematicComponent g2 = sheet.AddComponent("gnd", 0, 14);
+            SchematicComponent g3 = sheet.AddComponent("gnd", 18, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 35, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 32, -6);
 
-            Wire(sheet, v1, "pos", am1, "2", 0, -6);
-            Wire(sheet, am1, "1", t1, "a");
-            Wire(sheet, t1, "b", g1, "g");
-            Wire(sheet, v1, "neg", g1, "g");
-            Wire(sheet, t1, "w", r2, "1");
-            Wire(sheet, r2, "2", g2, "g");
-            Wire(sheet, t1, "w", vm1, "1", 26, -8);
-            WireM(sheet, vm1, "2", g2, "g", 33, 14);
+            WireM(sheet, v1, "pos", am1, "2");
+            WireM(sheet, am1, "1", t1, "a", 0, -12);
+            WireM(sheet, t1, "b", g1, "g", 27, -12);
+            WireM(sheet, t1, "w", r2, "1");
+            WireM(sheet, r2, "2", g3, "g");
+            WireM(sheet, v1, "neg", g2, "g");
+            WireM(sheet, vm1, "1", r2, "1", 18, -6);
+            WireM(sheet, vm1, "2", g4, "g");
         }
 
         /// <summary>R340 (R83): the MC34063 buck bench — 12 V in,
@@ -3201,56 +3235,57 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildR340(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
-            SchematicComponent u1 = sheet.AddComponent("mc34063", 18, -14);
-            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            SchematicComponent u1 = sheet.AddComponent("mc34063", 20, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 26, -8);
             d1.Rotation = 270;
-            SchematicComponent l1 = sheet.AddComponent("ind-drum-100u", 27, -14);
-            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            SchematicComponent l1 = sheet.AddComponent("ind-drum-100u", 32, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 41, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 50, -8);
+            cout.Rotation = 90;
             cout.Value = "220u";
-            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 56, -14);
             r1.Value = "10";
             r1.RatedPowerW = 5.0;   // R85: 5 V into 10 ohm = 2.5 W working -- 2 W was under-rated
-            SchematicComponent rf1 = sheet.AddComponent("resistor", 36, -26);
+            SchematicComponent rf1 = sheet.AddComponent("resistor", 34, -20);
             rf1.Value = "15k";
-            SchematicComponent rf2 = sheet.AddComponent("resistor", 45, -26);
+            SchematicComponent rf2 = sheet.AddComponent("resistor", 48, -20);
             rf2.Value = "5.1k";
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
-            SchematicComponent g6 = sheet.AddComponent("gnd", 51, 14);
-            SchematicComponent g7 = sheet.AddComponent("gnd", 57, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -40);
-            Dc(v1, "12");
+            SchematicComponent g3 = sheet.AddComponent("gnd", 13, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 26, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 50, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 59, 14);
+            SchematicComponent g7 = sheet.AddComponent("gnd", 54, 14);
+            SchematicComponent g8 = sheet.AddComponent("gnd", 47, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 2);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 40.0);
-            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 40.0);
-            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 40.0);
-            Fat(WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14), 40.0);   // R85: switch return current
-            Fat(Wire(sheet, u1, "sw", l1, "1"), 40.0);
-            Fat(Wire(sheet, d1, "K", u1, "sw"), 40.0);
-            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 40.0);
-            Fat(Wire(sheet, l1, "2", am2, "1"), 40.0);
-            Fat(Wire(sheet, am2, "2", cout, "1"), 40.0);
-            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 40.0);
-            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 40.0);
-            Fat(WireM(sheet, r1, "2", g7, "g", 57, 14), 40.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 40.0);
-            // the 1.25 V reference divider: out -> fb -> gnd
-            Wire(sheet, rf1, "1", cout, "1", 36, -22);
-            Wire(sheet, rf1, "2", u1, "fb", 24, -20);
-            Wire(sheet, rf2, "1", u1, "fb");
-            WireM(sheet, rf2, "2", g6, "g", 45, 14);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", g5, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
+            Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
+            WireM(sheet, u1, "fb", rf1, "2", 18, -14, 18, -23, 37, -23);
+            WireM(sheet, rf1, "1", l1, "2", 31, -14);
+            WireM(sheet, rf1, "2", rf2, "1");
+            WireM(sheet, rf2, "2", g7, "g", 54, -20);
+            Fat(WireM(sheet, u1, "sw", l1, "1", 26, -14), 60.0);
+            Fat(WireM(sheet, u1, "sw", d1, "K", 26, -14), 60.0);
+            Fat(WireM(sheet, d1, "A", g4, "g"), 60.0);
+            Fat(WireM(sheet, l1, "2", am2, "1"), 60.0);
+            Fat(WireM(sheet, am2, "2", r1, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, am2, "2", cout, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, r1, "2", g6, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", am2, "2", 44, 2);
+            WireM(sheet, vm1, "2", g8, "g");
         }
 
         /// <summary>R257A (R83): the LM2576-ADJ adjustable buck —
@@ -3262,58 +3297,59 @@ namespace Enf.OcsFFT.Core.PowerLab
         private static void BuildR257adj(SchematicSheet sheet)
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
+            Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
             am1.Rotation = 90;
-            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -2);
+            SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
-            SchematicComponent u1 = sheet.AddComponent("lm2576-adj", 18, -14);
-            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 21, -7);
+            SchematicComponent u1 = sheet.AddComponent("lm2576-adj", 20, -14);
+            SchematicComponent d1 = sheet.AddComponent("d-1n5822", 26, -8);
             d1.Rotation = 270;
-            SchematicComponent l1 = sheet.AddComponent("ind", 27, -14);
+            SchematicComponent l1 = sheet.AddComponent("ind", 32, -14);
             l1.Value = "68u";
             l1.IndDcrOhm = 0.05;
-            SchematicComponent am2 = sheet.AddComponent("ammeter", 36, -14);
-            SchematicComponent cout = sheet.AddComponent("cap-pol", 45, -14);
+            SchematicComponent am2 = sheet.AddComponent("ammeter", 41, -14);
+            SchematicComponent cout = sheet.AddComponent("cap-pol", 50, -8);
+            cout.Rotation = 90;
             cout.Value = "220u";
-            SchematicComponent r1 = sheet.AddComponent("resistor", 54, -14);
+            SchematicComponent r1 = sheet.AddComponent("resistor", 56, -14);
             r1.Value = "5";
             r1.RatedPowerW = 10.0;
-            SchematicComponent rf1 = sheet.AddComponent("resistor", 36, -26);
+            SchematicComponent rf1 = sheet.AddComponent("resistor", 34, -20);
             rf1.Value = "8.2k";
-            SchematicComponent rf2 = sheet.AddComponent("resistor", 45, -26);
+            SchematicComponent rf2 = sheet.AddComponent("resistor", 48, -20);
             rf2.Value = "2.74k";
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 9, 14);
-            SchematicComponent g3 = sheet.AddComponent("gnd", 15, 14);
-            SchematicComponent g4 = sheet.AddComponent("gnd", 21, 14);
-            SchematicComponent g5 = sheet.AddComponent("gnd", 48, 14);
-            SchematicComponent g6 = sheet.AddComponent("gnd", 51, 14);
-            SchematicComponent g7 = sheet.AddComponent("gnd", 57, 14);
-            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, -40);
-            Dc(v1, "12");
+            SchematicComponent g3 = sheet.AddComponent("gnd", 13, 14);
+            SchematicComponent g4 = sheet.AddComponent("gnd", 26, 14);
+            SchematicComponent g5 = sheet.AddComponent("gnd", 50, 14);
+            SchematicComponent g6 = sheet.AddComponent("gnd", 59, 14);
+            SchematicComponent g7 = sheet.AddComponent("gnd", 54, 14);
+            SchematicComponent g8 = sheet.AddComponent("gnd", 47, 14);
+            SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 2);
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(Wire(sheet, am1, "1", u1, "in", 0, -16), 60.0);
-            Fat(WireM(sheet, cin, "1", u1, "in", 9, -16), 60.0);
-            Fat(WireM(sheet, cin, "2", g2, "g", 9, 14), 60.0);
-            Fat(WireM(sheet, u1, "gnd", g3, "g", 12, -12, 12, 14), 60.0);   // R85: switch return current
-            Fat(Wire(sheet, u1, "sw", l1, "1"), 60.0);
-            Fat(Wire(sheet, d1, "K", u1, "sw"), 60.0);
-            Fat(WireM(sheet, d1, "A", g4, "g", 21, 14), 60.0);
-            Fat(Wire(sheet, l1, "2", am2, "1"), 60.0);
-            Fat(Wire(sheet, am2, "2", cout, "1"), 60.0);
-            Fat(WireM(sheet, cout, "2", g5, "g", 48, 14), 60.0);
-            Fat(WireM(sheet, cout, "1", r1, "1", 45, -20, 54, -20), 60.0);
-            Fat(WireM(sheet, r1, "2", g7, "g", 57, 14), 60.0);
-            Fat(Wire(sheet, v1, "neg", g1, "g"), 60.0);
-            // the external FB divider sets the rail
-            Wire(sheet, rf1, "1", cout, "1", 36, -22);
-            Wire(sheet, rf1, "2", u1, "fb", 24, -20);
-            Wire(sheet, rf2, "1", u1, "fb");
-            WireM(sheet, rf2, "2", g6, "g", 45, 14);
-            StubP(sheet, vm1, "1", cout, "1");
-            StubP(sheet, vm1, "2", g5, "g");
+            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
+            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
+            Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
+            WireM(sheet, u1, "fb", rf1, "2", 18, -14, 18, -23, 37, -23);
+            WireM(sheet, rf1, "1", l1, "2", 31, -14);
+            WireM(sheet, rf1, "2", rf2, "1");
+            WireM(sheet, rf2, "2", g7, "g", 54, -20);
+            Fat(WireM(sheet, u1, "sw", l1, "1", 26, -14), 60.0);
+            Fat(WireM(sheet, u1, "sw", d1, "K", 26, -14), 60.0);
+            Fat(WireM(sheet, d1, "A", g4, "g"), 60.0);
+            Fat(WireM(sheet, l1, "2", am2, "1"), 60.0);
+            Fat(WireM(sheet, am2, "2", r1, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, am2, "2", cout, "1", 50, -14), 60.0);
+            Fat(WireM(sheet, cout, "2", g5, "g"), 60.0);
+            Fat(WireM(sheet, r1, "2", g6, "g"), 60.0);
+            Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
+            WireM(sheet, vm1, "1", am2, "2", 44, 2);
+            WireM(sheet, vm1, "2", g8, "g");
         }
 
         /// <summary>Clean deterministic source: no ripple, no noise —

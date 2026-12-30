@@ -267,3 +267,24 @@ and testable against a new failure in seconds.
   (PMOS/PMOSA geometry frozen as measured). Crossings of two
   mid-segment wires do not join (BRG proves it every run) -- only
   endpoints, pins and T-junctions do.
+
+- **L26 | 2026-12-31 | a wire BODY through a pin cell joins that pin (R86 layout rework)** |
+  NetlistBuilder's real connectivity law (read, not assumed): wires
+  union their two ENDPOINTS only; bends do nothing. But ANY pin
+  whose world cell lies on ANY wire segment (PointOnSegment,
+  inclusive) T-taps into that wire's net, and so does another
+  wire's free end dropped on a body. Consequence found while
+  re-laying the regulator/switching examples: the LM2596/LM2576
+  ONOFF pin and the MC34063 IPK pin sit 2 cells from the GND pin
+  on the same west edge -- a straight GND-pin drop runs right
+  through the ONOFF/IPK cell and silently ties it to GND (the
+  old builders escaped west first for exactly this reason). Two
+  mid-segment crossings still never join. RULES: (1) route every
+  drop AROUND unused pins, never through their cells; (2) verify
+  rebuilt example geometry with an engine-faithful checker
+  (endpoint unions + pin-on-body taps + tact pair jumpers +
+  per-name ground unions) before splicing, including the
+  pin-collision and float-isolation checks -- the R86 re-lay
+  passed 15 builders (LMP, XFA, FXB, R5V/R12V/RLDO/R15V, RADJ,
+  RBUCK, R2576, R317I, RBOOST, RFLY, RFLYC, KREL, RTRIM, R340,
+  R257A) with zero shorts/splits under that model.
