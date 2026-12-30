@@ -118,3 +118,11 @@ and testable against a new failure in seconds.
   committed history), never the pass iterate and never a stored eval — the
   pass map must be a true device Newton against a FIXED capacitor; when a
   transient crawls, check skipN/rTryN first (damped commits amplify crawls).
+- **L16 | 2026-12-29 | the perf floor recalibration (R82.18.1)** | the 1 MHz cost
+  floor (2.171 us baseline, 2.5 floor) failed at 2.565/2.529 with rTry=0/skip=0/
+  done=224000 — a bit-exact nominal solve plan | RULE: recalibrate a perf floor
+  ONLY with attribution attached (plan counters nominal, the failing bench's
+  cold-path proof for recent changes, the gate's regression-history status) and
+  never beyond the guard's stated purpose (order-of-magnitude regressions);
+  record the differential-build step that could re-tighten it, and keep the
+  counters in the failure message forever.
