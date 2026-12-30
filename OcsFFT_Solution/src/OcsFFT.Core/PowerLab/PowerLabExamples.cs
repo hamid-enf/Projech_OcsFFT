@@ -3128,17 +3128,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             Wire(sheet, v1, "pos", s1, "1", 0, -6);
             Wire(sheet, s1, "3", r1, "1");
             Wire(sheet, r1, "2", q1, "b");
-            Wire(sheet, q1, "c", k1, "a2", 30, -8, 38, -8);
-            Wire(sheet, k1, "a1", v1, "pos", 44, -10, 6, -10);
-            Wire(sheet, d1, "a", k1, "a2");
-            Wire(sheet, d1, "k", k1, "a1");
+            WireM(sheet, q1, "c", k1, "a2", 30, -8, 38, -8);
+            WireM(sheet, k1, "a1", v1, "pos", 44, -10, 6, -10);
+            Wire(sheet, d1, "A", k1, "a2");
+            Wire(sheet, d1, "K", k1, "a1");
             Wire(sheet, q1, "e", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
 
             // the contact side — the Form C switch under the lamp
             Fat(Wire(sheet, v2, "pos", am2, "2"), 100.0);
             Fat(Wire(sheet, am2, "1", k1, "c", 30, 4), 100.0);
-            Fat(Wire(sheet, k1, "no", l1, "1", 52, 4, 62, 4), 100.0);
+            Fat(WireM(sheet, k1, "no", l1, "1", 52, 4, 62, 4), 100.0);
             Fat(Wire(sheet, l1, "2", g3, "g"), 100.0);
             Fat(Wire(sheet, v2, "neg", g1, "g"), 100.0);
             StubP(sheet, vm1, "1", l1, "1");
