@@ -226,3 +226,19 @@ and testable against a new failure in seconds.
   as L20/L22 — the feature works in isolation and dies at its
   integration seam; the debug line that proved it was DeviceDebug's
   silence (no relay branch existed to contradict the theory).
+
+- **L24 | 2026-12-30 | the "0207" default reaches every lookup (R84 3D audit)** |
+  SchematicComponent.Model3D defaults to "0207" at construction, so
+  any compose branch that honours comp.Model3D verbatim will draw a
+  baked RESISTOR for every part whose placement defaults never
+  overwrote it. The R84 audit found whole families in the SteelBlue
+  placeholder (36 regulators, MOVs, lamps, meters, sources, ground,
+  the rotary pot, PTC/NTC/DIAC) and siblings wearing wrong bodies
+  (lm339/393 in DIP-8, cap-var as a plain disc, hdr-term3 as a pin
+  header, exact inductors behind a PartId=="ind" gate). RULE: a
+  compose branch honours Model3D only from its own key lists (the
+  cap/ind branches already did this); package/level keys get an
+  explicit whitelist with a per-part procedural default behind it.
+  Verify coverage by enumerating ALL library ids against the branch
+  predicates (161 literal ids + prefix families -> 0 uncovered),
+  never by sampling the families you remember.

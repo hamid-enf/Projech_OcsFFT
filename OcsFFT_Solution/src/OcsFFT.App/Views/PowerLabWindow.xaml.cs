@@ -2887,6 +2887,25 @@ namespace Enf.OcsFFT.App.Views
             // generic ceramic disc (the D5 silhouette, procedural)
             Brush disc = new SolidColorBrush(
                 Color.FromRgb(0xC8, 0xA8, 0x60));
+            if (key == "CAPVAR")
+            {
+                // variable ceramic: the disc with the adjusting
+                // screw through its face centre (brass slotted
+                // head) -- the part you actually turn.
+                Brush brass = new SolidColorBrush(
+                    Color.FromRgb(0xB8, 0x9A, 0x40));
+                body.Children.Add(CappedCylinder(0, 0, 0, 0,
+                    -2.0, 2.0, 1.9, disc));
+                body.Children.Add(CappedCylinder(0, 0, 0, 0,
+                    2.0, 2.55, 0.55, brass));
+                body.Children.Add(BoxModel(2.56, 0, 0,
+                    0.1, 0.18, 0.85, Brushes.DimGray));
+                body.Children.Add(BoxModel(-3.3, -1.1, 0,
+                    1.8, 0.3, 0.5, tin));
+                body.Children.Add(BoxModel(3.3, -1.1, 0,
+                    1.8, 0.3, 0.5, tin));
+                return;
+            }
             body.Children.Add(BandCylinder(-2.2, 2.2, 2.0, disc));
             body.Children.Add(BoxModel(-3.6, 0.16, 0, 1.6, 0.3, 0.5, tin));
             body.Children.Add(BoxModel(3.6, 0.16, 0, 1.6, 0.3, 0.5, tin));
@@ -3005,6 +3024,33 @@ namespace Enf.OcsFFT.App.Views
             string key)
         {
             const double k = 0.42;
+            if (key == "HDR-TERM3")
+            {
+                // R84: the screw-terminal block -- green housing,
+                // three flat-head screws on top, wire entries on
+                // the front face (the real 5.08 mm pitch row).
+                Brush housing = new SolidColorBrush(
+                    Color.FromRgb(0x1F, 0x7A, 0x3D));
+                Brush sxtin = Brushes.Silver;
+                double tp = 5.08 * k;
+                body.Children.Add(BoxModel(0, 1.5, 0,
+                    4.2, 3.0, 7.4, housing));
+                for (int i = 0; i < 3; i++)
+                {
+                    double z = (i - 1) * tp;
+                    body.Children.Add(CappedCylinder(0, 3.0, z, 1,
+                        0.0, 0.55, 0.62, sxtin));
+                    body.Children.Add(BoxModel(0, 3.58, z,
+                        0.95, 0.08, 0.2, Brushes.DimGray));
+                    body.Children.Add(BoxModel(0, 1.5, 3.72,
+                        1.1, 1.3, 0.06, Brushes.Black));
+                }
+                body.Children.Add(BoxModel(0, 0.18, -tp,
+                    0.5, 0.36, 0.9, sxtin));
+                body.Children.Add(BoxModel(0, 0.18, tp,
+                    0.5, 0.36, 0.9, sxtin));
+                return;
+            }
             Brush plastic = new SolidColorBrush(
                 Color.FromRgb(0x1C, 0x1C, 0x20));
             Brush gold = new SolidColorBrush(
@@ -3089,6 +3135,613 @@ namespace Enf.OcsFFT.App.Views
                     0.55, 0.5, 0.8, tin));
                 body.Children.Add(BoxModel(px, 2.0, -3.35,
                     0.55, 0.5, 0.8, tin));
+            }
+        }
+
+
+        // ======================================= R84 family bodies
+        //
+        // The exhaustive 3D audit (R84): every library part gets
+        // its own real body. The baked STEP manifest and the
+        // earlier procedural builders cover most of the shelf;
+        // the families below were still falling into the
+        // SteelBlue placeholder (regulators, MOVs, lamps,
+        // meters, sources, ground, the rotary potentiometer,
+        // PTC/NTC/DIAC) or wearing a sibling's body (lm339/393
+        // in DIP-8, cap-var as a plain disc, hdr-term3 as a pin
+        // header, the exact inductors behind the "ind" gate).
+        // House law holds: graphics follow the real package in
+        // real proportions, procedural in the manifest's own
+        // idiom (BoxModel / BandCylinder / TorusArc) until a
+        // ChilaBoard STEP bakes over them.
+
+        private static Point3D CylPoint(double cx, double cy,
+            double cz, int axis, double along, double co,
+            double si, double r)
+        {
+            if (axis == 0)
+                return new Point3D(cx + along, cy + co * r,
+                    cz + si * r);
+            if (axis == 1)
+                return new Point3D(cx + co * r, cy + along,
+                    cz + si * r);
+            return new Point3D(cx + co * r, cy + si * r,
+                cz + along);
+        }
+
+        private static Vector3D CylNormal(int axis, double co,
+            double si)
+        {
+            if (axis == 0) return new Vector3D(0, co, si);
+            if (axis == 1) return new Vector3D(co, 0, si);
+            return new Vector3D(co, si, 0);
+        }
+
+        /// <summary>R84: a capped cylinder along one axis
+        /// (0 = X, 1 = Y, 2 = Z) — the workhorse the MOV disc,
+        /// lamp bases, pot shaft, meter terminals and source
+        /// knobs are built from. Side wall + both end-cap fans,
+        /// outward normals, both windings visible.</summary>
+        private static GeometryModel3D CappedCylinder(double cx,
+            double cy, double cz, int axis, double a0, double a1,
+            double r, Brush brush)
+        {
+            const int seg = 24;
+            var mesh = new MeshGeometry3D();
+            for (int s = 0; s <= seg; s++)
+            {
+                double a = s * (2.0 * Math.PI) / seg;
+                double co = Math.Cos(a), si = Math.Sin(a);
+                mesh.Positions.Add(CylPoint(cx, cy, cz, axis,
+                    a0, co, si, r));
+                mesh.Positions.Add(CylPoint(cx, cy, cz, axis,
+                    a1, co, si, r));
+                mesh.Normals.Add(CylNormal(axis, co, si));
+                mesh.Normals.Add(CylNormal(axis, co, si));
+            }
+            for (int s = 0; s < seg; s++)
+            {
+                int i0 = s * 2, i1 = i0 + 1;
+                int i2 = (s + 1) * 2, i3 = i2 + 1;
+                mesh.TriangleIndices.Add(i0);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i3);
+                mesh.TriangleIndices.Add(i0);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i2);
+                mesh.TriangleIndices.Add(i1);
+                mesh.TriangleIndices.Add(i3);
+                mesh.TriangleIndices.Add(i2);
+            }
+            Vector3D ax = axis == 0 ? new Vector3D(1, 0, 0)
+                : axis == 1 ? new Vector3D(0, 1, 0)
+                : new Vector3D(0, 0, 1);
+            for (int e = 0; e < 2; e++)
+            {
+                double along = e == 0 ? a0 : a1;
+                Vector3D n = e == 0 ? ax.Negate() : ax;
+                int cIdx = mesh.Positions.Count;
+                mesh.Positions.Add(CylPoint(cx, cy, cz, axis,
+                    along, 0, 0, 0));
+                mesh.Normals.Add(n);
+                int r0 = mesh.Positions.Count;
+                for (int s = 0; s <= seg; s++)
+                {
+                    double a = s * (2.0 * Math.PI) / seg;
+                    double co = Math.Cos(a), si = Math.Sin(a);
+                    mesh.Positions.Add(CylPoint(cx, cy, cz,
+                        axis, along, co, si, r));
+                    mesh.Normals.Add(n);
+                }
+                for (int s = 0; s < seg; s++)
+                {
+                    int i1 = r0 + s, i2 = r0 + s + 1;
+                    mesh.TriangleIndices.Add(cIdx);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(cIdx);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i1);
+                }
+            }
+            mesh.Freeze();
+            var m = new GeometryModel3D(mesh,
+                new DiffuseMaterial(brush));
+            m.Freeze();
+            return m;
+        }
+
+        /// <summary>R84: a UV sphere — the lamp envelope (and any
+        /// future round glass). Radial normals, both windings.</summary>
+        private static GeometryModel3D SphereModel(double cx,
+            double cy, double cz, double r, Brush brush)
+        {
+            const int seg = 20, rings = 14;
+            var mesh = new MeshGeometry3D();
+            int stride = seg + 1;
+            for (int j = 0; j <= rings; j++)
+            {
+                double ph = Math.PI * j / rings;
+                double y = Math.Cos(ph) * r;
+                double rr = Math.Sin(ph) * r;
+                for (int i = 0; i <= seg; i++)
+                {
+                    double th = 2.0 * Math.PI * i / seg;
+                    double x = rr * Math.Cos(th);
+                    double z = rr * Math.Sin(th);
+                    mesh.Positions.Add(new Point3D(
+                        cx + x, cy + y, cz + z));
+                    mesh.Normals.Add(new Vector3D(
+                        x / r, y / r, z / r));
+                }
+            }
+            for (int j = 0; j < rings; j++)
+            {
+                for (int i = 0; i < seg; i++)
+                {
+                    int i0 = j * stride + i, i1 = i0 + 1;
+                    int i2 = (j + 1) * stride + i, i3 = i2 + 1;
+                    mesh.TriangleIndices.Add(i0);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i3);
+                    mesh.TriangleIndices.Add(i0);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i2);
+                    mesh.TriangleIndices.Add(i1);
+                    mesh.TriangleIndices.Add(i3);
+                    mesh.TriangleIndices.Add(i2);
+                }
+            }
+            mesh.Freeze();
+            var m = new GeometryModel3D(mesh,
+                new DiffuseMaterial(brush));
+            m.Freeze();
+            return m;
+        }
+
+        /// <summary>R84: the DIP-14 package the LM339/LM393
+        /// comparators actually ship in — the DIP-8 builder's
+        /// proportions stretched to seven pins a side.</summary>
+        private static void AddDip14Procedural(Model3DGroup body)
+        {
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            body.Children.Add(BoxModel(0, 2.2, 0,
+                19.1, 3.3, 6.35, epoxy));
+            body.Children.Add(BoxModel(-9.56, 2.2, 0,
+                0.3, 3.3, 5.0, epoxy));
+            body.Children.Add(BoxModel(-7.2, 3.9, -1.8,
+                1.1, 0.2, 1.1, tin));
+            for (int i = 0; i < 7; i++)
+            {
+                double px = -7.62 + i * 2.54;
+                body.Children.Add(BoxModel(px, 0.75, 3.9,
+                    0.55, 2.6, 1.7, tin));
+                body.Children.Add(BoxModel(px, 0.75, -3.9,
+                    0.55, 2.6, 1.7, tin));
+                body.Children.Add(BoxModel(px, 2.0, 3.35,
+                    0.55, 0.5, 0.8, tin));
+                body.Children.Add(BoxModel(px, 2.0, -3.35,
+                    0.55, 0.5, 0.8, tin));
+            }
+        }
+
+        /// <summary>R84: the package a legacy sheet's regulator
+        /// takes when its Model3D was never planted (the
+        /// placement law in ApplyRegDefaults covers new parts).</summary>
+        private static string RegKindDefault(SchematicComponent comp)
+        {
+            string id = comp.PartId ?? "";
+            if (id.StartsWith("lm1117", StringComparison.Ordinal)
+                || id.StartsWith("ams1117", StringComparison.Ordinal))
+                return "SOT223";
+            if (id.StartsWith("mcp1700", StringComparison.Ordinal))
+                return "SOT23";
+            if (id.StartsWith("lp2985", StringComparison.Ordinal)
+                || id == "mt3608")
+                return "SOT235";
+            if (id == "tps5430" || id == "mp1584")
+                return "SOIC8";
+            if (id == "xl6009")
+                return "SOIC16";
+            if (id == "mc34063" || id == "icl7660"
+                || id == "uc3843-fly")
+                return "DIP8";
+            if (id == "tl431")
+                return "TO92";
+            if (id == "b0505s-1w" || id == "acdc-flyback-12")
+                return "MODULE";
+            return "TO220";
+        }
+
+        /// <summary>R84: the regulator shelf — every exact part in
+        /// its real package. TO-220/TO-92/SOT-23 ride the
+        /// transistor builder, SOT-235 and DIP-8 their own;
+        /// SOT-223, SOIC-8/16 and the encapsulated power
+        /// modules are built here in real proportions.</summary>
+        private static void AddRegProcedural(Model3DGroup body,
+            SchematicComponent comp, string kind)
+        {
+            Brush epoxy = Brushes.Black;
+            Brush tin = Brushes.Silver;
+            if (kind == "TO220" || kind == "TO92" || kind == "SOT23"
+                || kind == "TO126")
+            {
+                AddTransistorProcedural(body, kind);
+                return;
+            }
+            if (kind == "SOT235")
+            {
+                AddSot235Procedural(body);
+                return;
+            }
+            if (kind == "DIP8")
+            {
+                AddDipProcedural(body);
+                return;
+            }
+            if (kind == "SOT223")
+            {
+                // SOT-223: flat epoxy slab, three gull-wing feet
+                // on one side, the wide tab foot opposite.
+                body.Children.Add(BoxModel(0, 0.95, 0,
+                    2.7, 0.7, 2.9, epoxy));
+                body.Children.Add(BoxModel(0, 1.32, -1.15,
+                    2.2, 0.12, 1.4, tin));
+                double[] fx = { -0.95, 0.0, 0.95 };
+                for (int i = 0; i < fx.Length; i++)
+                {
+                    body.Children.Add(BoxModel(fx[i], 0.55, -1.75,
+                        0.5, 0.85, 0.35, tin));
+                    body.Children.Add(BoxModel(fx[i], 0.14, -2.15,
+                        0.5, 0.16, 1.1, tin));
+                }
+                body.Children.Add(BoxModel(0, 0.55, 1.75,
+                    1.7, 0.85, 0.35, tin));
+                body.Children.Add(BoxModel(0, 0.14, 2.15,
+                    1.7, 0.16, 1.1, tin));
+                return;
+            }
+            if (kind == "SOIC8" || kind == "SOIC16")
+            {
+                // SOIC: slim epoxy slab, gull-wing feet both sides.
+                int n = kind == "SOIC8" ? 4 : 8;
+                double len = n == 4 ? 2.1 : 4.2;
+                body.Children.Add(BoxModel(0, 1.05, 0,
+                    1.65, 0.65, len, epoxy));
+                body.Children.Add(BoxModel(0, 1.4, len / 2 - 0.45,
+                    1.2, 0.1, 0.7, Brushes.DimGray));
+                double pitch = 0.53;
+                double z0 = -(n - 1) * pitch / 2.0;
+                for (int i = 0; i < n; i++)
+                {
+                    double pz = z0 + i * pitch;
+                    body.Children.Add(BoxModel(-1.15, 0.62, pz,
+                        0.55, 0.7, 0.2, tin));
+                    body.Children.Add(BoxModel(-1.35, 0.16, pz,
+                        0.95, 0.14, 0.2, tin));
+                    body.Children.Add(BoxModel(1.15, 0.62, pz,
+                        0.55, 0.7, 0.2, tin));
+                    body.Children.Add(BoxModel(1.35, 0.16, pz,
+                        0.95, 0.14, 0.2, tin));
+                }
+                return;
+            }
+            if (kind == "MODULE")
+            {
+                // encapsulated power module: sealed epoxy brick,
+                // white label plate, four pins beneath; the
+                // flyback brick adds its mounting flange ears.
+                bool big = comp != null
+                    && comp.PartId == "acdc-flyback-12";
+                double l = big ? 8.4 : 5.6;
+                double h = big ? 4.2 : 2.9;
+                double w = big ? 6.4 : 4.2;
+                body.Children.Add(BoxModel(0, h / 2 + 0.5, 0,
+                    l, h, w, epoxy));
+                body.Children.Add(BoxModel(0, h + 0.55, 0,
+                    l * 0.62, 0.12, w * 0.55, Brushes.White));
+                if (big)
+                {
+                    body.Children.Add(BoxModel(-l / 2 - 0.5, 0.75,
+                        0, 1.0, 0.35, w * 0.5, epoxy));
+                    body.Children.Add(BoxModel(l / 2 + 0.5, 0.75,
+                        0, 1.0, 0.35, w * 0.5, epoxy));
+                }
+                double[] mx = { -l * 0.30, l * 0.30 };
+                double[] mz = { -w * 0.28, w * 0.28 };
+                for (int i = 0; i < 2; i++)
+                    for (int j = 0; j < 2; j++)
+                        body.Children.Add(BoxModel(mx[i], 0.22,
+                            mz[j], 0.45, 0.5, 0.45, tin));
+                return;
+            }
+            // default: the TO-220 power package
+            AddTransistorProcedural(body, "TO220");
+        }
+
+        /// <summary>R84: the varistor — a zinc-oxide disc in its
+        /// blue epoxy coat (the lighter band on one face) on two
+        /// radial leads. MOV-DISC7 is the 7 mm can, DISC14 the
+        /// 14 mm power disc.</summary>
+        private static void AddMovProcedural(Model3DGroup body,
+            string kind)
+        {
+            Brush tin = Brushes.Silver;
+            bool small = kind == "MOV-DISC7";
+            double r = small ? 1.55 : 2.95;
+            double th = small ? 0.85 : 1.35;
+            Brush discBlue = new SolidColorBrush(
+                Color.FromRgb(0x24, 0x3A, 0x7A));
+            Brush band = new SolidColorBrush(
+                Color.FromRgb(0x48, 0x6A, 0xB8));
+            double cy = r + 1.3;
+            body.Children.Add(CappedCylinder(0, cy, 0, 0,
+                -th / 2, th / 2, r, discBlue));
+            body.Children.Add(CappedCylinder(0, cy, 0, 0,
+                -th / 2 - 0.06, -th / 2 + 0.24, r * 1.015, band));
+            double lp = r * 0.38;
+            body.Children.Add(BoxModel(-lp, 0.7, 0,
+                0.3, 1.5, 0.5, tin));
+            body.Children.Add(BoxModel(lp, 0.7, 0,
+                0.3, 1.5, 0.5, tin));
+            body.Children.Add(BoxModel(-lp - 0.5, 0.16, 0,
+                1.3, 0.3, 0.5, tin));
+            body.Children.Add(BoxModel(lp + 0.5, 0.16, 0,
+                1.3, 0.3, 0.5, tin));
+        }
+
+        /// <summary>R84: the axial glass/resin can — DO-41
+        /// orange epoxy, the fat DO-201 resin can, the slim
+        /// DO-35 glass bead — with the cathode band and both
+        /// axial leads. PTC/NTC/DIAC bodies and the diode
+        /// safety net.</summary>
+        private static void AddAxialProcedural(Model3DGroup body,
+            string kind)
+        {
+            Brush tin = Brushes.Silver;
+            Brush bodyBrush = new SolidColorBrush(
+                Color.FromRgb(0xC8, 0x5A, 0x20));
+            double r = 1.05, len = 4.4;
+            if (kind == "DIODE-DO201")
+            {
+                r = 1.5; len = 3.6;
+                bodyBrush = new SolidColorBrush(
+                    Color.FromRgb(0x2A, 0x3A, 0x66));
+            }
+            else if (kind == "DIODE-DO35")
+            {
+                r = 0.8; len = 3.6;
+            }
+            else if (kind != null
+                && kind.StartsWith("LED", StringComparison.Ordinal))
+            {
+                bodyBrush = new SolidColorBrush(
+                    Color.FromRgb(0xB0, 0x20, 0x20));
+            }
+            double cy = r + 0.45;
+            body.Children.Add(CappedCylinder(0, cy, 0, 0,
+                -len / 2, len / 2, r, bodyBrush));
+            body.Children.Add(CappedCylinder(0, cy, 0, 0,
+                len / 2 - 0.55, len / 2 - 0.1, r * 1.02,
+                Brushes.Silver));
+            double lead = 1.7;
+            body.Children.Add(BoxModel(-len / 2 - lead / 2, cy, 0,
+                lead, 0.2, 0.2, tin));
+            body.Children.Add(BoxModel(len / 2 + lead / 2, cy, 0,
+                lead, 0.2, 0.2, tin));
+        }
+
+        /// <summary>R84: the lamp — warm glass envelope, the hot
+        /// filament on its support wires, and the threaded
+        /// screw shell (E27 the big Edison, BA15 the bayonet
+        /// needletip, GEN the generic festoon-round bulb).</summary>
+        private static void AddLampProcedural(Model3DGroup body,
+            string kind)
+        {
+            Brush glass = new SolidColorBrush(
+                Color.FromArgb(115, 0xFF, 0xD9, 0x9A));
+            Brush filament = new SolidColorBrush(
+                Color.FromArgb(255, 0xFF, 0xB0, 0x40));
+            Brush tin = Brushes.Silver;
+            double br = kind == "LAMP-E27" ? 2.45 : 1.75;
+            double baseR = kind == "LAMP-E27" ? 1.0 : 0.85;
+            double baseH = kind == "LAMP-E27" ? 1.5 : 1.15;
+            double cy = baseH + br * 0.92;
+            body.Children.Add(SphereModel(0, cy, 0, br, glass));
+            body.Children.Add(BoxModel(0, cy - br * 0.25, 0,
+                br * 0.55, 0.16, 0.16, filament));
+            body.Children.Add(BoxModel(-br * 0.3, cy - br * 0.45,
+                0, 0.14, br * 0.5, 0.14, tin));
+            body.Children.Add(BoxModel(br * 0.3, cy - br * 0.45,
+                0, 0.14, br * 0.5, 0.14, tin));
+            body.Children.Add(CappedCylinder(0, baseH + 0.35, 0, 1,
+                -0.4, 0.75, baseR * 0.92, glass));
+            body.Children.Add(CappedCylinder(0, baseH / 2 + 0.35,
+                0, 1, -baseH / 2, baseH / 2, baseR, tin));
+            for (int i = 0; i < 3; i++)
+            {
+                double ty = 0.55 + i * (baseH - 0.5) / 2.0;
+                body.Children.Add(CappedCylinder(0, ty + 0.35, 0,
+                    1, -0.09, 0.09, baseR * 1.04,
+                    Brushes.DimGray));
+            }
+            if (kind == "LAMP-BA15")
+            {
+                body.Children.Add(BoxModel(baseR + 0.28,
+                    baseH * 0.55 + 0.35, 0, 0.55, 0.3, 0.3, tin));
+            }
+            body.Children.Add(CappedCylinder(0, 0.22, 0, 1,
+                -0.22, 0.3, baseR * 0.45, Brushes.DimGray));
+        }
+
+        /// <summary>R84: the panel meter — black case, cream
+        /// dial, arc of scale ticks, the needle on its pivot
+        /// (red band for volts, blue for amps), terminal posts
+        /// beneath the case.</summary>
+        private static void AddMeterProcedural(Model3DGroup body,
+            bool volt)
+        {
+            Brush caseBlack = new SolidColorBrush(
+                Color.FromRgb(0x18, 0x18, 0x1C));
+            Brush cream = new SolidColorBrush(
+                Color.FromRgb(0xF2, 0xEC, 0xDC));
+            Brush accent = volt
+                ? new SolidColorBrush(Color.FromRgb(0xB0, 0x28, 0x28))
+                : new SolidColorBrush(Color.FromRgb(0x28, 0x4A, 0xB0));
+            body.Children.Add(BoxModel(0, 2.3, 0,
+                5.4, 4.6, 1.5, caseBlack));
+            body.Children.Add(BoxModel(0, 2.3, 0.78,
+                4.7, 3.9, 0.12, cream));
+            body.Children.Add(BoxModel(0, 3.85, 0.86,
+                4.3, 0.35, 0.06, accent));
+            double px = 0.0, py = 1.55;
+            for (int i = 0; i < 9; i++)
+            {
+                double a = Math.PI * (0.15 + 0.7 * i / 8.0);
+                double tx = px + Math.Cos(a) * 1.65;
+                double ty = py + Math.Sin(a) * 1.65;
+                body.Children.Add(BoxModel(tx, ty, 0.87,
+                    0.09, 0.34, 0.05, Brushes.Black));
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                double f = i / 4.0;
+                body.Children.Add(BoxModel(
+                    px + 0.25 + f * 1.15, py + 0.25 + f * 1.3,
+                    0.9, 0.42, 0.3, 0.05, accent));
+            }
+            body.Children.Add(BoxModel(px, py, 0.92,
+                0.5, 0.5, 0.1, Brushes.DimGray));
+            body.Children.Add(CappedCylinder(-1.3, 0.3, -0.3, 1,
+                -0.3, 0.45, 0.3, Brushes.Red));
+            body.Children.Add(CappedCylinder(1.3, 0.3, -0.3, 1,
+                -0.3, 0.45, 0.3, Brushes.Black));
+        }
+
+        /// <summary>R84: the bench instruments — a PSU/current
+        /// source chassis (display window, knob, red/black
+        /// output pair) and the function/noise generator (BNC
+        /// outlet, knobs, display strip), on rubber feet.</summary>
+        private static void AddSourceProcedural(Model3DGroup body,
+            string partId)
+        {
+            Brush chassis = new SolidColorBrush(
+                Color.FromRgb(0x3A, 0x40, 0x48));
+            Brush panel = new SolidColorBrush(
+                Color.FromRgb(0xC8, 0xCC, 0xD2));
+            Brush tin = Brushes.Silver;
+            Brush display = new SolidColorBrush(
+                Color.FromRgb(0x0A, 0x2E, 0x2A));
+            bool gen = partId == "pulse" || partId == "noise";
+            double w = gen ? 6.4 : 7.6;
+            double h = gen ? 3.0 : 3.8;
+            double d = 5.4;
+            double cy = h / 2 + 0.45;
+            body.Children.Add(BoxModel(0, cy, 0, w, h, d, chassis));
+            body.Children.Add(BoxModel(0, cy, d / 2 + 0.06,
+                w * 0.94, h * 0.84, 0.14, panel));
+            double fz = d / 2 + 0.13;
+            if (!gen)
+            {
+                body.Children.Add(BoxModel(-w * 0.18,
+                    h * 0.72 + 0.45, fz, w * 0.42, h * 0.34, 0.1,
+                    display));
+                body.Children.Add(CappedCylinder(w * 0.27,
+                    h * 0.68 + 0.45, fz, 2, 0.0, 0.55, 0.62,
+                    Brushes.Black));
+                body.Children.Add(CappedCylinder(w * 0.27,
+                    h * 0.68 + 0.45, fz + 0.55, 2, 0.0, 0.12,
+                    0.2, Brushes.White));
+                body.Children.Add(CappedCylinder(w * 0.18,
+                    h * 0.28 + 0.45, fz, 2, 0.0, 0.5, 0.34,
+                    Brushes.Red));
+                body.Children.Add(CappedCylinder(w * 0.34,
+                    h * 0.28 + 0.45, fz, 2, 0.0, 0.5, 0.34,
+                    Brushes.Black));
+            }
+            else
+            {
+                body.Children.Add(CappedCylinder(-w * 0.2,
+                    h * 0.5 + 0.45, fz, 2, 0.0, 0.8, 0.5, tin));
+                body.Children.Add(CappedCylinder(-w * 0.2,
+                    h * 0.5 + 0.45, fz + 0.8, 2, 0.0, 0.18, 0.34,
+                    Brushes.Black));
+                body.Children.Add(CappedCylinder(w * 0.05,
+                    h * 0.5 + 0.45, fz, 2, 0.0, 0.5, 0.55,
+                    Brushes.Black));
+                body.Children.Add(CappedCylinder(w * 0.3,
+                    h * 0.5 + 0.45, fz, 2, 0.0, 0.5, 0.55,
+                    Brushes.Black));
+                body.Children.Add(BoxModel(0, h * 0.82 + 0.45, fz,
+                    w * 0.5, h * 0.22, 0.1, display));
+            }
+            body.Children.Add(BoxModel(-w * 0.38, 0.18, d * 0.32,
+                0.8, 0.36, 0.8, Brushes.Black));
+            body.Children.Add(BoxModel(w * 0.38, 0.18, d * 0.32,
+                0.8, 0.36, 0.8, Brushes.Black));
+            body.Children.Add(BoxModel(-w * 0.38, 0.18, -d * 0.32,
+                0.8, 0.36, 0.8, Brushes.Black));
+            body.Children.Add(BoxModel(w * 0.38, 0.18, -d * 0.32,
+                0.8, 0.36, 0.8, Brushes.Black));
+        }
+
+        /// <summary>R84: the earth point — a brass plate, its
+        /// steel bolt and hex nut, and the green/yellow earth
+        /// lug leaving the side (the bench ground, in 3D).</summary>
+        private static void AddGroundProcedural(Model3DGroup body)
+        {
+            Brush brass = new SolidColorBrush(
+                Color.FromRgb(0xB8, 0x9A, 0x40));
+            Brush steel = Brushes.Silver;
+            Brush green = new SolidColorBrush(
+                Color.FromRgb(0x1F, 0x7A, 0x3D));
+            body.Children.Add(BoxModel(0, 0.3, 0,
+                4.8, 0.45, 3.4, brass));
+            body.Children.Add(CappedCylinder(0, 0.52, 0, 1,
+                0.0, 1.1, 0.34, steel));
+            body.Children.Add(CappedCylinder(0, 0.95, 0, 1,
+                0.0, 0.45, 0.62, steel));
+            body.Children.Add(BoxModel(0, 1.68, 0,
+                0.85, 0.16, 0.18, Brushes.DimGray));
+            body.Children.Add(BoxModel(2.9, 0.32, 0,
+                1.4, 0.3, 0.55, green));
+        }
+
+        /// <summary>R84: the rotary potentiometer — metal can,
+        /// black rear cover, mounting nut and knurled shaft
+        /// toward the viewer, three solder lugs beneath (the
+        /// 16 mm panel pot the sheet's rheostat part stands for).</summary>
+        private static void AddPotProcedural(Model3DGroup body)
+        {
+            Brush can = new SolidColorBrush(
+                Color.FromRgb(0x8A, 0x8F, 0x96));
+            Brush rear = new SolidColorBrush(
+                Color.FromRgb(0x2A, 0x2A, 0x2E));
+            Brush tin = Brushes.Silver;
+            body.Children.Add(CappedCylinder(0, 2.1, -0.55, 2,
+                -0.85, 0.85, 2.0, can));
+            body.Children.Add(CappedCylinder(0, 2.1, -1.55, 2,
+                -0.35, 0.35, 1.75, rear));
+            body.Children.Add(CappedCylinder(0, 2.1, 0.3, 2,
+                0.0, 0.5, 0.95, tin));
+            body.Children.Add(CappedCylinder(0, 2.1, 0.8, 2,
+                0.0, 1.5, 0.42, tin));
+            body.Children.Add(BoxModel(0, 2.44, 2.32,
+                0.16, 0.2, 0.06, Brushes.Black));
+            double[] lx = { -1.15, 0.0, 1.15 };
+            for (int i = 0; i < lx.Length; i++)
+            {
+                body.Children.Add(BoxModel(lx[i], 0.45, -0.55,
+                    0.32, 0.9, 0.6, tin));
+                body.Children.Add(BoxModel(lx[i], 0.12, -0.55,
+                    0.32, 0.18, 1.1, tin));
             }
         }
 
@@ -3260,11 +3913,11 @@ namespace Enf.OcsFFT.App.Views
                 if (!capModel)
                     for (int ci = 0; ci < CapSmdModels.Length; ci++)
                         if (CapSmdModels[ci] == cm) { capModel = true; break; }
-                meshKey = capModel
-                    ? cm
-                    : (mount == "SMD" ? "0603" : "D5");
+                meshKey = comp.PartId == "cap-var" ? "CAPVAR"
+                    : (capModel ? cm
+                        : (mount == "SMD" ? "0603" : "D5"));
             }
-            else if (comp.PartId == "ind")
+            else if (comp.IsInductor)
             {
                 // Round-25: real ChilaBoard inductor STEP — drum
                 // core / power can for THT, chip or shielded slug
@@ -3277,6 +3930,10 @@ namespace Enf.OcsFFT.App.Views
                 if (!indModel)
                     for (int ci = 0; ci < IndSmdModels.Length; ci++)
                         if (IndSmdModels[ci] == im) { indModel = true; break; }
+                if (!indModel && (im == "AIR-DIL-5"
+                    || im == "TOR-IRON-13" || im == "TOR-FE-14"
+                    || im == "DRUM-SHLD-8"))
+                    indModel = true;
                 meshKey = indModel
                     ? im
                     : (mount == "SMD" ? "0603" : "L6-8-3");
@@ -3301,7 +3958,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (comp.IsHeader)
             {
-                meshKey = "HDR-BLK";
+                meshKey = comp.PartId == "hdr-term3"
+                    ? "HDR-TERM3" : "HDR-BLK";
             }
             else if (comp.IsPot3)
             {
@@ -3312,6 +3970,51 @@ namespace Enf.OcsFFT.App.Views
             {
                 meshKey = string.IsNullOrEmpty(comp.Model3D)
                     ? "DIP6-OPTO" : comp.Model3D;
+            }
+            else if (comp.IsReg)
+            {
+                // R84: the regulator package law (Model3D set per
+                // exact part at placement). Only a real package
+                // key counts -- a legacy sheet still carries the
+                // construction default "0207", which must never
+                // reach the STEP lookup (it would draw a
+                // resistor); the builder's per-part default
+                // takes those.
+                string rm = comp.Model3D ?? "";
+                meshKey = (rm == "TO220" || rm == "TO92"
+                    || rm == "TO126" || rm == "SOT23"
+                    || rm == "SOT223" || rm == "SOT235"
+                    || rm == "SOIC8" || rm == "SOIC16"
+                    || rm == "DIP8" || rm == "MODULE") ? rm : null;
+            }
+            else if (comp.IsVaristor)
+            {
+                // R84: MOV discs -- the oxide disc on radial
+                // leads (the placement Model3D picks the can
+                // size; procedural, no STEP carries it).
+                meshKey = comp.Model3D == "MOV-DISC7"
+                    ? "MOV-DISC7" : "MOV-DISC14";
+            }
+            else if (comp.PartId != null
+                && (comp.PartId.StartsWith("ptc-", StringComparison.Ordinal)
+                    || comp.PartId.StartsWith("ntc-", StringComparison.Ordinal)
+                    || comp.PartId == "diac"
+                    || comp.PartId == "diac-db3"))
+            {
+                // R84: axial glass/resin bodies (PTC/NTC/DIAC) --
+                // the placement Model3D (DO-201/DO-35) picks the
+                // can; baked when present, axial procedural else.
+                string am = comp.Model3D ?? "";
+                meshKey = am.StartsWith("DIODE-", StringComparison.Ordinal)
+                    ? am
+                    : (comp.PartId.StartsWith("ptc-", StringComparison.Ordinal)
+                        ? "DIODE-DO201" : "DIODE-DO35");
+            }
+            else if (comp.IsLamp)
+            {
+                meshKey = (comp.Model3D == "LAMP-E27"
+                    || comp.Model3D == "LAMP-BA15")
+                    ? comp.Model3D : "LAMP-GEN";
             }
             else if (comp.IsDiode)
             {
@@ -3457,6 +4160,9 @@ namespace Enf.OcsFFT.App.Views
                 // it gets that body, not the DIP.
                 if (comp.PartId == "mcp6001")
                     AddSot235Procedural(body);
+                else if (comp.PartId == "lm339"
+                    || comp.PartId == "lm393")
+                    AddDip14Procedural(body);
                 else
                     AddDipProcedural(body);
                 CubeHint.Visibility = Visibility.Collapsed;
@@ -3515,12 +4221,71 @@ namespace Enf.OcsFFT.App.Views
                 AddCapProcedural(body, meshKey ?? "D5");
                 CubeHint.Visibility = Visibility.Collapsed;
             }
-            else if (comp.PartId == "ind")
+            else if (comp.IsInductor)
             {
                 // R83: the inductor family gaps — iron-powder and
                 // ferrite toroids, the air-core solenoid, the
                 // shielded drum (real silhouettes, real colors).
                 AddInductorProcedural(body, meshKey ?? "L6-8-3");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsReg)
+            {
+                // R84: every regulator gets its real package --
+                // TO-220/TO-92/SOT-23 via the transistor builder,
+                // SOT-223/SOT-235, SOIC-8/16, DIP-8 and the
+                // encapsulated modules procedural.
+                AddRegProcedural(body, comp,
+                    meshKey ?? RegKindDefault(comp));
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsVaristor)
+            {
+                // R84: the MOV disc on its radial leads.
+                AddMovProcedural(body, meshKey ?? "MOV-DISC14");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsLamp)
+            {
+                // R84: glass envelope + filament + screw shell.
+                AddLampProcedural(body, meshKey ?? "LAMP-GEN");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "voltmeter"
+                || comp.PartId == "ammeter")
+            {
+                AddMeterProcedural(body, comp.PartId == "voltmeter");
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "vsource"
+                || comp.PartId == "isource"
+                || comp.PartId == "pulse"
+                || comp.PartId == "noise")
+            {
+                AddSourceProcedural(body, comp.PartId);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "gnd")
+            {
+                AddGroundProcedural(body);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.PartId == "potentiometer")
+            {
+                AddPotProcedural(body);
+                CubeHint.Visibility = Visibility.Collapsed;
+            }
+            else if (comp.IsDiode
+                || (comp.PartId != null
+                    && (comp.PartId.StartsWith("ptc-", StringComparison.Ordinal)
+                        || comp.PartId.StartsWith("ntc-", StringComparison.Ordinal)
+                        || comp.PartId == "diac"
+                        || comp.PartId == "diac-db3")))
+            {
+                // R84: axial glass/resin body -- the safety net
+                // for any diode-family key the STEP bake has not
+                // carried yet (PTC/NTC/DIAC land here too).
+                AddAxialProcedural(body, meshKey ?? "DIODE-DO41");
                 CubeHint.Visibility = Visibility.Collapsed;
             }
             else

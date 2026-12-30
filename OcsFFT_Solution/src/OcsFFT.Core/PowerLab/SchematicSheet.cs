@@ -305,6 +305,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             else if (part.Id == "potentiometer")
             {
                 comp.ResVariable = true;
+                comp.Model3D = "POT-ROT";
                 double o = PowerLabSimulationEngine.ParseSpiceValue(comp.Value);
                 comp.ResVarValue = double.IsNaN(o) || o <= 0.0 ? 10000.0 : o;
             }
@@ -462,6 +463,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             switch (part.Id)
             {
                 case "mov-14d471k":
+                    comp.Model3D = "MOV-DISC14";
                     // Bourns MOV-14D471K: 14 mm disc, 300 VAC /
                     // 385 VDC continuous, 470 V @ 1 mA (423–517),
                     // 775 V clamp @ 50 A (8/20 µs), 4500 A surge,
@@ -476,6 +478,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RatedPowerW = 0.6;
                     break;
                 case "mov-07d201k":
+                    comp.Model3D = "MOV-DISC7";
                     // Bourns MOV-07D201K: 7 mm disc, 130 VAC /
                     // 170 VDC, 200 V @ 1 mA (185–225), 340 V clamp
                     // @ 10 A, 1200 A surge, 13 J, Pw 0.25 W,
@@ -999,110 +1002,140 @@ namespace Enf.OcsFFT.Core.PowerLab
             bool sync = false;
             switch (part.Id)
             {
+                // R84: each exact part also plants its package
+                // Model3D (TO220/SOT223/SOT23/SOT235/DIP8/SOIC8/
+                // SOIC16/TO92/MODULE) — the 3D preview's package
+                // law reads it at compose time.
                 case "lm7805":
+                    comp.Model3D = "TO220";
                     vout = 5.0; tc = -0.8e-3; break;
                 case "lm7809":
+                    comp.Model3D = "TO220";
                     vout = 9.0; vdmax = 27.0; tc = -0.8e-3; break;
                 case "lm7812":
+                    comp.Model3D = "TO220";
                     vout = 12.0; vdmax = 27.0; tc = -0.8e-3; break;
                 case "regulator":
+                    comp.Model3D = "TO220";
                     vout = 5.0; isc = 0.30; ilim = 1.5; tc = -0.8e-3; break;
                 case "lm317":
+                    comp.Model3D = "TO220";
                     tclass = 1; imin = 3.5e-3; iq = 5e-3;
                     isc = 2.2; ilim = 2.2; vdrop0 = 1.9;
                     rseries = 0.35; vdmax = 40.0; fold = false;
                     rout = 0.013; break;
                 case "regulator-adj":
+                    comp.Model3D = "TO220";
                     tclass = 1; imin = 3.5e-3; isc = 2.2; ilim = 2.2;
                     vdrop0 = 1.9; rseries = 0.35; vdmax = 40.0;
                     fold = false; rout = 0.013; break;
                 case "lm1117-3.3":
                 case "lm1117-5.0":
+                    comp.Model3D = "SOT223";
                     vout = part.Id == "lm1117-5.0" ? 5.0 : 3.3;
                     iq = 5e-3; isc = 0.80; ilim = 1.20;
                     vdrop0 = 1.00; rseries = 0.25;
                     vdmax = 40.0; rout = 0.019;
                     rth = 61.6; break;
                 case "lm1117-adj":
+                    comp.Model3D = "SOT223";
                     tclass = 1; imin = 1.7e-3; iq = 5e-3;
                     isc = 0.80; ilim = 1.20; vdrop0 = 1.00;
                     rseries = 0.25; vdmax = 40.0; fold = true;
                     rout = 0.019; rth = 61.6; break;
                 case "ams1117-3.3":
+                    comp.Model3D = "SOT223";
                     vout = 3.3; iq = 5e-3; isc = 0.90;
                     ilim = 1.10; vdrop0 = 0.95; rseries = 0.20;
                     vdmax = 15.0; vinmax = 15.0; rout = 0.020;
                     rth = 61.6; break;
                 case "mcp1700-33":
                 case "mcp1700-50":
+                    comp.Model3D = "SOT23";
                     vout = part.Id == "mcp1700-50" ? 5.0 : 3.3;
                     iq = 1.6e-6; isc = 0.408; ilim = 0.30;
                     vdrop0 = 0.10; rseries = 0.30; vdmax = 6.0;
                     vinmax = 6.0; rout = 0.010; rth = 230.0;
                     tau = 3.0; break;
                 case "lm2596-3.3":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 3.3; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-5.0":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 5.0; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-12":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 12.0; iq = 5e-3; iqop = 0.0175; isc = 4.5;
                     ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm2596-adj":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 1.23; vref = 1.23; iq = 5e-3;
                     iqop = 0.0175; isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 150000.0;
                     vsat = 1.16; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 45.0; rout = 0.01; fold = false; break;
                 case "lm7806":
+                    comp.Model3D = "TO220";
                     vout = 6.0; tc = -0.8e-3; break;
                 case "lm7815":
+                    comp.Model3D = "TO220";
                     vout = 15.0; tc = -0.8e-3; break;
                 case "lm7824":
+                    comp.Model3D = "TO220";
                     vout = 24.0; vdmax = 40.0; tc = -0.8e-3; break;
                 case "ams1117-5.0":
+                    comp.Model3D = "SOT223";
                     vout = 5.0; iq = 5e-3; isc = 0.90;
                     ilim = 1.10; vdrop0 = 0.95; rseries = 0.20;
                     vdmax = 15.0; vinmax = 15.0; rout = 0.020;
                     rth = 61.6; break;
                 case "lm7905":
+                    comp.Model3D = "TO220";
                     neg = true; vout = 5.0; tc = -0.8e-3; break;
                 case "lm7912":
+                    comp.Model3D = "TO220";
                     neg = true; vout = 12.0; tc = -0.8e-3; break;
                 case "lm337":
+                    comp.Model3D = "TO220";
                     tclass = 1; neg = true; imin = 3.5e-3; iq = 5e-3;
                     isc = 2.2; ilim = 2.2; vdrop0 = 1.9;
                     rseries = 0.35; vdmax = 40.0; fold = false;
                     rout = 0.013; break;
                 case "lm2576-5.0":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 5.0; iq = 5e-3; iqop = 0.010;
                     isc = 4.5; ilim = 4.5; vfb = 1.23; fsw = 52000.0;
                     vsat = 1.4; vdrop0 = 1.5; rseries = 0.39;
                     vdmax = 40.0; rout = 0.01; fold = false; break;
                 // R83: the family gaps the owner listed.
                 case "lm2576-adj":
+                    comp.Model3D = "TO220";
                     tclass = 2; vout = 1.23; vref = 1.23; iq = 5e-3;
                     iqop = 0.010; isc = 4.2; ilim = 4.2; vfb = 1.23;
                     fsw = 52000.0; vsat = 1.8; vdrop0 = 1.8;
                     rseries = 0.55; vdmax = 45.0; rout = 0.015;
                     fold = false; break;
                 case "mc34063":
+                    comp.Model3D = "DIP8";
                     tclass = 2; vout = 1.25; vref = 1.25; iq = 4e-3;
                     iqop = 0.010; isc = 1.6; ilim = 1.6; vfb = 1.25;
                     fsw = 40000.0; vsat = 1.5; vdrop0 = 1.8;
                     rseries = 0.7; vdmax = 40.0; rout = 0.02;
                     fold = false; break;
                 case "lp2985-3.3":
+                    comp.Model3D = "SOT235";
                     vout = 3.3; iq = 8.5e-4; isc = 0.30; ilim = 0.30;
                     vdrop0 = 0.28; rseries = 0.35; vdmax = 16.0;
                     vinmax = 16.0; rout = 0.03; rth = 220.0; break;
                 case "tps5430":
+                    comp.Model3D = "SOIC8";
                     tclass = 2; vout = 1.221; vref = 1.221; iq = 4e-3;
                     iqop = 0.010; isc = 5.0; ilim = 5.0; vfb = 1.221;
                     fsw = 500000.0; vsat = 0.33; uvlo = 5.3;
@@ -1110,6 +1143,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     vdrop0 = 0.3; rseries = 0.11; vdmax = 36.0;
                     rout = 0.01; fold = false; break;
                 case "mp1584":
+                    comp.Model3D = "SOIC8";
                     tclass = 2; vout = 0.8; vref = 0.8; iq = 2e-3;
                     iqop = 0.004; isc = 3.8; ilim = 3.8; vfb = 0.8;
                     fsw = 1400000.0; vsat = 0.35; uvlo = 2.7;
@@ -1118,6 +1152,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     vdrop0 = 0.35; rseries = 0.10; vdmax = 28.0;
                     rout = 0.01; fold = false; break;
                 case "mt3608":
+                    comp.Model3D = "SOT235";
                     tclass = 3; vout = 0.6; vref = 0.6; iq = 2.2e-3;
                     iqop = 2.2e-3; isc = 4.0; ilim = 4.0; vfb = 0.6;
                     fsw = 1200000.0; vsat = 0.24; uvlo = 2.0;
@@ -1126,32 +1161,38 @@ namespace Enf.OcsFFT.Core.PowerLab
                     burstDuty = 0.02; kiMult = 4.0;
                     zeroAboveRef = true; break;
                 case "xl6009":
+                    comp.Model3D = "SOIC16";
                     tclass = 3; vout = 1.25; vref = 1.25; iq = 3.5e-3;
                     iqop = 0.004; isc = 4.0; ilim = 4.0; vfb = 1.25;
                     fsw = 400000.0; vsat = 0.45; uvlo = 2.5;
                     vdmax = 32.0; rout = 0.01; fold = false;
                     rth = 70.0; break;
                 case "icl7660":
+                    comp.Model3D = "DIP8";
                     tclass = 4; vout = 5.0; iq = 170e-6; isc = 0.15;
                     ilim = 0.15; vdrop0 = 0.0; rseries = 0.0;
                     vdmax = 10.5; rout = 55.0; rth = 110.0;
                     fold = false; break;
                 case "tl431":
+                    comp.Model3D = "TO92";
                     tclass = 7; vout = 2.495; vref = 2.495; iq = 4e-6;
                     isc = 0.10; ilim = 0.10; vdrop0 = 0.0;
                     rseries = 0.0; vdmax = 37.0; rout = 0.25;
                     rth = 250.0; fold = false; break;
                 case "b0505s-1w":
+                    comp.Model3D = "MODULE";
                     tclass = 8; vout = 5.0; iq = 0.02; isc = 0.25;
                     ilim = 0.25; vdrop0 = 0.0; rseries = 0.0;
                     vdmax = 9.0; uvlo = 4.0; rout = 0.8;
                     rth = 60.0; tau = 15.0; fold = false; break;
                 case "acdc-flyback-12":
+                    comp.Model3D = "MODULE";
                     tclass = 9; vout = 12.0; iq = 5e-3;
                     isc = 1.0; ilim = 1.0; vdrop0 = 0.0;
                     rseries = 0.0; vdmax = 430.0; rout = 0.5;
                     softms = 30.0; rth = 35.0; fold = false; break;
                 case "uc3843-fly":
+                    comp.Model3D = "DIP8";
                     // Round-76: flyback controller. RegIlimitA is
                     // the CS-pin threshold in VOLTS for class 10.
                     tclass = 10; vout = 2.5; vref = 2.5; iq = 15e-3;
@@ -1538,24 +1579,28 @@ private static void ApplyXfmrDefaults(
             switch (part.Id)
             {
                 case "lamp-230v60w":
+                    comp.Model3D = "LAMP-E27";
                     comp.LampPratedW = 60.0; comp.LampVratedV = 230.0;
                     comp.LampRcoldOhm = 62.7; comp.LampTauS = 0.08;
                     comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
                     comp.RatedPowerW = 75.0;
                     break;
                 case "lamp-12v21w":
+                    comp.Model3D = "LAMP-BA15";
                     comp.LampPratedW = 21.0; comp.LampVratedV = 12.0;
                     comp.LampRcoldOhm = 0.49; comp.LampTauS = 0.08;
                     comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
                     comp.RatedPowerW = 25.0;
                     break;
                 case "lamp-24v5w":
+                    comp.Model3D = "LAMP-BA15";
                     comp.LampPratedW = 5.0; comp.LampVratedV = 24.0;
                     comp.LampRcoldOhm = 8.2; comp.LampTauS = 0.08;
                     comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
                     comp.RatedPowerW = 6.0;
                     break;
                 case "lamp":
+                    comp.Model3D = "LAMP-GEN";
                     comp.LampPratedW = 21.0; comp.LampVratedV = 12.0;
                     comp.LampRcoldOhm = 0.49; comp.LampTauS = 0.08;
                     comp.LampMeltK = 3400.0; comp.LampTratedK = 2700.0;
