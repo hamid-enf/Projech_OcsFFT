@@ -7019,6 +7019,14 @@ namespace Enf.OcsFFT.Core
             public int WindowSamples;
             public long Done;
             public double CostUs;
+            // R82.17: the solve-plan diagnostics — the round-68
+            // baseline (2.171 us) predates the R82.8.1 retry ladder
+            // and the damped-commit fallback; retries burn wall time
+            // WITHOUT advancing LastStepDone, so a cost drift the
+            // counters explain is a changed solve plan, not machine
+            // variance.
+            public int RetryN;
+            public int SkipN;
         }
 
         /// <summary>One band of the shape bench: the live frame
@@ -7514,6 +7522,8 @@ namespace Enf.OcsFFT.Core
             res.Done = e.LastStepDone;
             res.CostUs = sw.Elapsed.TotalSeconds * 1e6
                 / Math.Max(1L, e.LastStepDone);
+            res.RetryN = e.RetryTotalN;
+            res.SkipN = e.CommitSkipN;
 
             // Metrics over the last six periods of what ACTUALLY
             // ran — the overload stops early, so the window hangs
@@ -7636,8 +7646,12 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(res.CostUs <= 2.5,
                 "the 1 MHz solve cost stays under 2.5 µs per"
                 + " sub-step — the perf floor (cost="
-                + res.CostUs.ToString("0.000", ic) + " µs)",
-                detail: () => $"{SelfTestHost.V(() => res.CostUs - 2.5)}");
+                + res.CostUs.ToString("0.000", ic) + " µs, done="
+                + res.Done.ToString(ic) + ", rTry=" + res.RetryN
+                + ", skip=" + res.SkipN + ")",
+                detail: () => $"{SelfTestHost.V(() => res.CostUs - 2.5)}"
+                    + $" rTry={res.RetryN} skip={res.SkipN}"
+                    + $" done={res.Done}");
         }
 
         /// <summary>Round-15: the noise generator — band-limited

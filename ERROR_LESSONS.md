@@ -1,0 +1,110 @@
+# ERROR LESSONS — the standing error-learning file (R82)
+
+**STANDING RULE (owner directive, 2026-12-29):** before debugging ANY bug,
+scan this file for applicable lessons and check whether each one applies
+to the current failure. Cite the applied lesson ids in the FA appendix of
+the round that fixes the bug. Every round that fixes an error ADDS its
+lesson here (one compact block: symptom → root cause → the transferable
+rule). This file is part of the handover checklist of every agent working
+on this repo.
+
+Format: `L<n> | date | symptom | root cause | rule` — rules are imperative
+and testable against a new failure in seconds.
+
+---
+
+- **L1 | 2026-12 | SW-O worsened by the sleep-gate (R82.3)** | symptom-patching a
+  timing symptom with a sleep/threshold gate moved the failure, not the cause |
+  RULE: never patch a symptom with a timing/threshold workaround — find the
+  mechanism first; if a fix changes WHERE a failure appears instead of removing
+  it, revert and dig deeper.
+- **L2 | 2026-12 | replay unit bugs ×3 in one day (RG-D round)** | the faithful
+  replay had: ground ties as 1 mΩ instead of 1 mS (resistance/conductance swap),
+  label leads as 50 Ω instead of 50 S (inversion), and `StampG(x, x, g)`
+  self-cancelling the Norton diagonal (±g pattern with x == y) |
+  RULE: a replay is guilty until it reproduces a KNOWN engine witness (a printed
+  debug number like nodeMx=185.3, a DeviceDebug line, an owner-run figure) —
+  calibrate the replay against the witness BEFORE trusting its verdicts; check
+  every unit (R vs G), every self-pair stamp, and every x==y degenerate call.
+- **L3 | 2026-12 | audit script printed brace delta −256 (R82.13)** | the audit
+  compared the wrong variables; the target was clean | RULE: validate the
+  validation tool itself on a known-good case before trusting its output.
+- **L4 | 2026-12 | R82.13 surgery assert fired before write** | the pattern-match
+  assert caught a wrong anchor BEFORE the file was touched | RULE: asserts must
+  fire before any write (pattern count == expected), never after; a failed match
+  must leave the disk untouched.
+- **L5 | 2026-12 | the false-fixed-point family (R82.15)** | budget-exhausted,
+  non-convergent device stamps were accepted as convergence witnesses; the march
+  broke on a delta that measured nothing | RULE: an unconverged or inconsistent
+  linearization is NEVER a convergence witness — latch the limiter flag and make
+  the march keep iterating; a converged delta must certify a KCL-consistent stamp.
+- **L6 | 2026-12 | RG-D crop law (R82.16)** | the current-limit crop measured the
+  single-shot map's climb distance (gOut·(vtgt − voutPrev) > ilim) instead of the
+  load's demand; every light-load climb tripped it and the flat ilim companion
+  solved the net to ilim/Gload ≈ 185 V | RULE: a limiter/crop law must predict
+  the LOAD's demand at the operating target (a fixed conductance maps it:
+  i(v) = IoutLast·v/voutPrev), never the solver's own step distance; verify the
+  crop's fixed point is the datasheet one, not an artifact of the companion.
+- **L7 | 2026-12 | PROBE-S overflow gate failed 3 rounds in a row** | the gate
+  asserted constants (5000−1024, then 4999) while the accounting identity shifted
+  with the arming law and the counter's semantics | RULE: assert LAWS (identities:
+  emitted + dropped == productive pushes; emitted == ring writes == drained n),
+  never magic numbers; before asserting on a counter, verify WHAT it counts.
+- **L8 | 2026-12 | RG-D took 1 round once the replay was faithful** | three
+  rounds were spent hypothesizing from debug strings; the faithful replay
+  reproduced the engine's step-30 state to 2 mV and the fix validated in minutes |
+  RULE: reproduce the engine's exact state numerically (to mV / to the witness)
+  BEFORE believing any mechanism; hypotheses from printed strings alone are
+  guesses.
+- **L9 | 2026-12 | more solver budget made it WORSE (R82.15 replay)** | raising
+  the inner Newton budget 4→32 with the raw-run store diverged the stiff fixture
+  that budget 4 held | RULE: when a solver fails, test whether MORE budget helps
+  or hurts before shipping it; the failure may live in what the solver STORES
+  (the anchor), not in how long it runs.
+- **L10 | 2026-12 | the eval anchor vs the raw run (R82.15)** | storing the raw
+  Newton run re-anchored the limiting walk on a chattering iterate; storing the
+  last LINEARIZATION POINT (the eval) made the walk the monotone ln-step chain |
+  RULE: device state that anchors a limiting walk must be the evaluation point,
+  never the unconstrained run.
+- **L11 | 2026-12 | master-run-only gates get zero exposure** | the storage-delay
+  gate and the perf floor had NEVER run in any owner session (section-filtered
+  runs skip them); the first full master run surfaced both instantly | RULE:
+  know which case each gate lives in; a gate that only runs unfiltered has no
+  regression history — treat its first failure as an original design flaw, not
+  a fresh regression, and check git archaeology accordingly.
+- **L12 | 2026-12 | perf: correctness that disables an early-exit costs marches**
+  | the R82.15 latch (inconsistent stamps never witness convergence) forced full
+  14-pass marches on sheets that previously broke early on a FALSE signal; the
+  1 MHz perf floor (2.171 µs calibrated, 2.5 µs floor) read 2.565 µs | RULE:
+  every correctness fix that removes an early-exit must re-budget the solver it
+  governs (early-bail non-convergent inner loops to the cheap fallback stamp)
+  and re-check any perf floor that shares the path.
+- **L13 | 2026-12-29 | the charge-companion weld (storage-delay freeze)** | at
+  h = 1 ns the BJT depletion companion's conductance (c0/h ≈ 10–15 S at reverse
+  bias) welded both junctions to the STALE stored eval (the owner's ElQ witness:
+  vbeC 0.6844 with a 0.9 mA base-drive KCL violation absorbed by the ~25 S weld,
+  QjeP/QjcP mirroring the frozen evals bit-for-bit, marchN=4 marchD=1.4e-6
+  "converged"); the march's 1e-5 node-delta criterion is blind to the sub-µV
+  movement the weld leaves | RULE: a charge/ode companion's anchor must FOLLOW
+  the current solver iterate (SPICE semantics), never a stored device state; and
+  a convergence criterion on node deltas cannot certify KCL through companions
+  whose g/h dwarfs the circuit — check the residual current, not just Δv.
+- **L14 | 2026-12-29 | counter/anchor semantics before asserts (this round)** |
+  three rounds of PROBE-S failures came from asserting on misread semantics
+  (Emitted = ring writes, not pushes; the arming push emits nothing) | RULE:
+  before writing any gate assertion, write down the exact semantics of every
+  quantity it reads — one sentence each — and make the assertion an identity
+  over those semantics.
+
+## R82.17 validation outcomes (2026-12-29)
+- L13 applied and closed: the depletion companions now anchor at the march
+  iterate's terminal voltage (SPICE semantics) and CommitHistory stores the
+  same function of the committed terminal — the replay gives the honest
+  48.445 mA; the engine prediction for the owner's run is icOn ≈ 48.4 mA.
+- L12 applied: inner Newton budget 32 → 8 (replay sweep: all four fixtures
+  exact at 4/6/8/32 — the descent lives in the cross-call eval walk); the
+  perf gate now carries RetryN/SkipN/done so a cost drift is attributable
+  (changed solve plan vs machine variance) before any floor is touched.
+- L2 reaffirmed: the faithful replay still does not weld where the engine
+  welds (ladder-rate difference) — the WITNESS arithmetic carried the proof
+  instead; replays validate fixes, witnesses validate mechanisms.

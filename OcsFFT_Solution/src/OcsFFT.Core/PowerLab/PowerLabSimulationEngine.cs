@@ -1547,6 +1547,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// fixture reads back.</summary>
         public int MarchIters { get; private set; }
         public double MarchDelta { get; private set; }
+        // R82.17: the perf floor's diagnostics — the 2.171 us
+        // baseline (round-68) predates the R82.8.1 retry ladder and
+        // the damped-commit fallback; a cost drift the counters
+        // explain is a changed solve plan, not machine variance.
+        public int RetryTotalN { get { return _retryTotalN; } }
+        public int CommitSkipN { get { return _commitSkipN; } }
 
         /// <summary>Honest build warnings (unsupported parts, missing
         /// ground, deck mismatches) — the deck's warnings plus the
@@ -6763,7 +6769,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // stamp is only a witness when the inner system
                 // actually converged to the terminal image).
                 double gInner1 = 0.0, gInner2 = 0.0;
-                for (int inn = 0; inn < 32; inn++)
+                // R82.17: budget 32 -> 8. The replay sweep
+                // (scratch_repl/bjt_budget3.py) holds all four
+                // fixtures at their exact analytic points for every
+                // budget 4/6/8/32 — the descent lives in the
+                // cross-call eval walk, not in the in-call iterations;
+                // 8 keeps the wall-regime stamps from burning 32
+                // iterations (the 1 MHz perf floor's tail).
+                for (int inn = 0; inn < 8; inn++)
                 {
                     vbex = PnjLimit(q.VbeLin, vbeI, vt, isat);
                     vbcx = PnjLimit(q.VbcLin, vbcI, vt, isat);
@@ -6926,19 +6939,37 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double vq2 = vt2;
                 if (vq2 > vbcf + 2.0) vq2 = vbcf + 2.0;
                 else if (vq2 < vbcf - 2.0) vq2 = vbcf - 2.0;
+                // R82.17: the DEPLETION companions live entirely at
+                // the CURRENT march iterate's terminal voltage —
+                // conductance, charge AND anchor (SPICE semantics).
+                // The old anchor was the stored eval's lifted image:
+                // at h = 1 ns the depletion conductance (c0/h = 10-15 S
+                // at reverse bias) welded both junctions to that stale
+                // point (the owner's ElQ witness: vbeC 0.6844 with a
+                // 0.9 mA base-drive KCL violation absorbed by the ~25 S
+                // weld, QjeP/QjcP mirroring the frozen evals bit-for-
+                // bit, marchD 1.4e-6 "converged"), and the march's
+                // 1e-5 node-delta criterion cannot see through the
+                // weld — the storage fixture froze at 37.55 mA forever
+                // and crawled at ~40 uV/pass afterwards. Anchoring at
+                // the companion's own variable (the terminal voltage)
+                // also removes the spurious internal-expansion current
+                // the old +-2 clamp existed for — by construction.
+                // The replay (scratch_repl/storage_v4.py) gives the
+                // honest 48.445 mA with the terminal law.
                 if (q.Comp.BjtCjeF > 0.0)
                 {
                     double q0, c0;
-                    JunctionCharge(vbex, q.Comp.BjtCjeF, false,
+                    JunctionCharge(vbef, q.Comp.BjtCjeF, false,
                         out q0, out c0);
-                    StampChargeBE(a, b, q.B, q.E, s, vq1, q0, c0, h, q.QjeP);
+                    StampChargeBE(a, b, q.B, q.E, s, vbef, q0, c0, h, q.QjeP);
                 }
                 if (q.Comp.BjtCjcF > 0.0)
                 {
                     double q0, c0;
-                    JunctionCharge(vbcx, q.Comp.BjtCjcF, false,
+                    JunctionCharge(vbcf, q.Comp.BjtCjcF, false,
                         out q0, out c0);
-                    StampChargeBE(a, b, q.B, q.C, s, vq2, q0, c0, h, q.QjcP);
+                    StampChargeBE(a, b, q.B, q.C, s, vbcf, q0, c0, h, q.QjcP);
                 }
                 if (q.Comp.BjtTauF > 0.0)
                     StampChargeBE(a, b, q.B, q.E, s, vq1,
@@ -8982,16 +9013,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double reQ = Math.Max(0.0, qc.BjtReOhm);
                 double vbeI = vbeC - rbQ * ibE - reQ * (ibE + icE);
                 double vbcI = vbcC - rbQ * ibE + rcQ * icE;
+                // R82.17: the depletion histories are the SAME
+                // function of the committed TERMINAL voltage the
+                // stamp anchors at (the companion variable) — the
+                // internal-voltage recompute here used to mirror the
+                // frozen eval bit-for-bit (the weld's qprev == q0
+                // signature in the ElQ witness).
                 if (qc.BjtCjeF > 0.0)
                 {
                     double qq, cq;
-                    JunctionCharge(vbeI, qc.BjtCjeF, false, out qq, out cq);
+                    JunctionCharge(vbeC, qc.BjtCjeF, false, out qq, out cq);
                     q.QjeP = qq;
                 }
                 if (qc.BjtCjcF > 0.0)
                 {
                     double qq, cq;
-                    JunctionCharge(vbcI, qc.BjtCjcF, false, out qq, out cq);
+                    JunctionCharge(vbcC, qc.BjtCjcF, false, out qq, out cq);
                     q.QjcP = qq;
                 }
                 if (qc.BjtTauF > 0.0 || qc.BjtTauR > 0.0)
