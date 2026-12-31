@@ -63,6 +63,19 @@ namespace Enf.OcsFFT.App.Services
         /// synced: each side keeps its own pause semantics.</summary>
         public static event Action<bool> RunSyncRequested;
 
+        /// <summary>Raised when the user opens or closes the bench
+        /// session.  An active scope must re-latch at this boundary,
+        /// not only on its next explicit Run press.</summary>
+        public static event Action<bool> SessionOpenChanged;
+
+        public static void SetSessionOpen(bool open)
+        {
+            if (SessionOpen == open) return;
+            SessionOpen = open;
+            var handler = SessionOpenChanged;
+            if (handler != null) handler(open);
+        }
+
         public static void RequestRunSync(bool run)
         {
             if (!SessionOpen) return;

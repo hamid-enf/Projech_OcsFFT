@@ -9459,7 +9459,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (ScopeSessionToggle == null) return;
             bool open = ScopeSessionToggle.IsChecked == true;
-            Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen = open;
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SetSessionOpen(open);
             ScopeSessionToggle.Content = open
                 ? "Close session" : "Open session";
             // Round-34: the toggle only latches the SCOPE — who the

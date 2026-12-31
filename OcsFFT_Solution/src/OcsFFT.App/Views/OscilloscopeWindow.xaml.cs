@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -2088,6 +2088,8 @@ namespace Enf.OcsFFT.App.Views
             // CLOSED (the default) = this subscription is inert.
             Enf.OcsFFT.App.Services.PowerLabScopeSource.RunSyncRequested
                 += OnBenchRunSync;
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpenChanged
+                += OnSessionOpenChanged;
             // R181: build the waveform FIRST (before any wiring below
             // touches it), then hand it to the detachable host.
             ScopeChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
@@ -6695,6 +6697,34 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_running && _latchedSessionHint.Length > 0)
             {
+                OnRunStop(this, new RoutedEventArgs());
+            }
+        }
+
+        /// <summary>Open/Close is a source-ownership change, not just
+        /// a flag for the next Run.  Re-latch an active scope in the
+        /// requested direction.  The second OnRunStop uses the existing
+        /// teardown-defer law, so a board close never blocks the UI.</summary>
+        private void OnSessionOpenChanged(bool open)
+        {
+            if (!IsLoaded) return;
+            bool benchLive = Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive();
+            bool benchOwned = _running && _latchedSessionHint.Length > 0;
+            if (open)
+            {
+                if (!benchLive || benchOwned) return;
+                // A board run must be replaced by the live bench feed;
+                // an idle scope simply starts on that feed.
+                if (_running) OnRunStop(this, new RoutedEventArgs());
+                OnRunStop(this, new RoutedEventArgs());
+            }
+            else
+            {
+                // Closing only affects a bench-owned run.  A physical
+                // board run is left untouched; a bench run is stopped
+                // and restarted through the board path.
+                if (!benchOwned) return;
+                OnRunStop(this, new RoutedEventArgs());
                 OnRunStop(this, new RoutedEventArgs());
             }
         }
@@ -32905,6 +32935,8 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.App.Services.PowerLabScopeSource.RunSyncRequested
                 -= OnBenchRunSync;
+            Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpenChanged
+                -= OnSessionOpenChanged;
             DisposeScopeLiveFft();
             Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested -= OnAssistantActionRequested;
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
