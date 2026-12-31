@@ -13234,6 +13234,23 @@ namespace Enf.OcsFFT.Core.PowerLab
                             return Volts(_optos[i].C) - Volts(_optos[i].E);
                     return double.NaN;
                 }
+                if (qc != null && qc.IsPot3)
+                {
+                    // A three-terminal trimmer has no single two-pin
+                    // branch: report the full track a-b, not just the
+                    // generic pin-1/pin-2 (a-w) slice.
+                    ElR potAw = null, potWb = null;
+                    for (int i = 0; i < _rs.Count; i++)
+                    {
+                        ElR pr = _rs[i];
+                        if (pr.Comp != qc) continue;
+                        if (pr.PotSplit == 1) potAw = pr;
+                        else if (pr.PotSplit == 2) potWb = pr;
+                    }
+                    if (potAw != null && potWb != null)
+                        return Volts(potAw.A) - Volts(potWb.B);
+                    return double.NaN;
+                }
                 if (qc != null && qc.IsReg)
                 {
                     // Round-74: the regulator reads its regulated
@@ -13461,6 +13478,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     return double.NaN;
                 }
+                // A trimmer's input current enters at a and flows
+                // through the ACTUAL a-w segment.  The wiper may feed
+                // a load, so w-b need not carry the same current.
+                if (qc != null && qc.IsPot3)
+                {
+                    for (int i = 0; i < _rs.Count; i++)
+                    {
+                        ElR pr = _rs[i];
+                        if (pr.Comp != qc || pr.PotSplit != 1) continue;
+                        double rp = ResEffectiveOhm(pr);
+                        if (rp <= 0.0) return double.NaN;
+                        return (Volts(pr.A) - Volts(pr.B)) / rp;
+                    }
+                    return double.NaN;
+                }
                 // Round-74: a regulator's own committed output current
                 // (A, out of OUT — the pass element's branch current).
                 if (qc != null && qc.IsReg)
@@ -13641,6 +13673,26 @@ namespace Enf.OcsFFT.Core.PowerLab
                     return _cs[i].PLast;
                 }
                 return double.NaN;
+            }
+            if (comp.IsPot3)
+            {
+                // With a loaded wiper the two track segments carry
+                // different currents; sum their actual I²R losses
+                // rather than multiplying the full-track voltage by
+                // just the input current.
+                double potPower = 0.0;
+                bool found = false;
+                for (int i = 0; i < _rs.Count; i++)
+                {
+                    ElR pr = _rs[i];
+                    if (pr.Comp != comp || pr.PotSplit == 0) continue;
+                    double rp = ResEffectiveOhm(pr);
+                    if (rp <= 0.0) return double.NaN;
+                    double dv = Volts(pr.A) - Volts(pr.B);
+                    potPower += dv * dv / rp;
+                    found = true;
+                }
+                return found ? potPower : double.NaN;
             }
             if (comp.IsInductor)
             {
