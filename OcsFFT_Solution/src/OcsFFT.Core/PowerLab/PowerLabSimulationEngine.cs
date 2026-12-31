@@ -272,6 +272,8 @@ namespace Enf.OcsFFT.Core.PowerLab
           // instantaneous catastrophic threshold (arcing class).
           public double AvgW;
           public double HoldS;
+          // Round-82: sustained 1000x overpower hold
+          public double InstHoldS;
           public double LastDvSign;
           public double LastFlipT;
           public bool Flipped;
@@ -347,6 +349,34 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             if (r < 1e-12) r = 1e-12;
             return r;
+        }
+
+        /// <summary>Round-82: switching-aware EMA time constant.
+        /// For switching circuits (fsw > 1 kHz), use tau = 1/(20*fsw)
+        /// to track the switching envelope. For linear/low-freq, use
+        /// the standard 20ms (AC) or 5ms (DC) tau.</summary>
+        private double GetSwitchingAwareTau(double h, double hintFreqHz)
+        {
+            // Detect switching frequency from source components
+            double fsw = 0.0;
+            for (int i = 0; i < _qs.Count; i++)
+                if (_qs[i].Comp != null && _qs[i].Comp.RegFswHz > 0.0)
+                    fsw = Math.Max(fsw, _qs[i].Comp.RegFswHz);
+            for (int i = 0; i < _ms.Count; i++)
+                if (_ms[i].Comp != null && _ms[i].Comp.RegFswHz > 0.0)
+                    fsw = Math.Max(fsw, _ms[i].Comp.RegFswHz);
+            for (int i = 0; i < _regs.Count; i++)
+                if (_regs[i].Comp != null && _regs[i].Comp.RegFswHz > 0.0)
+                    fsw = Math.Max(fsw, _regs[i].Comp.RegFswHz);
+
+            if (fsw > 1000.0) // switching circuit detected (>1 kHz)
+            {
+                // Tau = 1/(20*fsw) tracks the switching envelope
+                // e.g., 100 kHz -> 500 µs, 1 MHz -> 50 µs
+                return 1.0 / (20.0 * fsw);
+            }
+            // Fallback to standard tau based on hint
+            return hintFreqHz > 1000.0 ? 0.005 : 0.020;
         }
 
         /// <summary>Run-14: the ZnO varistor law and its small-signal
@@ -966,6 +996,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             /// last stamped — DumpCircuit shows stamp-vs-solve
             /// staleness when a fixture's KCL looks impossible.</summary>
             public long StampAtSolve;
+            // Round-82: sustained reverse-overvoltage EMA for honest burn detection
+            public double RevAvg;
+            public double RevHoldS;
+            // Round-82: sustained 1000x overpower hold
+            public double InstHoldS;
         }
 
         private readonly List<Vertex> _vertices = new List<Vertex>();
@@ -13926,12 +13961,30 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double vd = Volts(dd.A) - Volts(dd.K);
                 string kind = dc.DiodeKind ?? "";
                 bool clamp = kind == "zener" || kind == "tvs";
-                if (!clamp && dc.DiodeMaxReverseV > 0.0
-                    && vd < -dc.DiodeMaxReverseV)
+                // Round-82 fix: instant reverse-overvoltage check caused false burns
+                // on switching spikes. Replace with sustained overvoltage EMA.
+                if (!clamp && dc.DiodeMaxReverseV > 0.0)
                 {
-                    dc.Burned = true;
-                    _pendingBurned.Add(dc.Id);
-                    continue;
+                    // EMA of reverse voltage magnitude with switching-aware tau
+                    double revMag = vd < 0.0 ? -vd : 0.0;
+                    double revTau = GetSwitchingAwareTau(h, dc.DiodeMaxReverseV > 0 ? 1e5 : 1e3);
+                    double revAlpha = h > 0.0 && h < revTau ? h / revTau : 1.0;
+                    dd.RevAvg = dd.RevAvg * (1.0 - revAlpha) + revMag * revAlpha;
+                    // Burn only if sustained overvoltage exceeds rating for 10ms
+                    if (dd.RevAvg > dc.DiodeMaxReverseV)
+                    {
+                        dd.RevHoldS += h;
+                        if (dd.RevHoldS >= 0.010)
+                        {
+                            dc.Burned = true;
+                            _pendingBurned.Add(dc.Id);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        dd.RevHoldS = 0.0;
+                    }
                 }
                 // Round-61: terminal dissipation = junction i·v
                 // PLUS the bulk-Rs i²R the junction law leaves to
@@ -13942,10 +13995,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double limit = dc.DiodePowerW;
                 if (limit > 0.0)
                 {
-                    // 20 ms EMA (an AC waveform's body-feel average)
-                    // + a 10 ms hold: spikes never cook a healthy
-                    // junction; a genuine continuous excess does.
-                    double tau = 0.020;
+                    // Round-82: switching-aware EMA tau for honest burn detection
+                    double tau = GetSwitchingAwareTau(h, dc.DiodeMaxReverseV > 0 ? 1e5 : 1e3);
                     double alpha = h > 0.0 && h < tau ? h / tau : 1.0;
                     dd.AvgW += (pInst - dd.AvgW) * alpha;
                     if (dd.AvgW > limit)
@@ -13962,11 +14013,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         dd.HoldS = 0.0;
                     }
+                    // Round-82: 1000x instantaneous threshold was catching single-sub-step
+                    // transients. Require sustained overpower (same 10ms hold as AvgW).
                     if (pInst > limit * 1000.0)
                     {
-                        dc.Burned = true;
-                        _pendingBurned.Add(dc.Id);
-                        continue;
+                        dd.InstHoldS += h;
+                        if (dd.InstHoldS >= 0.010)
+                        {
+                            dc.Burned = true;
+                            _pendingBurned.Add(dc.Id);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        dd.InstHoldS = 0.0;
                     }
                 }
                 if (dc.DiodeMaxCurrentA > 0.0
@@ -14079,9 +14140,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     r.LastDvSign = sign;
                 }
-                bool alternating = r.Flipped
-                    && TimeSeconds - r.LastFlipT < 0.05;
-                double tau = alternating ? 0.020 : 0.005;
+                // Round-82: switching-aware alternating detection and tau
+                double tau = GetSwitchingAwareTau(h, c.RatedPowerW > 1.0 ? 1e5 : 1e3);
+                bool alternating = r.Flipped && TimeSeconds - r.LastFlipT < tau * 10.0;
                 double blend = h / tau;
                 if (blend > 1.0) blend = 1.0;
                 if (blend < 0.0) blend = 0.0;
@@ -14094,14 +14155,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // body — its failure law is the weld/arc state
                 // machine above (the contact R is milliohms, so
                 // the resistor law would be meaningless anyway).
-                bool burned = !c.IsSwitch
-                    && pInst > limit * 1000.0;
+                // Round-82: 1000x instantaneous threshold requires sustained overpower.
+                bool instBurned = !c.IsSwitch && pInst > limit * 1000.0;
+                bool burned = false;
                 if (!c.IsSwitch && r.AvgW > limit)
                 {
                     r.HoldS += h;
                     if (r.HoldS >= 0.010) burned = true;
                 }
                 else r.HoldS = 0.0;
+                if (instBurned)
+                {
+                    r.InstHoldS += h;
+                    if (r.InstHoldS >= 0.010) burned = true;
+                }
+                else r.InstHoldS = 0.0;
                 if (burned)
                 {
                     c.Burned = true;

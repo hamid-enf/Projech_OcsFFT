@@ -1000,8 +1000,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rl.Value = "1k";
             rl.RatedPowerW = 1.0;
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "1");
+            Wire(sheet, am1, "2", r1, "1", 0, -14);
             Wire(sheet, r1, "2", dz, "K", 40, -14);
             Wire(sheet, dz, "A", g2, "g");
             WireM(sheet, rl, "1", dz, "K", 64, -14, 40, -14);
@@ -1031,8 +1031,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             r1.Value = "220";
             r1.RatedPowerW = 1.0;
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "1");
+            Wire(sheet, am1, "2", r1, "1", 0, -14);
             Wire(sheet, r1, "2", d1, "A");
             Wire(sheet, d1, "K", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
@@ -1098,8 +1098,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rb.Value = "10k";
             rb.RatedPowerW = 1.0;
 
-            Wire(sheet, vcc, "pos", am1, "2");
-            Wire(sheet, am1, "1", rc, "1", 0, -14);
+            Wire(sheet, vcc, "pos", am1, "1");
+            Wire(sheet, am1, "2", rc, "1", 0, -14);
             Wire(sheet, rc, "2", q1, "c", 35, -14);
             Wire(sheet, q1, "e", g2, "g");
             Wire(sheet, rb, "2", q1, "b", 29, 0);
@@ -1148,8 +1148,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             re.Value = "1k";
             re.RatedPowerW = 0.5;
 
-            Wire(sheet, vcc, "pos", am1, "2");
-            Wire(sheet, am1, "1", rc, "1", 0, -14);
+            Wire(sheet, vcc, "pos", am1, "1");
+            Wire(sheet, am1, "2", rc, "1", 0, -14);
             WireM(sheet, am1, "1", r1, "1", 0, -10, 10, -10, 10, -9);
             Wire(sheet, rc, "2", q1, "c", 35, -14);
             Wire(sheet, r1, "2", r2, "2");
@@ -1199,9 +1199,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             re.Value = "1k";
             re.RatedPowerW = 0.5;
 
-            Wire(sheet, vcc, "pos", am1, "2");
-            WireM(sheet, am1, "1", r1, "1", 0, -14, 16, -14);
-            WireM(sheet, am1, "1", q1, "c", 0, -14, 39, -14);
+            Wire(sheet, vcc, "pos", am1, "1");
+            WireM(sheet, am1, "2", r1, "1", 0, -14, 16, -14);
+            WireM(sheet, am1, "2", q1, "c", 0, -14, 39, -14);
             Wire(sheet, r1, "2", r2, "2");
             Wire(sheet, r1, "2", q1, "b");
             Wire(sheet, r2, "1", g2, "g");
@@ -1245,8 +1245,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rc.Value = "1k";
             rc.RatedPowerW = 2.0;
 
-            Wire(sheet, vcc, "pos", am1, "2");
-            WireM(sheet, am1, "1", q1, "e", 0, -14, 29, -14);
+            Wire(sheet, vcc, "pos", am1, "1");
+            WireM(sheet, am1, "2", q1, "e", 0, -14, 29, -14);
             Wire(sheet, rc, "2", q1, "c", 32, -6);
             Wire(sheet, rc, "1", g2, "g");
             Wire(sheet, q1, "b", rb, "2", 35, -14);
@@ -1285,8 +1285,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rg.Value = "1k";
             rg.RatedPowerW = 0.5;
 
-            Wire(sheet, vdd, "pos", am1, "2");
-            Wire(sheet, am1, "1", rd, "1", 0, -14);
+            Wire(sheet, vdd, "pos", am1, "1");
+            Wire(sheet, am1, "2", rd, "1", 0, -14);
             Wire(sheet, rd, "2", m1, "d", 32, -14);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
             Wire(sheet, m1, "s", g2, "g");
@@ -1329,8 +1329,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rs.Value = "470";
             rs.RatedPowerW = 1.0;
 
-            Wire(sheet, vdd, "pos", am1, "2");
-            WireM(sheet, am1, "1", m1, "d", 0, -14, 32, -14);
+            Wire(sheet, vdd, "pos", am1, "1");
+            WireM(sheet, am1, "2", m1, "d", 0, -14, 32, -14);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", m1, "g", 29, 0);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
@@ -1372,8 +1372,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             rs.Value = "10k";
             rs.RatedPowerW = 0.5;
 
-            Wire(sheet, vdd, "pos", am1, "2");
-            Wire(sheet, am1, "1", rd, "1", 0, -14);
+            Wire(sheet, vdd, "pos", am1, "1");
+            Wire(sheet, am1, "2", rd, "1", 0, -14);
             Wire(sheet, rd, "2", m1, "d", 32, -14);
             WireM(sheet, m1, "b", m1, "s", 38, -8, 38, -5);
             Wire(sheet, m1, "s", rs, "2");
@@ -1432,8 +1432,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // mirror; the wired point dissipates 1.54 W.)
             rd.RatedPowerW = 5.0;
 
-            Wire(sheet, vdd, "pos", am1, "2");
-            WireM(sheet, am1, "1", rup, "1", 0, -14, 16, -14);
+            Wire(sheet, vdd, "pos", am1, "1");
+            WireM(sheet, am1, "2", rup, "1", 0, -14, 16, -14);
             // Round-66.6: the source lead is a 44-cell lane, not
             // the 62-cell y=-20 jog — at Id ~ -180 mA its wire
             // resistance (~0.0033 ohm/cell) degenerates Vsg enough
@@ -2031,8 +2031,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             r1.RatedPowerW = 2.0;
             c1.Value = "100n";
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", sw, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "1");
+            Wire(sheet, am1, "2", sw, "1", 0, -14);
             Wire(sheet, sw, "2", r1, "1");
             Wire(sheet, r1, "2", c1, "1");
             Wire(sheet, c1, "2", g2, "g");
@@ -2062,8 +2062,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             pot.ResVariable = true;
             pot.ResVarValue = 10000.0;
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", pot, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "1");
+            Wire(sheet, am1, "2", pot, "1", 0, -14);
             Wire(sheet, pot, "2", d1, "A");
             Wire(sheet, d1, "K", g2, "g");
             Wire(sheet, v1, "neg", g1, "g");
@@ -2194,8 +2194,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             l2.Model3D = "XAL7070";
             PowerLabInductorModels.Apply(l2);
 
-            Wire(sheet, v1, "pos", am1, "2");
-            Wire(sheet, am1, "1", r1, "1", 0, -14);
+            Wire(sheet, v1, "pos", am1, "1");
+            Wire(sheet, am1, "2", r1, "1", 0, -14);
             Wire(sheet, r1, "2", l1, "1");
             Wire(sheet, l1, "2", l2, "1");
             Wire(sheet, l2, "2", g2, "g");
@@ -2264,8 +2264,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-68: the main rail carries the 12.19 A datasheet
             // point sustained — gauge it (700 mil = 18.3 A rating,
             // stress 0.44 Ok; the 10-mil default melts in seconds).
-            Fat(Wire(sheet, vcc, "pos", am1, "2"), 700.0);
-            Fat(Wire(sheet, am1, "1", rl, "1", 0, -14), 700.0);
+            Fat(Wire(sheet, vcc, "pos", am1, "1"), 700.0);
+            Fat(Wire(sheet, am1, "2", rl, "1", 0, -14), 700.0);
             Fat(WireM(sheet, rl, "2", q1, "c", 19, -16, 35, -16), 700.0);   // jogs over the gate pin cell
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
             Wire(sheet, rg, "2", q1, "g", 29, 0);
@@ -2310,8 +2310,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-68: latched path carries 24 V / 24 ohm = 1.0 A
             // sustained — 40 mil (2.3 A rating, stress 0.19); the
             // 10-mil default melts (stress target 1.41).
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(Wire(sheet, am1, "1", rl, "1", 0, -15), 40.0);
+            Fat(Wire(sheet, v1, "pos", am1, "1"), 40.0);
+            Fat(Wire(sheet, am1, "2", rl, "1", 0, -15), 40.0);
             Fat(Wire(sheet, rl, "2", q1, "mt2"), 40.0);
             Fat(Wire(sheet, q1, "mt1", g2, "g"), 40.0);
             Wire(sheet, vg, "pos", rg, "1", 8, 0);
@@ -2716,8 +2716,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             r1.Value = "4";
             r1.RatedPowerW = 200.0;
 
-            Fat(Wire(sheet, v1, "pos", am1, "2"), 200.0);
-            Fat(Wire(sheet, am1, "1", f1, "1", 0, -14), 200.0);
+            Fat(Wire(sheet, v1, "pos", am1, "1"), 200.0);
+            Fat(Wire(sheet, am1, "2", f1, "1", 0, -14), 200.0);
             Fat(Wire(sheet, f1, "2", r1, "1"), 200.0);
             Fat(Wire(sheet, r1, "2", g2, "g"), 200.0);
             Fat(Wire(sheet, v1, "neg", g1, "g"), 200.0);
@@ -2765,8 +2765,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 45, 4);
             vm1.Rotation = 90;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 40.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16), 40.0);
             Fat(WireM(sheet, u1, "out", c1, "1", 38, -14), 40.0);
             Fat(WireM(sheet, u1, "out", rsense, "1", 26, -14), 40.0);
             Fat(WireM(sheet, rsense, "2", u1, "adj", 13, -7, 13, -12), 60.0);
@@ -2824,8 +2824,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 20);
             vm1.Rotation = 270;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 100.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16, 11, -16), 100.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 100.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16, 11, -16), 100.0);
             Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 100.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 100.0);
             Fat(WireM(sheet, u1, "in", l1, "1", 11, -16, 11, -21), 60.0);
@@ -2880,8 +2880,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent g6 = sheet.AddComponent("gnd", 41, 14);
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 0);
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", u1, "l", 0, -16), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", u1, "l", 0, -16), 60.0);
             Fat(WireM(sheet, v1, "neg", u1, "n", 6, 3, 6, -12), 60.0);
             Fat(WireM(sheet, u1, "ognd", g3, "g"), 60.0);
             Fat(WireM(sheet, u1, "out", rload, "1", 38, -16), 60.0);
@@ -2966,8 +2966,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             g11.Rotation = 180;
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 106, -24);
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", f1, "1", 4, -16), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", f1, "1", 4, -16), 60.0);
             Fat(WireM(sheet, f1, "2", ntc, "1"), 60.0);
             Fat(WireM(sheet, ntc, "2", brg, "AC1"), 60.0);
             Fat(WireM(sheet, brg, "AC2", g2, "g", 32, -19), 60.0);
@@ -3024,8 +3024,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 30, 4);
             vm1.Rotation = 90;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 40.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16), 40.0);
             Fat(WireM(sheet, u1, "out", am2, "1"), 40.0);
             Fat(WireM(sheet, am2, "2", r1, "1"), 40.0);
             Fat(WireM(sheet, am2, "2", c1, "1", 38, -14), 40.0);
@@ -3071,8 +3071,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 48, 8);
             vm1.Rotation = 180;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 40.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16), 40.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 40.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16), 40.0);
             Fat(WireM(sheet, u1, "out", rload, "1", 30, -14), 40.0);
             WireM(sheet, u1, "out", r1, "1", 26, -14);
             WireM(sheet, r1, "2", u1, "adj", 26, -12);
@@ -3126,8 +3126,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 4);
             vm1.Rotation = 90;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
@@ -3163,8 +3163,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent g2 = sheet.AddComponent("gnd", 23, 14);
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 24, -24);
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", l1, "1", 0, -14), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", l1, "1", 0, -14), 60.0);
             Fat(WireM(sheet, l1, "2", g2, "g"), 60.0);
             Fat(WireM(sheet, v1, "neg", g1, "g"), 60.0);
             WireM(sheet, vm1, "1", l1, "1", 17, -24);
@@ -3245,8 +3245,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 10, -6);
             vm1.Rotation = 180;
 
-            WireM(sheet, v1, "pos", am1, "2");
-            WireM(sheet, am1, "1", t1, "a", 0, -12);
+            WireM(sheet, v1, "pos", am1, "1");
+            WireM(sheet, am1, "2", t1, "a", 0, -12);
             WireM(sheet, t1, "b", g1, "g", 27, -12);
             WireM(sheet, t1, "w", r2, "1");
             WireM(sheet, r2, "2", g3, "g");
@@ -3297,8 +3297,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 4);
             vm1.Rotation = 90;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
@@ -3362,8 +3362,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 44, 4);
             vm1.Rotation = 90;
 
-            Fat(WireM(sheet, v1, "pos", am1, "2"), 60.0);
-            Fat(WireM(sheet, am1, "1", u1, "in", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
+            Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
