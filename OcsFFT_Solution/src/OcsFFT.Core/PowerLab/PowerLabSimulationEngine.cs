@@ -11232,10 +11232,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     r.FreqScale += (1.0 - r.FreqScale) * rec;
                 if (r.FreqScale > 1.0) r.FreqScale = 1.0;
             }
-            r.IinLast = alive ? c.RegIqA : 0.5e-3;
-            r.IoutLast = 0.0;
+            // The GATE Norton is the controller's output.  Read the
+            // current delivered to the external MOSFET gate instead of
+            // reporting a permanent zero, and close the power balance:
+            // input power minus power delivered to that gate is the
+            // controller's own dissipation (including gate-drive loss).
+            double vgateG = vgate - gndV;
+            double gateCurrent = r.StampHist - r.StampG * vgateG;
+            double iq = alive ? c.RegIqA : 0.5e-3;
+            r.IoutLast = gateCurrent;
+            r.IinLast = iq + Math.Max(gateCurrent, 0.0);
             r.IadjLast = 0.0;
-            r.PLast = Math.Max(vinG, 0.0) * r.IinLast;
+            double pIn = Math.Max(vinG, 0.0) * r.IinLast;
+            double pGateOut = vgateG * gateCurrent;
+            r.PLast = Math.Max(0.0, pIn - pGateOut);
             bool overVin = c.RegVdmaxV > 0.0 && vinG > c.RegVdmaxV;
             if (overVin)
             {
