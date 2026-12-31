@@ -3857,6 +3857,17 @@ namespace Enf.OcsFFT.Core.PowerLab
             _skipStickyFreq = 0.0;
             TimeSeconds = 0;
             SolveCount = 0;
+            LastStepH = 0.0;
+            LastStepSubsteps = 0;
+            LastStepDone = 0;
+            LastStepSkippedPeriods = 0;
+            LastStepCycleSkipArmed = false;
+            LastSkipSpanSeconds = 0.0;
+            LastStepMarchMs = 0.0;
+            LastSkipDenyReason = 0;
+            LastStepMs = 0.0;
+            LastStepFactorSkips = 0;
+            _replayMsAcc = 0.0;
             Faulted = false;
             FailureDetail = "";
             _lastX = null;
