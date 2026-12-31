@@ -78,7 +78,9 @@ namespace Enf.OcsFFT.App.Services
 
         public static void RequestRunSync(bool run)
         {
-            if (!SessionOpen) return;
+            // Starts require an open session.  Stops do not: closing
+            // the session must not strand a bench-owned scope run.
+            if (run && !SessionOpen) return;
             var handler = RunSyncRequested;
             if (handler != null) handler(run);
         }

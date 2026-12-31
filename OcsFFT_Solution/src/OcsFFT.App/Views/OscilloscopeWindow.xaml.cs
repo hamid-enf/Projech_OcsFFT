@@ -6688,8 +6688,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnBenchRunSync(bool run)
         {
             if (!IsLoaded) return;
-            if (!Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen)
+            if (run && !Enf.OcsFFT.App.Services.PowerLabScopeSource.SessionOpen)
                 return;
+            // A stop is still meaningful after Close: only a run that
+            // actually latched the bench (_latchedSessionHint) is stopped.
             if (run)
             {
                 if (!_running)
