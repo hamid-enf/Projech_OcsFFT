@@ -10356,7 +10356,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 : (r.Tripped ? c.RegIqA * 0.2
                     : (c.RegIqOpA > 0.0 ? c.RegIqOpA : 0.0175));
             r.IinLast = r.IswAvg + iqOp;
-            r.IoutLast = r.IswAvg;
+            // IswAvg is the average of the pulsed high-side switch
+            // current, not the output/inductor current.  Prefer the
+            // solved coil state; the duty conversion is only the
+            // CCM fallback when no coil was attached to SW.
+            if (r.SwL != null)
+                r.IoutLast = r.SwL.Iprev;
+            else if (r.Duty > 1e-6)
+                r.IoutLast = r.IswAvg / r.Duty;
+            else
+                r.IoutLast = 0.0;
             r.IadjLast = 0.0;
             double pCond = (r.SwOn && !r.Tripped)
                 ? isw * (vSat0 + isw * rSlope) : 0.0;
