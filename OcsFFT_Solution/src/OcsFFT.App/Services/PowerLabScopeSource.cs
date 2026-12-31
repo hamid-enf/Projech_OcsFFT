@@ -238,6 +238,9 @@ namespace Enf.OcsFFT.App.Services
             private int _read;
             private int _write;
             private int _count;
+            // Total samples produced into this ring since the last
+            // reset.  This is deliberately not a Generate/drain count:
+            // ISampleSource consumers use it to compare channel epochs.
             private long _emitted;
             // Round-36: samples the reader never saw (consumer behind
             // production for longer than the ring). SIMTICK prints the
@@ -263,6 +266,7 @@ namespace Enf.OcsFFT.App.Services
                 if (chunk == null || chunk.Length == 0) return;
                 lock (_gate)
                 {
+                    _emitted += chunk.Length;
                     int cap = _buf.Length;
                     for (int i = 0; i < chunk.Length; i++)
                     {
@@ -293,7 +297,6 @@ namespace Enf.OcsFFT.App.Services
                         _read = (_read + 1) % cap;
                     }
                     _count -= n;
-                    _emitted += n;
                     return outv;
                 }
             }
@@ -319,7 +322,14 @@ namespace Enf.OcsFFT.App.Services
 
             public void Reset()
             {
-                lock (_gate) { _read = 0; _write = 0; _count = 0; }
+                lock (_gate)
+                {
+                    _read = 0;
+                    _write = 0;
+                    _count = 0;
+                    _emitted = 0;
+                    _dropped = 0;
+                }
             }
         }
 
