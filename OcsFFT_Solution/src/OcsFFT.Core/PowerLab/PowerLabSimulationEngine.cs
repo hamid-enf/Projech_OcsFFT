@@ -2942,6 +2942,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             // wired by the pin law; diodes wire with real wires.)
             for (int i = 0; i < eng._ds.Count; i++)
                 IslandUnion(islandParent, eng._ds[i].A, eng._ds[i].K);
+            // The BJT's base-emitter and base-collector junctions are
+            // DC paths as well.  Omitting them leaves isolated
+            // transistor pins on unrelated datum islands.
+            for (int i = 0; i < eng._qs.Count; i++)
+            {
+                IslandUnion(islandParent, eng._qs[i].B, eng._qs[i].E);
+                IslandUnion(islandParent, eng._qs[i].B, eng._qs[i].C);
+            }
             // Round-66: the new power families wire like the
             // diode (real wires); union their terminals into the
             // island graph so each pin shares its net's datum.
