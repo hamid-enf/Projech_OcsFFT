@@ -981,7 +981,7 @@ namespace Enf.OcsFFT.App.Views
                     + "straighten (drag a component instead).");
                 return;
             }
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             SetStatus("Wire piece straightened — pins untouched.");
             RefreshSheet();
@@ -989,7 +989,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCanvasShapeDragEnded()
         {
-            MarkDirty();
+            // This event also covers dragged wire pieces; their
+            // geometric length is captured by the engine snapshot.
+            MarkDirty(true);
             UpdateCounts();
             SetStatus("Moved the selection — wires and graphics followed.");
             RefreshSheet();
@@ -4832,7 +4834,7 @@ namespace Enf.OcsFFT.App.Views
             if (string.IsNullOrWhiteSpace(text)) return;
             if (label.Text == text) return;
             label.Text = text;
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
         }
 
@@ -4853,20 +4855,30 @@ namespace Enf.OcsFFT.App.Views
             if (_syncingPanel) return;
             NetLabel label = SelectedProbe();
             if (label == null) return;
-            double len;
-            if (double.TryParse(ProbeLenBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out len) && len >= 0)
+            double len, dia;
+            bool lenOk = double.TryParse(ProbeLenBox.Text,
+                NumberStyles.Float, CultureInfo.InvariantCulture, out len)
+                && FiniteNumber(len) && len >= 0.0;
+            bool diaOk = double.TryParse(ProbeDiaBox.Text,
+                NumberStyles.Float, CultureInfo.InvariantCulture, out dia)
+                && FinitePositive(dia);
+            if (!lenOk || !diaOk)
             {
-                label.LengthMm = len * ComboFactor(ProbeLenUnitBox);
+                SetStatus("Probe lead requires a finite non-negative length "
+                    + "and a finite positive diameter.");
+                return;
             }
-            double dia;
-            if (double.TryParse(ProbeDiaBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out dia) && dia > 0)
+            len *= ComboFactor(ProbeLenUnitBox);
+            dia *= ComboFactor(ProbeDiaUnitBox);
+            if (!FiniteNumber(len) || len < 0.0 || !FinitePositive(dia))
             {
-                label.DiameterMils = dia * ComboFactor(ProbeDiaUnitBox);
+                SetStatus("Probe lead is outside the finite numeric range.");
+                return;
             }
+            label.LengthMm = len;
+            label.DiameterMils = dia;
             UpdateProbeResistance(label);
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
         }
 
@@ -4883,7 +4895,7 @@ namespace Enf.OcsFFT.App.Views
             }
             SheetCanvas.ClearAllSelections();
             HideSelection();
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             RefreshSheet();
             SetStatus("Probe deleted.");
@@ -5723,7 +5735,10 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 default: return;
             }
-            MarkDirty();
+            // Advanced source parameters are parsed into the source
+            // element at Create; rebuild the running snapshot so the
+            // edit reaches the solver.
+            MarkDirty(true);
             SheetCanvas.Refresh();
         }
 
@@ -5766,7 +5781,7 @@ namespace Enf.OcsFFT.App.Views
             _syncingPanel = true;
             ConfigureSourcePanel(comp);
             _syncingPanel = false;
-            MarkDirty();
+            MarkDirty(true);
             SheetCanvas.Refresh();
             SetStatus("Source advanced values reset to the standard defaults.");
         }
@@ -5855,8 +5870,16 @@ namespace Enf.OcsFFT.App.Views
             if (_syncingPanel || _selectedComponentId == null) return;
             SchematicComponent comp = _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null) return;
-            string value = ValueBox.Text;
-            if (comp.Value == value) return;
+            ApplyComponentValue(comp, ValueBox.Text);
+        }
+
+        /// <summary>Single mutation path for the Properties editor and
+        /// the calculator.  In particular, both paths re-seed a live
+        /// variable channel and invalidate a running snapshot; assigning
+        /// comp.Value here alone would leave the running solver stale.</summary>
+        private bool ApplyComponentValue(SchematicComponent comp, string value)
+        {
+            if (comp == null || comp.Value == value) return true;
             bool resLive = comp.ResVariable
                 && (comp.PartId == "resistor"
                     || comp.PartId == "potentiometer");
@@ -5870,14 +5893,14 @@ namespace Enf.OcsFFT.App.Views
                 if (!FinitePositive(parsed))
                 {
                     SetStatus("Variable value must be a finite positive number.");
-                    return;
+                    return false;
                 }
             }
             comp.Value = value;
             bool clamped = false;
-            // Round-39: a typed Value re-seeds the live channel of
-            // a variable part.  The channel is clamped to the same
-            // range used by the slider and shortcut controls.
+            // A typed Value re-seeds the live channel of a variable
+            // part.  The channel is clamped to the same range used by
+            // the slider and shortcut controls.
             if (resLive)
             {
                 double lo = FinitePositive(comp.ResVarMin)
@@ -5903,6 +5926,7 @@ namespace Enf.OcsFFT.App.Views
             if (clamped)
                 SetStatus(comp.Designator
                     + ": typed value clamped to the variable range.");
+            return true;
         }
 
         private void OnBetaChanged(object sender, TextChangedEventArgs e)
@@ -5943,7 +5967,7 @@ namespace Enf.OcsFFT.App.Views
             if (string.Equals(comp.GroundName ?? "", normalized ?? "",
                     StringComparison.Ordinal)) return;
             comp.GroundName = normalized;
-            MarkDirty();
+            MarkDirty(true);
             SetStatus("Ground net = '" + comp.GroundNameNormalized
                 + "' — same-named grounds are one reference net.");
         }
@@ -7177,7 +7201,7 @@ namespace Enf.OcsFFT.App.Views
             // inherits immediately; Apply still styles the selection.
             double w;
             if (double.TryParse((string)button.Tag, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out w) && w > 0.0)
+                    CultureInfo.InvariantCulture, out w) && FinitePositive(w))
             {
                 _doc.Sheet.SetWireDefaults(w, false, null);
                 MarkDirty();
@@ -7192,13 +7216,18 @@ namespace Enf.OcsFFT.App.Views
             double value;
             if (!double.TryParse(WireWidthBox.Text, NumberStyles.Float,
                     CultureInfo.InvariantCulture, out value)
-                || value <= 0.0)
+                || !FinitePositive(value))
             {
-                SetStatus("Enter a positive width (mil or mm).");
+                SetStatus("Enter a finite positive width (mil or mm).");
                 return;
             }
             double mils = WireUnitBox.SelectedIndex == 1
                 ? PowerLabWirePhysics.MmToMil(value) : value;
+            if (!FinitePositive(mils))
+            {
+                SetStatus("Wire width is outside the finite numeric range.");
+                return;
+            }
             ApplyWireStyle(mils, false, null);
         }
 
@@ -7260,7 +7289,10 @@ namespace Enf.OcsFFT.App.Views
                         .ToString("0.#", CultureInfo.InvariantCulture)
                     + " mil.");
             }
-            MarkDirty();
+            // A selected wire's diameter is captured in its RLC
+            // snapshot.  Colour-only changes and defaults for future
+            // wires do not require restarting the current run.
+            MarkDirty(ids.Count > 0 && diameterMils > 0.0);
             RefreshSheet();
         }
 
@@ -8201,35 +8233,29 @@ namespace Enf.OcsFFT.App.Views
                 && (pid == "resistor" || pid == "potentiometer");
             bool capVariable = comp.CapVariable
                 && (pid == "cap" || pid == "cap-pol" || pid == "cap-var");
+            if (!FiniteNumber(v))
+                return comp.Designator
+                    + " requires a finite numeric value";
             if ((resVariable || capVariable) && !FinitePositive(v))
                 return comp.Designator
                     + " requires a finite positive variable value";
-            PushUndo();
-            // FormatEngineering floors at nH/nF scale -- below
-            // 1 nF/nH-class values it would print 0, so tiny
-            // magnitudes go through FormatSpice's full decimal.
+            // Preserve tiny magnitudes in scientific notation rather
+            // than allowing a display format to turn them into zero.
             string text = Math.Abs(v) < 1e-9
                 ? PowerLabGeometry.FormatSpice(v)
                 : PowerLabGeometry.FormatEngineering(v, "")
                     .Replace(" ", "");
-            comp.Value = text;
-            if (resVariable)
+            if (comp.Value == text)
             {
-                double lo = FinitePositive(comp.ResVarMin)
-                    ? comp.ResVarMin : 0.001;
-                double hi = FinitePositive(comp.ResVarMax)
-                    && comp.ResVarMax > lo ? comp.ResVarMax : 1e9;
-                comp.ResVarValue = Math.Max(lo, Math.Min(hi, v));
+                ShowSelection(comp);
+                return comp.Designator + " := " + text;
             }
-            if (capVariable)
+            PushUndo();
+            if (!ApplyComponentValue(comp, text))
             {
-                double lo = FinitePositive(comp.CapVarMin)
-                    ? comp.CapVarMin : 1e-15;
-                double hi = FinitePositive(comp.CapVarMax)
-                    && comp.CapVarMax > lo ? comp.CapVarMax : 10.0;
-                comp.CapVarValue = Math.Max(lo, Math.Min(hi, v));
+                DiscardTopUndo();
+                return comp.Designator + " rejected the value";
             }
-            MarkDirty(true);
             ShowSelection(comp);
             return comp.Designator + " := " + text
                 + " (live -- the solve reads it now)";
@@ -9712,7 +9738,10 @@ namespace Enf.OcsFFT.App.Views
 
             _doc.Ambient.TemperatureC = temperature;
             _doc.Ambient.HumidityPercent = humidity;
-            MarkDirty();
+            // The engine copies ambient conditions at Create; restart
+            // so thermal laws use the new environment rather than a
+            // stale snapshot.
+            MarkDirty(true);
             SetStatus("Ambient: "
                 + PowerLabGeometry.FormatSpice(temperature) + " °C, "
                 + PowerLabGeometry.FormatSpice(humidity)
