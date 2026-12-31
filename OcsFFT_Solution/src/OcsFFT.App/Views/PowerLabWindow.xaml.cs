@@ -6201,8 +6201,8 @@ namespace Enf.OcsFFT.App.Views
             SchematicComponent comp =
                 _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null) return null;
-            return (comp.PartId == "cap" || comp.PartId == "cap-pol")
-                ? comp : null;
+            return (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                || comp.PartId == "cap-var") ? comp : null;
         }
 
         /// <summary>Type presets — the parasitic numbers a real
