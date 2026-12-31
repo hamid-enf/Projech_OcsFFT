@@ -216,11 +216,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double area = CrossSectionMil2(diameterMils);
             double dT = temperatureRiseC;
-            if (double.IsNaN(dT) || dT <= 0.0) dT = DefaultTemperatureRiseC;
+            if (double.IsNaN(dT) || double.IsInfinity(dT) || dT <= 0.0)
+                dT = DefaultTemperatureRiseC;
             double rating = IpcExternalK
                 * Math.Pow(dT, 0.44) * Math.Pow(area, 0.725);
-            double derate = 1.0 - 0.01 * (ambientC - 20.0);
+            if (double.IsNaN(ambientC)) ambientC = 20.0;
+            // Derating is one-sided: cold ambient does not increase the
+            // IPC current rating.  Hot ambient reduces it, with the
+            // existing 25 % floor.
+            double derate = ambientC > 20.0
+                ? 1.0 - 0.01 * (ambientC - 20.0) : 1.0;
             if (derate < 0.25) derate = 0.25;
+            if (derate > 1.0) derate = 1.0;
             return rating * derate;
         }
 
