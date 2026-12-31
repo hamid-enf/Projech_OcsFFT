@@ -1156,7 +1156,7 @@
                                                 <TextBox x:Name="IndIsatBox" Width="46"
                                                          Padding="4,3" FontSize="11" Margin="0,0,8,0"
                                                          TextChanged="OnIndIsatChanged"
-                                                         ToolTip="Saturation current (A) — past it the core saturates and the inductance collapses" />
+                                                         ToolTip="Saturation current (A); 0 disables soft saturation for an air core. Past a positive knee the inductance collapses" />
                                                 <TextBlock Text="Irated" FontSize="10.5"
                                                            Margin="0,0,4,0" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource Brush.Text}" />

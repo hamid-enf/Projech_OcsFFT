@@ -2246,6 +2246,7 @@ namespace Enf.OcsFFT.Core
                     && f.DcrOhm > 0.0
                     && (airCore ? f.IsatA == 0.0 : f.IsatA > 0.0)
                     && f.RatedA > 0.0
+                    && (!airCore || (f.RatedA == 5.0 && f.TempcoPpm > 0.0))
                     && f.MaxTempC >= 100.0 && f.CpF > 0.0
                     && (airCore || f.RatedA <= f.IsatA);
                 SelfTestHost.Check(ok,
@@ -2265,6 +2266,24 @@ namespace Enf.OcsFFT.Core
                 + " one shared value) — DCR values: "
                 + seenDcr.Count.ToString(
                     System.Globalization.CultureInfo.InvariantCulture), detail: () => $"{SelfTestHost.V(() => seenDcr.Count)} | {SelfTestHost.V(() => seenIsat.Count)} | {SelfTestHost.V(() => seenMaxT.Count)}");
+
+            // Placement must not silently reintroduce a magnetic knee:
+            // the catalog part and its family picker agree on zero Isat,
+            // while the winding keeps its independent heating rating.
+            var airSheet = new SchematicSheet();
+            SchematicComponent airPlacement =
+                airSheet.AddComponent("ind-air-10u", 0, 0);
+            SelfTestHost.Check(airPlacement != null
+                && airPlacement.Model3D == "AIR-DIL-5"
+                && airPlacement.IndIsatA == 0.0
+                && airPlacement.IndIratedA == 5.0
+                && Math.Abs(airPlacement.IndDcrOhm - 0.040) < 1e-12
+                && airPlacement.IndTempcoPpm > 0.0,
+                "ind-air-10u placement has no saturation knee and keeps "
+                + "its 40 mOhm / copper-tempco / 5 A heating winding",
+                detail: () => $"{SelfTestHost.V(() => airPlacement != null)} | "
+                + $"{SelfTestHost.V(() => airPlacement == null ? double.NaN : airPlacement.IndIsatA)} | "
+                + $"{SelfTestHost.V(() => airPlacement == null ? double.NaN : airPlacement.IndIratedA)}");
 
             // The graphics/parameters law: a bigger chip package has
             // less winding resistance (more copper on the sheet).
@@ -11565,6 +11584,40 @@ namespace Enf.OcsFFT.Core
                     + " A, L_eff=" + leff.ToString("0.000",
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " H" + Diag(e) + ")", detail: () => $"{SelfTestHost.V(() => i)} | {SelfTestHost.V(() => leff)}");
+            }
+
+            // ---- 3b) an air core has no magnetic knee.  Forcing
+            // 8 A through AIR-DIL-5 must leave its 10 uH inductance
+            // unchanged; the 5 A catalog value is only the separate
+            // continuous heating rating, not a saturation threshold.
+            {
+                SchematicComponent air;
+                var sheet = BuildIndCurrentBench("10u", "8", out air);
+                air.Model3D = "AIR-DIL-5";
+                bool applied = PowerLabInductorModels.Apply(air);
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                e.Reset();
+                e.Step(0.05, 1024);
+                double i = e.ComponentCurrentA(air.Id);
+                double leff = e.ComponentInductanceH(air.Id);
+                SelfTestHost.Check(applied
+                    && air.IndIsatA == 0.0 && air.IndIratedA == 5.0
+                    && air.IndDcrOhm > 0.0 && air.IndTempcoPpm > 0.0,
+                    "AIR-DIL-5 disables soft saturation while retaining "
+                    + "DCR, copper tempco and the 5 A heating rating",
+                    detail: () => $"{SelfTestHost.V(() => applied)} | "
+                    + $"{SelfTestHost.V(() => air.IndIsatA)} | "
+                    + $"{SelfTestHost.V(() => air.IndIratedA)}");
+                SelfTestHost.Check(Math.Abs(leff - 10e-6) < 1e-12
+                    && Math.Abs(Math.Abs(i) - 8.0) < 0.05,
+                    "8 A through the air core does not collapse L "
+                    + "(I=" + i.ToString("0.000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " A, L_eff=" + leff.ToString("0.000000",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " H" + Diag(e) + ")",
+                    detail: () => $"{SelfTestHost.V(() => i)} | "
+                    + $"{SelfTestHost.V(() => leff)}");
             }
 
             // ---- 4) thermal: a 10 Ω winding at 1 A dissipates 10 W

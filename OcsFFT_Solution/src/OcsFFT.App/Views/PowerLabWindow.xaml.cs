@@ -1680,6 +1680,9 @@ namespace Enf.OcsFFT.App.Views
                     ? component.IndIsatA / xTurn
                     : component.IndIsatA).ToString("0.###",
                     CultureInfo.InvariantCulture);
+                IndIsatBox.ToolTip = component.IndIsatA <= 0.0
+                    ? "Soft saturation is disabled (0 A); the continuous heating rating is independent."
+                    : "Saturation current (A) — past it the core saturates and the inductance collapses";
                 IndIratedBox.Text = component.IndIratedA.ToString("0.###",
                     CultureInfo.InvariantCulture);
                 IndMaxTBox.Text = component.IndMaxTempC.ToString("0.#",
@@ -2139,11 +2142,17 @@ namespace Enf.OcsFFT.App.Views
                 // the same ones the solve and the boxes use.
                 double xEff = PowerLabInductorModels.TurnFactor(
                     lVal, comp.IndRefH);
+                double isatEff = xEff > 0.0
+                    ? comp.IndIsatA / xEff : comp.IndIsatA;
                 RatingText.Text = PowerLabGeometry.FormatEngineering(
-                    comp.IndDcrOhm * xEff, "Ω") + " DCR · Isat "
-                    + PowerLabGeometry.FormatEngineering(
-                        xEff > 0.0 ? comp.IndIsatA / xEff
-                            : comp.IndIsatA, "A") + " · Irated "
+                    comp.IndDcrOhm * xEff, "Ω") + " DCR · "
+                    + (isatEff > 0.0
+                        ? "Isat " + PowerLabGeometry.FormatEngineering(
+                            isatEff, "A")
+                        : (string.Equals(comp.Model3D, "AIR-DIL-5",
+                            StringComparison.Ordinal)
+                            ? "saturation off (air core)" : "saturation off"))
+                    + " · Irated "
                     + PowerLabGeometry.FormatEngineering(
                         comp.IndIratedA, "A") + " · Cp "
                     + (comp.IndCpF * 1e12).ToString("0.#",
@@ -6796,10 +6805,12 @@ namespace Enf.OcsFFT.App.Views
             double shelfI = d * xIsat;
             if (Math.Abs(shelfI - comp.IndIsatA) < 1e-12) return;
             comp.IndIsatA = shelfI;
-            MarkDirty();
-            SetStatus("saturation current = "
-                + d.ToString("0.###", CultureInfo.InvariantCulture)
-                + " A — past it the core saturates and L collapses.");
+            MarkDirty(true);
+            SetStatus(d <= 0.0
+                ? "soft saturation disabled — the winding heating rating is unchanged."
+                : "saturation current = "
+                    + d.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " A — past it the core saturates and L collapses.");
         }
 
         private void OnIndIratedChanged(object sender,
