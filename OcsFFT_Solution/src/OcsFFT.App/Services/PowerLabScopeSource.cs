@@ -332,7 +332,8 @@ namespace Enf.OcsFFT.App.Services
         {
             if (channel < 0 || channel > 2 || count <= 0)
                 return new double[0];
-            Ring ring = Channels[channel];
+            Ring ring;
+            lock (Channels) { ring = Channels[channel]; }
             return ring == null ? new double[0] : ring.PeekLast(count);
         }
 
@@ -341,20 +342,19 @@ namespace Enf.OcsFFT.App.Services
         public static ISampleSource TryGet(int channel)
         {
             if (channel < 0 || channel > 2) return null;
-            Ring ring = Channels[channel];
-            if (ring == null)
+            // Publish the ring only after its constructor finishes.  A
+            // single lock also prevents two creators from replacing one
+            // another's live cursor while a rebuild is in progress.
+            lock (Channels)
             {
-                lock (Channels)
+                Ring ring = Channels[channel];
+                if (ring == null)
                 {
-                    ring = Channels[channel];
-                    if (ring == null)
-                    {
-                        ring = new Ring();
-                        Channels[channel] = ring;
-                    }
+                    ring = new Ring();
+                    Channels[channel] = ring;
                 }
+                return ring;
             }
-            return ring;
         }
 
         /// <summary>The Power Lab window appends one uniform-grid chunk.</summary>
@@ -380,8 +380,12 @@ namespace Enf.OcsFFT.App.Services
         public static void Write(int channel, double[] chunk)
         {
             if (channel < 0 || channel > 2) return;
-            TryGet(channel);
-            Channels[channel].Write(chunk);
+            // Keep the exact ring returned by TryGet.  RebuildRings may
+            // clear Channels immediately afterwards; dereferencing the
+            // array again could then null-dereference or write to a
+            // different epoch.
+            Ring ring = TryGet(channel) as Ring;
+            if (ring != null) ring.Write(chunk);
         }
 
         /// <summary>Round-36: samples dropped by the rings so far
@@ -392,9 +396,11 @@ namespace Enf.OcsFFT.App.Services
         public static long TotalDropped()
         {
             long total = 0;
-            for (int ch = 0; ch < 3; ch++)
+            Ring[] snapshot;
+            lock (Channels) { snapshot = (Ring[])Channels.Clone(); }
+            for (int ch = 0; ch < snapshot.Length; ch++)
             {
-                Ring ring = Channels[ch];
+                Ring ring = snapshot[ch];
                 if (ring != null) total += ring.SamplesDropped;
             }
             return total;
