@@ -2204,7 +2204,7 @@ namespace Enf.OcsFFT.App.Views
             // ESL (PowerLabCapacitorModels) -- mount change lands
             // on the mount's standard package, ESL follows it.
             if (capPart) PowerLabCapacitorModels.Apply(comp);
-            MarkDirty();
+            MarkDirty(true);
             SyncPhysicalPanel(comp);
             BuildCube(comp);
             if (capPart)
@@ -2268,7 +2268,7 @@ namespace Enf.OcsFFT.App.Views
             // ESL -- model change lands the package inductance.
             bool capApplied = capPart
                 && PowerLabCapacitorModels.Apply(comp);
-            MarkDirty();
+            MarkDirty(true);
             SyncPhysicalPanel(comp);
             BuildCube(comp);
             if (capPart)
@@ -6372,7 +6372,7 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture);
             CapMaxTBox.Text = comp.CapMaxTempC.ToString("0.#",
                 CultureInfo.InvariantCulture);
-            MarkDirty();
+            MarkDirty(true);
             SetStatus("cap family " + type + CapFamilyHint(type)
                 + " — applied live.");
         }
