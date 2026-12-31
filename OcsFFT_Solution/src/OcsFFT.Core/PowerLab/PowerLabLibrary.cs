@@ -5397,7 +5397,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                         + " side). Tip = pin 1, clip = pin 2. Feeds"
                         + " Scope channel " + chi + " live.",
                     DefaultValue = "1meg",
-                    SpiceTemplate = "R1meg",
+                    // A probe is a real two-terminal load in the deck.
+                    // Keep the designator in the element reference and
+                    // substitute the live nodes/value like every other R.
+                    SpiceTemplate = "R{ref} {n1} {n2} {value}",
                     EmitsNothing = false,
                     Pins = new PartPin[]
                     {
