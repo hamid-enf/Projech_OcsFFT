@@ -6681,10 +6681,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Round-39: the bench asks the scope to follow its
-        /// Run/Stop (session open only). Start when idle; stop ONLY a
-        /// bench-owned run — _latchedSessionHint is set solely by the
-        /// Power Lab feed run-start, so a physical-board run is never
-        /// touched from here. Pause is deliberately not synced.</summary>
+        /// Run/Stop (session open only). Start when idle or replace an
+        /// active board run; stop ONLY a bench-owned run —
+        /// _latchedSessionHint is set solely by the Power Lab feed
+        /// run-start, so a physical-board stop is never touched from
+        /// here. Pause is deliberately not synced.</summary>
         private void OnBenchRunSync(bool run)
         {
             if (!IsLoaded) return;
@@ -6694,8 +6695,18 @@ namespace Enf.OcsFFT.App.Views
             // actually latched the bench (_latchedSessionHint) is stopped.
             if (run)
             {
-                if (!_running)
+                // A fresh bench run can arrive while the physical board
+                // is already acquiring (for example, the session was
+                // opened before PowerLab was pressed Play).  The session
+                // event alone does not see that later Play boundary, so
+                // hand an active board run over here too.  A bench-owned
+                // run is left alone; Stop remains safe after Close.
+                if (!Enf.OcsFFT.App.Services.PowerLabScopeSource.IsLive()
+                    || (_running && _latchedSessionHint.Length > 0))
+                    return;
+                if (_running)
                     OnRunStop(this, new RoutedEventArgs());
+                OnRunStop(this, new RoutedEventArgs());
             }
             else if (_running && _latchedSessionHint.Length > 0)
             {
