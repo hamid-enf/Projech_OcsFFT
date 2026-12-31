@@ -3012,6 +3012,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < eng._optos.Count; i++)
             {
                 ElOpto o = eng._optos[i];
+                // The LED input is a DC junction too; without A-K the
+                // input pins can become independent datum islands and
+                // their RHS drive is discarded by RowOf == -1.
+                if (o.A >= 0 && o.K >= 0)
+                    IslandUnion(islandParent, o.A, o.K);
                 if (o.C >= 0 && o.E >= 0)
                     IslandUnion(islandParent, o.C, o.E);
             }
