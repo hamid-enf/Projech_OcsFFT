@@ -2240,8 +2240,17 @@ namespace Enf.OcsFFT.App.Views
             if (!capPart && !indPart
                 && comp.PartId != "resistor") return;
             string model = ModelBox.SelectedItem as string;
-            if (string.IsNullOrEmpty(model)
-                || model == comp.Model3D) return;
+            if (model == comp.Model3D) return;
+            // An empty capacitor model is a real "no package" choice;
+            // other part families retain their existing no-op behavior.
+            if (string.IsNullOrEmpty(model) && !capPart) return;
+            if (capPart && !string.IsNullOrEmpty(model)
+                && !PowerLabCapacitorModels.IsCapacitorModel(model))
+            {
+                SetStatus("Unknown capacitor package '" + model
+                    + "' — previous model and ESL retained.");
+                return;
+            }
             PushUndo();
             comp.Model3D = model;
             if (!capPart && !indPart)
@@ -2259,13 +2268,19 @@ namespace Enf.OcsFFT.App.Views
             BuildCube(comp);
             if (capPart)
             {
+                if (string.IsNullOrEmpty(model))
+                {
+                    SetStatus(comp.Designator
+                        + ": capacitor package cleared; ESL cleared.");
+                    return;
+                }
                 SetStatus(comp.Designator + ": cap model " + model
                     + " — ChilaBoard STEP graphic"
                     + (capApplied
                         ? "; ESL follows the package ("
                             + PowerLabGeometry.FormatEngineering(
                                 comp.CapEslH, "H") + ")."
-                        : "."));
+                        : "; package is not in the ESL table."));
                 return;
             }
             if (indPart)

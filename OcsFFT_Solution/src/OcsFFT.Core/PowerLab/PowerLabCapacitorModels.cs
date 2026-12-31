@@ -106,6 +106,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         public static bool Apply(SchematicComponent comp)
         {
             if (comp == null) return false;
+            // No package means no package-derived inductance.  Keeping
+            // the previous value here would silently retain physics from
+            // a package the user just removed.
+            if (string.IsNullOrEmpty(comp.Model3D))
+            {
+                comp.CapEslH = 0.0;
+                return false;
+            }
             double esl;
             if (!TryGetEsl(comp.Model3D, out esl)) return false;
             comp.CapEslH = esl;
