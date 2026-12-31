@@ -13707,6 +13707,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
+            if (comp.IsXfmr)
+            {
+                // Transformer input V·I includes magnetizing and
+                // transferred power; the part's heat is only the
+                // winding copper plus core loss used by the thermal
+                // march.
+                for (int i = 0; i < _xfs.Count; i++)
+                {
+                    ElXf xf = _xfs[i];
+                    if (xf.Comp != comp) continue;
+                    if (comp.Burned) return 0.0;
+                    return xf.I1Last * xf.I1Last * XfDcrHot(comp.XfR1Ohm, comp)
+                        + xf.I2Last * xf.I2Last * XfDcrHot(comp.XfR2Ohm, comp)
+                        + (comp.XfRcOhm > 0.0 && comp.XfRcOhm < 1e11
+                            ? xf.VmLast * xf.VmLast / comp.XfRcOhm : 0.0);
+                }
+                return double.NaN;
+            }
             if (comp.IsPot3)
             {
                 // With a loaded wiper the two track segments carry
