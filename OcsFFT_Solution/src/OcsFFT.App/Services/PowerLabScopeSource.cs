@@ -117,16 +117,49 @@ namespace Enf.OcsFFT.App.Services
             // pretend1 MS/s is the ceiling. Out-of-range rates
             // are refused by name (the R286t law), not clamped
             // silently.
+            LastSessionError = "";
+            if (_simRunning)
+            {
+                // Queue a complete settings epoch.  Changing the global
+                // RateHz now would make the existing sampler, ring and
+                // planar feed disagree about their timebase.
+                _pendingRateHz = rateHz;
+                _pendingSessionBits = bits;
+                _pendingSessionLink = link.Trim();
+                _sessionChangePending = true;
+                return true;
+            }
             RateHz = rateHz;
             SessionBits = bits;
             SessionLink = link.Trim();
-            LastSessionError = "";
-            if (_simRunning) { _rebuildPending = true; return true; }
+            _sessionChangePending = false;
             RebuildRings();
             return true;
         }
 
         private static volatile bool _rebuildPending;
+        private static bool _sessionChangePending;
+        private static double _pendingRateHz;
+        private static int _pendingSessionBits;
+        private static string _pendingSessionLink;
+
+        /// <summary>True when a validated session edit is waiting for
+        /// the next fresh simulation run.  The active rate remains the
+        /// rate of the existing sampler and rings until then.</summary>
+        public static bool SessionChangePending
+        {
+            get { return _sessionChangePending; }
+        }
+
+        private static void CommitPendingSession()
+        {
+            if (!_sessionChangePending) return;
+            RateHz = _pendingRateHz;
+            SessionBits = _pendingSessionBits;
+            SessionLink = _pendingSessionLink;
+            _sessionChangePending = false;
+            _rebuildPending = true;
+        }
 
         private static void RebuildRings()
         {
@@ -177,8 +210,16 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>Play/Stop hook from the Power Lab window.</summary>
         public static void SetSimRunning(bool running)
         {
+            if (running && !_simRunning)
+            {
+                // A queued edit becomes active only at a fresh run
+                // boundary, together with the new rings and sampler.
+                CommitPendingSession();
+                _simRunning = true;
+                if (_rebuildPending) RebuildRings();
+                return;
+            }
             _simRunning = running;
-            if (running && _rebuildPending) RebuildRings();
         }
 
         private sealed class Ring : ISampleSource
