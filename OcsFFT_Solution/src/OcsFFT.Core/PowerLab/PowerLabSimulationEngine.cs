@@ -13707,6 +13707,24 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
+            if (comp.IsDiode
+                && string.Equals(comp.DiodeKind, "bridge",
+                    StringComparison.Ordinal))
+            {
+                // A bridge is one package with four junctions.  Sum
+                // every junction's own loss; P·N times the P-pin
+                // current omits the N-side devices and bulk resistance.
+                if (comp.Burned) return 0.0;
+                double bridgePower = 0.0;
+                bool found = false;
+                for (int i = 0; i < _ds.Count; i++)
+                {
+                    if (_ds[i].Comp != comp) continue;
+                    bridgePower += DiodeDissipatedW(_ds[i]);
+                    found = true;
+                }
+                return found ? bridgePower : double.NaN;
+            }
             if (comp.IsXfmr)
             {
                 // Transformer input V·I includes magnetizing and
