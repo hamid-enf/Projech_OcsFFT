@@ -15602,17 +15602,32 @@ for (int i = 0; i < _ls.Count; i++)
                 double decay = Math.Exp(-delta / tau);
                 int n = Math.Min(_sheet.Components.Count,
                     _skipSnapTemp.Length);
+                double spanDecay = _skipTspan > 0.0
+                    ? Math.Exp(-_skipTspan / tau) : 1.0;
+                double spanDenom = 1.0 - spanDecay;
                 for (int ci = 0; ci < n; ci++)
                 {
                     SchematicComponent comp =
                         _sheet.Components[ci];
                     if (comp == null) continue;
-                    double dT = comp.ThermalTempC
-                        - _skipSnapTemp[ci];
-                    double headroom = _skipTspan > 0.0
-                        ? dT * tau / _skipTspan : 0.0;
-                    comp.ThermalTempC += headroom
-                        * (1.0 - decay);
+                    double currentT = comp.ThermalTempC;
+                    double snapT = _skipSnapTemp[ci];
+                    // Invert the same first-order approach used by
+                    // AdvanceComponentThermals over the verified span:
+                    // T1 = target + (T0-target)*exp(-span/tau).
+                    // Then advance that target over the whole jump,
+                    // rather than applying an Euler headroom guess.
+                    double target = currentT;
+                    if (_skipTspan > 1e-9 && spanDenom > 1e-12)
+                        target = (currentT - snapT * spanDecay)
+                            / spanDenom;
+                    else if (_skipTspan > 0.0)
+                        target = currentT
+                            + (currentT - snapT) * tau / _skipTspan;
+                    if (double.IsNaN(target)
+                        || double.IsInfinity(target)) target = currentT;
+                    comp.ThermalTempC = target
+                        + (currentT - target) * decay;
                 }
             }
             int nAcc = _skipAccN > 0 ? _skipAccN : 1;
