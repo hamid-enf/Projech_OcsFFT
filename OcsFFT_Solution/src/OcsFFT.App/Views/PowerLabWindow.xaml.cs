@@ -9388,13 +9388,24 @@ namespace Enf.OcsFFT.App.Views
             if (c == null || c.PartId != "cap-var") return;
             double v;
             if (double.TryParse(CapVarMinBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0)
+            {
+                if (v >= c.CapVarMax)
+                {
+                    SetStatus("Capacitor minimum must be smaller than maximum.");
+                    return;
+                }
                 c.CapVarMin = v;
+            }
             if (double.TryParse(CapVarMaxBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > c.CapVarMin)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v)
+                && v > c.CapVarMin)
                 c.CapVarMax = v;
             if (double.TryParse(CapVarStepBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0)
                 c.CapVarStep = v;
             MarkDirty();
         }
@@ -9407,13 +9418,24 @@ namespace Enf.OcsFFT.App.Views
             if (c == null) return;
             double v;
             if (double.TryParse(ResVarMinBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0)
+            {
+                if (v >= c.ResVarMax)
+                {
+                    SetStatus("Resistance minimum must be smaller than maximum.");
+                    return;
+                }
                 c.ResVarMin = v;
+            }
             if (double.TryParse(ResVarMaxBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > c.ResVarMin)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v)
+                && v > c.ResVarMin)
                 c.ResVarMax = v;
             if (double.TryParse(ResVarStepBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out v) && v > 0.0)
+                CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0)
                 c.ResVarStep = v;
             MarkDirty();
         }
