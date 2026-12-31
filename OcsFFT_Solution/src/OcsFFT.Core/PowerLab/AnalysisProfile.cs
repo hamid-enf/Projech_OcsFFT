@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / AnalysisProfile.cs
 // ---------------------------------------------------------------------
 // The four analyses phase 1 ships (requirements §3.3): OP, Transient,
@@ -69,6 +69,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             };
         }
 
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
         /// <summary>Parameter problems for the CURRENT kind — empty means
         /// the directive can be built. Every string is user-facing.</summary>
         public List<string> Validate()
@@ -77,6 +82,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             switch (Kind)
             {
                 case PowerLabAnalysisKind.Transient:
+                    if (!IsFinite(TranStart) || !IsFinite(TranStop)
+                        || !IsFinite(TranStep))
+                        errors.Add("transient: start, stop and step must be finite");
                     if (TranStop <= TranStart)
                         errors.Add("transient: stop time must be greater than start time");
                     if (TranStep <= 0)
@@ -87,6 +95,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     break;
 
                 case PowerLabAnalysisKind.AcSweep:
+                    if (!IsFinite(AcStartHz) || !IsFinite(AcStopHz))
+                        errors.Add("AC sweep: start and stop frequencies must be finite");
                     if (AcStopHz <= AcStartHz)
                         errors.Add("AC sweep: stop frequency must be greater than start frequency");
                     if (AcStartHz <= 0)
@@ -98,10 +108,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                 case PowerLabAnalysisKind.DcSweep:
                     if (string.IsNullOrWhiteSpace(DcSourceRef))
                         errors.Add("DC sweep: choose the sweep source (designator, e.g. V1)");
+                    if (!IsFinite(DcStart) || !IsFinite(DcStop) || !IsFinite(DcStep))
+                        errors.Add("DC sweep: start, stop and step must be finite");
                     if (DcStep == 0)
                         errors.Add("DC sweep: step must not be zero");
                     if (DcStop == DcStart)
                         errors.Add("DC sweep: stop must differ from start");
+                    break;
+
+                case PowerLabAnalysisKind.OperatingPoint:
+                    break;
+
+                default:
+                    errors.Add("analysis: unknown analysis kind");
                     break;
             }
             return errors;
