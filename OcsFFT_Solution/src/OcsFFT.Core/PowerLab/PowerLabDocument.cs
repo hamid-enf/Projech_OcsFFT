@@ -211,29 +211,100 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (doc.Sheet.WireDefaults == null)
                 doc.Sheet.WireDefaults = WireStyleDefaults.CreateStandard();
             if (doc.Profiles == null) doc.Profiles = new List<AnalysisProfile>();
+            if (doc.Sheet.Markups == null) doc.Sheet.Markups = new List<SheetMarkup>();
             // Legacy documents predate the ambient: they load at the
             // standard datasheet point instead of failing or silently
             // running at "whatever the engine felt like".
             if (doc.Ambient == null) doc.Ambient = AmbientConditions.CreateStandard();
 
+            // Reject structurally unusable entries at the boundary.  A
+            // JSON null must not survive into editor lookups or the
+            // netlist builder, and duplicate identities make later
+            // find/remove operations ambiguous.
+            var componentIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < doc.Sheet.Components.Count; i++)
+            {
+                SchematicComponent component = doc.Sheet.Components[i];
+                if (component == null)
+                    return Invalid("component " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " is null");
+                if (string.IsNullOrWhiteSpace(component.Id))
+                    return Invalid("component " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " has no id");
+                if (!componentIds.Add(component.Id))
+                    return Invalid("duplicate component id '" + component.Id + "'");
+            }
+            var labelIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < doc.Sheet.Labels.Count; i++)
+            {
+                NetLabel label = doc.Sheet.Labels[i];
+                if (label == null)
+                    return Invalid("label " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " is null");
+                if (string.IsNullOrWhiteSpace(label.Id))
+                    return Invalid("label " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " has no id");
+                if (!labelIds.Add(label.Id))
+                    return Invalid("duplicate label id '" + label.Id + "'");
+            }
+            for (int i = 0; i < doc.Profiles.Count; i++)
+            {
+                if (doc.Profiles[i] == null)
+                    return Invalid("analysis profile " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " is null");
+            }
+            for (int i = 0; i < doc.Sheet.Markups.Count; i++)
+            {
+                if (doc.Sheet.Markups[i] == null)
+                    return Invalid("markup " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " is null");
+            }
+            List<string> ambientErrors = doc.Ambient.Validate();
+            if (ambientErrors.Count > 0)
+                return Invalid("invalid ambient: " + string.Join("; ", ambientErrors.ToArray()));
+
             // Structural sanity: every wire end that claims attachment must
-            // name a component that EXISTS in this document — otherwise the
-            // first drag would rebind against nothing and the file would
-            // look fine while its wires point into the void.
+            // name a component and an actual catalog pin that EXISTS in this
+            // document — otherwise the first drag would rebind against
+            // nothing and the file would look fine while its wires point
+            // into the void.
+            var wireIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < doc.Sheet.Wires.Count; i++)
             {
                 SchematicWire wire = doc.Sheet.Wires[i];
                 if (wire == null)
                     return Invalid("wire " + (i + 1).ToString(
                         System.Globalization.CultureInfo.InvariantCulture) + " is null");
+                if (string.IsNullOrWhiteSpace(wire.Id))
+                    return Invalid("wire " + (i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " has no id");
+                if (!wireIds.Add(wire.Id))
+                    return Invalid("duplicate wire id '" + wire.Id + "'");
+                if (double.IsNaN(wire.DiameterMils) || double.IsInfinity(wire.DiameterMils)
+                    || wire.DiameterMils < 0.0
+                    || double.IsNaN(wire.LengthMmOverride) || double.IsInfinity(wire.LengthMmOverride)
+                    || wire.LengthMmOverride < 0.0)
+                    return Invalid("wire '" + wire.Id + "' has invalid numeric fields");
                 WireEndpoint[] ends = new WireEndpoint[] { wire.Start, wire.End };
                 for (int e = 0; e < ends.Length; e++)
                 {
                     WireEndpoint end = ends[e];
-                    if (end != null && end.Attached
-                        && doc.Sheet.FindComponent(end.ComponentId) == null)
+                    if (end == null)
+                        return Invalid("wire '" + wire.Id + "' has a null endpoint");
+                    if (!end.Attached) continue;
+                    SchematicComponent component = doc.Sheet.FindComponent(end.ComponentId);
+                    if (component == null)
                         return Invalid("a wire references component '" + end.ComponentId
                             + "' which is not in the document");
+                    if (string.IsNullOrWhiteSpace(end.PinId))
+                        return Invalid("wire '" + wire.Id + "' has an attached endpoint without a pin");
+                    LibraryPart part = PowerLabLibrary.Find(component.PartId);
+                    // Unknown parts remain a validation warning rather than
+                    // making an otherwise readable legacy file unloadable;
+                    // when the catalog is known, a missing pin is invalid.
+                    if (part != null && part.FindPin(end.PinId) == null)
+                        return Invalid("wire '" + wire.Id + "' references missing pin '"
+                            + end.PinId + "' on component '" + component.Id + "'");
                 }
                 if (wire.Points == null || wire.Points.Count < 2)
                     return Invalid("a wire has fewer than two points");
