@@ -13357,6 +13357,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                         if (_ops[i].Comp == qc) return _ops[i].ItLast;
                     return double.NaN;
                 }
+                // Optocoupler input terminals are the LED pair.  The
+                // generic two-pin V/R fallback cannot evaluate the X
+                // template, so use the committed LED branch current.
+                if (qc != null && qc.IsOpto)
+                {
+                    for (int i = 0; i < _optos.Count; i++)
+                        if (_optos[i].Comp == qc) return _optos[i].IledLast;
+                    return double.NaN;
+                }
                 // Round-30e: a switch's COMMON lead carries whichever
                 // throw conducts — an open gap reads 0 A whatever its
                 // voltage (the generic pin path would divide the gap
