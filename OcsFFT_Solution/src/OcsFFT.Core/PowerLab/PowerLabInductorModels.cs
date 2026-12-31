@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / PowerLabInductorModels.cs
 // ---------------------------------------------------------------------------
 // Round-28 (the owner's inductor brief): the inductor FAMILY is the whole
@@ -112,7 +112,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             t["TOR-FE-14"] = F(0.040, 5.0, 5.0, 125.0, 35e-12, 100e-6);
             // air-core solenoid: NOTHING to saturate (mu_r = 1) —
             // RF tanks, snubbers; tiny winding Cp (spaced turns).
-            t["AIR-DIL-5"] = F(0.040, 5.0, 5.0, 125.0, 5e-12, 10e-6);
+            // IsatA == 0 is the explicit "no soft-saturation" sentinel;
+            // the engine and ComponentInductanceH already treat it as
+            // an unsaturated, fixed inductance.  The 5 A value is the
+            // continuous heating rating, not a magnetic core knee.
+            t["AIR-DIL-5"] = F(0.040, 0.0, 5.0, 125.0, 5e-12, 10e-6);
             // shielded ferrite drum: the closed cup lifts the
             // saturation a touch over the bare drum and kills EMI.
             t["DRUM-SHLD-8"] = F(0.055, 3.0, 3.0, 125.0, 10e-12, 100e-6);

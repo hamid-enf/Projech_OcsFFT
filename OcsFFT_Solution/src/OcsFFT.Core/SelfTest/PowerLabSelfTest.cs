@@ -2241,12 +2241,17 @@ namespace Enf.OcsFFT.Core
             for (int k = 0; k < keys.Length; k++)
             {
                 PowerLabInductorFamily f;
+                bool airCore = keys[k] == "AIR-DIL-5";
                 bool ok = PowerLabInductorModels.TryGet(keys[k], out f)
-                    && f.DcrOhm > 0.0 && f.IsatA > 0.0 && f.RatedA > 0.0
+                    && f.DcrOhm > 0.0
+                    && (airCore ? f.IsatA == 0.0 : f.IsatA > 0.0)
+                    && f.RatedA > 0.0
                     && f.MaxTempC >= 100.0 && f.CpF > 0.0
-                    && f.RatedA <= f.IsatA;
+                    && (airCore || f.RatedA <= f.IsatA);
                 SelfTestHost.Check(ok,
-                    keys[k] + " carries a full physical family", detail: () => $"{SelfTestHost.V(() => ok)}");
+                    keys[k] + " carries a full physical family"
+                    + (airCore ? " with no saturation knee" : ""),
+                    detail: () => $"{SelfTestHost.V(() => ok)}");
                 if (f != null)
                 {
                     seenDcr.Add(f.DcrOhm);

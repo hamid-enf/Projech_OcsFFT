@@ -1318,7 +1318,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RatedPowerW = 2.4; break;
                 case "ind-air-10u":
                     comp.Model3D = "AIR-DIL-5";
-                    comp.IndDcrOhm = 0.040; comp.IndIsatA = 5.0;
+                    comp.IndDcrOhm = 0.040; comp.IndIsatA = 0.0;
                     comp.IndIratedA = 5.0; comp.IndCpF = 5e-12;
                     comp.RatedPowerW = 1.2; break;
             }
