@@ -14668,7 +14668,11 @@ for (int i = 0; i < _ls.Count; i++)
                 // positive feedback of a coil), same Rth/τ law.
                 ElL l = _ls[i];
                 SchematicComponent lc = l.Comp;
-                if (lc == null || l.Henry <= 0.0) continue;
+                if (lc == null || l.Henry <= 0.0 || lc.IsRelay) continue;
+                // A relay's series coil R already owns its body heat;
+                // heating the companion L as well would count the same
+                // copper loss twice.  Other inductor families use the
+                // hot-DCR law below.
                 // Round-64: the one hot-DCR law (turn-scaled) --
                 // the heat the matrix saw is the heat the body feels.
                 double dcrT = IndDcrHot(l);
