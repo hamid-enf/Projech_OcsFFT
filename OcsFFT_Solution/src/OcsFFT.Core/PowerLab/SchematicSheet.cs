@@ -1197,6 +1197,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the CS-pin threshold in VOLTS for class 10.
                     tclass = 10; vout = 2.5; vref = 2.5; iq = 15e-3;
                     isc = 0.9; ilim = 0.9; vfb = 2.5;
+                    comp.RegCsSenseOhm = 0.1;
                     fsw = 65000.0; uvlo = 8.5; uvloHys = 0.9;
                     softms = 4.0;
                     vdmax = 30.0; rout = 0.01; rth = 90.0;

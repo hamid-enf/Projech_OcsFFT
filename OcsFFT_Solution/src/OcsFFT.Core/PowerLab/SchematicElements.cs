@@ -506,6 +506,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Current limit at small differentials (A):
         /// lm7805 peaks ~1.6 A then folds; lm317 2.2 A typ.</summary>
         public double RegIlimitA { get; set; } = 0.0;
+        /// <summary>Current-sense resistor (ohm) for current-mode
+        /// controllers (UC3843 class).  CS voltage divided by this
+        /// value is the switch-current readback; zero disables that
+        /// readback rather than assuming an undocumented resistor.</summary>
+        public double RegCsSenseOhm { get; set; } = 0.1;
         /// <summary>Foldback on/off: fixed 78xx/LDO parts fold,
         /// adjustable parts hold the flat limit
         /// (RegIscFloorA == RegIlimitA then).</summary>

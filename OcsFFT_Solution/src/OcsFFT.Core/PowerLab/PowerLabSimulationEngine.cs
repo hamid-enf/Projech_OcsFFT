@@ -11181,7 +11181,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (r.Cs >= 0 && RowOf(r.Cs) >= 0)
                 vcs = Volts(r.Cs) - gndV;
             double csLim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 0.9;
-            r.IswLast = vcs * 10.0;
+            double csSense = c.RegCsSenseOhm;
+            r.IswLast = csSense > 0.0 && !double.IsNaN(csSense)
+                ? vcs / csSense : 0.0;
             // R82.10 (owner fix 1): leading-edge blanking — at turn-on
             // the xfmr leakage companion injects G11*VBUS in one
             // substep (owner: 6.8 A -> vcs 3.2 V at h=195 ns) and the
