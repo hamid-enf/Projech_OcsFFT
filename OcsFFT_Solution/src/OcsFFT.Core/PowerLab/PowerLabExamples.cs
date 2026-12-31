@@ -2679,7 +2679,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             WireM(sheet, pg, "neg", g2, "g");
             Fat(WireM(sheet, t1, "s1", d1, "A"), 40.0);
             Fat(WireM(sheet, d1, "K", c1, "1"), 40.0);
-            WireM(sheet, c1, "2", rl, "1");
+            // The load is across the reservoir: pin 1 is the
+            // diode-charged node and pin 2 is the grounded return.
+            WireM(sheet, c1, "1", rl, "1");
             WireM(sheet, c1, "2", g5, "g");
             WireM(sheet, rl, "2", g3, "g");
             WireM(sheet, t1, "s2", g4, "g");

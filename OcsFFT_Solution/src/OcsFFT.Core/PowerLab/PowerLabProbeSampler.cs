@@ -51,11 +51,17 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// 8..22 — 256 .. 4M slots).</summary>
         public PowerLabProbeSampler(double fs, int capacityPow2)
         {
-            if (!(fs > 0.0)) fs = 1e6;
+            if (double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0.0)
+                fs = 1e6;
             _tStep = 1.0 / fs;
+            // Extremely small/large finite rates can overflow/underflow
+            // the reciprocal; keep the grid finite and positive.
+            if (double.IsNaN(_tStep) || double.IsInfinity(_tStep)
+                || _tStep <= 0.0)
+                _tStep = 1e-6;
+            if (capacityPow2 < 8) capacityPow2 = 8;
+            if (capacityPow2 > 22) capacityPow2 = 22;
             int cap = 1 << capacityPow2;
-            if (capacityPow2 < 8) cap = 256;
-            if (capacityPow2 > 22) cap = 1 << 22;
             _cap = cap;
             _capL = cap;
             _mask = cap - 1;
@@ -93,6 +99,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// itself, which put one off-grid dt at the stream head).</summary>
         public void Push(double tNow, double v0, double v1, double v2)
         {
+            if (double.IsNaN(tNow) || double.IsInfinity(tNow)) return;
             if (!_armed)
             {
                 _armed = true;
@@ -151,11 +158,18 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (tBuf == null || aBuf == null || bBuf == null
                 || cBuf == null || max <= 0) return 0;
+            // Every destination must be able to hold the requested
+            // batch; otherwise a caller's short buffer is not a
+            // reason to write past its end.
+            int capacity = Math.Min(Math.Min(tBuf.Length, aBuf.Length),
+                Math.Min(bBuf.Length, cBuf.Length));
+            int requested = Math.Min(max, capacity);
+            if (requested <= 0) return 0;
             long head = Volatile.Read(ref _head);
             long tail = Volatile.Read(ref _tail);
             long avail = head - tail;
             if (avail <= 0) return 0;
-            int n = (int)Math.Min(avail, (long)max);
+            int n = (int)Math.Min(avail, (long)requested);
             for (int i = 0; i < n; i++)
             {
                 int slot = (int)(tail & _mask);

@@ -5082,7 +5082,8 @@ namespace Enf.OcsFFT.App.Views
                 if (c == null) continue;
                 bool wasBurned = c.Burned;
                 bool wasWelded = c.IsSwitch && c.SwitchWelded;
-                if (!wasBurned && !wasWelded) continue;
+                bool wasFailedShort = c.FailedShort;
+                if (!wasBurned && !wasWelded && !wasFailedShort) continue;
                 c.Burned = false;
                 c.FailedShort = false;   // round-24: Repair reseals
                 if (wasWelded)

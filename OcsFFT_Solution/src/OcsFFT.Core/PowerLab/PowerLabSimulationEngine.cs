@@ -4053,7 +4053,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (substepCap < 256) substepCap = 256;
             if (substepCap > MaxSubstepsPerStep)
                 substepCap = MaxSubstepsPerStep;
-            if (double.IsNaN(dtSeconds) || dtSeconds <= 0.0) return;
+            if (double.IsNaN(dtSeconds) || double.IsInfinity(dtSeconds)
+                || dtSeconds <= 0.0) return;
             int total = _rows + _branches;
             if (total == 0)
             {
@@ -6889,6 +6890,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void StampSourceShunt(double[,] a, double[] b, double h,
             int va, int vb, double leakOhm, double capF)
         {
+            if (!double.IsFinite(h) || h <= 0.0) return;
             if (leakOhm > 0.0 && _stampMatrix)
             {
                 StampG(a, va, vb, HumidityLeakFactor() / leakOhm);
@@ -6896,8 +6898,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (capF > 0.0)
             {
                 double g = capF / h;
+                if (!double.IsFinite(g)) return;
                 StampG(a, va, vb, g);
-                double dPrev = Volts(va) - Volts(vb);
+                // BE history belongs to the committed time point, not
+                // to the live Newton iterate of this sub-step.
+                double dPrev = PrevVolts(va) - PrevVolts(vb);
                 AddRhs(b, va, g * dPrev);
                 AddRhs(b, vb, -g * dPrev);
             }

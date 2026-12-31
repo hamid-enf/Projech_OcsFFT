@@ -2719,9 +2719,24 @@ private static void ApplyXfmrDefaults(
         public NetLabel AddLabel(string text, int x, int y)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
+            int max = 0;
+            for (int i = 0; i < Labels.Count; i++)
+            {
+                string id = Labels[i] != null ? Labels[i].Id : null;
+                if (id == null || !id.StartsWith("lbl", StringComparison.Ordinal))
+                    continue;
+                int n;
+                if (int.TryParse(id.Substring(3), out n) && n > max) max = n;
+            }
+            string newId;
+            do
+            {
+                max++;
+                newId = "lbl" + max.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            } while (FindLabel(newId) != null);
             var label = new NetLabel
             {
-                Id = "lbl" + (Labels.Count + 1),
+                Id = newId,
                 Text = text.Trim(),
                 X = x,
                 Y = y
