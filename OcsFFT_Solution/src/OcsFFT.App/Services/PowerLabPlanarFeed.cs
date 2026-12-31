@@ -61,6 +61,10 @@ namespace Enf.OcsFFT.App.Services
         private static double _rateHz;
         private static long _retentionSamples;
         private static bool _retentionLimitedByBudget;
+        private static double _stagingRateHz;
+        private static int _stagingMask;
+        private static bool _stagingEpochValid;
+        private static long _epochDrops;
 
         static PowerLabPlanarFeed()
         {
@@ -87,6 +91,13 @@ namespace Enf.OcsFFT.App.Services
         public static long Failures
         {
             get { return Volatile.Read(ref _failures); }
+        }
+
+        /// <summary>Staged pieces rejected because their rate epoch
+        /// changed or their three-channel group was incomplete.</summary>
+        public static long EpochDrops
+        {
+            get { return Volatile.Read(ref _epochDrops); }
         }
 
         /// <summary>Samples lost in the current planar epoch through
@@ -346,12 +357,50 @@ namespace Enf.OcsFFT.App.Services
         /// the staging capacity rather than overflowing it.</summary>
         public static void StageChannel(int channel, double[] chunk, int count)
         {
-            if (channel < 0 || channel >= ChannelCount || count <= 0) return;
+            StageChannel(channel, chunk, count, PowerLabScopeSource.RateHz);
+        }
+
+        /// <summary>Rate-stamped variant used by the bench feed.  A
+        /// rate change clears the old piece and starts a new channel
+        /// mask; PublishStaged refuses an incomplete mask.</summary>
+        public static void StageChannel(int channel, double[] chunk, int count,
+            double rateHz)
+        {
+            if (channel < 0 || channel >= ChannelCount || count <= 0
+                || double.IsNaN(rateHz) || double.IsInfinity(rateHz)
+                || rateHz <= 0.0) return;
             if (count > MaxPiece) count = MaxPiece;
             lock (Gate)
             {
+                if (!_stagingEpochValid
+                    || Math.Abs(_stagingRateHz - rateHz)
+                        > 1e-9 * rateHz)
+                {
+                    ClearStagingLocked();
+                    _stagingRateHz = rateHz;
+                    _stagingEpochValid = true;
+                }
                 StageOrZeroLocked(channel, chunk, count);
+                _stagingMask |= 1 << channel;
             }
+        }
+
+        private static void ClearStagingLocked()
+        {
+            for (int ch = 0; ch < ChannelCount; ch++)
+                Array.Clear(Staging[ch], 0, MaxPiece);
+            _stagingMask = 0;
+            _stagingEpochValid = false;
+        }
+
+        private static void RejectStagedEpochLocked(string reason)
+        {
+            ClearStagingLocked();
+            long drops = Interlocked.Increment(ref _epochDrops);
+            if (drops == 1L || drops % 1000L == 0L)
+                Enf.OcsFFT.Core.Log.Warn(
+                    "POWERLAB planar staged piece rejected (drops="
+                    + drops + "): " + reason);
         }
 
         /// <summary>Publish the staged piece as one lockstep planar
@@ -366,8 +415,19 @@ namespace Enf.OcsFFT.App.Services
             {
                 lock (Gate)
                 {
+                    if (!_stagingEpochValid
+                        || Math.Abs(_stagingRateHz - rateHz)
+                            > 1e-9 * rateHz
+                        || _stagingMask != (1 << ChannelCount) - 1)
+                    {
+                        RejectStagedEpochLocked(
+                            "rate epoch changed or channel group incomplete");
+                        return;
+                    }
                     EnsureSessionLocked(rateHz);
                     _device.PushFrame(Staging, count);
+                    _stagingMask = 0;
+                    _stagingEpochValid = false;
                 }
             }
             catch (Exception ex)

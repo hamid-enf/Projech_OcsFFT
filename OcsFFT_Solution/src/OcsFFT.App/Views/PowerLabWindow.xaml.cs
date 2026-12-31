@@ -7836,7 +7836,7 @@ namespace Enf.OcsFFT.App.Views
                                 // stages zeros.
                                 Enf.OcsFFT.App.Services
                                     .PowerLabPlanarFeed.StageChannel(
-                                        ch, null, take);
+                                        ch, null, take, sessionRate);
                                 continue;
                             }
                             System.Collections.Generic.List<double> vals =
@@ -7852,7 +7852,7 @@ namespace Enf.OcsFFT.App.Views
                             cursors[ch] = cur;
                             Enf.OcsFFT.App.Services
                                 .PowerLabPlanarFeed.StageChannel(
-                                    ch, chunk, take);
+                                    ch, chunk, take, sessionRate);
                         }
                         Enf.OcsFFT.App.Services
                             .PowerLabPlanarFeed.PublishStaged(
