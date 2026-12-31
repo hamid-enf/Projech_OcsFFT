@@ -2947,9 +2947,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             // island graph so each pin shares its net's datum.
             for (int i = 0; i < eng._gs.Count; i++)
             {
+                // C-E is the power path.  G is only coupled through
+                // capacitance/control, not a DC galvanic path; merging
+                // it here would give an isolated gate drive the wrong
+                // power-domain datum.
                 IslandUnion(islandParent, eng._gs[i].C, eng._gs[i].E);
-                IslandUnion(islandParent, eng._gs[i].C, eng._gs[i].G);
-                IslandUnion(islandParent, eng._gs[i].G, eng._gs[i].E);
             }
             for (int i = 0; i < eng._ts.Count; i++)
             {
