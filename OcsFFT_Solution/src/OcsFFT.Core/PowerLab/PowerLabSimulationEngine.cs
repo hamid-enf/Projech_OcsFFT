@@ -13920,6 +13920,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.AvgW += (pInst - r.AvgW) * blend;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
                 // Round-30: a switch's contact never burns as a
                 // body — its failure law is the weld/arc state
@@ -13951,6 +13952,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double p = Math.Abs(vce * q.IcLast);
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
                 // Round-65.2: the junction-temperature trip reads
                 // the body state; the power trip judges only a
@@ -13975,6 +13977,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double p = Math.Abs(vds * m.IdLast);
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
                 // Round-65.2: junction-temperature trip (above),
                 // power trip on converged points only.
@@ -13999,6 +14002,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double p = Math.Abs(vce * g.IcLast);
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW * (1.0 - tol / 100.0);
                 if ((c.IgTjMaxC > 0.0
                         && c.ThermalTempC > c.IgTjMaxC)
@@ -14025,6 +14029,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double p = Math.Abs(vak * t.ItLast);
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW > 0.0
                     ? c.RatedPowerW * (1.0 - tol / 100.0) : 0.0;
                 bool gateBurn = c.TriIgmA > 0.0
@@ -15470,6 +15475,7 @@ for (int i = 0; i < _ls.Count; i++)
                     || c.PartId == "voltmeter") continue;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW
                     * (1.0 - tol / 100.0);
                 double avg = _skipSumR[i] / nAcc;
@@ -15522,6 +15528,7 @@ for (int i = 0; i < _ls.Count; i++)
                     || c.RatedPowerW <= 0.0) continue;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
+                if (tol > 100.0) tol = 100.0;
                 double limit = c.RatedPowerW
                     * (1.0 - tol / 100.0);
                 if (delta >= 1e-3
