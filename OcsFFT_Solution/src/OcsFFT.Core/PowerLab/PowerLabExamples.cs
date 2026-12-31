@@ -982,7 +982,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 20, -14);
             SchematicComponent dz = sheet.AddComponent("d-zener", 40, 0);
             dz.Rotation = 270;   // cathode up, anode down (vertical shunt)
@@ -1020,7 +1020,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 20, -14);
             SchematicComponent d1 = sheet.AddComponent("d-led-red", 40, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
@@ -1081,7 +1081,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vbb = sheet.AddComponent("vsource", 4, 10);
             SchematicComponent rc = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent rb = sheet.AddComponent("resistor", 16, 0);
@@ -1121,7 +1121,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vee = sheet.AddComponent("vsource", 32, 20);
             SchematicComponent rc = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -6);
@@ -1176,7 +1176,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 16, -7);
             r1.Rotation = 90;    // divider column, vertical
             SchematicComponent r2 = sheet.AddComponent("resistor", 16, 2);
@@ -1223,7 +1223,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vbb = sheet.AddComponent("vsource", 48, 10);
             SchematicComponent rb = sheet.AddComponent("resistor", 48, -14);
             rb.Rotation = 180;   // 66.3: pin polarity as drawn before
@@ -1268,7 +1268,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vg = sheet.AddComponent("vsource", 4, 10);
             SchematicComponent rd = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
@@ -1309,7 +1309,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
             SchematicComponent m1 = sheet.AddComponent("m-irfz44n", 32, -8);
@@ -1353,7 +1353,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent vee = sheet.AddComponent("vsource", 32, 20);
             SchematicComponent rd = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent m1 = sheet.AddComponent("m-2n7000", 32, -8);
@@ -1402,7 +1402,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vdd = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent rup = sheet.AddComponent("resistor", 16, -6);
             rup.Rotation = 90;   // divider column, vertical
             SchematicComponent rdn = sheet.AddComponent("resistor", 16, 2);
@@ -1439,7 +1439,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // resistance (~0.0033 ohm/cell) degenerates Vsg enough
             // to miss the pinned Vsd band (owner: -160.8 mA /
             // Vsd -4.39 vs band -4.2; HEAD's routed leg ~27 cells).
-            WireM(sheet, am1, "1", m1, "s", 0, -18, 30, -18, 30, -11);
+            WireM(sheet, am1, "1", m1, "s", 0, -6, -4, -6, -4, -18, 30, -18, 30, -11);
             Wire(sheet, rup, "2", rdn, "2");
             WireM(sheet, rup, "2", m1, "g", 33, -3);
             Wire(sheet, rdn, "1", g2, "g");
@@ -2017,7 +2017,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent sw = sheet.AddComponent("switch", 20, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 40, -14);
             SchematicComponent c1 = sheet.AddComponent("cap", 60, -14);
@@ -2050,7 +2050,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent pot = sheet.AddComponent("potentiometer", 20, -14);
             SchematicComponent d1 = sheet.AddComponent("d-led-red", 40, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
@@ -2178,7 +2178,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent r1 = sheet.AddComponent("resistor", 20, -14);
             SchematicComponent l1 = sheet.AddComponent("ind", 40, -14);
             SchematicComponent l2 = sheet.AddComponent("ind", 60, -14);
@@ -2243,7 +2243,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent vcc = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent rl = sheet.AddComponent("resistor", 16, -14);
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
             SchematicComponent rg = sheet.AddComponent("resistor", 16, 0);
@@ -2289,7 +2289,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;   // main-rail current (round-67 DC meters)
+            am1.Rotation = 270;   // main-rail current (round-67 DC meters)
             SchematicComponent rl = sheet.AddComponent("resistor", 16, -15);
             SchematicComponent q1 = sheet.AddComponent("tr-bta16-600b", 32, -12);
             SchematicComponent vg = sheet.AddComponent("vsource", 8, 8);
@@ -2706,7 +2706,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 16, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 32, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
@@ -2743,7 +2743,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "8");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent u1 = sheet.AddComponent("lm317", 20, -14);
             SchematicComponent rsense = sheet.AddComponent("resistor", 26, -10);
             rsense.Rotation = 90;
@@ -2790,7 +2790,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "5");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "47u";
@@ -2826,7 +2826,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             Fat(WireM(sheet, v1, "pos", am1, "1"), 100.0);
             Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16, 11, -16), 100.0);
-            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 100.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -6, 6, -6, 6, -11), 100.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 100.0);
             Fat(WireM(sheet, u1, "in", l1, "1", 11, -16, 11, -21), 60.0);
             Fat(WireM(sheet, l1, "2", u1, "sw", 23, -21), 60.0);
@@ -2865,7 +2865,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             v1.SourceRnOhm = 0.0;
             v1.SourceVarFreqHz = 50.0;
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent u1 = sheet.AddComponent("acdc-flyback-12", 20, -14);
             SchematicComponent cout = sheet.AddComponent("cap-pol", 38, -8);
             cout.Rotation = 90;
@@ -2911,7 +2911,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             v1.SourceRnOhm = 0.0;
             v1.SourceVarFreqHz = 50.0;
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 8, -16);   // R85: was 4 cells from the NTC -- bodies overlapped
             SchematicComponent ntc = sheet.AddComponent("resistor", 17, -16);
             ntc.Value = "10";
@@ -3004,7 +3004,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, vin);
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent u1 = sheet.AddComponent(partId, 20, -14);
             SchematicComponent am2 = sheet.AddComponent("ammeter", 30, -14);
             SchematicComponent c1 = sheet.AddComponent("cap-pol", 38, -8);
@@ -3046,7 +3046,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "15");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent u1 = sheet.AddComponent("lm317", 20, -14);
             SchematicComponent r1 = sheet.AddComponent("resistor", 26, -10);
             r1.Rotation = 90;
@@ -3099,7 +3099,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
@@ -3128,7 +3128,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
             Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
-            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -6, 6, -6, 6, -11), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
             WireM(sheet, u1, "fb", l1, "2", 18, -14, 18, -20, 31, -20, 31, -14);
@@ -3157,7 +3157,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "6");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent l1 = sheet.AddComponent("lamp-12v21w", 20, -14);
             SchematicComponent g1 = sheet.AddComponent("gnd", 0, 14);
             SchematicComponent g2 = sheet.AddComponent("gnd", 23, 14);
@@ -3232,7 +3232,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent t1 = sheet.AddComponent("trim-mt10k", 18, -12);
             t1.PotPosition = 0.5;   // Round-86: explicit mid-track -- the part default left the wiper at the grounded end (owner read ~230 uV)
             SchematicComponent r2 = sheet.AddComponent("resistor", 18, 2);
@@ -3267,7 +3267,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
@@ -3299,7 +3299,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
             Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
-            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -6, 6, -6, 6, -11), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
             WireM(sheet, u1, "fb", rf1, "2", 18, -14, 18, -23, 37, -23);
@@ -3330,7 +3330,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent v1 = sheet.AddComponent("vsource", 0, 0);
             Dc(v1, "12");
             SchematicComponent am1 = sheet.AddComponent("ammeter", 0, -9);
-            am1.Rotation = 90;
+            am1.Rotation = 270;
             SchematicComponent cin = sheet.AddComponent("cap-pol", 9, -8);
             cin.Rotation = 90;
             cin.Value = "470u";
@@ -3364,7 +3364,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
             Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
             Fat(WireM(sheet, am1, "2", u1, "in", 0, -16, 9, -16), 60.0);
-            Fat(WireM(sheet, am1, "1", cin, "1", 0, -16, 9, -16), 60.0);
+            Fat(WireM(sheet, am1, "1", cin, "1", 0, -6, 6, -6, 6, -11), 60.0);
             Fat(WireM(sheet, cin, "2", g2, "g"), 60.0);   // R85: CIN return pulse current
             Fat(WireM(sheet, u1, "gnd", g3, "g", 13, -12), 60.0);   // R85: switch return current (west escape clears the ONOFF/IPK pin)
             WireM(sheet, u1, "fb", rf1, "2", 18, -14, 18, -23, 37, -23);
