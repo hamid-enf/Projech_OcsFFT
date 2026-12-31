@@ -15485,6 +15485,12 @@ for (int i = 0; i < _ls.Count; i++)
                     er.HoldS += delta;
                     if (er.HoldS > 1.0) er.HoldS = 1.0;
                 }
+                else
+                {
+                    // Recovery during a skipped span must cancel the
+                    // old over-power hold, just like DetectBurns.
+                    er.HoldS = 0.0;
+                }
                 if (_skipPeakR[i] > limit * 1000.0)
                 {
                     c.Burned = true;
@@ -15504,6 +15510,10 @@ for (int i = 0; i < _ls.Count; i++)
                     {
                         d.HoldS += delta;
                         if (d.HoldS > 1.0) d.HoldS = 1.0;
+                    }
+                    else
+                    {
+                        d.HoldS = 0.0;
                     }
                     if (_skipPeakD[i] > limit * 1000.0)
                     {
