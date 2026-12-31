@@ -171,6 +171,14 @@ namespace Enf.OcsFFT.App.Services
             _rebuildPending = false;
         }
 
+        private static void ResetRings()
+        {
+            Ring[] snapshot;
+            lock (Channels) { snapshot = (Ring[])Channels.Clone(); }
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i] != null) snapshot[i].Reset();
+        }
+
         /// <summary>Ring capacity for the current session: rate x
         /// data length, clamped to [64k, 1M] samples (0.5..8 MB).</summary>
         private static int RingCapacityFor()
@@ -217,6 +225,7 @@ namespace Enf.OcsFFT.App.Services
                 CommitPendingSession();
                 _simRunning = true;
                 if (_rebuildPending) RebuildRings();
+                else ResetRings();
                 return;
             }
             _simRunning = running;
