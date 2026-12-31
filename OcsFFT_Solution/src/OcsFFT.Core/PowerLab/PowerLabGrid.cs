@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / PowerLabGrid.cs
 // ---------------------------------------------------------------------
 // The schematic sheet's coordinate law for the Power Lab instrument.
@@ -542,15 +542,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (double.IsNaN(value) || double.IsInfinity(value))
                 return "\u2014";
             if (unit == null) unit = "";
+            if (value == 0.0) return "0 " + unit;
             double a = Math.Abs(value);
-            double scaled;
-            string suffix;
+            double scaled = 0.0;
+            string suffix = "";
             if (a >= 1000.0) { scaled = value / 1e3; suffix = "k"; }
             else if (a >= 1.0) { scaled = value; suffix = ""; }
             else if (a >= 1e-3) { scaled = value * 1e3; suffix = "m"; }
             else if (a >= 1e-6) { scaled = value * 1e6; suffix = "\u00b5"; }
             else if (a >= 1e-9) { scaled = value * 1e9; suffix = "n"; }
-            else { scaled = 0.0; suffix = ""; }
+            else
+            {
+                // Do not turn a real sub-nano reading into a fake zero.
+                // Scientific notation is unambiguous and preserves the
+                // sign and magnitude for the meter display.
+                return value.ToString("G3", CultureInfo.InvariantCulture)
+                    + " " + unit;
+            }
             string number = scaled.ToString("0.###",
                 CultureInfo.InvariantCulture);
             if (suffix.Length == 0) return number + " " + unit;
@@ -560,7 +568,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         public static string FormatSpice(double value)
         {
             if (value == 0.0) return "0";
-            return value.ToString("0.###############", CultureInfo.InvariantCulture);
+            string text = value.ToString("0.###############",
+                CultureInfo.InvariantCulture);
+            // The fixed-point form is convenient for ordinary schematic
+            // values, but it must not erase a legitimate tiny parameter.
+            if (text == "0" || text == "-0")
+                return value.ToString("G17", CultureInfo.InvariantCulture);
+            return text;
         }
 
         /// <summary>A net/label text made SPICE-safe: letters, digits and
