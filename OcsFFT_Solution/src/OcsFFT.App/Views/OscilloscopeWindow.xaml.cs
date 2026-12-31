@@ -6715,9 +6715,13 @@ namespace Enf.OcsFFT.App.Views
             if (open)
             {
                 if (!benchLive || benchOwned) return;
-                // A board run must be replaced by the live bench feed;
-                // an idle scope simply starts on that feed.
-                if (_running) OnRunStop(this, new RoutedEventArgs());
+                // OnRunStop is a toggle, not an idempotent Start.  An
+                // idle scope needs exactly one call; a board run needs
+                // stop followed by the bench start.  Calling it twice
+                // unconditionally would start and immediately stop an
+                // idle scope.
+                bool wasRunning = _running;
+                if (wasRunning) OnRunStop(this, new RoutedEventArgs());
                 OnRunStop(this, new RoutedEventArgs());
             }
             else
