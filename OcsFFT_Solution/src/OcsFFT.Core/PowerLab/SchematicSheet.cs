@@ -463,7 +463,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             switch (part.Id)
             {
                 case "mov-14d471k":
-                    comp.Model3D = "MOV-DISC14";
+                    // No disc-varistor mesh exists in the model census;
+                    // leave Model3D null and use the renderer fallback.
+                    comp.Model3D = null;
                     // Bourns MOV-14D471K: 14 mm disc, 300 VAC /
                     // 385 VDC continuous, 470 V @ 1 mA (423–517),
                     // 775 V clamp @ 50 A (8/20 µs), 4500 A surge,
@@ -478,7 +480,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                     comp.RatedPowerW = 0.6;
                     break;
                 case "mov-07d201k":
-                    comp.Model3D = "MOV-DISC7";
+                    // Keep the census contract: no MOV-DISC7 body is
+                    // registered, so the renderer uses its fallback.
+                    comp.Model3D = null;
                     // Bourns MOV-07D201K: 7 mm disc, 130 VAC /
                     // 170 VDC, 200 V @ 1 mA (185–225), 340 V clamp
                     // @ 10 A, 1200 A surge, 13 J, Pw 0.25 W,

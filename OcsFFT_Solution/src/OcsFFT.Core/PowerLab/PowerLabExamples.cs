@@ -686,10 +686,12 @@ namespace Enf.OcsFFT.Core.PowerLab
         }
 
         /// <summary>Round-86: every example source ships current-
-        /// limited at the 5 A preset (real supplies limit; the
-        /// unlimited ideal let switch-on inrush cook bridges and
-        /// exaggerate meter spikes). Self-tests build their own
-        /// ideal sources, so this shapes live benches only.</summary>
+        /// limited (real supplies limit; the unlimited ideal let
+        /// switch-on inrush cook bridges and exaggerate meter spikes).
+        /// The generic preset is 5 A; FUS and the IGB datasheet bench
+        /// carry their required 10 A and 15 A ceilings. Self-tests
+        /// build their own ideal sources, so this shapes live benches
+        /// only.</summary>
         private static void PresetSourceLimits(SchematicSheet sheet, string id)
         {
             if (sheet == null) return;
@@ -701,7 +703,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                     || c.PartId == "pulse")
                 {
                     c.SourceCurrentLimited = true;
-                    c.SourceCurrentLimitA = id == "FUS" ? 10.0 : 5.0;   // FUS: 24 V / 4 ohm draws 6 A by design
+                    // FUS needs 6 A by design; the IGB datasheet bench
+                    // operates at 12.19 A, so its 5 A generic preset would
+                    // fold the supply back before the part reaches the
+                    // documented operating point.  Keep CC protection on
+                    // every example, with the bench-specific ceiling.
+                    c.SourceCurrentLimitA = id == "FUS" ? 10.0
+                        : id == "IGB" ? 15.0 : 5.0;
                 }
             }
         }

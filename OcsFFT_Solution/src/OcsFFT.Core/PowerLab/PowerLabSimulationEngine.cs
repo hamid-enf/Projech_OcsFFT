@@ -1232,6 +1232,13 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// commit-time only and needs no restore.</summary>
         private double[] WalkSnapshot()
         {
+            // A linear R/C/source bench has no stamp-mutated device
+            // state to roll back.  Avoid allocating (and collecting) an
+            // empty array on every one of its hundreds of thousands of
+            // substeps; the restore helpers treat null as a no-op.
+            if (_ds.Count == 0 && _ms.Count == 0 && _qs.Count == 0
+                && _gs.Count == 0 && _optos.Count == 0
+                && _xfs.Count == 0) return null;
             var s = new double[2 * _ds.Count + 6 * _ms.Count
                 + 2 * _qs.Count + 6 * _gs.Count
                 + _optos.Count
@@ -1588,6 +1595,7 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private void WalkRestore(double[] s)
         {
+            if (s == null) return;
             int k = 0;
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -1625,6 +1633,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// substep instead of inheriting the garbage solve.</summary>
         private void XfmrRestore(double[] s)
         {
+            if (s == null) return;
             int k = 2 * _ds.Count + 6 * _ms.Count
                 + 2 * _qs.Count + 6 * _gs.Count + _optos.Count;
             for (int i = 0; i < _xfs.Count; i++)
@@ -2764,6 +2773,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                             elr.LsH = pitch * 1e-9;
                             elr.CpF = 0.7e-12;
                         }
+                    }
+                    // The ammeter is an ideal instrument, not an axial
+                    // resistor: its catalog contract is only the 1 mΩ
+                    // series shunt.  Giving it a resistor package's lead
+                    // L/C makes V/R differ from the solved branch current
+                    // during transients and breaks the meter readback.
+                    if (comp.PartId == "ammeter")
+                    {
+                        elr.LsH = 0.0;
+                        elr.CpF = 0.0;
                     }
                     // Run-14: the MOV's real junction capacitance
                     // (300–430 pF disc) overrides the package
@@ -3947,10 +3966,40 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         // ------------------------------------------------------ control
 
+        /// <summary>Refresh the resistance of ordinary R-template
+        /// elements after a sheet edit.  Reset is used by the Physics
+        /// fixtures as a fresh run, and a fresh run must solve the
+        /// current Value text rather than a stale construction-time
+        /// resistance.  Device-owned elements (diodes, MOVs, switches,
+        /// relays including their coil, fuses, lamps, potentiometers
+        /// and variable channels) keep their own laws.</summary>
+        private void RefreshResistorValues()
+        {
+            for (int i = 0; i < _rs.Count; i++)
+            {
+                ElR er = _rs[i];
+                SchematicComponent c = er.Comp;
+                if (c == null || c.IsDiode || c.IsVaristor || c.IsSwitch
+                    || c.IsRelay || c.IsFuse || c.IsLamp || c.IsPot3
+                    || c.ResVariable || er.RelayContact
+                    || er.PotSplit != 0) continue;
+                LibraryPart part = PowerLabLibrary.Find(c.PartId);
+                if (part == null || string.IsNullOrEmpty(part.SpiceTemplate)
+                    || part.SpiceTemplate[0] != 'R') continue;
+                string value = c.Value;
+                if (string.IsNullOrWhiteSpace(value))
+                    value = part.DefaultValue;
+                double ohm = ParseSpiceValue(value);
+                if (!double.IsNaN(ohm) && ohm > 0.0)
+                    er.Ohm = ohm;
+            }
+        }
+
         /// <summary>Rewind to t = 0: zero electrical histories, wires
         /// back to virgin stress, waveform history cleared.</summary>
         public void Reset()
         {
+            RefreshResistorValues();
             _skipSticky = false;
             _skipJumpedLastStep = false;
             _skipMiss = 0;
@@ -5943,7 +5992,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double hs = 1.0 / (24.0 * rc.RegFswHz * fs);
                 if (hs < h) h = hs;
             }
-            if (h < 1e-7) h = 1e-7;
+            // Do not let a numerical floor erase the accuracy bound on
+            // short, per-period reference runs.  Long live requests are
+            // still bounded by the caller's substep cap and the Round-60
+            // quality floor below.
+            if (h < 1e-8) h = 1e-8;
             return h;
         }
 
@@ -10191,6 +10244,54 @@ namespace Enf.OcsFFT.Core.PowerLab
             return (uint)v < (uint)_vertices.Count ? _vertices[v].Net : 0;
         }
 
+        /// <summary>Find the inductor attached to a switching regulator's
+        /// SW terminal.  A drawn copper wire is an RLC branch, not a
+        /// vertex merge, so pin equality and label-net ids alone miss the
+        /// normal buck layout.  Walk only the wire graph (never through
+        /// another component) to find the coil on the SW-side net; the
+        /// label-net test remains for probe-bus joins.</summary>
+        private ElL FindSwitchInductor(ElReg r)
+        {
+            if (r == null || r.Out < 0 || r.Out >= _vertices.Count)
+                return null;
+            int netO = NetOf(r.Out);
+            bool[] reached = new bool[_vertices.Count];
+            var pending = new Queue<int>();
+            reached[r.Out] = true;
+            pending.Enqueue(r.Out);
+            while (pending.Count > 0)
+            {
+                int v = pending.Dequeue();
+                for (int w = 0; w < _wires.Count; w++)
+                {
+                    List<WireSub> subs = _wires[w].Subs;
+                    for (int s = 0; s < subs.Count; s++)
+                    {
+                        int other = subs[s].A == v ? subs[s].B
+                            : (subs[s].B == v ? subs[s].A : -1);
+                        if (other < 0 || other >= reached.Length
+                            || reached[other]) continue;
+                        reached[other] = true;
+                        pending.Enqueue(other);
+                    }
+                }
+            }
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                ElL cand = _ls[i];
+                if (cand.A == r.Out || cand.B == r.Out
+                    || (netO != 0
+                        && (NetOf(cand.A) == netO
+                            || NetOf(cand.B) == netO))
+                    || (cand.A >= 0 && cand.A < reached.Length
+                        && reached[cand.A])
+                    || (cand.B >= 0 && cand.B < reached.Length
+                        && reached[cand.B]))
+                    return cand;
+            }
+            return null;
+        }
+
         /// <summary>R82.7.7: dump every member row of one net —
         /// "r{row}:[c{col}:{g:G5} ...]b={rhs:G4}" — stamps AND
         /// injections. Decides island-vs-wired from one readout.</summary>
@@ -10312,26 +10413,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (r.SwL == null && !r.SwLChecked)
                 {
                     r.SwLChecked = true;
-                    // R82.7: match by NET. The label-net join wires each
-                    // pin to its probe bus through a ~19 mOhm lead, so
-                    // the buck coil's vertex is NOT the reg's Out vertex
-                    // — the R82.6 pin-equality test never matched, the
-                    // latch fell back to the leakage-shifted LsI and the
-                    // SW-O dive stayed (owner vsw -9.0079 with
-                    // gin=1.25E-06: the off-open branch carrying a
-                    // ~11.6 mA magnetizing residual at -(iL/gLeak)).
-                    int netO = NetOf(r.Out);
-                    foreach (ElL cand in _ls)
-                    {
-                        if (cand.A == r.Out || cand.B == r.Out
-                            || (netO != 0
-                                && (NetOf(cand.A) == netO
-                                    || NetOf(cand.B) == netO)))
-                        {
-                            r.SwL = cand;
-                            break;
-                        }
-                    }
+                    // R82.7: recognize both label-net probe leads and
+                    // ordinary drawn copper.  The latter are separate
+                    // RLC vertices, so the old pin/NET-only test missed
+                    // the standard buck coil and silently used the duty
+                    // fallback for IoutLast.
+                    r.SwL = FindSwitchInductor(r);
                 }
                 bool ilFree = r.SwL == null || r.SwLSign == 0
                     ? r.LsI > 0.0
@@ -14568,7 +14655,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 else
                 {
-                    er.IPrev = dv / (rEff + lh);
+                    // Backward-Euler series companion: the stamp uses
+                    // i = (v + (L/h)·Iprevious) / (R + L/h).  Updating
+                    // Iprev with v/(R+L/h) dropped the history term and
+                    // made a limited source and its series ammeter disagree
+                    // (the solved loop carried 5 A while the meter read
+                    // 5.625 A).  Keep the old current on the right-hand
+                    // side, exactly as in Stamp's companion equation.
+                    er.IPrev = (dv + lh * er.IPrev) / (rEff + lh);
                     p = c.Burned ? 0.0 : dv * dv / rEff;
                 }
                 // Round-67: rating-scaled body law (see ResRthCW).
