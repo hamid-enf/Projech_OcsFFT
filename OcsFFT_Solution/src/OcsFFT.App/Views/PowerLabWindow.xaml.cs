@@ -783,9 +783,9 @@ namespace Enf.OcsFFT.App.Views
             double value;
             if (!double.TryParse(text, NumberStyles.Float,
                     CultureInfo.InvariantCulture, out value)
-                || value <= 0.0)
+                || !FinitePositive(value))
             {
-                SetStatus("Enter a positive length in mm.");
+                SetStatus("Enter a finite positive length in mm.");
                 return;
             }
             PushUndo();
@@ -812,13 +812,18 @@ namespace Enf.OcsFFT.App.Views
             double value;
             if (!double.TryParse(WirePropWidthBox.Text, NumberStyles.Float,
                     CultureInfo.InvariantCulture, out value)
-                || value <= 0.0)
+                || !FinitePositive(value))
             {
-                SetStatus("Enter a positive width.");
+                SetStatus("Enter a finite positive width.");
                 return;
             }
             double mils = WirePropUnitBox.SelectedIndex == 1
                 ? PowerLabWirePhysics.MmToMil(value) : value;
+            if (!FinitePositive(mils))
+            {
+                SetStatus("Wire width is outside the finite numeric range.");
+                return;
+            }
             PushUndo();
             var ids = new List<string> { wire.Id };
             _doc.Sheet.SetWireStyle(ids, mils, false, null);
@@ -5835,10 +5840,14 @@ namespace Enf.OcsFFT.App.Views
                 + " reset below the part.");
         }
 
+        private static bool FiniteNumber(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
         private static bool FinitePositive(double value)
         {
-            return !double.IsNaN(value) && !double.IsInfinity(value)
-                && value > 0.0;
+            return FiniteNumber(value) && value > 0.0;
         }
 
         private void OnValueChanged(object sender, TextChangedEventArgs e)
@@ -6406,6 +6415,11 @@ namespace Enf.OcsFFT.App.Views
             if (!double.TryParse(CapEsrBox.Text,
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
+            if (!FiniteNumber(d))
+            {
+                SetStatus("ESR must be a finite number.");
+                return;
+            }
             if (d < 0.0) d = 0.0;
             if (Math.Abs(d - comp.CapEsrOhm) < 1e-12) return;
             comp.CapEsrOhm = d;
@@ -6424,7 +6438,11 @@ namespace Enf.OcsFFT.App.Views
             if (!double.TryParse(CapRatedBox.Text,
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
-            if (d <= 0.0) return;
+            if (!FinitePositive(d))
+            {
+                SetStatus("Rated voltage must be finite and positive.");
+                return;
+            }
             if (Math.Abs(d - comp.RatedVoltageV) < 1e-9) return;
             comp.RatedVoltageV = d;
             MarkDirty();
@@ -6441,7 +6459,11 @@ namespace Enf.OcsFFT.App.Views
             if (!double.TryParse(CapLeakBox.Text,
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
-            if (d <= 0.0) return;
+            if (!FinitePositive(d))
+            {
+                SetStatus("Capacitor leakage must be finite and positive.");
+                return;
+            }
             if (Math.Abs(d - comp.CapLeakOhm) / comp.CapLeakOhm < 1e-9)
                 return;
             comp.CapLeakOhm = d;
@@ -6459,6 +6481,11 @@ namespace Enf.OcsFFT.App.Views
             if (!double.TryParse(CapMaxTBox.Text,
                     NumberStyles.Float, CultureInfo.InvariantCulture,
                     out d)) return;
+            if (!FiniteNumber(d))
+            {
+                SetStatus("Maximum capacitor temperature must be finite.");
+                return;
+            }
             if (d < 25.0) d = 25.0;
             if (Math.Abs(d - comp.CapMaxTempC) < 1e-9) return;
             comp.CapMaxTempC = d;
