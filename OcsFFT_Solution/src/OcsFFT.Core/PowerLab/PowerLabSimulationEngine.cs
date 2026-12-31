@@ -15772,8 +15772,9 @@ for (int i = 0; i < _ls.Count; i++)
             for (int w = 0; w < _wires.Count; w++)
             {
                 currents[w] = WireCurrentA(_wires[w].WireId);
+                // Preserve NaN for a missing/invalid wire: recording
+                // it as zero would falsely certify a healthy track.
                 stress[w] = WireStress(_wires[w].WireId);
-                if (double.IsNaN(stress[w])) stress[w] = 0.0;
             }
             _sampleTime.Add(TimeSeconds);
             _sampleVolts.Add(volts);
