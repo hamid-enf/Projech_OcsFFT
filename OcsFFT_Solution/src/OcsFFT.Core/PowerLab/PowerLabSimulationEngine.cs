@@ -13845,7 +13845,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // ammeter's 1 mΩ shunt is a meter, not a load (his
                 // live run: ammeters burned at 10 A because the
                 // default 0.25 W rating applied to the shunt).
-                if (c.PartId == "ammeter" || c.PartId == "voltmeter")
+                if (c.PartId == "ammeter" || c.PartId == "voltmeter"
+                    || ProbeChannelIndex(c.PartId) >= 0)
                     continue;
                 // Round-61: a diode's bulk-Rs element shares the
                 // diode component — its heat/burn verdict belongs
@@ -14270,6 +14271,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // together). Heating here on dv²/Rs alone pinned
                 // every conducting diode at ambient.
                 if (c.IsDiode) continue;
+                // Scope probes are measurement loads, not power parts;
+                // never apply the generic resistor thermal/burn law to
+                // a high-voltage probe's 1 Mohm tip element.
+                if (ProbeChannelIndex(c.PartId) >= 0) continue;
                 // Round-86: a relay CONTACT element never takes
                 // body heat either -- it shares the relay comp
                 // (and its ThermalTempC) with the coil element,
@@ -15318,7 +15323,8 @@ for (int i = 0; i < _ls.Count; i++)
                 ElR er = _rs[i];
                 SchematicComponent c = er.Comp;
                 if (c == null || c.Burned || c.IsDiode
-                    || c.IsSwitch || er.Ohm <= 0.0) continue;
+                    || c.IsSwitch || er.Ohm <= 0.0
+                    || ProbeChannelIndex(c.PartId) >= 0) continue;
                 double dv = Volts(er.A) - Volts(er.B);
                 double rEff = ResEffectiveOhm(er);
                 if (rEff <= 0.0) continue;
@@ -15476,7 +15482,8 @@ for (int i = 0; i < _ls.Count; i++)
                     || c.RatedPowerW <= 0.0 || c.IsDiode
                     || c.IsSwitch || er.Ohm <= 0.0) continue;
                 if (c.PartId == "ammeter"
-                    || c.PartId == "voltmeter") continue;
+                    || c.PartId == "voltmeter"
+                    || ProbeChannelIndex(c.PartId) >= 0) continue;
                 double tol = c.TolerancePercent;
                 if (double.IsNaN(tol) || tol < 0.0) tol = 0.0;
                 if (tol > 100.0) tol = 100.0;
