@@ -184,6 +184,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Round-29: the series-L companion's history current —
             // the wire is an RLC line, not an ideal short.
             public double IPrev;
+            // Total terminal current of the RLC companion (series
+            // branch plus shunt capacitance), committed with the solve.
+            public double ITotalLast;
             // Round-33 (the owner's FPS bottleneck): the stamp
             // re-evaluated the full copper law (ρ(T), humidity)
             // for EVERY sub-edge of EVERY wire on EVERY sub-step —
@@ -3920,6 +3923,12 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _ls[i].Iprev = 0;
                 _ls[i].RthOhm = 0;
             }
+            for (int i = 0; i < _wires.Count; i++)
+                for (int s = 0; s < _wires[i].Subs.Count; s++)
+                {
+                    _wires[i].Subs[s].IPrev = 0.0;
+                    _wires[i].Subs[s].ITotalLast = 0.0;
+                }
             // Round-30f: a fresh run starts with dark, cold junctions.
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -12310,8 +12319,22 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (r <= 0) r = 1e-12;
                     double lwP = sub.LwH;
                     double lOverHp = lwP > 0.0 ? lwP / h : 0.0;
-                    sub.IPrev = (Volts(sub.A) - Volts(sub.B))
+                    double vWire = Volts(sub.A) - Volts(sub.B);
+                    // Evaluate the same BE companions as Stamp: the
+                    // series branch carries its previous current, and
+                    // the shunt C carries C/h*(v-v_previous).  Keep
+                    // both the series state and the total terminal
+                    // current for readback and thermal stress.
+                    double iSeries = (vWire + lOverHp * sub.IPrev)
                         / (r + lOverHp);
+                    double iCap = 0.0;
+                    if (sub.CwF > 0.0 && h > 0.0)
+                    {
+                        double dPrevW = PrevVolts(sub.A) - PrevVolts(sub.B);
+                        iCap = sub.CwF / h * (vWire - dPrevW);
+                    }
+                    sub.IPrev = iSeries;
+                    sub.ITotalLast = iSeries + iCap;
                 }
             }
             _wirePendingH += h;
@@ -12333,23 +12356,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double WirePeakNow(WireEdge edge)
         {
             double peak = 0.0;
-            double temp = WireTemperatureC(edge);
             for (int s = 0; s < edge.Subs.Count; s++)
             {
                 WireSub sub = edge.Subs[s];
-                bool fresh = temp == sub.RCachedTempC
-                    || Math.Abs(temp - sub.RCachedTempC) <= 0.25;
-                if (!fresh)
-                {
-                    sub.RCached = PowerLabWirePhysics.ResistanceOhm(
-                        sub.LengthMm, edge.DiameterMils, temp,
-                        AmbientHumidityPercent);
-                    sub.RCachedTempC = temp;
-                }
-                double r = sub.RCached;
-                if (r <= 0) continue;
-                double i = (Volts(sub.A) - Volts(sub.B)) / r;
-                if (Math.Abs(i) > peak) peak = Math.Abs(i);
+                // Use the committed RLC terminal current, not V/R:
+                // at high frequency the series-L and shunt-C terms
+                // are precisely what changes the conductor stress.
+                if (Math.Abs(sub.ITotalLast) > peak)
+                    peak = Math.Abs(sub.ITotalLast);
             }
             return peak;
         }
@@ -12411,11 +12425,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (edge == null || EdgeBroken(edge) || edge.Subs.Count == 0)
                 return 0.0;
             WireSub sub = edge.Subs[0];
-            double r = PowerLabWirePhysics.ResistanceOhm(
-                sub.LengthMm, edge.DiameterMils,
-                WireTemperatureC(edge), AmbientHumidityPercent);
-            if (r <= 0) return 0.0;
-            return (Volts(sub.A) - Volts(sub.B)) / r;
+            // The committed value includes both the series-L history
+            // and the shunt-C companion used by the actual stamp.
+            return sub.ITotalLast;
         }
 
         /// <summary>Total series resistance of the wire at its current
