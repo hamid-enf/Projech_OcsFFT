@@ -2821,7 +2821,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 Designator = "Q",
                 Description = "IRLZ34N logic-level NMOS 30 V / 18 A (TO-220, Vth 1.0-2.0 V — drives straight from 5 V logic). Pins: G D S.",
                 DefaultValue = "IRLZ34N",
-                SpiceTemplate = "M{ref} {n1} {n2} {n3} {value}",
+                // The discrete bulk is tied to S; SPICE still needs a
+                // fourth node, so repeat the source node explicitly.
+                SpiceTemplate = "M{ref} {n2} {n1} {n3} {n3} {value}",
                 ModelNote = "R83 junction model (datasheet typ): Vth 1.6 V, 36 W TO-220 thermal, body diode 30 V, gate charge visible.",
                 Pins = new PartPin[]
                 {

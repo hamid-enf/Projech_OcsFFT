@@ -2405,38 +2405,44 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 if (letter == 'M')
                 {
-                    // Round-65: the MOSFET — pins D G S B; the bulk
-                    // may share any vertex (the discrete tie to S
-                    // is the normal hookup), so only the three
-                    // signal terminals must differ.
-                    if (part.Pins == null || part.Pins.Length != 4)
+                    // Resolve by pin role, not by array position: the
+                    // IRLZ34N catalog symbol is G/D/S while the engine's
+                    // internal convention is D/G/S/B.  A three-terminal
+                    // discrete package has its bulk tied to the source.
+                    PartPin dPin = part.FindPin("d");
+                    PartPin gPin = part.FindPin("g");
+                    PartPin sPin = part.FindPin("s");
+                    if (part.Pins == null
+                        || (part.Pins.Length != 3 && part.Pins.Length != 4)
+                        || dPin == null || gPin == null || sPin == null)
                     {
                         eng.Warnings.Add(comp.Id
-                            + ": needs four pins (D G S B)");
+                            + ": needs D G S pins (and optional B)");
                         continue;
                     }
+                    PartPin bPin = part.Pins.Length == 4
+                        ? part.FindPin("b") : null;
+                    if (part.Pins.Length == 4 && bPin == null)
+                        bPin = part.Pins[3];
                     double mdx, mdy, mgx, mgy, msx, msy, mbx, mby;
-                    if (!comp.TryPinWorld(part, part.Pins[0].Id,
-                            out mdx, out mdy)
-                        || !comp.TryPinWorld(part, part.Pins[1].Id,
-                            out mgx, out mgy)
-                        || !comp.TryPinWorld(part, part.Pins[2].Id,
-                            out msx, out msy)
-                        || !comp.TryPinWorld(part, part.Pins[3].Id,
-                            out mbx, out mby))
+                    if (!comp.TryPinWorld(part, dPin.Id, out mdx, out mdy)
+                        || !comp.TryPinWorld(part, gPin.Id, out mgx, out mgy)
+                        || !comp.TryPinWorld(part, sPin.Id, out msx, out msy))
                         continue;
                     int vmd = eng.VertexFor(
-                        PowerLabGeometry.Snap(mdx, mdy),
-                        comp.Id + "." + part.Pins[0].Id);
+                        PowerLabGeometry.Snap(mdx, mdy), comp.Id + "." + dPin.Id);
                     int vmg = eng.VertexFor(
-                        PowerLabGeometry.Snap(mgx, mgy),
-                        comp.Id + "." + part.Pins[1].Id);
+                        PowerLabGeometry.Snap(mgx, mgy), comp.Id + "." + gPin.Id);
                     int vms = eng.VertexFor(
-                        PowerLabGeometry.Snap(msx, msy),
-                        comp.Id + "." + part.Pins[2].Id);
-                    int vmb = eng.VertexFor(
-                        PowerLabGeometry.Snap(mbx, mby),
-                        comp.Id + "." + part.Pins[3].Id);
+                        PowerLabGeometry.Snap(msx, msy), comp.Id + "." + sPin.Id);
+                    int vmb = vms;
+                    if (bPin != null)
+                    {
+                        if (!comp.TryPinWorld(part, bPin.Id, out mbx, out mby))
+                            continue;
+                        vmb = eng.VertexFor(
+                            PowerLabGeometry.Snap(mbx, mby), comp.Id + "." + bPin.Id);
+                    }
                     if (vmd == vmg || vmg == vms || vmd == vms)
                     {
                         eng.Warnings.Add(comp.Id + ": two pins land on"
