@@ -285,12 +285,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (double.IsNaN(stress) || stress < 0.0) stress = 0.0;
             if (double.IsNaN(currentA)) currentA = 0.0;
             if (double.IsNaN(dtSeconds) || dtSeconds <= 0.0) return stress;
+            // An already melted conductor stays melted.  In particular,
+            // infinity must not become NaN through inf - inf and then be
+            // displayed as a healthy zero-stress wire.
+            if (double.IsInfinity(stress) && stress > 0.0)
+                return double.PositiveInfinity;
+            if (double.IsInfinity(currentA))
+                return double.PositiveInfinity;
             double rating = CurrentRatingA(diameterMils,
                 DefaultTemperatureRiseC, ambientC);
-            double ratio = rating > 0.0 ? currentA / rating : 0.0;
+            if (double.IsNaN(rating) || rating <= 0.0) return stress;
+            double ratio = currentA / rating;
             double target = ratio * ratio;
-            double next = stress + (target - stress)
-                * (dtSeconds / ThermalTimeConstantS);
+            if (double.IsInfinity(target) || double.IsNaN(target))
+                return double.PositiveInfinity;
+            // Exact first-order approach, bounded for every finite or
+            // infinite dt.  Euler's dt/tau could overshoot for a
+            // cycle-skip span and could produce inf - inf above.
+            double alpha = double.IsInfinity(dtSeconds) ? 1.0
+                : 1.0 - Math.Exp(-dtSeconds / ThermalTimeConstantS);
+            if (alpha < 0.0) alpha = 0.0;
+            if (alpha > 1.0) alpha = 1.0;
+            double next = stress + (target - stress) * alpha;
+            if (double.IsNaN(next))
+                return stress >= MeltStress
+                    ? double.PositiveInfinity : 0.0;
             if (next < 0.0) next = 0.0;
             if (next > 2.0) next = 2.0;
             return next;
