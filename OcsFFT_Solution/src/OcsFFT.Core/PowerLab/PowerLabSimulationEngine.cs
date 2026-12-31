@@ -12011,11 +12011,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (stR <= 0.0) continue;
                 double rthR = c.RegRthJA > 0.0 ? c.RegRthJA : 50.0;
                 double target = AmbientTemperatureC + r.PLast * rthR;
+                double burnCeiling = c.RegMaxTempC > 0.0
+                    ? c.RegMaxTempC : c.RegTshutdownC + 25.0;
                 double capT = c.RegTshutdownC + 60.0;
-                if (capT < 175.0) capT = 175.0;
+                if (capT < burnCeiling) capT = burnCeiling;
                 if (target > capT) target = capT;
                 c.ThermalTempC += (target - c.ThermalTempC) * stR;
-                if (c.ThermalTempC >= 175.0)
+                if (c.ThermalTempC >= burnCeiling)
                 {
                     c.Burned = true;
                     _pendingBurned.Add(c.Id);

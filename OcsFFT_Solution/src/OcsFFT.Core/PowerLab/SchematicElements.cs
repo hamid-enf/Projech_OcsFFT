@@ -539,6 +539,11 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// restarts ~20 K below (hysteresis memory state);
         /// sustained past the ceiling the part burns.</summary>
         public double RegTshutdownC { get; set; } = 150.0;
+        /// <summary>Junction temperature at which the regulator
+        /// fails open (°C).  Zero derives the ceiling as shutdown
+        /// plus 25 K, preserving the usual 150/175 °C default while
+        /// allowing each part's editable thermal limits to control it.</summary>
+        public double RegMaxTempC { get; set; } = 0.0;
         /// <summary>Thermal shutdown restart temperature (°C) —
         /// the hysteresis memory: output returns here after a
         /// trip (0 = Tshutdown - 20).</summary>

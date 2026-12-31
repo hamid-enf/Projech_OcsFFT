@@ -1215,6 +1215,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             comp.RegVdrop0V = vdrop0; comp.RegVdmaxV = vdmax;
             comp.RegVinAbsMaxV = vinmax;
             comp.RegTshutdownC = tshut; comp.RegTstartC = tshut - 20.0;
+            comp.RegMaxTempC = tshut + 25.0;
             comp.RegRthJA = rth; comp.RegTauS = tau;
             comp.RegFswHz = fsw; comp.RegVfbV = vfb;
             comp.RegVsatV = vsat;
