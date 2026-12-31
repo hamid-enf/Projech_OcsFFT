@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / PowerLab / PowerLabCapacitorModels.cs
 // ---------------------------------------------------------------------------
 // Round-62 (the owner's model/physics consistency brief — the
@@ -35,7 +35,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Through-hole keys (discs + electrolytic cans).</summary>
         public static readonly string[] ThtKeys =
         {
-            "D5", "D6", "D8", "EL5x7", "EL6x7", "EL10x16", "EL10x25"
+            "D5", "D6", "D8", "FILM-BOX", "TANT-DROP",
+            "EL5x7", "EL6x7", "EL10x16", "EL10x25"
         };
 
         /// <summary>SMD chip keys.</summary>
@@ -55,6 +56,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             t["D5"] = 8e-9;
             t["D6"] = 9e-9;
             t["D8"] = 10e-9;
+            // --- Radial film boxes and tantalum drops: lead + body ---
+            t["FILM-BOX"] = 10e-9;
+            t["TANT-DROP"] = 15e-9;
             // --- THT electrolytic cans: can + plug-in leads ---
             t["EL5x7"] = 15e-9;
             t["EL6x7"] = 20e-9;    // the family preset's own figure
