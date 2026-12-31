@@ -8774,6 +8774,12 @@ namespace Enf.OcsFFT.App.Views
             int gc0 = System.GC.CollectionCount(0);
             int gc0Delta = gc0 - _simTickGc0;
             _simTickGc0 = gc0;
+            long probeDropped = _probeSampler == null
+                ? 0L : _probeSampler.Dropped;
+            long totalDropped =
+                Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped()
+                + probeDropped
+                + Enf.OcsFFT.App.Services.PowerLabPlanarFeed.TotalDroppedSamples();
             // Round-38: wr = sim-seconds per wall-second since the
             // previous line (1.000 = real-time); skip = sub-step
             // factorizations the round-37 reuse skipped this step.
@@ -8796,7 +8802,7 @@ namespace Enf.OcsFFT.App.Views
                 dt, adv, dt > 0 ? adv / dt : 0.0,
                 eng.TimeSeconds, feedLen, _lastFeedProbeN,
                 elapsed * 1000.0, gc0Delta,
-                Enf.OcsFFT.App.Services.PowerLabScopeSource.TotalDropped(),
+                totalDropped,
                 wr, eng.LastStepFactorSkips,
                 eng.PhMainUs, eng.PhMarchUs, eng.PhStateUs,
                 eng.PhBurnUs, eng.PhProbeUs,

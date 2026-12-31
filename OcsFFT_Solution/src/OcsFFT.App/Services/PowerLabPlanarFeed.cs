@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / PowerLabPlanarFeed.cs
 // ---------------------------------------------------------------------------
 // 2026-12-24 (1 MHz program, slices 1-3): publishes the Power Lab
@@ -87,6 +87,27 @@ namespace Enf.OcsFFT.App.Services
         public static long Failures
         {
             get { return Volatile.Read(ref _failures); }
+        }
+
+        /// <summary>Samples lost in the current planar epoch through
+        /// source overflow or reported gaps.  This is separate from
+        /// publish failures: a rejected publish and a missing sample
+        /// are different telemetry facts.</summary>
+        public static long TotalDroppedSamples()
+        {
+            lock (Gate)
+            {
+                if (_sources == null) return 0L;
+                long total = 0L;
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    PlanarChannelStreamSource source = _sources[ch];
+                    if (source == null) continue;
+                    total += source.OverflowDroppedSamples;
+                    total += source.GapSamples;
+                }
+                return total;
+            }
         }
 
         /// <summary>The lockstep source for scope channel 0..2 of the
