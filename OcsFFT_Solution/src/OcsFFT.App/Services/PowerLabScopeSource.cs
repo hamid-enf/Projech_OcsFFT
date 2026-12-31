@@ -83,9 +83,29 @@ namespace Enf.OcsFFT.App.Services
         /// dock. Rebuilds the rings for the new rate — but never
         /// under a live feed (the running scope keeps its sources);
         /// the rebuild then happens at the next Play.</summary>
-        public static void ApplySession(double rateHz, int bits,
+        public static string LastSessionError { get; private set; } = "";
+
+        public static bool ApplySession(double rateHz, int bits,
             string link)
         {
+            // Validate the whole request atomically.  Silently keeping
+            // the old rate/bits/link made a refused edit look applied.
+            if (double.IsNaN(rateHz) || double.IsInfinity(rateHz)
+                || rateHz < 1000.0 || rateHz > 100e6)
+            {
+                LastSessionError = "sample rate must be finite and between 1 kHz and 100 MS/s";
+                return false;
+            }
+            if (bits != 8 && bits != 16)
+            {
+                LastSessionError = "ADC width must be 8 or 16 bits";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(link))
+            {
+                LastSessionError = "session link cannot be empty";
+                return false;
+            }
             // Round-25 refused rates beyond1 MS/s because the
             // sub-step trace carried <=512 raw points per33 ms
             // tick. Round-32/34: the trace is a true-timestamp
@@ -97,11 +117,13 @@ namespace Enf.OcsFFT.App.Services
             // pretend1 MS/s is the ceiling. Out-of-range rates
             // are refused by name (the R286t law), not clamped
             // silently.
-            if (rateHz >= 1000.0 && rateHz <= 100e6) RateHz = rateHz;
-            if (bits == 8 || bits == 16) SessionBits = bits;
-            if (!string.IsNullOrWhiteSpace(link)) SessionLink = link.Trim();
-            if (_simRunning) { _rebuildPending = true; return; }
+            RateHz = rateHz;
+            SessionBits = bits;
+            SessionLink = link.Trim();
+            LastSessionError = "";
+            if (_simRunning) { _rebuildPending = true; return true; }
             RebuildRings();
+            return true;
         }
 
         private static volatile bool _rebuildPending;

@@ -9429,9 +9429,16 @@ namespace Enf.OcsFFT.App.Views
             int bits = ScopeBitsBox.SelectedIndex == 0 ? 8 : 16;
             string link = ScopeLinkBox.Text;
             if (string.IsNullOrWhiteSpace(link)) link = "bench://powerlab";
-            Enf.OcsFFT.App.Services.PowerLabScopeSource.ApplySession(
+            string linkLabel = link.Trim();
+            bool applied = Enf.OcsFFT.App.Services.PowerLabScopeSource.ApplySession(
                 rate, bits, link);
-            SetStatus("Scope session — " + link.Trim()
+            if (!applied)
+            {
+                SetStatus("Scope session rejected — "
+                    + Enf.OcsFFT.App.Services.PowerLabScopeSource.LastSessionError);
+                return;
+            }
+            SetStatus("Scope session — " + linkLabel
                 + " @ " + rate.ToString("0", CultureInfo.InvariantCulture)
                 + " S/s · " + bits.ToString(CultureInfo.InvariantCulture)
                 + "-bit (applied from the next Play/Run).");
