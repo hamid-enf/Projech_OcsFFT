@@ -13357,6 +13357,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                         if (_ops[i].Comp == qc) return _ops[i].ItLast;
                     return double.NaN;
                 }
+                // A fuse is a stateful branch, not a fixed Value resistor:
+                // report its committed element current while heating/melted.
+                if (qc != null && qc.IsFuse)
+                {
+                    for (int i = 0; i < _fuses.Count; i++)
+                        if (_fuses[i].Comp == qc) return _fuses[i].ItLast;
+                    return double.NaN;
+                }
                 // Optocoupler input terminals are the LED pair.  The
                 // generic two-pin V/R fallback cannot evaluate the X
                 // template, so use the committed LED branch current.
