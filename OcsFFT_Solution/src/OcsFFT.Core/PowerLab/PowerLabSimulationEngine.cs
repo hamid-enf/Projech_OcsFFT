@@ -13619,9 +13619,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
                 return double.NaN;
             }
-            if (comp.PartId == "ind")
+            if (comp.IsInductor)
             {
-                // The coil burns copper only: i²·DCR(with tempco) —
+                // Every inductor family burns copper only: i²·DCR(with tempco) —
                 // the reactive V·I is stored, not dissipated.
                 for (int i = 0; i < _ls.Count; i++)
                 {
