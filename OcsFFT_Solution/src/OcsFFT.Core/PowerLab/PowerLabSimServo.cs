@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Enf.OcsFFT.Core.PowerLab
 {
@@ -39,11 +39,18 @@ namespace Enf.OcsFFT.Core.PowerLab
     {
         /// <summary>Lag expressed in ticks of this tick's command
         /// (the dimensionless error the boost law reads).</summary>
+        private static bool Finite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
         public static double LagTicks(double lagS,
             double commandedS)
         {
-            if (!(commandedS > 0.0) || !(lagS > 0.0)) return 0.0;
-            return lagS / commandedS;
+            if (!Finite(commandedS) || !Finite(lagS)
+                || !(commandedS > 0.0) || !(lagS > 0.0)) return 0.0;
+            double result = lagS / commandedS;
+            return Finite(result) ? result : 0.0;
         }
 
         /// <summary>How much of the lag to repay in this request:
@@ -53,11 +60,15 @@ namespace Enf.OcsFFT.Core.PowerLab
         public static double RepayS(double lagS,
             double commandedS)
         {
-            if (!(lagS > 0.0)) return 0.0;
-            double cap = Math.Max(0.0, commandedS) * 4.0
-                + lagS * 0.02;
+            if (!Finite(lagS) || !Finite(commandedS)
+                || !(lagS > 0.0)) return 0.0;
+            if (commandedS < 0.0) commandedS = 0.0;
+            double cap = commandedS * 4.0 + lagS * 0.02;
             double rep = lagS * 0.25;
-            return rep < cap ? rep : cap;
+            if (!Finite(cap)) cap = double.MaxValue;
+            if (!Finite(rep)) rep = double.MaxValue;
+            double result = rep < cap ? rep : cap;
+            return Finite(result) ? result : 0.0;
         }
 
         /// <summary>The budget boost (1 = legacy fit): proportional
@@ -67,15 +78,23 @@ namespace Enf.OcsFFT.Core.PowerLab
         public static double Boost(double prevBoost,
             double lagTicks, double closingTicks)
         {
-            double raw = 1.0 + 0.75 * Math.Max(0.0, lagTicks);
-            double damp = 1.0 + 0.5 * Math.Max(0.0, closingTicks);
+            if (!Finite(prevBoost) || prevBoost <= 0.0) prevBoost = 1.0;
+            if (prevBoost > 16.0) prevBoost = 16.0;
+            if (!Finite(lagTicks) || lagTicks < 0.0) lagTicks = 0.0;
+            if (!Finite(closingTicks) || closingTicks < 0.0)
+                closingTicks = 0.0;
+            double raw = 1.0 + 0.75 * lagTicks;
+            double damp = 1.0 + 0.5 * closingTicks;
+            if (!Finite(raw)) raw = 16.0;
+            if (!Finite(damp) || damp <= 0.0) damp = 1.0;
             raw /= damp;
+            if (double.IsNaN(raw)) raw = 1.0;
             if (raw < 1.0) raw = 1.0;
-            else if (raw > 16.0) raw = 16.0;
-            double prev = prevBoost > 0.0 ? prevBoost : 1.0;
-            double b = prev * 0.6 + raw * 0.4;
+            else if (raw > 16.0 || double.IsInfinity(raw)) raw = 16.0;
+            double b = prevBoost * 0.6 + raw * 0.4;
+            if (double.IsNaN(b)) b = 1.0;
             if (b < 1.0) b = 1.0;
-            else if (b > 16.0) b = 16.0;
+            else if (b > 16.0 || double.IsInfinity(b)) b = 16.0;
             return b;
         }
 
@@ -84,7 +103,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// is dropped (and logged by the caller).</summary>
         public static double MaxAheadS(double commandedS)
         {
-            return 30.0 * Math.Max(0.0, commandedS);
+            if (!Finite(commandedS) || commandedS <= 0.0) return 0.0;
+            if (commandedS > double.MaxValue / 30.0)
+                return double.MaxValue;
+            return 30.0 * commandedS;
         }
     }
 }
