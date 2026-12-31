@@ -1033,6 +1033,8 @@ namespace Enf.OcsFFT.Core.PowerLab
         private double[] _skipSnapRegIAvg;
         private double[] _skipSnapRegSoft;
         private double[] _skipSnapRegFlags;
+        private double[] _skipRegVacPeak;
+        private double[] _skipRegFaultTime;
         private double[] _skipSnapXfImp;
         private double[] _skipSnapXfI1;
         private double[] _skipSnapXfI2;
@@ -10503,8 +10505,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 3.5;
             if (vinG >= uvloB) r.UvloOn = true;
             else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
-            bool faultNow = r.FreqScale <= 0.08
-                || (r.Duty >= 0.98 && vfbEff < 0.5 * c.RegVfbV);
+            bool faultNow = RegFaultCondition(r, c);
             // Round-78: hiccup restart — persistent foldback
             // pinned at the frequency floor arms the fault
             // timer; the off interval resets the soft-start so
@@ -10819,8 +10820,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             double uvloB = c.RegVuvloV > 0.0 ? c.RegVuvloV : 2.0;
             if (vinG >= uvloB) r.UvloOn = true;
             else if (vinG < uvloB - c.RegUvloHysV) r.UvloOn = false;
-            bool faultNow = r.FreqScale <= 0.08
-                || (r.Duty >= 0.90 && vfb < 0.5 * c.RegVfbV);
+            bool faultNow = RegFaultCondition(r, c);
             // Round-78: hiccup restart — persistent foldback
             // pinned at the frequency floor arms the fault
             // timer; the off interval resets the soft-start so
@@ -11129,9 +11129,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             bool compMode = r.CompPin >= 0 && RowOf(r.CompPin) >= 0;
             if (vinG >= uvloC) r.UvloOn = true;
             else if (vinG < uvloC - c.RegUvloHysV) r.UvloOn = false;
-            bool faultNow = r.FreqScale <= 0.08
-                || (!compMode && r.Duty >= 0.46
-                    && vfb < 0.5 * c.RegVfbV);
+            bool faultNow = RegFaultCondition(r, c);
             // Round-78: hiccup restart — persistent foldback
             // pinned at the frequency floor arms the fault
             // timer; the off interval resets the soft-start so
@@ -15097,6 +15095,8 @@ for (int i = 0; i < _ls.Count; i++)
             _skipSnapRegIAvg = new double[_regs.Count];
             _skipSnapRegSoft = new double[_regs.Count];
             _skipSnapRegFlags = new double[_regs.Count];
+            _skipRegVacPeak = new double[_regs.Count];
+            _skipRegFaultTime = new double[_regs.Count];
             _skipSnapXfImp = new double[_xfs.Count];
             _skipSnapXfI1 = new double[_xfs.Count];
             _skipSnapXfI2 = new double[_xfs.Count];
@@ -15118,6 +15118,8 @@ for (int i = 0; i < _ls.Count; i++)
             _skipPeakIf = SkipZeroed(_skipPeakIf, _ds.Count);
             _skipSumQ = SkipZeroed(_skipSumQ, _qs.Count);
             _skipPeakQ = SkipZeroed(_skipPeakQ, _qs.Count);
+            _skipRegVacPeak = SkipZeroed(_skipRegVacPeak, _regs.Count);
+            _skipRegFaultTime = SkipZeroed(_skipRegFaultTime, _regs.Count);
             if (_wires.Count > 0)
             {
                 if (_skipWirePeak == null)
@@ -15218,6 +15220,31 @@ for (int i = 0; i < _ls.Count; i++)
                 + (r.Tripped ? 2.0 : 0.0)
                 + (r.UvloOn ? 4.0 : 0.0)
                 + (r.BurstOn ? 8.0 : 0.0);
+        }
+
+        /// <summary>The same persistent-foldback condition used by
+        /// the regulator commits.  Cycle skip samples it at each
+        /// marched substep instead of assuming a boundary fault lasted
+        /// for the whole skipped span.</summary>
+        private bool RegFaultCondition(ElReg r, SchematicComponent c)
+        {
+            if (r == null || c == null) return false;
+            if (r.FreqScale <= 0.08) return true;
+            double vfb = Volts(r.Adj);
+            bool compMode = r.CompPin >= 0 && RowOf(r.CompPin) >= 0;
+            if (c.RegTopologyClass == 10)
+            {
+                return !compMode && r.Duty >= 0.46
+                    && vfb < 0.5 * c.RegVfbV;
+            }
+            bool adjSw = c.PartId == "lm2596-adj"
+                || c.PartId == "tps5430" || c.PartId == "mp1584";
+            double vfbEff = c.RegTopologyClass == 2 && !adjSw
+                && c.RegVoutV > 0.0
+                ? vfb * (c.RegVfbV / c.RegVoutV) : vfb;
+            double dutyLimit = c.RegTopologyClass == 2 ? 0.98 : 0.90;
+            return r.Duty >= dutyLimit
+                && vfbEff < 0.5 * c.RegVfbV;
         }
 
         /// <summary>Round-63: worst fast-state drift between the
@@ -15452,6 +15479,20 @@ for (int i = 0; i < _ls.Count; i++)
                 _skipSumQ[i] += p;
                 if (p > _skipPeakQ[i]) _skipPeakQ[i] = p;
             }
+            // Slow controller timers need observations from the
+            // verified span, not just its boundary snapshot.
+            double sampleSeconds = _skipL > 0
+                ? _skipTspan / _skipL : 0.0;
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg rr = _regs[i];
+                SchematicComponent rc = rr.Comp;
+                if (rc == null || rc.Burned) continue;
+                double vac = Math.Abs(Volts(rr.In) - Volts(rr.Gnd));
+                if (vac > _skipRegVacPeak[i]) _skipRegVacPeak[i] = vac;
+                if (RegFaultCondition(rr, rc))
+                    _skipRegFaultTime[i] += sampleSeconds;
+            }
             if (_skipWirePeak != null)
             {
                 for (int w = 0; w < _wires.Count; w++)
@@ -15660,24 +15701,76 @@ for (int i = 0; i < _ls.Count; i++)
                     _pendingBurned.Add(c.Id);
                 }
             }
-            // Round-87: reg soft-start/hiccup TIMERS are wall-clock
-            // laws, not periodic state -- a jumped span must advance
-            // them by delta or the soft-start stretches by the jump
-            // factor (boost sat at softF ~ 0 through the whole
-            // crawl). Boundary latches are drift-frozen already.
+            // Slow regulator timers are wall-clock laws, not periodic
+            // state.  Use the fault time and line peak observed in the
+            // verified span, then advance every timer over delta.
             for (int i = 0; i < _regs.Count; i++)
             {
                 ElReg r = _regs[i];
                 SchematicComponent c = r.Comp;
                 if (c == null || c.Burned) continue;
+                double hiccupBefore = r.HiccupT;
                 if (r.HiccupT > 0.0)
                 {
                     r.HiccupT -= delta;
                     if (r.HiccupT < 0.0) r.HiccupT = 0.0;
                 }
-                if (r.UvloOn && !r.Tripped && r.HiccupT <= 0.0
-                    && c.RegSoftMs > 0.0)
-                    r.SoftT += delta;
+                if (r.BlankT > 0.0)
+                {
+                    r.BlankT -= delta;
+                    if (r.BlankT < 0.0) r.BlankT = 0.0;
+                }
+                double faultSpan = _skipRegFaultTime != null
+                    && i < _skipRegFaultTime.Length
+                    ? _skipRegFaultTime[i] : 0.0;
+                double faultTime = Math.Min(delta,
+                    Math.Max(0.0, faultSpan) * jumpSpans);
+                double otherTime = delta - faultTime;
+                bool triggered = false;
+                if (c.RegHiccupOffMs > 0.0 && faultTime > 0.0
+                    && r.UvloOn && !r.Tripped)
+                {
+                    r.FaultT += faultTime - 0.5 * otherTime;
+                    if (r.FaultT < 0.0) r.FaultT = 0.0;
+                    if (r.FaultT > 0.010 && r.HiccupT <= 0.0)
+                    {
+                        r.HiccupT = c.RegHiccupOffMs * 1e-3;
+                        r.FaultT = 0.0;
+                        r.SoftT = 0.0;
+                        r.SwInit = false;
+                        triggered = true;
+                    }
+                }
+                else
+                {
+                    r.FaultT = Math.Max(0.0, r.FaultT - 0.5 * delta);
+                }
+                double vacNow = Math.Abs(Volts(r.In) - Volts(r.Gnd));
+                double spanPeak = _skipRegVacPeak != null
+                    && i < _skipRegVacPeak.Length
+                    ? _skipRegVacPeak[i] : 0.0;
+                if (spanPeak > 0.0)
+                {
+                    r.VacPeak = Math.Max(spanPeak, vacNow);
+                }
+                else
+                {
+                    double blend = Math.Min(1.0, delta * 0.5);
+                    r.VacPeak += (vacNow - r.VacPeak) * blend;
+                    if (r.VacPeak < vacNow) r.VacPeak = vacNow;
+                }
+                bool alive = r.UvloOn && !r.Tripped && !c.Burned
+                    && r.HiccupT <= 0.0;
+                if (c.RegSoftMs > 0.0)
+                {
+                    if (triggered || !alive) r.SoftT = 0.0;
+                    else
+                    {
+                        double softTime = Math.Max(0.0,
+                            delta - Math.Min(delta, hiccupBefore));
+                        r.SoftT += softTime;
+                    }
+                }
             }
             // Fire the burn cadence promptly after the jump with
             // a SMALL h: the EMAs above already carry the span
