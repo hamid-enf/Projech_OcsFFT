@@ -7608,6 +7608,12 @@ namespace Enf.OcsFFT.App.Views
         // UI ticks skip while the previous solve is still running —
         // the elapsed time accrues into the next tick (wall-honest).
         private int _simWorkerBusy;
+        // UI-thread continuations for Stop/Start transitions.  A
+        // running Step is never abandoned: the worker queues this
+        // drain after clearing _simWorkerBusy, so engine teardown and
+        // replacement happen only after the last engine access.
+        private readonly Queue<Action> _simWorkerContinuations
+            = new Queue<Action>();
         // Round-40: wall-time bookkeeping owned by the WINDOW (the
         // engine stays clock-free): EMA of one substep's wall cost,
         // used to size the next Step's substep cap; and the LED
@@ -7668,8 +7674,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSimulation()
         {
-            // Round-37: never swap the engine under a running worker.
-            WaitForSimWorker();
+            // Queue behind the old worker instead of blocking the UI.
+            // StartSimulationCore runs only after any requested Stop
+            // has completed, preserving Stop -> Start ordering.
+            RunAfterSimWorker(StartSimulationCore);
+        }
+
+        private void StartSimulationCore()
+        {
             try
             {
                 NetlistResult deck = NetlistBuilder.Build(_doc.Sheet,
@@ -8327,10 +8339,14 @@ namespace Enf.OcsFFT.App.Views
         private void StopSimulation()
         {
             if (_simTimer != null) _simTimer.Stop();
-            // Round-37: the solve runs on a worker now — drain it
-            // before tearing the engine down (the worker never waits
-            // on the UI, so this loop always finishes).
-            WaitForSimWorker();
+            // Teardown is deferred when a Step is in flight.  The UI
+            // stays responsive and the old engine remains untouched
+            // until its worker has completely finished.
+            RunAfterSimWorker(CompleteStopSimulation);
+        }
+
+        private void CompleteStopSimulation()
+        {
             ScopeFeedStop();
             // Round-39: stop the scope too — but only when the session
             // is open AND that run belongs to the bench (the scope
@@ -8715,21 +8731,56 @@ namespace Enf.OcsFFT.App.Views
                         .GetTimestamp();
                     System.Threading.Interlocked.Exchange(
                         ref _simWorkerBusy, 0);
+                    // No engine access follows this point.  Marshal
+                    // only the continuation drain back to the UI;
+                    // Stop/Restart never spins or blocks that thread.
+                    try
+                    {
+                        Dispatcher.BeginInvoke(new Action(
+                            DrainSimWorkerContinuations));
+                    }
+                    catch (Exception drainEx)
+                    {
+                        Enf.OcsFFT.Core.Log.Info(
+                            "SIM worker drain queue error: "
+                            + drainEx.Message);
+                    }
                 }
             });
         }
 
-        /// <summary>Round-37: drain the solve worker (Stop/Play wait
-        /// here). The worker never blocks on the UI — it only queues
-        /// the post-solve update — so this loop always terminates.</summary>
-        private void WaitForSimWorker()
+        /// <summary>Run a Stop/Start continuation on the UI thread,
+        /// after the current solve has completely finished.  Calls
+        /// are queued even when the worker has just cleared its busy
+        /// flag but its drain callback is still pending, so rapid
+        /// Play/Stop/edit actions cannot overtake one another.</summary>
+        private void RunAfterSimWorker(Action continuation)
         {
-            // The worker only queues dispatcher callbacks; it never
-            // waits for this UI thread.  Do not abandon a still-running
-            // solve after an arbitrary one-second guard: swapping the
-            // engine then would race Step and its sheet snapshot.
-            while (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0)
-                System.Threading.Thread.Sleep(1);
+            _simWorkerContinuations.Enqueue(continuation);
+            if (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0)
+            {
+                if (_simTimer != null) _simTimer.Stop();
+                SetStatus("Simulation transition queued — waiting for "
+                    + "the current solver step to finish.");
+                return;
+            }
+            DrainSimWorkerContinuations();
+        }
+
+        /// <summary>Drain in request order.  StartSimulationCore only
+        /// arms the timer; it does not launch another worker inline,
+        /// so the next queued transition still observes a quiescent
+        /// engine before it runs.</summary>
+        private void DrainSimWorkerContinuations()
+        {
+            if (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0)
+                return;
+            while (_simWorkerContinuations.Count > 0
+                && System.Threading.Volatile.Read(ref _simWorkerBusy) == 0)
+            {
+                Action continuation = _simWorkerContinuations.Dequeue();
+                continuation();
+            }
         }
 
         /// <summary>Round-37: the UI half of a tick — runs on the
