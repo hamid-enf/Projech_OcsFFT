@@ -2950,6 +2950,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 IslandUnion(islandParent, eng._qs[i].B, eng._qs[i].E);
                 IslandUnion(islandParent, eng._qs[i].B, eng._qs[i].C);
             }
+            // MOSFET power terminals have DC paths through the
+            // channel and body diode.  The gate is deliberately not
+            // unioned: it is insulated from those power nodes.
+            for (int i = 0; i < eng._ms.Count; i++)
+            {
+                IslandUnion(islandParent, eng._ms[i].D, eng._ms[i].S);
+                IslandUnion(islandParent, eng._ms[i].D, eng._ms[i].B);
+            }
             // Round-66: the new power families wire like the
             // diode (real wires); union their terminals into the
             // island graph so each pin shares its net's datum.
