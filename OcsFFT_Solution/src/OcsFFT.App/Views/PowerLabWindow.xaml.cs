@@ -5888,13 +5888,18 @@ namespace Enf.OcsFFT.App.Views
         /// comp.Value here alone would leave the running solver stale.</summary>
         private bool ApplyComponentValue(SchematicComponent comp, string value)
         {
-            if (comp == null || comp.Value == value) return true;
+            if (comp == null) return true;
             bool resLive = comp.ResVariable
                 && (comp.PartId == "resistor"
                     || comp.PartId == "potentiometer");
             bool capLive = comp.CapVariable
                 && (comp.PartId == "cap" || comp.PartId == "cap-pol"
                     || comp.PartId == "cap-var");
+            // A variable part's live channel can differ from its Value
+            // text after a slider/shortcut edit.  Sending the same text
+            // must re-seed that channel, not return before the update.
+            bool valueChanged = comp.Value != value;
+            if (!valueChanged && !resLive && !capLive) return true;
             double parsed = 0.0;
             if (resLive || capLive)
             {
@@ -5905,8 +5910,8 @@ namespace Enf.OcsFFT.App.Views
                     return false;
                 }
             }
-            comp.Value = value;
             bool clamped = false;
+            bool channelChanged = false;
             // A typed Value re-seeds the live channel of a variable
             // part.  The channel is clamped to the same range used by
             // the slider and shortcut controls.
@@ -5918,7 +5923,11 @@ namespace Enf.OcsFFT.App.Views
                     && comp.ResVarMax > lo ? comp.ResVarMax : 1e9;
                 double bounded = Math.Max(lo, Math.Min(hi, parsed));
                 clamped |= bounded != parsed;
-                comp.ResVarValue = bounded;
+                if (bounded != comp.ResVarValue)
+                {
+                    comp.ResVarValue = bounded;
+                    channelChanged = true;
+                }
             }
             if (capLive)
             {
@@ -5928,8 +5937,14 @@ namespace Enf.OcsFFT.App.Views
                     && comp.CapVarMax > lo ? comp.CapVarMax : 10.0;
                 double bounded = Math.Max(lo, Math.Min(hi, parsed));
                 clamped |= bounded != parsed;
-                comp.CapVarValue = bounded;
+                if (bounded != comp.CapVarValue)
+                {
+                    comp.CapVarValue = bounded;
+                    channelChanged = true;
+                }
             }
+            if (!valueChanged && !channelChanged) return true;
+            comp.Value = value;
             MarkDirty(true);
             SheetCanvas.Refresh();
             if (clamped)
@@ -8256,17 +8271,24 @@ namespace Enf.OcsFFT.App.Views
                 ? PowerLabGeometry.FormatSpice(v)
                 : PowerLabGeometry.FormatEngineering(v, "")
                     .Replace(" ", "");
-            if (comp.Value == text)
+            if (comp.Value == text && !resVariable && !capVariable)
             {
                 ShowSelection(comp);
                 return comp.Designator + " := " + text;
             }
+            string previousValue = comp.Value;
+            double previousResVar = comp.ResVarValue;
+            double previousCapVar = comp.CapVarValue;
             PushUndo();
             if (!ApplyComponentValue(comp, text))
             {
                 DiscardTopUndo();
                 return comp.Designator + " rejected the value";
             }
+            if (comp.Value == previousValue
+                && previousResVar.Equals(comp.ResVarValue)
+                && previousCapVar.Equals(comp.CapVarValue))
+                DiscardTopUndo();   // same text and same live channel
             ShowSelection(comp);
             return comp.Designator + " := " + text
                 + " (live -- the solve reads it now)";
