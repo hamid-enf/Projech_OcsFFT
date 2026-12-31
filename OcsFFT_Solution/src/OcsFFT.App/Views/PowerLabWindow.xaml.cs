@@ -9588,10 +9588,14 @@ namespace Enf.OcsFFT.App.Views
                     + Enf.OcsFFT.App.Services.PowerLabScopeSource.LastSessionError);
                 return;
             }
+            string capacity = Enf.OcsFFT.App.Services.PowerLabScopeSource
+                .SessionCapacityWarning;
             SetStatus("Scope session — " + linkLabel
                 + " @ " + rate.ToString("0", CultureInfo.InvariantCulture)
                 + " S/s · " + bits.ToString(CultureInfo.InvariantCulture)
-                + "-bit (applied from the next Play/Run).");
+                + "-bit"
+                + (capacity.Length > 0 ? " · WARNING: " + capacity : "")
+                + " (applied from the next Play/Run).");
         }
 
         /// <summary>Open/Close SESSION (round-32 — the owner's key

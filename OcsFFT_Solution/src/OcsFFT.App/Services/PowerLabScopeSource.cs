@@ -194,14 +194,57 @@ namespace Enf.OcsFFT.App.Services
                 if (snapshot[i] != null) snapshot[i].Reset();
         }
 
+        // A hard allocation ceiling is a memory-safety policy, not a
+        // silent change to the requested timebase.  The default 1 MS/s
+        // x 2 s session fits; unusually long/high-rate sessions get an
+        // explicit warning with their effective retention below.
+        private const int MaxRingCapacity = 1 << 22;
+
         /// <summary>Ring capacity for the current session: rate x
-        /// data length, clamped to [64k, 1M] samples (0.5..8 MB).</summary>
+        /// data length.  Low-rate sessions are no longer padded to
+        /// 65k samples; the ceiling is reported, never hidden.</summary>
         private static int RingCapacityFor()
         {
-            long want = (long)(RateHz * SessionBufferSeconds);
-            if (want < 1 << 16) want = 1 << 16;
-            if (want > 1 << 20) want = 1 << 20;
+            double requested = RateHz * SessionBufferSeconds;
+            if (double.IsNaN(requested) || requested <= 0.0) return 1;
+            if (requested >= MaxRingCapacity) return MaxRingCapacity;
+            long want = (long)Math.Ceiling(requested);
+            if (want < 1) want = 1;
             return (int)want;
+        }
+
+        /// <summary>Effective seconds retained by the current ring,
+        /// including an explicitly reported memory-ceiling clamp.</summary>
+        public static double EffectiveBufferSeconds
+        {
+            get
+            {
+                return RateHz > 0.0 && !double.IsNaN(RateHz)
+                    && !double.IsInfinity(RateHz)
+                    ? RingCapacityFor() / RateHz : 0.0;
+            }
+        }
+
+        /// <summary>Warning for the active or queued session when the
+        /// requested rate x buffer duration exceeds the allocation
+        /// ceiling.  Empty means the requested duration fits.</summary>
+        public static string SessionCapacityWarning
+        {
+            get
+            {
+                double rate = _sessionChangePending ? _pendingRateHz : RateHz;
+                double requested = rate * SessionBufferSeconds;
+                if (double.IsNaN(requested) || double.IsInfinity(requested)
+                    || requested <= MaxRingCapacity) return "";
+                double effective = MaxRingCapacity / rate;
+                return "ring history capped at "
+                    + effective.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " s (requested "
+                    + SessionBufferSeconds.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " s) to bound memory";
+            }
         }
 
         /// <summary>Round-37: the current ring capacity — the feed
