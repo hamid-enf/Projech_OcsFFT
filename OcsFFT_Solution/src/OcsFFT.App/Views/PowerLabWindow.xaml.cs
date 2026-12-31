@@ -6306,6 +6306,9 @@ namespace Enf.OcsFFT.App.Views
                 : type == "Electrolytic" ? "EL6x7"
                 : type == "Polymer" ? "EL5x7"
                 : "D5";
+            // Dielectric family and package are separate facts: the
+            // selected package must also refresh the ESL used by Stamp.
+            PowerLabCapacitorModels.Apply(comp);
             BuildCube(comp);
             CapEsrBox.Text = comp.CapEsrOhm.ToString("0.####",
                 CultureInfo.InvariantCulture);
