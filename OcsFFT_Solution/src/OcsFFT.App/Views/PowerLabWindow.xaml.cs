@@ -773,7 +773,7 @@ namespace Enf.OcsFFT.App.Views
                 // geometry (the honest fallback)
                 PushUndo();
                 wire.LengthMmOverride = 0.0;
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 ShowWireProperties(wire);
                 SetStatus("Wire " + wire.Id
@@ -790,7 +790,7 @@ namespace Enf.OcsFFT.App.Views
             }
             PushUndo();
             wire.LengthMmOverride = value;
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
             ShowWireProperties(wire);
             SetStatus("Wire " + wire.Id + " copper length set to "
@@ -822,7 +822,7 @@ namespace Enf.OcsFFT.App.Views
             PushUndo();
             var ids = new List<string> { wire.Id };
             _doc.Sheet.SetWireStyle(ids, mils, false, null);
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
             ShowWireProperties(wire);
             SetStatus("Wire " + wire.Id + " width set to "
@@ -878,7 +878,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                MarkDirty();
+                MarkDirty(true);
                 SetStatus("Wire " + wire.Id + " ended at ("
                     + cell.X.ToString(CultureInfo.InvariantCulture) + ", "
                     + cell.Y.ToString(CultureInfo.InvariantCulture)
@@ -902,7 +902,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCanvasWireDragEnded()
         {
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             SetStatus("Wire piece moved — pins untouched, angles still legal.");
             RefreshSheet();
@@ -1252,7 +1252,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                MarkDirty();
+                MarkDirty(true);
                 // Round-7: the switch to Select is CONDITIONAL — the
                 // owner wants right-click (or Esc) to carry the Select
                 // ruling, while finishing a wire keeps the Wire tool so
@@ -1270,7 +1270,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCanvasDragEnded(SchematicComponent component)
         {
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             if (SheetCanvas.SelectedIds.Count > 1
                 && SheetCanvas.IsSelected(component.Id))
@@ -1408,7 +1408,7 @@ namespace Enf.OcsFFT.App.Views
                 SheetCanvas.PendingRotation);
             SheetCanvas.PendingRotation = 0;
 
-            MarkDirty();
+            MarkDirty(true);
             _selectedComponentId = placed.Id;
             _selectedWireId = null;
             SheetCanvas.SelectOnly(placed.Id);
@@ -4713,7 +4713,7 @@ namespace Enf.OcsFFT.App.Views
             _selectedComponentId = null;
             _selectedWireId = null;
             ShowProbe(label);
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             RefreshSheet();
             SetStatus("Probe " + label.Text + " placed — place another "
@@ -4776,7 +4776,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCanvasLabelDragEnded(string id)
         {
-            MarkDirty();
+            MarkDirty(true);
             UpdateCounts();
             RefreshSheet();
             SetStatus("Probe moved.");
@@ -5889,7 +5889,7 @@ namespace Enf.OcsFFT.App.Views
                 clamped |= bounded != parsed;
                 comp.CapVarValue = bounded;
             }
-            MarkDirty();
+            MarkDirty(true);
             SheetCanvas.Refresh();
             if (clamped)
                 SetStatus(comp.Designator
@@ -6827,7 +6827,7 @@ namespace Enf.OcsFFT.App.Views
                     PushUndo();
                     rl.Rotation = (((rl.Rotation % 360) + 360) / 90 + 1)
                         % 4 * 90;
-                    MarkDirty();
+                    MarkDirty(true);
                     RefreshSheet();
                     ShowProbe(rl);
                     SetStatus("Probe head rotated to "
@@ -6850,7 +6850,7 @@ namespace Enf.OcsFFT.App.Views
                             % 4 * 90;
                     }
                 }
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 SetStatus("Probe heads rotated.");
                 return;
@@ -6869,7 +6869,7 @@ namespace Enf.OcsFFT.App.Views
                     DiscardTopUndo();
                     return;
                 }
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 ShowMultiSelection(turned);
                 SetStatus("Rotated "
@@ -6884,7 +6884,7 @@ namespace Enf.OcsFFT.App.Views
                 DiscardTopUndo();
                 return;
             }
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
             SchematicComponent comp = _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null) return;
@@ -6908,7 +6908,7 @@ namespace Enf.OcsFFT.App.Views
                     DiscardTopUndo();
                     return;
                 }
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 ShowMultiSelection(flipped);
                 SetStatus("Mirrored "
@@ -6923,7 +6923,7 @@ namespace Enf.OcsFFT.App.Views
                 DiscardTopUndo();
                 return;
             }
-            MarkDirty();
+            MarkDirty(true);
             RefreshSheet();
             SchematicComponent comp = _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp != null) ShowSelection(comp);
@@ -6983,7 +6983,7 @@ namespace Enf.OcsFFT.App.Views
                 _selectedWireId = null;
                 SheetCanvas.ClearAllSelections();
                 HideSelection();
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 SetStatus("Deleted "
                     + removed.ToString(CultureInfo.InvariantCulture)
@@ -7002,7 +7002,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _selectedWireId = null;
                 SheetCanvas.SelectedWireId = null;
-                MarkDirty();
+                MarkDirty(true);
                 RefreshSheet();
                 SetStatus("Deleted wire " + id + ".");
             }
@@ -7257,6 +7257,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void AdoptDocument()
         {
+            // Loading, undo/redo and New replace the sheet itself.  A
+            // running engine must not survive on the previous document.
+            bool restartSimulation = _simTimer != null
+                && _simTimer.IsEnabled;
+            if (restartSimulation) StopSimulation();
             SheetCanvas.Sheet = _doc.Sheet;
             var surviving = new List<string>();
             for (int i = 0; i < SheetCanvas.SelectedIds.Count; i++)
@@ -7285,6 +7290,7 @@ namespace Enf.OcsFFT.App.Views
             RefreshSheet();
             UpdateTitle();
             UpdateUndoRedoButtons();
+            if (restartSimulation) StartSimulation();
         }
 
         private void OnNewDocument(object sender, RoutedEventArgs e)
@@ -7430,8 +7436,24 @@ namespace Enf.OcsFFT.App.Views
 
         private void MarkDirty()
         {
+            MarkDirty(false);
+        }
+
+        private void MarkDirty(bool simulationAffected)
+        {
             _dirty = true;
             UpdateTitle();
+            if (simulationAffected) InvalidateRunningSimulation();
+        }
+
+        private void InvalidateRunningSimulation()
+        {
+            if (_simEngine == null) return;
+            // The engine now owns a structural snapshot, so the edit
+            // may already be on the live sheet.  Drain the old worker
+            // before tearing it down, then build a fresh topology.
+            StopSimulation();
+            StartSimulation();
         }
 
         private void UpdateTitle()
@@ -8136,6 +8158,13 @@ namespace Enf.OcsFFT.App.Views
                 return comp.Designator + " runs a waveform "
                     + "expression (" + comp.Value + ") -- edit it "
                     + "in Properties instead";
+            bool resVariable = comp.ResVariable
+                && (pid == "resistor" || pid == "potentiometer");
+            bool capVariable = comp.CapVariable
+                && (pid == "cap" || pid == "cap-pol" || pid == "cap-var");
+            if ((resVariable || capVariable) && !FinitePositive(v))
+                return comp.Designator
+                    + " requires a finite positive variable value";
             PushUndo();
             // FormatEngineering floors at nH/nF scale -- below
             // 1 nF/nH-class values it would print 0, so tiny
@@ -8145,7 +8174,23 @@ namespace Enf.OcsFFT.App.Views
                 : PowerLabGeometry.FormatEngineering(v, "")
                     .Replace(" ", "");
             comp.Value = text;
-            MarkDirty();
+            if (resVariable)
+            {
+                double lo = FinitePositive(comp.ResVarMin)
+                    ? comp.ResVarMin : 0.001;
+                double hi = FinitePositive(comp.ResVarMax)
+                    && comp.ResVarMax > lo ? comp.ResVarMax : 1e9;
+                comp.ResVarValue = Math.Max(lo, Math.Min(hi, v));
+            }
+            if (capVariable)
+            {
+                double lo = FinitePositive(comp.CapVarMin)
+                    ? comp.CapVarMin : 1e-15;
+                double hi = FinitePositive(comp.CapVarMax)
+                    && comp.CapVarMax > lo ? comp.CapVarMax : 10.0;
+                comp.CapVarValue = Math.Max(lo, Math.Min(hi, v));
+            }
+            MarkDirty(true);
             ShowSelection(comp);
             return comp.Designator + " := " + text
                 + " (live -- the solve reads it now)";
@@ -8652,9 +8697,11 @@ namespace Enf.OcsFFT.App.Views
         /// the post-solve update — so this loop always terminates.</summary>
         private void WaitForSimWorker()
         {
-            int guard = 0;
-            while (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0
-                && guard++ < 1000)
+            // The worker only queues dispatcher callbacks; it never
+            // waits for this UI thread.  Do not abandon a still-running
+            // solve after an arbitrary one-second guard: swapping the
+            // engine then would race Step and its sheet snapshot.
+            while (System.Threading.Volatile.Read(ref _simWorkerBusy) != 0)
                 System.Threading.Thread.Sleep(1);
         }
 

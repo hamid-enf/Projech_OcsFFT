@@ -1086,6 +1086,14 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _rows;                // voltage rows (non-datum vertices)
         private int _branches;            // voltage-source branch rows
         private SchematicSheet _sheet;    // thermal authority + diameters
+        // Structural snapshot: the UI may edit the live sheet while a
+        // worker is solving.  Never iterate those mutable lists here;
+        // the objects themselves remain shared so burn/thermal state
+        // is still visible on the sheet.
+        private List<SchematicComponent> _components =
+            new List<SchematicComponent>();
+        private List<SchematicWire> _sheetWires =
+            new List<SchematicWire>();
         private readonly List<string> _pendingBroken = new List<string>();
 
         // -------------------------------------------------------- state
@@ -1638,6 +1646,24 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private PowerLabSimulationEngine() { }
 
+        private SchematicComponent FindSheetComponent(string id)
+        {
+            if (id == null || _components == null) return null;
+            for (int i = 0; i < _components.Count; i++)
+                if (_components[i] != null && _components[i].Id == id)
+                    return _components[i];
+            return null;
+        }
+
+        private SchematicWire FindSheetWire(string id)
+        {
+            if (id == null || _sheetWires == null) return null;
+            for (int i = 0; i < _sheetWires.Count; i++)
+                if (_sheetWires[i] != null && _sheetWires[i].Id == id)
+                    return _sheetWires[i];
+            return null;
+        }
+
         /// <summary>Build the engine from the sheet. `deck` may be
         /// null (no cross-check); when present every R/C/L/V/I line is
         /// matched against the engine's elements — the SPICE deck the
@@ -1662,6 +1688,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             if (eng._noiseState == 0u) eng._noiseState = 0xA341316Cu;
             eng._sheet = sheet;
+            eng._components = sheet.Components != null
+                ? new List<SchematicComponent>(sheet.Components)
+                : new List<SchematicComponent>();
+            eng._sheetWires = sheet.Wires != null
+                ? new List<SchematicWire>(sheet.Wires)
+                : new List<SchematicWire>();
             eng.AmbientTemperatureC = ambient != null
                 ? ambient.TemperatureC
                 : AmbientConditions.StandardTemperatureC;
@@ -4120,15 +4152,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 for (int i = 0; i < _wires.Count; i++)
                 {
-                    SchematicWire w = _sheet.FindWire(_wires[i].WireId);
+                    SchematicWire w = FindSheetWire(_wires[i].WireId);
                     if (w != null) w.ThermalStress = 0;
                 }
                 // Round-21 memory contract: a full Stop (fresh engine
                 // + Reset) returns every part body to ambient — heat
                 // memory lives exactly as long as the run does.
-                for (int i = 0; i < _sheet.Components.Count; i++)
+                for (int i = 0; i < _components.Count; i++)
                 {
-                    SchematicComponent c = _sheet.Components[i];
+                    SchematicComponent c = _components[i];
                     // Round-66: a lamp's ThermalTempC is the
                     // filament KELVIN temperature, not ambient °C.
                     if (c != null) c.ThermalTempC = c.IsLamp
@@ -4538,9 +4570,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             _maxSrcHz = MaxSourceHz();
             if (_sheet != null)
             {
-                for (int ci = 0; ci < _sheet.Components.Count; ci++)
+                for (int ci = 0; ci < _components.Count; ci++)
                 {
-                    SchematicComponent scx = _sheet.Components[ci];
+                    SchematicComponent scx = _components[ci];
                     if (scx == null) continue;
                     if (scx.IsSwitch)
                     {
@@ -12385,7 +12417,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 };
             List<string> melted = _sheet.AdvanceWireThermals(
                 _wirePendingH, AmbientTemperatureC,
-                AmbientHumidityPercent, _wireThermFn);
+                AmbientHumidityPercent, _wireThermFn, _sheetWires);
             for (int i = 0; i < melted.Count; i++)
                 _pendingBroken.Add(melted[i]);
         }
@@ -12448,7 +12480,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double WireStress(string wireId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicWire w = _sheet.FindWire(wireId);
+            SchematicWire w = FindSheetWire(wireId);
             return w == null ? double.NaN : w.ThermalStress;
         }
 
@@ -12457,7 +12489,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double WireTemperatureC(string wireId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicWire w = _sheet.FindWire(wireId);
+            SchematicWire w = FindSheetWire(wireId);
             if (w == null) return double.NaN;
             WireEdge edge = FindWire(wireId);
             if (edge == null) return double.NaN;
@@ -12474,7 +12506,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             var sb = new System.Text.StringBuilder();
             if (_sheet == null) return "no sheet";
-            SchematicComponent c = _sheet.FindComponent(componentId);
+            SchematicComponent c = FindSheetComponent(componentId);
             if (c == null) return "no component " + componentId;
             double va, vb;
             sb.Append("pins=");
@@ -12535,7 +12567,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             var sb = new System.Text.StringBuilder();
             if (_sheet == null) return "no sheet";
-            SchematicComponent c = _sheet.FindComponent(componentId);
+            SchematicComponent c = FindSheetComponent(componentId);
             if (c == null) return "no component " + componentId;
             sb.Append("burned=").Append(c.Burned);
             sb.Append(" T=").Append(c.ThermalTempC.ToString("G5",
@@ -13199,7 +13231,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (_sheet != null)
             {
-                SchematicComponent qc = _sheet.FindComponent(componentId);
+                SchematicComponent qc = FindSheetComponent(componentId);
                 if (qc != null && qc.IsBjt)
                 {
                     for (int i = 0; i < _qs.Count; i++)
@@ -13329,7 +13361,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double ComponentSeriesHenry(string componentId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicComponent c = _sheet.FindComponent(componentId);
+            SchematicComponent c = FindSheetComponent(componentId);
             if (c == null) return double.NaN;
             for (int i = 0; i < _rs.Count; i++)
                 if (_rs[i].Comp == c) return _rs[i].LsH;
@@ -13341,7 +13373,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double ComponentShuntFarad(string componentId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicComponent c = _sheet.FindComponent(componentId);
+            SchematicComponent c = FindSheetComponent(componentId);
             if (c == null) return double.NaN;
             for (int i = 0; i < _rs.Count; i++)
                 if (_rs[i].Comp == c) return _rs[i].CpF;
@@ -13380,7 +13412,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             if (_sheet != null)
             {
-                SchematicComponent qc = _sheet.FindComponent(componentId);
+                SchematicComponent qc = FindSheetComponent(componentId);
                 if (qc != null && qc.IsBjt)
                 {
                     for (int i = 0; i < _qs.Count; i++)
@@ -13577,7 +13609,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (!TryComponentPins(componentId, out va, out vb))
                 return double.NaN;
             if (_sheet == null) return double.NaN;
-            SchematicComponent comp = _sheet.FindComponent(componentId);
+            SchematicComponent comp = FindSheetComponent(componentId);
             if (comp == null) return double.NaN;
             if (comp.PartId == "voltmeter") return 0.0;
             if (comp.PartId == "vsource")
@@ -13689,7 +13721,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double ComponentPowerW(string componentId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicComponent comp = _sheet.FindComponent(componentId);
+            SchematicComponent comp = FindSheetComponent(componentId);
             if (comp == null) return double.NaN;
             // Round-40: the VARIABLE cap reports like the others
             // (its ElC companion carries the honest current; the
@@ -13804,7 +13836,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double ComponentInductanceH(string componentId)
         {
             if (_sheet == null) return double.NaN;
-            SchematicComponent comp = _sheet.FindComponent(componentId);
+            SchematicComponent comp = FindSheetComponent(componentId);
             if (comp == null) return double.NaN;
             for (int i = 0; i < _ls.Count; i++)
             {
@@ -13831,7 +13863,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             va = double.NaN;
             vb = double.NaN;
             if (componentId == null || _sheet == null) return false;
-            SchematicComponent comp = _sheet.FindComponent(componentId);
+            SchematicComponent comp = FindSheetComponent(componentId);
             if (comp == null) return false;
             LibraryPart part = PowerLabLibrary.Find(comp.PartId);
             if (part == null || part.Pins == null || part.Pins.Length < 2)
@@ -13848,7 +13880,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public WireThermalState WireState(string wireId)
         {
             if (_sheet == null) return WireThermalState.Ok;
-            SchematicWire w = _sheet.FindWire(wireId);
+            SchematicWire w = FindSheetWire(wireId);
             return w == null ? WireThermalState.Ok
                 : PowerLabWirePhysics.StateFrom(w.ThermalStress);
         }
@@ -15069,12 +15101,12 @@ for (int i = 0; i < _ls.Count; i++)
                     return;
                 }
             }
-            if (_sheet.Wires != null)
+            if (_sheetWires != null)
             {
-                for (int i = 0; i < _sheet.Wires.Count; i++)
+                for (int i = 0; i < _sheetWires.Count; i++)
                 {
-                    if (_sheet.Wires[i] != null
-                        && _sheet.Wires[i].ThermalStress
+                    if (_sheetWires[i] != null
+                        && _sheetWires[i].ThermalStress
                             >= 0.5 * PowerLabWirePhysics.MeltStress)
                     {
                         LastSkipDenyReason = 5;
@@ -15122,7 +15154,7 @@ for (int i = 0; i < _ls.Count; i++)
             _skipSnapIndI = new double[_ls.Count];
             _skipSnapResI = new double[_rs.Count];
             _skipSnapDioV = new double[_ds.Count];
-            int nc = _sheet != null ? _sheet.Components.Count : 0;
+            int nc = _sheet != null ? _components.Count : 0;
             _skipSnapTemp = new double[nc];
             _skipSnapRegPhase = new double[_regs.Count];
             _skipSnapRegInteg = new double[_regs.Count];
@@ -15206,12 +15238,12 @@ for (int i = 0; i < _ls.Count; i++)
                 _skipSnapDioV[i] = _ds[i].Vprev;
             if (_sheet != null)
             {
-                int n = Math.Min(_sheet.Components.Count,
+                int n = Math.Min(_components.Count,
                     _skipSnapTemp.Length);
                 for (int i = 0; i < n; i++)
                 {
                     SchematicComponent comp =
-                        _sheet.Components[i];
+                        _components[i];
                     _skipSnapTemp[i] = comp != null
                         ? comp.ThermalTempC : 0.0;
                 }
@@ -15636,7 +15668,7 @@ for (int i = 0; i < _ls.Count; i++)
             {
                 double tau = 8.0;
                 double decay = Math.Exp(-delta / tau);
-                int n = Math.Min(_sheet.Components.Count,
+                int n = Math.Min(_components.Count,
                     _skipSnapTemp.Length);
                 double spanDecay = _skipTspan > 0.0
                     ? Math.Exp(-_skipTspan / tau) : 1.0;
@@ -15644,7 +15676,7 @@ for (int i = 0; i < _ls.Count; i++)
                 for (int ci = 0; ci < n; ci++)
                 {
                     SchematicComponent comp =
-                        _sheet.Components[ci];
+                        _components[ci];
                     if (comp == null) continue;
                     double currentT = comp.ThermalTempC;
                     double snapT = _skipSnapTemp[ci];
@@ -15844,7 +15876,7 @@ for (int i = 0; i < _ls.Count; i++)
                             double c0;
                             return peaks.TryGetValue(
                                 sw.Id, out c0) ? c0 : 0.0;
-                        });
+                        }, _sheetWires);
                 for (int i = 0; i < melted.Count; i++)
                     _pendingBroken.Add(melted[i]);
                 if (melted.Count > 0) _matValid = false;
@@ -15942,9 +15974,9 @@ for (int i = 0; i < _ls.Count; i++)
         private void UpdateMeterReadings()
         {
             if (_sheet == null) return;
-            for (int c = 0; c < _sheet.Components.Count; c++)
+            for (int c = 0; c < _components.Count; c++)
             {
-                SchematicComponent comp = _sheet.Components[c];
+                SchematicComponent comp = _components[c];
                 if (comp.PartId != "voltmeter"
                     && comp.PartId != "ammeter") continue;
                 double a = NodeVoltageV(comp.Id + ".1");

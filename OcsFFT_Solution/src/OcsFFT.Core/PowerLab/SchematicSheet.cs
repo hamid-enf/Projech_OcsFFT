@@ -2989,12 +2989,14 @@ private static void ApplyXfmrDefaults(
         /// the contract describes.</summary>
         public List<string> AdvanceWireThermals(double dtSeconds,
             double temperatureC, double humidityPercent,
-            Func<SchematicWire, double> currentOf)
+            Func<SchematicWire, double> currentOf,
+            IList<SchematicWire> wires = null)
         {
             var melted = new List<string>();
-            for (int i = 0; i < Wires.Count; i++)
+            if (wires == null) wires = Wires;
+            for (int i = 0; i < wires.Count; i++)
             {
-                SchematicWire wire = Wires[i];
+                SchematicWire wire = wires[i];
                 if (wire == null || wire.Broken) continue;
                 double current = currentOf != null ? currentOf(wire) : 0.0;
                 wire.ThermalStress = PowerLabWirePhysics.ThermalStep(
