@@ -7626,6 +7626,13 @@ namespace Enf.OcsFFT.App.Views
         // the speed multiplies into the simulation clock).
         private DispatcherTimer _simTimer;
         private PowerLabSimulationEngine _simEngine;
+        // Log context is captured once per fresh run.  The worker and UI
+        // can then correlate every event without reading mutable document
+        // state from the solver thread.
+        private long _simRunSerial;
+        private long _simActiveRun;
+        private string _simSheetName = "Untitled";
+        private bool _simFaultLogged;
         private int _simSpeed = 1;
         private double _simUnitSeconds = 1.0;
         private string _simUnitLabel = "s";
@@ -7740,6 +7747,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSimulationCore()
         {
+            long run = ++_simRunSerial;
+            _simActiveRun = run;
+            _simFaultLogged = false;
+            _simSheetName = _doc != null && !string.IsNullOrWhiteSpace(_doc.Title)
+                ? _doc.Title : "Untitled";
+            _simSheetName = _simSheetName.Replace('\r', ' ').Replace('\n', ' ');
             try
             {
                 NetlistResult deck = NetlistBuilder.Build(_doc.Sheet,
@@ -7751,11 +7764,15 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex)
             {
                 _simEngine = null;
+                Enf.OcsFFT.Core.Log.Error("SIM start failed run=" + run
+                    + " sheet=" + _simSheetName + ": " + ex.Message, ex);
                 SetStatus("Simulation could not start: " + ex.Message);
                 return;
             }
             if (_simEngine.Faulted)
             {
+                Enf.OcsFFT.Core.Log.Error("SIM start failed run=" + run
+                    + " sheet=" + _simSheetName + ": " + _simEngine.FailureDetail);
                 SetStatus(_simEngine.FailureDetail);
                 _simEngine = null;
                 return;
@@ -7826,7 +7843,11 @@ namespace Enf.OcsFFT.App.Views
             // owner's "expand the logging" ask). The engine itself
             // has NO scope coupling any more — it posts at its own
             // pace; the feed samples it like a board's ADC.
-            Enf.OcsFFT.Core.Log.Info("SIM start unit="
+            Enf.OcsFFT.Core.Log.Info("SIM start run=" + _simActiveRun
+                + " sheet=" + _simSheetName
+                + " components=" + (_simEngine == null || _doc == null ? 0 : _doc.Sheet.Components.Count)
+                + " wires=" + (_simEngine == null || _doc == null ? 0 : _doc.Sheet.Wires.Count)
+                + " unit="
                 + _simUnitSeconds.ToString(CultureInfo.InvariantCulture)
                 + " s speed="
                 + _simSpeed.ToString(CultureInfo.InvariantCulture)
@@ -8406,6 +8427,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void CompleteStopSimulation()
         {
+            if (_simEngine != null)
+            {
+                Enf.OcsFFT.Core.Log.Info("SIM stop run=" + _simActiveRun
+                    + " sheet=" + _simSheetName + " t="
+                    + _simEngine.TimeSeconds.ToString("0.######",
+                        CultureInfo.InvariantCulture));
+            }
             ScopeFeedStop();
             // Round-39: stop the scope too — but only when the session
             // is open AND that run belongs to the bench (the scope
@@ -8779,8 +8807,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
-                    Enf.OcsFFT.Core.Log.Info(
-                        "SIM worker error: " + ex.Message);
+                    Enf.OcsFFT.Core.Log.Error("SIM worker error run="
+                        + _simActiveRun + " sheet=" + _simSheetName
+                        + ": " + ex.Message, ex);
                     Dispatcher.BeginInvoke(new Action(() =>
                         SimTickUi(eng, false, null, null, null)));
                 }
@@ -8930,6 +8959,14 @@ namespace Enf.OcsFFT.App.Views
             }
             if (faulted)
             {
+                if (!_simFaultLogged)
+                {
+                    _simFaultLogged = true;
+                    Enf.OcsFFT.Core.Log.Error("SIM fault run=" + _simActiveRun
+                        + " sheet=" + _simSheetName + " t="
+                        + eng.TimeSeconds.ToString("0.######",
+                            CultureInfo.InvariantCulture) + ": " + faultDetail);
+                }
                 if (_simTimer != null) _simTimer.Stop();
                 SimPlayButton.Content = "\u25b6";
                 SetStatus("Simulation faulted \u2014 " + faultDetail);
@@ -8940,6 +8977,11 @@ namespace Enf.OcsFFT.App.Views
             // and the run KEEPS GOING (the owner's melt rule).
             if (melted != null && melted.Count > 0)
             {
+                Enf.OcsFFT.Core.Log.Warn("SIM wire melt run=" + _simActiveRun
+                    + " sheet=" + _simSheetName + " t="
+                    + eng.TimeSeconds.ToString("0.######",
+                        CultureInfo.InvariantCulture) + " wires="
+                    + string.Join(",", melted.ToArray()));
                 MarkDirty();
                 UpdateCounts();
                 SetStatus("Wire " + melted[0] + " melted and opened "
@@ -8947,6 +8989,11 @@ namespace Enf.OcsFFT.App.Views
             }
             if (burnt != null && burnt.Count > 0)
             {
+                Enf.OcsFFT.Core.Log.Warn("SIM part burn run=" + _simActiveRun
+                    + " sheet=" + _simSheetName + " t="
+                    + eng.TimeSeconds.ToString("0.######",
+                        CultureInfo.InvariantCulture) + " parts="
+                    + string.Join(",", burnt.ToArray()));
                 MarkDirty();
                 UpdateCounts();
                 SetStatus("Part " + burnt[0] + " burned open (P over "
@@ -8962,12 +9009,10 @@ namespace Enf.OcsFFT.App.Views
                 * 1000.0;
         }
 
-        // Round-34: ~1 SIMTICK line per second of wall time while
-        // the sim runs — the owner's "expand the logging" ask, so
-        // the session-pace / FPS / starvation bugs are diagnosable
-        // from an uploaded ocsfft-*.log alone: solver cost, march
-        // grid, how far the tick advanced vs the wall clock, and
-        // what the scope feed received.
+        // Round-34: the once-per-second SIMTICK census is a Deep
+        // diagnostic, not normal-use noise.  Standard logs keep the
+        // run lifecycle and one-shot fault/melt/burn events; Deep adds
+        // solver cost, march grid, wall pacing and scope-feed details.
         private long _simTickLogAt;
         private int _simTickGc0;
         // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
@@ -9026,9 +9071,11 @@ namespace Enf.OcsFFT.App.Views
             _simWrHasPrev = true;
             _simWrPrevWall = wallNow;
             _simWrPrevSimT = eng.TimeSeconds;
-            Enf.OcsFFT.Core.Log.Info(string.Format(
+            Enf.OcsFFT.Core.Log.Debug("SIMTICK run=" + _simActiveRun
+                + " sheet=" + _simSheetName + " "
+                + string.Format(
                 CultureInfo.InvariantCulture,
-                "SIMTICK stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29}",
+                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
