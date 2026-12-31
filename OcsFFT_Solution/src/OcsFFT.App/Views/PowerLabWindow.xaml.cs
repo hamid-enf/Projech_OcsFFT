@@ -5835,6 +5835,12 @@ namespace Enf.OcsFFT.App.Views
                 + " reset below the part.");
         }
 
+        private static bool FinitePositive(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value)
+                && value > 0.0;
+        }
+
         private void OnValueChanged(object sender, TextChangedEventArgs e)
         {
             if (_syncingPanel || _selectedComponentId == null) return;
@@ -5842,28 +5848,52 @@ namespace Enf.OcsFFT.App.Views
             if (comp == null) return;
             string value = ValueBox.Text;
             if (comp.Value == value) return;
-            comp.Value = value;
-            // Round-39: a typed Value re-seeds the live channel of
-            // a variable part — until this edit the shortcut/
-            // slider owns it, so without this the panel would show
-            // "470" while the solve still ran the placement seed.
-            if (comp.ResVariable && (comp.PartId == "resistor"
-                || comp.PartId == "potentiometer"))
+            bool resLive = comp.ResVariable
+                && (comp.PartId == "resistor"
+                    || comp.PartId == "potentiometer");
+            bool capLive = comp.CapVariable
+                && (comp.PartId == "cap" || comp.PartId == "cap-pol"
+                    || comp.PartId == "cap-var");
+            double parsed = 0.0;
+            if (resLive || capLive)
             {
-                double ohm = PowerLabSimulationEngine.ParseSpiceValue(value);
-                if (!double.IsNaN(ohm) && ohm > 0.0)
-                    comp.ResVarValue = ohm;
+                parsed = PowerLabSimulationEngine.ParseSpiceValue(value);
+                if (!FinitePositive(parsed))
+                {
+                    SetStatus("Variable value must be a finite positive number.");
+                    return;
+                }
             }
-            if (comp.CapVariable && (comp.PartId == "cap"
-                || comp.PartId == "cap-pol"
-                || comp.PartId == "cap-var"))
+            comp.Value = value;
+            bool clamped = false;
+            // Round-39: a typed Value re-seeds the live channel of
+            // a variable part.  The channel is clamped to the same
+            // range used by the slider and shortcut controls.
+            if (resLive)
             {
-                double ff = PowerLabSimulationEngine.ParseSpiceValue(value);
-                if (!double.IsNaN(ff) && ff > 0.0)
-                    comp.CapVarValue = ff;
+                double lo = FinitePositive(comp.ResVarMin)
+                    ? comp.ResVarMin : 0.001;
+                double hi = FinitePositive(comp.ResVarMax)
+                    && comp.ResVarMax > lo ? comp.ResVarMax : 1e9;
+                double bounded = Math.Max(lo, Math.Min(hi, parsed));
+                clamped |= bounded != parsed;
+                comp.ResVarValue = bounded;
+            }
+            if (capLive)
+            {
+                double lo = FinitePositive(comp.CapVarMin)
+                    ? comp.CapVarMin : 1e-15;
+                double hi = FinitePositive(comp.CapVarMax)
+                    && comp.CapVarMax > lo ? comp.CapVarMax : 10.0;
+                double bounded = Math.Max(lo, Math.Min(hi, parsed));
+                clamped |= bounded != parsed;
+                comp.CapVarValue = bounded;
             }
             MarkDirty();
             SheetCanvas.Refresh();
+            if (clamped)
+                SetStatus(comp.Designator
+                    + ": typed value clamped to the variable range.");
         }
 
         private void OnBetaChanged(object sender, TextChangedEventArgs e)
