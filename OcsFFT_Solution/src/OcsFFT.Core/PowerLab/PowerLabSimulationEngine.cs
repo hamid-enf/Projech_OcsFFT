@@ -3873,8 +3873,13 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _cs[i].Vprev = 0;
                 _cs[i].Iprev = 0;
                 _cs[i].PLast = 0;
+                _cs[i].RthOhm = 0;
             }
-            for (int i = 0; i < _ls.Count; i++) _ls[i].Iprev = 0;
+            for (int i = 0; i < _ls.Count; i++)
+            {
+                _ls[i].Iprev = 0;
+                _ls[i].RthOhm = 0;
+            }
             // Round-30f: a fresh run starts with dark, cold junctions.
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -3883,6 +3888,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _ds[i].IfLast = 0;
                 _ds[i].Vprev = 0;
                 _ds[i].GLast = 0;
+                _ds[i].VdLin = 0;
+                _ds[i].GStamp = 0;
+                _ds[i].IeqStamp = 0;
+                _ds[i].LastVd = 0;
+                _ds[i].LastIsat = 0;
+                _ds[i].LastNv = 0;
+                _ds[i].LastBv = 0;
+                _ds[i].LastGleak = 0;
+                _ds[i].LastI = 0;
+                _ds[i].LastG = 0;
+                _ds[i].LastRegion = 0;
+                _ds[i].StampAtSolve = 0;
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLight = 0;
                 if (_ds[i].Comp != null) _ds[i].Comp.DiodeLightSmooth = 0;
             }
@@ -3957,15 +3974,79 @@ namespace Enf.OcsFFT.Core.PowerLab
             for (int i = 0; i < _ops.Count; i++)
             {
                 _ops[i].State = 0.0;
+                _ops[i].StampHist = 0.0;
+                _ops[i].StampG = 0.0;
                 _ops[i].ItLast = 0.0;
                 _ops[i].PLast = 0.0;
                 _ops[i].Powered = false;
+            }
+            // A fresh engine must not inherit another run's Newton
+            // points, charge companions or controller timers. Keep
+            // topology (pins, Comp, SwL) and component fault flags;
+            // reset only the transient state of each device family.
+            for (int i = 0; i < _qs.Count; i++)
+            {
+                ElQ q = _qs[i];
+                q.IcLast = 0.0;
+                q.Nb0 = 0.0; q.Nc0 = 0.0;
+                q.J00 = 0.0; q.J01 = 0.0; q.J10 = 0.0; q.J11 = 0.0;
+                q.VbeLin = 0.0; q.VbcLin = 0.0;
+                q.QjeP = 0.0; q.QjcP = 0.0; q.QfP = 0.0; q.QrP = 0.0;
+                q.VbeTp = 0.0; q.VbcTp = 0.0;
+            }
+            for (int i = 0; i < _ms.Count; i++)
+            {
+                ElM m = _ms[i];
+                m.IdLast = 0.0;
+                m.IdIeq = 0.0; m.IdGm = 0.0; m.IdGds = 0.0;
+                m.DiIeq = 0.0; m.DiGd = 0.0;
+                m.VbdLin = 0.0; m.VgsPrev = 0.0;
+                m.VgsLin = 0.0; m.VdsLin = 0.0;
+                m.QgdP = 0.0; m.QbdP = 0.0;
+            }
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                r.State = 0.0;
+                r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 0.0;
+                r.IinLast = 0.0; r.IoutLast = 0.0; r.IadjLast = 0.0;
+                r.PLast = 0.0; r.Tripped = false;
+                r.Phase = 0.0; r.Duty = 0.0; r.Integ = 0.0;
+                r.FreqScale = 1.0;
+                r.IswPeak = 0.0; r.IswAvg = 0.0; r.IswLast = 0.0;
+                r.SwOn = false; r.SwInit = false; r.SoftT = 0.0;
+                r.TripH = 0.0; r.CycH = 0.0;
+                r.FbHi = 0.0; r.FbLo = 1e9; r.ErrLast = 0.0; r.KiLast = 0.0;
+                r.FbHiT = -1.0; r.FbLoT = -1.0; r.DutyLo = 0.0;
+                r.BurstLo = 0; r.EdgesN = 0;
+                r.IlMn = 1e9; r.IlMx = -1e9;
+                r.WildN = 0; r.WildT = -1.0; r.WildVfb = 0.0;
+                r.WildVsw = 0.0; r.WildIl = double.NaN;
+                r.WildGin = 0.0; r.WildDuty = 0.0;
+                r.WildLs = 0; r.WildHs = 0; r.WildMarch = 0; r.WildDelta = 0.0;
+                r.OutMn = 1e9; r.OutMx = -1e9;
+                r.WildVout = double.NaN; r.WildKcl = double.NaN;
+                r.UvloOn = false; r.BurstOn = true;
+                r.FaultT = 0.0; r.HiccupT = 0.0; r.BlankT = 0.0; r.VacPeak = 0.0;
+                r.CycTrip = false; r.TripN = 0; r.CycN = 0; r.TripFrac = 0.0;
+                r.LsI = 0.0; r.LsStamped = false; r.HsStamped = false;
+                r.SwLChecked = false; r.SwLSign = 0;
+            }
+            for (int i = 0; i < _optos.Count; i++)
+            {
+                ElOpto o = _optos[i];
+                o.StampGled = 0.0; o.StampHistLed = 0.0;
+                o.StampGo = 0.0; o.StampHistO = 0.0;
+                o.IledLast = 0.0; o.IcolLast = 0.0;
+                o.State = 0.0; o.VdLin = 0.0; o.StampVd = 0.0;
             }
             // Round-27: burn state restarts clean — a stale average
             // or a stale flip record from the previous run must not
             // misjudge a fresh circuit's first sub-steps.
             for (int i = 0; i < _rs.Count; i++)
             {
+                _rs[i].IPrev = 0;
+                _rs[i].ThLawInit = false;
                 _rs[i].AvgW = 0;
                 _rs[i].HoldS = 0;
                 _rs[i].LastDvSign = 0;
