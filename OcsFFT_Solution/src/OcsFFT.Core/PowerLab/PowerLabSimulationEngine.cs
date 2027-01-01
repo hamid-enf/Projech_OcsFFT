@@ -825,6 +825,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Duty;      // committed duty cycle 0..1
             public double Integ;     // PI integrator (duty units)
             public double FreqScale; // current-limit freq foldback
+            public bool FsHiSide = true; // FSCALE_CROSS witness side (2027-01-05)
             public double IswPeak;   // peak switch A this cycle
             public double IswAvg;    // EMA switch current (A)
             public double IswLast;   // switch current last commit (A)
@@ -4222,7 +4223,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.IinLast = 0.0; r.IoutLast = 0.0; r.IadjLast = 0.0;
                 r.PLast = 0.0; r.Tripped = false;
                 r.Phase = 0.0; r.Duty = 0.0; r.Integ = 0.0;
-                r.FreqScale = 1.0;
+                r.FreqScale = 1.0; r.FsHiSide = true;
                 r.IswPeak = 0.0; r.IswAvg = 0.0; r.IswLast = 0.0;
                 r.SwOn = false; r.SwInit = false; r.SoftT = 0.0;
                 r.TripH = 0.0; r.CycH = 0.0;
@@ -10930,7 +10931,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // output already collapsed (SW-C held duty=1 at full
                 // frequency and read 4.3 V on a 5 V part). The fold
                 // target follows the trip fraction monotonically and
-                // only ever pulls DOWN while the overload persists;
+                // the scale servos toward it (2027-01-05, below);
                 // a soft load never trips, never folds (SW-A/B/D
                 // untouched — they never trip).
                 double tFold = 1.0 - 1.2 * r.TripFrac;
@@ -10953,12 +10954,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                         tFold = 0.07;
                 }
                 if (tFold < 0.07) tFold = 0.07;
-                if (tFold < r.FreqScale)
-                {
-                    double pull = h * fsw0 * fsEff * 2.0;
-                    if (pull > 1.0) pull = 1.0;
-                    r.FreqScale += (tFold - r.FreqScale) * pull;
-                }
+                // 2027-01-05: servo BOTH ways toward tFold (the
+                // boost/ctrl siblings always did). The old
+                // pull-down-only gate latched FreqScale at the
+                // floor: a startup transient (early-cycle
+                // TripFrac ~1) drags it to 0.07, then satOverload
+                // holds the bench in this branch forever with
+                // tFold=0.993 > FreqScale and nothing pulls it
+                // back up (MC34063 retest: fscale pinned 0.07,
+                // vfb 0.47, duty 1.00, whole run). SW-C unchanged:
+                // there tFold=0.07 <= FreqScale always held.
+                double pull = h * fsw0 * fsEff * 2.0;
+                if (pull > 1.0) pull = 1.0;
+                r.FreqScale += (tFold - r.FreqScale) * pull;
             }
             else
             {
@@ -10973,6 +10981,31 @@ namespace Enf.OcsFFT.Core.PowerLab
                 else if (r.FreqScale < 1.0)
                     r.FreqScale += (1.0 - r.FreqScale) * rec;
                 if (r.FreqScale > 1.0) r.FreqScale = 1.0;
+            }
+            // Runtime trace: FSCALE_CROSS on 0.5 crossings, so a
+            // startup dive/recovery inside one UI tick stays
+            // visible (tick aggregates hid the t<4.3ms dive).
+            if (r.FreqScale >= 0.5 && !r.FsHiSide)
+            {
+                r.FsHiSide = true;
+                Log.Info("FSCALE_CROSS t=" + TimeSeconds.ToString("0.######",
+                    CultureInfo.InvariantCulture) + " dir=up fscale="
+                    + r.FreqScale.ToString("0.000", CultureInfo.InvariantCulture)
+                    + " vfb=" + vfb.ToString("0.000", CultureInfo.InvariantCulture)
+                    + " trip=" + r.TripFrac.ToString("0.0000", CultureInfo.InvariantCulture)
+                    + " duty=" + r.Duty.ToString("0.00", CultureInfo.InvariantCulture)
+                    + " part=" + c.PartId);
+            }
+            else if (r.FreqScale < 0.5 && r.FsHiSide)
+            {
+                r.FsHiSide = false;
+                Log.Info("FSCALE_CROSS t=" + TimeSeconds.ToString("0.######",
+                    CultureInfo.InvariantCulture) + " dir=down fscale="
+                    + r.FreqScale.ToString("0.000", CultureInfo.InvariantCulture)
+                    + " vfb=" + vfb.ToString("0.000", CultureInfo.InvariantCulture)
+                    + " trip=" + r.TripFrac.ToString("0.0000", CultureInfo.InvariantCulture)
+                    + " duty=" + r.Duty.ToString("0.00", CultureInfo.InvariantCulture)
+                    + " part=" + c.PartId);
             }
             // ---- voltage-mode PI (gain-scheduled by VIN) -------
             double vfbEff;
