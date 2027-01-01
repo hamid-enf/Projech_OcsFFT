@@ -5431,6 +5431,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // a fresh trip forces another pass (the clamp row is
                             // stamped sticky), never a converged commit over-limit.
                             limPending = ApplyCurrentLimits(x);
+                            // 2027-01-10: never break onto a diode
+                            // stamp extrapolated amps past its
+                            // linearization point (see
+                            // DiodeConsistencyReset).
+                            if (delta < 1e-5 && !_limEngaged
+                                && !limPending
+                                && DiodeConsistencyReset())
+                                limPending = true;
                             if (delta < 1e-5 && !_limEngaged && !limPending) break;
                             if (Environment.GetEnvironmentVariable("RG_TRACE") == "1"
                                 && _rgTraceN < 60 && TimeSeconds >= _rgT0)
@@ -6381,6 +6389,73 @@ namespace Enf.OcsFFT.Core.PowerLab
         }
 
         // ------------------------------------------------------ stamping
+
+        // 2027-01-10: diode stamp-consistency guard (boost edge
+        // artifact). The march can converge (delta < 1e-5) onto a
+        // LAGGED Norton companion extrapolated far from its
+        // linearization point -- at a switch edge the single-shot
+        // solve lands on the previous sub-step's companion and
+        // every later pass re-stamps from that same solution, so
+        // delta vanishes while the committed branch current
+        // violates the junction law by amps (measured on the
+        // MT3608 bench: -21 A through the catch diode at forward
+        // vd for the first on-substeps, clawing back the output
+        // charge every cycle -- AM2 mean 0.22 A vs RMS 4.7 A).
+        // Before accepting the break, compare each diode's
+        // committed branch current against the junction law at
+        // the solution vd (incl. its own cap companion term); on
+        // a gross mismatch, reset the walk anchor VdLin to the
+        // solution vd (one full Newton step) and march on.
+        // Fires only on extrapolation-class errors; consistent
+        // stamps (incl. reverse-recovery, where the stamp sits
+        // at the solution vd) never trigger.
+        private bool DiodeConsistencyReset()
+        {
+            bool dirty = false;
+            for (int i = 0; i < _ds.Count; i++)
+            {
+                ElD d = _ds[i];
+                if (d.Comp != null && d.Comp.Burned) continue;
+                double vd = Volts(d.A) - Volts(d.K);
+                double iBranch = d.GStamp * vd - d.IeqStamp;
+                double nv = d.LastNv > 0.0 ? d.LastNv : 0.026;
+                double isat = d.LastIsat > 0.0 ? d.LastIsat : 1e-12;
+                double rdyn = d.Comp != null
+                    && d.Comp.DiodeBreakdownR > 1e-6
+                    ? d.Comp.DiodeBreakdownR : 5.0;
+                double xcap = Math.Log(100.0 / isat);
+                if (xcap > 90.0) xcap = 90.0;
+                double vcap = xcap * nv;
+                double gAtLin = d.LastRegion == 1
+                    ? 1.0 / rdyn
+                    : isat * Math.Exp(
+                        Math.Min(d.VdLin, vcap) / nv) / nv
+                        + d.LastGleak;
+                double iLaw;
+                if (d.LastBv > 0.0 && vd < -d.LastBv)
+                {
+                    iLaw = -isat + (vd + d.LastBv) / rdyn;
+                }
+                else
+                {
+                    double vv = vd > vcap ? vcap : vd;
+                    iLaw = isat * (Math.Exp(vv / nv) - 1.0)
+                        + d.LastGleak * vd;
+                }
+                // The stamp's own cap companion (depletion +
+                // diffusion) at the solution vd -- recovery
+                // currents legitimately carry it.
+                iLaw += (d.GStamp - gAtLin) * (vd - d.Vprev);
+                if (Math.Abs(iBranch - iLaw)
+                        > Math.Max(0.75, 0.35 * Math.Abs(iBranch))
+                    && Math.Abs(vd - d.VdLin) > 0.05)
+                {
+                    d.VdLin = vd;
+                    dirty = true;
+                }
+            }
+            return dirty;
+        }
 
         private void Stamp(double[,] a, double[] b, double h)
         {
