@@ -11297,7 +11297,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (isw < 0.0) isw = 0.0;
             }
             r.IswLast = isw;
-            if (isw > r.IswPeak) r.IswPeak = isw;
+            // 2027-01-06: leading-edge blanking (mirror of the
+            // class-10 R82.10 fix): the first on-commit after a
+            // rising edge reads a turn-on spike (the MT3608 sweep
+            // measured iswpk=1.97 A at duty 0.09 — real current
+            // cannot move that fast through 10 uH), which latched
+            // CycTrip every cycle and crushed effective duty,
+            // sticking the output at the pass-through level.
+            if (isw > r.IswPeak && r.BlankT <= 0.0) r.IswPeak = isw;
             double fsw0 = c.RegFswHz > 0.0 ? c.RegFswHz : 400000.0;
             double fsEff = r.FreqScale;
             if (fsEff < 0.05) fsEff = 0.05;
@@ -11342,7 +11349,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (tj <= tstart) r.Tripped = false;
             }
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.0;
-            if (isw > ilim) r.CycTrip = true;
+            if (isw > ilim && r.BlankT <= 0.0) r.CycTrip = true;
             if (r.CycTrip && r.IswPeak > ilim)
             {
                 // 2027-01-04 (repair-law audit of the buck foldback
@@ -11484,7 +11491,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             RegDuty = r.Duty;
             RegIswPeak = r.IswPeak;
             RegVfb = vfb;
-            r.SwOn = alive && !r.CycTrip && r.Phase < duty;
+            bool swNextB = alive && !r.CycTrip && r.Phase < duty;
+            if (swNextB && !r.SwOn)
+                r.BlankT = 200e-9;   // cover the turn-on spike
+            r.SwOn = swNextB;
         }
 
         /// <summary>Round-75: the isolated AC-DC flyback module

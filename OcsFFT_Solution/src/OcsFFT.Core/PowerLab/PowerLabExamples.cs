@@ -2985,6 +2985,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent g11 = sheet.AddComponent("gnd", 16, -24);
             g11.Rotation = 180;
             SchematicComponent vm1 = sheet.AddComponent("voltmeter", 106, -24);
+            // 2027-01-06 sweep: UC3843 VIN was wired straight to
+            // the rectified bulk (~325 Vpk) — far past the 30 V
+            // abs-max — so U1 burned at t~12 ms in every run.
+            // Offline controllers feed VCC through an HV startup
+            // resistor with a zener clamp (15 V here, holding the
+            // operating draw while the bulk is rectified mains);
+            // cvin stiffens the rail.
+            SchematicComponent rvin = sheet.AddComponent("resistor", 45, -15);
+            rvin.Value = "15k";
+            rvin.RatedPowerW = 25.0;
+            SchematicComponent dzv = sheet.AddComponent("d-zener", 51, -6);
+            dzv.Rotation = 270;   // cathode up (to VIN), anode down
+            dzv.DiodeBreakdownV = 15.0;
+            dzv.DiodeMaxReverseV = 15.0;
+            SchematicComponent cvin = sheet.AddComponent("cap-pol", 54, -6);
+            cvin.Rotation = 90;
+            cvin.Value = "10u";
 
             Fat(WireM(sheet, v1, "pos", am1, "1"), 60.0);
             Fat(WireM(sheet, am1, "2", f1, "1", 4, -16), 60.0);
@@ -2993,7 +3010,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             Fat(WireM(sheet, brg, "AC2", g2, "g", 32, -19), 60.0);
             Fat(WireM(sheet, brg, "N", g11, "g", 21, -24), 60.0);
             Fat(WireM(sheet, brg, "P", cbulk, "1"), 60.0);
-            Fat(WireM(sheet, cbulk, "1", u1, "vin", 40, -15), 60.0);
+            Fat(WireM(sheet, cbulk, "1", rvin, "1", 40, -15), 60.0);
+            Fat(WireM(sheet, rvin, "2", u1, "vin", 51, -15), 60.0);
+            WireM(sheet, u1, "vin", dzv, "K", 51, -9);
+            WireM(sheet, dzv, "A", g4, "g", 51, -3, 48, -3);
+            WireM(sheet, u1, "vin", cvin, "1", 54, -9);
+            WireM(sheet, cvin, "2", g4, "g", 54, -3, 48, -3);
             Fat(WireM(sheet, cbulk, "2", g3, "g"), 60.0);
             Fat(WireM(sheet, u1, "gnd", g4, "g", 48, -8), 60.0);
             WireM(sheet, u1, "gate", q1, "g", 58, -16);
@@ -3002,7 +3024,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             WireM(sheet, q1, "b", q1, "s", 73, -13);
             Fat(WireM(sheet, rsense, "2", g5, "g"), 60.0);
             Fat(WireM(sheet, q1, "d", xf, "p1", 76, -19, 76, -18), 60.0);
-            Fat(WireM(sheet, xf, "p2", u1, "vin", 81, -15, 81, -18, 78, -21, 51, -21), 60.0);
+            // Primary return stays on the BULK node (upstream
+            // of the startup resistor), not the clamped VIN pin.
+            Fat(WireM(sheet, xf, "p2", cbulk, "1", 81, -15, 81, -18, 78, -21, 40, -21, 40, -15), 60.0);
             WireM(sheet, u1, "fb", rfb1, "2", 44, -13, 44, 19, 122, 19, 122, 5);
             Fat(WireM(sheet, xf, "s1", d2, "A", 91, -18, 91, -16), 60.0);
             Fat(WireM(sheet, xf, "s2", g6, "g"), 60.0);
