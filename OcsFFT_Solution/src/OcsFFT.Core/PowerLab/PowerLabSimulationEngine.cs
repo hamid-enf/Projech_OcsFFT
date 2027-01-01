@@ -896,6 +896,11 @@ namespace Enf.OcsFFT.Core.PowerLab
             // reads the bandwidth-limited sense, not the raw
             // per-substep pin ripple).
             public double VfbFilt;
+            // 2027-01-18: boost applied-duty tracker + the
+            // previous commit's zero-above-ref state (release
+            // edge reseeds Integ to DutyAvg; see CommitBoostReg).
+            public double DutyAvg;
+            public bool ZeroOff;
             public double DiagFallIl;
             public int DiagFallMt;
             public bool DiagPrevOn;
@@ -11834,8 +11839,40 @@ namespace Enf.OcsFFT.Core.PowerLab
             // vfb dips under the reference the PI resumes and
             // the rail re-charges, settling just below the
             // target instead of overshooting past the band.
-            if (c.RegZeroAboveRef && alive && vfb >= c.RegVfbV)
+            bool zeroOff = c.RegZeroAboveRef && alive
+                && vfb >= c.RegVfbV;
+            if (zeroOff)
+            {
                 duty = 0.0;
+            }
+            else if (r.ZeroOff && alive && r.DutyAvg > 0.0)
+            {
+                // 2027-01-18: release-edge integrator tracking.
+                // The relay above toggles the applied duty
+                // between Integ and 0; the error averaged over
+                // that limit cycle is ~0, so Integ is quasi-
+                // neutrally stable at whatever the startup ramp
+                // wound it to (0.85 on the MT3608 bench, 01-18
+                // log: tick duties split 0.85/0.00 with a mean
+                // of 0.589 -- the true operating duty) and the
+                // mean duty self-adjusts via the burst fraction
+                // instead: peaked coil current (3.6 A edge
+                // captures), excess I^2 loss, AM1 reading high.
+                // On release, reseed Integ to the tracked mean
+                // APPLIED duty: that mean is the duty the load
+                // actually requires, so the loop resumes in
+                // continuous conduction at the right duty
+                // rather than burst-chattering from a wound-up
+                // integrator. Load/line steps simply re-integrate
+                // (and re-track) from there.
+                r.Integ = r.DutyAvg;
+                if (r.Integ < 0.0) r.Integ = 0.0;
+                if (r.Integ > 0.92) r.Integ = 0.92;
+                duty = r.Integ + 0.05 * err;
+                if (duty < 0.0) duty = 0.0;
+                if (duty > 0.92) duty = 0.92;
+            }
+            r.ZeroOff = zeroOff;
             // Round-78: PFM burst at light load (MT3608 in
             // silicon): below the burst duty the loop
             // bang-bangs across a ±1% band around the 0.6 V
@@ -11857,6 +11894,19 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (duty > 0.92) duty = 0.92;
                 }
                 if (!r.BurstOn) duty = 0.0;
+            }
+            // 2027-01-18: track the mean APPLIED duty (after
+            // every forcing law above) over ~1200 switching
+            // periods; the zero-above-ref release reseeds the
+            // integrator from this (see above).
+            {
+                double fsAvg = fsEff;
+                if (fsAvg < 0.05) fsAvg = 0.05;
+                if (fsAvg > 1.0) fsAvg = 1.0;
+                double avgTau = 1200.0 / (fsw0 * fsAvg);
+                if (r.DutyAvg == 0.0) r.DutyAvg = duty;
+                else r.DutyAvg += (duty - r.DutyAvg)
+                    * (h / (avgTau + h));
             }
             r.Duty = duty;
             double fEff = fsw0 * fsEff;
@@ -13614,11 +13664,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                 ElReg r = _regs[i];
                 SchematicComponent c = r.Comp;
                 if (c == null) continue;
+                // 2027-01-18: the class-3 verdict reads the
+                // filtered FB sense the loop actually regulates
+                // on; the raw Adj pin at the stop instant is a
+                // switching-phase trough (0.42 V measured on a
+                // bench holding 0.599 V filtered, 01-18 log).
                 lines.Add("part=" + c.PartId
                     + " cls=" + c.RegTopologyClass
                     + " vout=" + Volts(r.Out).ToString("G5",
                         CultureInfo.InvariantCulture)
-                    + " vfb=" + Volts(r.Adj).ToString("G5",
+                    + " vfb=" + (c.RegTopologyClass == 3
+                        && r.VfbFilt != 0.0
+                        ? r.VfbFilt : Volts(r.Adj)).ToString("G5",
                         CultureInfo.InvariantCulture)
                     + " regVfbV=" + c.RegVfbV.ToString("G4",
                         CultureInfo.InvariantCulture)
