@@ -2849,7 +2849,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             // pattern copied over): no charge path existed, FB
             // stayed 0 and duty wound to the 0.92 ceiling. Boost
             // needs A at SW, K at OUT.
-            Fat(WireM(sheet, u1, "sw", d1, "A", 27, -14), 100.0);
+            // 2027-01-16: route LEFT of the diode column. The
+            // old via (27,-14) ran the copper straight through
+            // the K pin cell (27,-11); SplitWire taps every
+            // vertex cell on the path, so the catch diode was
+            // shorted A-K by its own lead wire and never
+            // conducted (vd=0, branch=0 at every falling edge
+            // capture, 01-13..16 logs). Via x=25 keeps every
+            // cell on the path pin-free until the A cell.
+            Fat(WireM(sheet, u1, "sw", d1, "A", 25, -14, 25, -3), 100.0);
             Fat(WireM(sheet, d1, "K", am2, "1", 29, -5, 29, -14), 100.0);
             Fat(WireM(sheet, am2, "2", rload, "1", 45, -14), 60.0);
             Fat(WireM(sheet, am2, "2", cout, "1", 45, -14), 60.0);
