@@ -141,12 +141,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// error say "row 7 (n_mid)" instead of "row 7".</summary>
         public string[] RowLabels;
 
-        // Row scales for the scaled-pivot test — owned and REUSED by
-        // Factor. Factor runs once per simulation substep (round-36
-        // hot path): allocating a fresh scale[] here was a gen-0 hit
-        // per substep (~15.7k arrays/tick at a 1 MS/s bench). Zeroed
-        // at the top of Factor, so every entry is written before read.
+        // INVERSE row scales (1/max|A[i,j]|) for the scaled-pivot
+        // test — owned and REUSED by Factor. Factor runs once per
+        // simulation substep (round-36 hot path): allocating a
+        // fresh scale[] here was a gen-0 hit per substep (~15.7k
+        // arrays/tick at a 1 MS/s bench). 2027-01-21: setters
+        // fill it during their copy loop (_scaleCurrent); Factor
+        // recomputes only when stale (SetEntry/complex setter).
+        // Zero inverse scale <=> entirely-zero row.
         private readonly double[] _scale;
+        private bool _scaleCurrent;
 
         // =================================================================
         // Assembly
@@ -174,11 +178,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             nameof(a));
                 }
             for (int r = 0; r < _n; r++)
+            {
+                double m = 0.0;
+                int rowBase = r * _n;
                 for (int c = 0; c < _n; c++)
-                    _matrix[r * _n + c] = a[r, c];
+                {
+                    double v = a[r, c];
+                    _matrix[rowBase + c] = v;
+                    double av = Math.Abs(v);
+                    if (av > m) m = av;
+                }
+                _scale[r] = m > 0.0 ? 1.0 / m : 0.0;
+            }
 
             _factored = false;
             _luCurrent = false;
+            _scaleCurrent = true;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
             _singularRow = -1;
@@ -198,14 +213,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     "matrix is " + a.GetLength(0) + "x" + a.GetLength(1)
                     + ", but this solver was built for " + _n + "x" + _n, nameof(a));
             for (int r = 0; r < _n; r++)
+            {
+                double m = 0.0;
+                int rowBase = r * _n;
                 for (int c = 0; c < _n; c++)
                 {
                     double v = a[r, c];
-                    _matrix[r * _n + c] = v;
-                    _lu[r * _n + c] = v;
+                    _matrix[rowBase + c] = v;
+                    _lu[rowBase + c] = v;
+                    double av = Math.Abs(v);
+                    if (av > m) m = av;
                 }
+                _scale[r] = m > 0.0 ? 1.0 / m : 0.0;
+            }
             _factored = false;
             _luCurrent = true;
+            _scaleCurrent = true;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
             _singularRow = -1;
@@ -247,6 +270,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             _factored = false;
             _luCurrent = false;
+            _scaleCurrent = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
             _singularRow = -1;
@@ -290,6 +314,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _matrix[row * _n + col] = value;
             _factored = false;
             _luCurrent = false;
+            _scaleCurrent = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "an entry changed after the last factorisation";
             _singularRow = -1;
@@ -333,27 +358,56 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // whether a pivot is small IN ITS OWN UNITS. Owned (_scale,
             // zeroed above) — Factor runs per substep, so a fresh array
             // here was a per-substep gen-0 hit (round-36).
-            Array.Clear(_scale, 0, _n);
+            // 2027-01-21: _scale holds INVERSE row scales.
+            // Setters fill it during their copy loop; recompute
+            // here only when stale (SetEntry / complex setter).
+            // Zero inverse scale <=> entirely-zero row: same
+            // singular throw as the old m==0 check.
             var scale = _scale;
-            for (int r = 0; r < _n; r++)
+            if (!_scaleCurrent)
             {
-                double m = 0.0;
-                int rowBase = r * _n;
-                for (int c = 0; c < _n; c++)
+                Array.Clear(_scale, 0, _n);
+                for (int r = 0; r < _n; r++)
                 {
-                    double v = Math.Abs(_lu[rowBase + c]);
-                    if (v > m) m = v;
+                    double m = 0.0;
+                    int rowBase = r * _n;
+                    for (int c = 0; c < _n; c++)
+                    {
+                        double v = Math.Abs(_lu[rowBase + c]);
+                        if (v > m) m = v;
+                    }
+                    if (m == 0.0)
+                    {
+                        _failure = SolveFailure.Singular;
+                        _singularRow = r;
+                        _failureDetail = "row " + r + Record(r)
+                            + " is entirely zero, so it contains no equation";
+                        throw new SingularMatrixException(_failureDetail, r, _failure);
+                    }
+                    scale[r] = 1.0 / m;
                 }
-                if (m == 0.0)
-                {
-                    _failure = SolveFailure.Singular;
-                    _singularRow = r;
-                    _failureDetail = "row " + r + Record(r)
-                        + " is entirely zero, so it contains no equation";
-                    throw new SingularMatrixException(_failureDetail, r, _failure);
-                }
-                scale[r] = m;
+                _scaleCurrent = true;
             }
+            else
+            {
+                for (int r = 0; r < _n; r++)
+                {
+                    if (scale[r] == 0.0)
+                    {
+                        _failure = SolveFailure.Singular;
+                        _singularRow = r;
+                        _failureDetail = "row " + r + Record(r)
+                            + " is entirely zero, so it contains no equation";
+                        throw new SingularMatrixException(_failureDetail, r, _failure);
+                    }
+                }
+            }
+            // Elimination below swaps scale entries along with
+            // rows, so _scale ends Factor permuted: invalidate
+            // here (like _luCurrent) so a second Factor() without
+            // a new setter recomputes instead of reading permuted
+            // scales.
+            _scaleCurrent = false;
 
             for (int k = 0; k < _n; k++)
             {
@@ -362,10 +416,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // itself; _pivot[row] only says which original row lives
                 // there, and is used for error messages, never for scaling.
                 int pivRow = k;
-                double pivVal = Math.Abs(_lu[k * _n + k]) / scale[k];
+                double pivVal = Math.Abs(_lu[k * _n + k]) * scale[k];
                 for (int r = k + 1; r < _n; r++)
                 {
-                    double v = Math.Abs(_lu[r * _n + k]) / scale[r];
+                    double v = Math.Abs(_lu[r * _n + k]) * scale[r];
                     if (v > pivVal) { pivVal = v; pivRow = r; }
                 }
 
