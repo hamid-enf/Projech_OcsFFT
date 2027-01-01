@@ -11283,7 +11283,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (isw > ilim) r.CycTrip = true;
             if (r.CycTrip && r.IswPeak > ilim)
             {
-                double sevV = c.RegVfbV / Math.Max(vfb, 0.05);
+                // 2027-01-04 (repair-law audit of the buck foldback
+                // latch): same startup trap as CommitCtrlReg's
+                // R82.10 — at vfb~0 the bare 50 mV floor pinned sevV
+                // at 12 (MT3608) / 25 (XL6009) and dragged the fold
+                // target to the 0.07 floor on every trip while the
+                // output cap charged. Floor tracks the reference
+                // (0.2x caps sevV at 5, target >= 0.238); a REAL hard
+                // short still folds deep through sevP = IswPeak/ilim.
+                double sevV = c.RegVfbV
+                    / Math.Max(vfb, Math.Max(0.05, 0.2 * c.RegVfbV));
                 double sevP = r.IswPeak / ilim;
                 double sev = sevV > sevP ? sevV : sevP;
                 double target = 1.0 / (1.0 + 0.8 * (sev - 1.0));
@@ -11404,6 +11413,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
             }
+            // Runtime trace witnesses (foldback diagnosis) —
+            // parity with CommitSwReg/CommitCtrlReg; the boost
+            // path published none, so SIMTRACE fscale= read stale
+            // on a boost-only bench. Boost keeps no TripH
+            // bookkeeping, so RegTripFrac is not published here.
+            RegFreqScale = r.FreqScale;
+            RegDuty = r.Duty;
+            RegIswPeak = r.IswPeak;
+            RegVfb = vfb;
             r.SwOn = alive && !r.CycTrip && r.Phase < duty;
         }
 
