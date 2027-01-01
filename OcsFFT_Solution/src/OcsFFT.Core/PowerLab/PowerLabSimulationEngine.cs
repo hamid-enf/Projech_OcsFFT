@@ -843,6 +843,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int DiagMxMt;
             public double DiagMxBlk;
             public double DiagMxPh;
+            // 2027-01-09: falling-edge capture (first off-commit
+            // after on-time) + previous-commit SwOn tracker.
+            public double DiagFallVsw;
+            public double DiagFallIl;
+            public int DiagFallMt;
+            public bool DiagPrevOn;
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
@@ -11329,6 +11335,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.SwLChecked = true;
                 r.SwL = FindSwitchInductor(r);
             }
+            // 2027-01-09: falling-edge capture. The first
+            // off-commit after on-time reads the turn-off solve:
+            // its vsw decides whether the march committed a
+            // both-off collision (vsw in the hundreds) or a clean
+            // diode takeover (vsw ~= Vout + Vf), and its passes
+            // count the PnjLimit walk.
+            if (r.DiagPrevOn && !r.SwOn)
+            {
+                r.DiagFallVsw = vsw;
+                r.DiagFallIl = r.SwL != null
+                    ? r.SwL.Iprev : double.NaN;
+                r.DiagFallMt = MarchIters;
+            }
+            r.DiagPrevOn = r.SwOn;
             double isw = 0.0;
             if (r.SwOn && !r.Tripped)
             {
@@ -11556,12 +11576,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " blk=" + r.DiagMxBlk.ToString("E1",
                         CultureInfo.InvariantCulture)
                     + " ph=" + r.DiagMxPh.ToString("F2",
-                        CultureInfo.InvariantCulture);
+                        CultureInfo.InvariantCulture)
+                    + " fvsw=" + r.DiagFallVsw.ToString("F3",
+                        CultureInfo.InvariantCulture)
+                    + " fil=" + (double.IsNaN(r.DiagFallIl) ? "nan"
+                        : r.DiagFallIl.ToString("F2",
+                            CultureInfo.InvariantCulture))
+                    + " fmt=" + r.DiagFallMt;
                 r.DiagMxVsw = 0.0;
                 r.DiagMxIl = double.NaN;
                 r.DiagMxMt = 0;
                 r.DiagMxBlk = 0.0;
                 r.DiagMxPh = 0.0;
+                r.DiagFallVsw = 0.0;
+                r.DiagFallIl = double.NaN;
+                r.DiagFallMt = 0;
                 r.TripFrac = r.CycH > 0.0
                     ? r.TripH / r.CycH : 0.0;
                 r.TripH = 0.0;

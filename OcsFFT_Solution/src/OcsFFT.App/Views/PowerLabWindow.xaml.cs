@@ -9227,11 +9227,17 @@ namespace Enf.OcsFFT.App.Views
                 {
                     SchematicComponent mc = _doc.Sheet.Components[ci];
                     if (mc == null) continue;
-                    if (meterTxt == "-" && mc.PartId == "ammeter")
+                    // 2027-01-09: every ammeter joins meter=
+                    // (boost bench AM2 = delivered output current,
+                    // the energy-arbitration witness); the loop no
+                    // longer breaks on the first pair.
+                    if (mc.PartId == "ammeter")
                     {
-                        meterTxt = mc.Id + ":"
+                        string one = mc.Id + ":"
                             + mc.MeterMean.ToString("0.000", ic) + "/"
                             + mc.MeterRms.ToString("0.000", ic);
+                        meterTxt = meterTxt == "-" ? one
+                            : meterTxt + "," + one;
                     }
                     else if (vinTxt == "-" && mc.PartId == "vsource")
                     {
@@ -9239,7 +9245,6 @@ namespace Enf.OcsFFT.App.Views
                             - eng.NodeVoltageV(mc.Id + ".neg");
                         vinTxt = mc.Id + ":" + vv.ToString("0.00", ic);
                     }
-                    if (meterTxt != "-" && vinTxt != "-") break;
                 }
             }
             Enf.OcsFFT.Core.Log.Info("SIMTRACE run=" + _simActiveRun
