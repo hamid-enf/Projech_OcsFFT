@@ -10320,13 +10320,28 @@ namespace Enf.OcsFFT.Core.PowerLab
             AddRhs(b, r.In, -kConst);
         }
 
-        private double CapacitorCurrentOutOf(int vertex)
+        // 2027-01-20 (engine audit, StampReg FIND(HOT)):
+        // CapacitorCurrentOutOf ran a full copper BFS
+        // (O(V*E), fresh bool[] + Queue per call) on EVERY
+        // StampReg pass -- every march pass of every substep.
+        // The reached set is topology-only (static after
+        // Create; the walk never consulted wire-broken state),
+        // so cache per-vertex capacitor coefficients once:
+        // the sum then costs O(caps on the net) and still reads
+        // live Iprev values. Version-stamped by vertex/cap
+        // counts so any rebuild drops the cache.
+        private sealed class CapNetCoeff
         {
-            if (vertex < 0 || vertex >= _vertices.Count) return 0.0;
-            // Walk the copper graph once, then classify every capacitor
-            // against that single reached set.  Repeating a search for
-            // each terminal is needlessly expensive on high-frequency
-            // benches with many capacitors.
+            public int[] CapIdx;
+            public double[] Sign;
+        }
+        private readonly Dictionary<int, CapNetCoeff> _capNetCache
+            = new Dictionary<int, CapNetCoeff>();
+        private int _capNetVertCount = -1;
+        private int _capNetCapCount = -1;
+
+        private CapNetCoeff BuildCapNetCoeff(int vertex)
+        {
             bool[] reached = new bool[_vertices.Count];
             var pending = new Queue<int>();
             reached[vertex] = true;
@@ -10348,16 +10363,39 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
             }
-            double sum = 0.0;
+            var idx = new List<int>();
+            var sgn = new List<double>();
             for (int i = 0; i < _cs.Count; i++)
             {
                 ElC c = _cs[i];
                 if (c.Farad <= 0.0) continue;
-                if (c.A >= 0 && c.A < reached.Length && reached[c.A])
-                    sum += c.Iprev;
-                if (c.B >= 0 && c.B < reached.Length && reached[c.B])
-                    sum -= c.Iprev;
+                double sg = 0.0;
+                if (c.A >= 0 && c.A < reached.Length && reached[c.A]) sg += 1.0;
+                if (c.B >= 0 && c.B < reached.Length && reached[c.B]) sg -= 1.0;
+                if (sg != 0.0) { idx.Add(i); sgn.Add(sg); }
             }
+            return new CapNetCoeff { CapIdx = idx.ToArray(), Sign = sgn.ToArray() };
+        }
+
+        private double CapacitorCurrentOutOf(int vertex)
+        {
+            if (vertex < 0 || vertex >= _vertices.Count) return 0.0;
+            if (_capNetVertCount != _vertices.Count
+                || _capNetCapCount != _cs.Count)
+            {
+                _capNetCache.Clear();
+                _capNetVertCount = _vertices.Count;
+                _capNetCapCount = _cs.Count;
+            }
+            CapNetCoeff coeff;
+            if (!_capNetCache.TryGetValue(vertex, out coeff))
+            {
+                coeff = BuildCapNetCoeff(vertex);
+                _capNetCache[vertex] = coeff;
+            }
+            double sum = 0.0;
+            for (int i = 0; i < coeff.CapIdx.Length; i++)
+                sum += coeff.Sign[i] * _cs[coeff.CapIdx[i]].Iprev;
             return sum;
         }
 
