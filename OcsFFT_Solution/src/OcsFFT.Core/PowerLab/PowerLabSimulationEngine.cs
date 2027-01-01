@@ -171,6 +171,9 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double RegTripFrac { get; private set; }
         public double RegDuty { get; private set; }
         public double RegIswPeak { get; private set; }
+        // 2027-01-08: last completed boost-cycle diag latch
+        // (mxvsw/il/mt/blk/ph) for SIMTRACE bdiag= / RUN_EVAL.
+        public string RegBoostDiag { get; private set; }
         public double RegVfb { get; private set; }
         /// <summary>Honest final-solve residual (Round-49) of the
         /// last Step — the KCL equation error max |A x - b|.</summary>
@@ -832,6 +835,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double IswPeak;   // peak switch A this cycle
             public double IswAvg;    // EMA switch current (A)
             public double IswLast;   // switch current last commit (A)
+            // 2027-01-08 boost diag: max solved vsw while SwOn
+            // this cycle + coil current / march passes / blanking
+            // / phase at that commit (reset at wrap).
+            public double DiagMxVsw;
+            public double DiagMxIl;
+            public int DiagMxMt;
+            public double DiagMxBlk;
+            public double DiagMxPh;
             public bool SwOn;        // switch state for next stamp
             public bool SwInit;      // integrator seeded
             public double SoftT;     // round-75 soft-start timer (s)
@@ -11300,11 +11311,45 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
+            // 2027-01-08 (sweep3): the vsw/rSlope inversion read
+            // a constant 5.48 A every cycle (vsw=0.42 V) while the
+            // input ammeter averaged 0.73 A — the solved SW-node
+            // voltage at post-blanking commits is not the switch
+            // drop (diode-companion / march-pass artifact), so the
+            // vsw-derived current false-tripped every cycle and
+            // pinned the output at pass-through. The boost switch
+            // current IS the coil current during on-time (series
+            // Vin-L-SW path); read it from SwL when the coil is
+            // wired (buck already trusts SwL.Iprev for IoutLast),
+            // keep the vsw inversion only as the no-coil fallback.
+            // The diag latch below keeps proving the artifact:
+            // mxvsw vs il at the max-vsw commit of each cycle.
+            if (r.SwL == null && !r.SwLChecked)
+            {
+                r.SwLChecked = true;
+                r.SwL = FindSwitchInductor(r);
+            }
             double isw = 0.0;
             if (r.SwOn && !r.Tripped)
             {
-                isw = (vsw - gndV - vSat0) / rSlope;
-                if (isw < 0.0) isw = 0.0;
+                if (r.SwL != null)
+                {
+                    isw = Math.Abs(r.SwL.Iprev);
+                }
+                else
+                {
+                    isw = (vsw - gndV - vSat0) / rSlope;
+                    if (isw < 0.0) isw = 0.0;
+                }
+                if (vsw > r.DiagMxVsw)
+                {
+                    r.DiagMxVsw = vsw;
+                    r.DiagMxIl = r.SwL != null
+                        ? r.SwL.Iprev : double.NaN;
+                    r.DiagMxMt = MarchIters;
+                    r.DiagMxBlk = r.BlankT;
+                    r.DiagMxPh = r.Phase;
+                }
             }
             r.IswLast = isw;
             // 2027-01-06: leading-edge blanking (mirror of the
@@ -11360,6 +11405,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 4.0;
             if (isw > ilim && r.BlankT <= 0.0) r.CycTrip = true;
+            // 2027-01-08: witness-only trip bookkeeping (buck
+            // parity). Boost control never reads TripFrac (its
+            // foldback rides the CycTrip sevV/sevP law above;
+            // every TripFrac control read -- satOverload/tFold/
+            // servo -- lives in CommitSwReg), but RUN_EVAL and
+            // SIMTRACE trip= read a stale 0.0000 while the part
+            // tripped every cycle.
+            if (r.CycTrip) r.TripH += h;
+            r.CycH += h;
             if (r.CycTrip && r.IswPeak > ilim)
             {
                 // 2027-01-04 (repair-law audit of the buck foldback
@@ -11491,12 +11545,34 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.Phase -= Math.Floor(r.Phase);
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
+                // 2027-01-08: latch the cycle diag for bdiag=.
+                RegBoostDiag = "mxvsw="
+                    + r.DiagMxVsw.ToString("F3",
+                        CultureInfo.InvariantCulture)
+                    + " il=" + (double.IsNaN(r.DiagMxIl) ? "nan"
+                        : r.DiagMxIl.ToString("F2",
+                            CultureInfo.InvariantCulture))
+                    + " mt=" + r.DiagMxMt
+                    + " blk=" + r.DiagMxBlk.ToString("E1",
+                        CultureInfo.InvariantCulture)
+                    + " ph=" + r.DiagMxPh.ToString("F2",
+                        CultureInfo.InvariantCulture);
+                r.DiagMxVsw = 0.0;
+                r.DiagMxIl = double.NaN;
+                r.DiagMxMt = 0;
+                r.DiagMxBlk = 0.0;
+                r.DiagMxPh = 0.0;
+                r.TripFrac = r.CycH > 0.0
+                    ? r.TripH / r.CycH : 0.0;
+                r.TripH = 0.0;
+                r.CycH = 0.0;
             }
             // Runtime trace witnesses (foldback diagnosis) —
             // parity with CommitSwReg/CommitCtrlReg; the boost
             // path published none, so SIMTRACE fscale= read stale
-            // on a boost-only bench. Boost keeps no TripH
-            // bookkeeping, so RegTripFrac is not published here.
+            // on a boost-only bench. (2027-01-08: boost now
+            // keeps TripH/CycH witness bookkeeping above, so
+            // RegTripFrac publishes like the buck's.)
             RegFreqScale = r.FreqScale;
             RegDuty = r.Duty;
             RegIswPeak = r.IswPeak;
@@ -13171,7 +13247,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " iswpk=" + r.IswPeak.ToString("0.00",
                         CultureInfo.InvariantCulture)
                     + " tripped=" + (r.Tripped ? 1 : 0)
-                    + " burned=" + (c.Burned ? 1 : 0));
+                    + " burned=" + (c.Burned ? 1 : 0)
+                    + (c.RegTopologyClass == 3
+                        && !string.IsNullOrEmpty(RegBoostDiag)
+                        ? " bdiag=" + RegBoostDiag : ""));
             }
             return lines.ToArray();
         }

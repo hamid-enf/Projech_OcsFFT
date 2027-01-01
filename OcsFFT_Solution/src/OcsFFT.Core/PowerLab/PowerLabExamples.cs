@@ -2928,7 +2928,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent f1 = sheet.AddComponent("fuse-5x20-t1a", 8, -16);   // R85: was 4 cells from the NTC -- bodies overlapped
             SchematicComponent ntc = sheet.AddComponent("resistor", 17, -16);
             ntc.Value = "10";
-            ntc.RatedPowerW = 25.0;   // R85: inrush-surge rated (the limiter job); R87: 5 W still tripped on the first bulk charge (owner) -- 25 W surge specimen (MF72-class I2t)
+            ntc.RatedPowerW = 250.0;   // R85: inrush-surge rated (the limiter job); R87: 5 W still tripped on the first bulk charge (owner) -- 25 W surge specimen (MF72-class I2t); 2027-01-08 sweep3: 25 W STILL tripped at t=20 ms -- the sustained-AvgW law (>limit for 10 ms sim) sees the bulk-charge pulses, borderline vs step path (burned run1, clean runs3/4). A 10D-class limiter's surge I2t is ~5 J class vs the law's 0.25 J-equivalent at 25 W; rate the specimen 250 W so the law judges steady overload, not the charge transient.
             SchematicComponent brg = sheet.AddComponent("d-bridge", 26, -16);
             brg.DiodePowerW = 3.0;   // Round-86: 2 A-class bridge specimen (the 1.5 W generic cooked on bulk-charge inrush -- owner report)
             brg.RatedPowerW = 3.0;

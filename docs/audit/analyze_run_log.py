@@ -105,12 +105,25 @@ def rng(vals):
     return f"{min(v):.3g}..{max(v):.3g} (last {v[-1]:.3g})"
 
 
-def verdict(ev):
+def verdict(ev, traces=None):
     cls = kv(ev, "cls")
     vfb, rv = kv(ev, "vfb"), kv(ev, "regVfbV")
     vout, ro = kv(ev, "vout"), kv(ev, "regVoutV")
     if cls is not None and int(cls) == 4:
         return "INVERTING (judge manually)"
+    if cls == 10.0 and rv and rv > 0 and traces:
+        # 2027-01-08: RUN_EVAL vfb is one instantaneous sample of a
+        # ripple-bearing FB node (sweep3 run3 read 3.04 while the
+        # tick median sat at ~2.5). Judge by the tick median over
+        # regulated-region samples when enough exist.
+        vals = sorted(t["vfb"] for t in traces
+                      if t.get("vfb") is not None and t["vfb"] > 0.5 * rv)
+        if len(vals) >= 5:
+            med = vals[len(vals) // 2]
+            r = med / rv
+            tag = "REG-OK" if 0.90 <= r <= 1.10 else \
+                ("LOW" if r < 0.90 else "HIGH")
+            return f"{tag} (cls10 tick-median vfb/regVfbV={r:.3f}, n={len(vals)})"
     if cls == 10.0 and rv and rv > 0 and vfb is not None \
             and abs(vfb) < 0.05 * rv:
         return "COMP-MODE (fb~0 expected; secondary output not " \
@@ -146,7 +159,7 @@ def main():
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     for r in allruns:
         st = r.stop
-        ev_txt = "; ".join(verdict(e) for e in r.evals) or "no RUN_EVAL"
+        ev_txt = "; ".join(verdict(e, r.traces) for e in r.evals) or "no RUN_EVAL"
         print(f"| {r.n} | {r.sheet} | {st.get('t', '-')} | "
               f"{st.get('wall_s', '-')} | {st.get('ratio_rt', '-')} | "
               f"{len(r.traces)} | {rng([t['fscale'] for t in r.traces])} | "

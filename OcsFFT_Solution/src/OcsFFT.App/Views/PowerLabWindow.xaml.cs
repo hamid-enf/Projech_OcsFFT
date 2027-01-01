@@ -9274,6 +9274,7 @@ namespace Enf.OcsFFT.App.Views
                 + " duty=" + eng.RegDuty.ToString("0.00", ic)
                 + " iswpk=" + eng.RegIswPeak.ToString("0.00", ic)
                 + " vfb=" + eng.RegVfb.ToString("0.000", ic)
+                + " bdiag=" + (eng.RegBoostDiag ?? "")
                 + " resid=" + eng.LastResid.ToString("E2", ic)
                 + " residR=" + eng.LastResidR.ToString("E2", ic)
                 + " phSub=" + eng.PhStampUs.ToString("F1", ic)
