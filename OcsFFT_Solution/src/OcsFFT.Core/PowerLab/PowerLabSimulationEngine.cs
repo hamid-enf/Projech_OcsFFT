@@ -859,6 +859,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             // 2027-01-09: falling-edge capture (first off-commit
             // after on-time) + previous-commit SwOn tracker.
             public double DiagFallVsw;
+            // 2027-01-12: capture-split witness fields (bdiag
+            // fvd=/fvdl=/fva=/fmv=) -- the fvsw paradox (post-march
+            // capture SW=25.27 vs dgmis=dgoff=0.00 at 1.1M breaks)
+            // needs the diode state AT capture and the main-solve
+            // SW stashed before the march.
+            public double DiagMainVsw;
+            public double DiagFallVd;
+            public double DiagFallVdl;
+            public double DiagFallVa;
             public double DiagFallIl;
             public int DiagFallMt;
             public bool DiagPrevOn;
@@ -5166,6 +5175,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                         if (!ReferenceEquals(solved, x))
                             Array.Copy(solved, x, total);
+                        // 2027-01-12: stash the MAIN-solve SW read
+                        // (pre-march) for the capture-split witness.
+                        for (int ri2 = 0; ri2 < _regs.Count; ri2++)
+                        {
+                            int rrow = RowOf(_regs[ri2].Out);
+                            _regs[ri2].DiagMainVsw = rrow >= 0
+                                && rrow < solved.Length
+                                ? solved[rrow] : 0.0;
+                        }
                         // CC clamp: at most four re-solves (sources
                         // interact; in practice one pass settles it).
                         if (limitPass < 4 && ApplyCurrentLimits(x))
@@ -11440,6 +11458,29 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.DiagFallIl = r.SwL != null
                     ? r.SwL.Iprev : double.NaN;
                 r.DiagFallMt = MarchIters;
+                // 2027-01-12: diode state AT capture -- worst
+                // |vd-VdLin| over _ds, its vd/VdLin/anode volts.
+                // Volts() here reads _lastX (the committed break
+                // iterate), so fvd=/fvdl= split "march committed
+                // a lagged stamp" from "capture read a stale
+                // iterate / a different net".
+                r.DiagFallVd = 0.0;
+                r.DiagFallVdl = 0.0;
+                r.DiagFallVa = 0.0;
+                double capOff = -1.0;
+                for (int di2 = 0; di2 < _ds.Count; di2++)
+                {
+                    ElD dd2 = _ds[di2];
+                    double vd2 = Volts(dd2.A) - Volts(dd2.K);
+                    double off2 = Math.Abs(vd2 - dd2.VdLin);
+                    if (off2 > capOff)
+                    {
+                        capOff = off2;
+                        r.DiagFallVd = vd2;
+                        r.DiagFallVdl = dd2.VdLin;
+                        r.DiagFallVa = Volts(dd2.A);
+                    }
+                }
             }
             r.DiagPrevOn = r.SwOn;
             double isw = 0.0;
@@ -11682,7 +11723,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " dgoff=" + _dgMaxOff.ToString("F2",
                         CultureInfo.InvariantCulture)
                     + " mb=" + _marchBadN
-                    + " ms=" + _marchSingN;
+                    + " ms=" + _marchSingN
+                    + " nd=" + _ds.Count
+                    + " fvd=" + r.DiagFallVd.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fvdl=" + r.DiagFallVdl.ToString("F3",
+                        CultureInfo.InvariantCulture)
+                    + " fva=" + r.DiagFallVa.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fmv=" + r.DiagMainVsw.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fmd=" + MarchDelta.ToString("G3",
+                        CultureInfo.InvariantCulture);
                 r.DiagMxVsw = 0.0;
                 r.DiagMxIl = double.NaN;
                 r.DiagMxMt = 0;
