@@ -826,6 +826,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double Integ;     // PI integrator (duty units)
             public double FreqScale; // current-limit freq foldback
             public bool FsHiSide = true; // FSCALE_CROSS witness side (2027-01-05)
+            public double FbPrevCyc;   // vfb at last phase wrap (trend)
+            public double FbTrend;     // EMA of per-cycle dvfb
+            public bool FbRising;      // FbTrend > eps at last wrap
             public double IswPeak;   // peak switch A this cycle
             public double IswAvg;    // EMA switch current (A)
             public double IswLast;   // switch current last commit (A)
@@ -4224,6 +4227,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.PLast = 0.0; r.Tripped = false;
                 r.Phase = 0.0; r.Duty = 0.0; r.Integ = 0.0;
                 r.FreqScale = 1.0; r.FsHiSide = true;
+                r.FbPrevCyc = 0.0; r.FbTrend = 0.0; r.FbRising = false;
                 r.IswPeak = 0.0; r.IswAvg = 0.0; r.IswLast = 0.0;
                 r.SwOn = false; r.SwInit = false; r.SoftT = 0.0;
                 r.TripH = 0.0; r.CycH = 0.0;
@@ -10948,9 +10952,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // pinned 0.07, Vout stuck at 38% of setpoint).
                     // Below half setpoint the generic TripFrac law
                     // still folds a true short (TripFrac -> 1).
-                    bool nearRegulation = !(c.RegVfbV > 0.0)
-                        || vfb >= 0.5 * c.RegVfbV;
-                    if (nearRegulation)
+                    // 2027-01-05 run2: the 50% LEVEL alone is not
+                    // enough — a charging output cap crosses it
+                    // legitimately (FSCALE_CROSS down at vfb=0.637,
+                    // still rising, t=0.000672) and the level-only
+                    // guard limit-cycled exactly on the threshold
+                    // (vfb pinned 0.62-0.71, fscale bouncing
+                    // 0.08-0.23, duty=1). The floor fold is for a
+                    // SETTLED overload plateau: above half
+                    // setpoint AND not rising (same-phase wrap
+                    // trend, FbRising). A rising output is a
+                    // startup in progress, never a plateau.
+                    bool plateauOverload = !(c.RegVfbV > 0.0)
+                        || (vfb >= 0.5 * c.RegVfbV && !r.FbRising);
+                    if (plateauOverload)
                         tFold = 0.07;
                 }
                 if (tFold < 0.07) tFold = 0.07;
@@ -10994,6 +11009,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " vfb=" + vfb.ToString("0.000", CultureInfo.InvariantCulture)
                     + " trip=" + r.TripFrac.ToString("0.0000", CultureInfo.InvariantCulture)
                     + " duty=" + r.Duty.ToString("0.00", CultureInfo.InvariantCulture)
+                    + " rising=" + (r.FbRising ? "1" : "0")
+                    + " dvfb=" + r.FbTrend.ToString("G4", CultureInfo.InvariantCulture)
                     + " part=" + c.PartId);
             }
             else if (r.FreqScale < 0.5 && r.FsHiSide)
@@ -11005,6 +11022,8 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " vfb=" + vfb.ToString("0.000", CultureInfo.InvariantCulture)
                     + " trip=" + r.TripFrac.ToString("0.0000", CultureInfo.InvariantCulture)
                     + " duty=" + r.Duty.ToString("0.00", CultureInfo.InvariantCulture)
+                    + " rising=" + (r.FbRising ? "1" : "0")
+                    + " dvfb=" + r.FbTrend.ToString("G4", CultureInfo.InvariantCulture)
                     + " part=" + c.PartId);
             }
             // ---- voltage-mode PI (gain-scheduled by VIN) -------
@@ -11168,6 +11187,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (r.Phase >= 1.0)
             {
                 r.Phase -= Math.Floor(r.Phase);
+                // Same-phase FB trend for the plateau test:
+                // wrap samples land at (nearly) one oscillator
+                // phase per cycle, so switching ripple on the
+                // divider mostly cancels in the difference; the
+                // EMA (tau ~4 cycles) swallows what remains so a
+                // one-cycle flicker cannot engage the floor fold.
+                r.FbTrend += 0.25 * ((vfb - r.FbPrevCyc) - r.FbTrend);
+                r.FbPrevCyc = vfb;
+                r.FbRising = c.RegVfbV > 0.0
+                    && r.FbTrend > 0.001 * c.RegVfbV;
                 r.TripFrac = r.CycH > 0.0
                     ? r.TripH / r.CycH : 0.0;
                 r.TripN = 0; r.CycN = 0;
