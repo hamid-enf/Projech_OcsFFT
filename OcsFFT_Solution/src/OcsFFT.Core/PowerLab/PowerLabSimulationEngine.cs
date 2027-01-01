@@ -171,6 +171,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         public double RegTripFrac { get; private set; }
         public double RegDuty { get; private set; }
         public double RegIswPeak { get; private set; }
+        public double RegVfb { get; private set; }
         /// <summary>Honest final-solve residual (Round-49) of the
         /// last Step — the KCL equation error max |A x - b|.</summary>
         public double LastResid { get { return _lastResid; } }
@@ -10938,7 +10939,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // R82.3: fold to the floor like the hard-short
                     // case — the trip then caps the on-time and the
                     // effective duty falls with the period.
-                    tFold = 0.07;
+                    // 2027-01-04: only near regulation. A discharged
+                    // output cap at startup saturates duty + trips
+                    // every cycle exactly like a genuine overload,
+                    // and folding there latches the bench at half
+                    // voltage (MC34063 full-trace: duty=1, fscale
+                    // pinned 0.07, Vout stuck at 38% of setpoint).
+                    // Below half setpoint the generic TripFrac law
+                    // still folds a true short (TripFrac -> 1).
+                    bool nearRegulation = !(c.RegVfbV > 0.0)
+                        || vfb >= 0.5 * c.RegVfbV;
+                    if (nearRegulation)
+                        tFold = 0.07;
                 }
                 if (tFold < 0.07) tFold = 0.07;
                 if (tFold < r.FreqScale)
@@ -11135,6 +11147,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             RegTripFrac = r.TripFrac;
             RegDuty = r.Duty;
             RegIswPeak = r.IswPeak;
+            RegVfb = vfb;
             bool swNext = alive && !r.CycTrip && r.Phase < duty;
             if (swNext && !r.SwOn)
                 r.BlankT = 300e-9;   // R82.10: cover the turn-on spike
