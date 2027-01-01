@@ -880,6 +880,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double DiagFallCv;
             public int DiagFallOr;
             public int DiagFallAr;
+            // 2027-01-15: capture-split v3 (fvl=/fadj=/fout=/
+            // fcv2=/fwp=/woth=/fwl=/fwp2=/woth2=/krow=).
+            public double DiagFallVl;
+            public double DiagFallAdj;
+            public double DiagFallOut;
+            public double DiagFallCv2;
+            public double DiagFallWIp;
+            public double DiagFallWIp2;
+            public double DiagFallWl;
+            public int DiagFallWOth;
+            public int DiagFallWOth2;
+            public int DiagFallKrow;
             public double DiagFallIl;
             public int DiagFallMt;
             public bool DiagPrevOn;
@@ -11545,6 +11557,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                     if (vKx >= 0)
                     {
+                        r.DiagFallKrow = RowOf(vKx);
                         for (int ci3 = 0; ci3 < _cs.Count; ci3++)
                         {
                             if (_cs[ci3].A == vKx || _cs[ci3].B == vKx)
@@ -11553,6 +11566,56 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 break;
                             }
                         }
+                    }
+                }
+                // 2027-01-15: v3 -- coil terminal diff, Adj
+                // volts, output-cap terminal volts + history,
+                // and the wire sub-edge state touching the SW
+                // (orow) and anode (arow) vertices.
+                r.DiagFallVl = r.SwL != null
+                    ? Volts(r.SwL.A) - Volts(r.SwL.B) : 0.0;
+                r.DiagFallAdj = Volts(r.Adj);
+                r.DiagFallWIp = 0.0;
+                r.DiagFallWIp2 = 0.0;
+                r.DiagFallWl = 0.0;
+                r.DiagFallWOth = -1;
+                r.DiagFallWOth2 = -1;
+                for (int wi3 = 0; wi3 < _wires.Count; wi3++)
+                {
+                    WireEdge we3 = _wires[wi3];
+                    for (int si3 = 0; si3 < we3.Subs.Count; si3++)
+                    {
+                        WireSub sb3 = we3.Subs[si3];
+                        int raW = RowOf(sb3.A);
+                        int rbW = RowOf(sb3.B);
+                        if (r.DiagFallWOth < 0
+                            && (raW == r.DiagFallOr
+                                || rbW == r.DiagFallOr))
+                        {
+                            r.DiagFallWIp = sb3.IPrev;
+                            r.DiagFallWl = sb3.LwH;
+                            r.DiagFallWOth = raW == r.DiagFallOr
+                                ? rbW : raW;
+                        }
+                        if (r.DiagFallWOth2 < 0
+                            && (raW == r.DiagFallAr
+                                || rbW == r.DiagFallAr))
+                        {
+                            r.DiagFallWIp2 = sb3.IPrev;
+                            r.DiagFallWOth2 = raW == r.DiagFallAr
+                                ? rbW : raW;
+                        }
+                    }
+                }
+                r.DiagFallOut = 0.0;
+                r.DiagFallCv2 = double.NaN;
+                for (int ci4 = 0; ci4 < _cs.Count; ci4++)
+                {
+                    if (_cs[ci4].Farad > 4e-4)
+                    {
+                        r.DiagFallOut = Volts(_cs[ci4].A);
+                        r.DiagFallCv2 = _cs[ci4].Vprev;
+                        break;
                     }
                 }
             }
@@ -11841,7 +11904,25 @@ namespace Enf.OcsFFT.Core.PowerLab
                         : r.DiagFallCv.ToString("F2",
                         CultureInfo.InvariantCulture))
                     + " orow=" + r.DiagFallOr
-                    + " arow=" + r.DiagFallAr;
+                    + " arow=" + r.DiagFallAr
+                    + " fvl=" + r.DiagFallVl.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fadj=" + r.DiagFallAdj.ToString("F3",
+                        CultureInfo.InvariantCulture)
+                    + " fout=" + r.DiagFallOut.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fcv2=" + (double.IsNaN(r.DiagFallCv2) ? "nan"
+                        : r.DiagFallCv2.ToString("F2",
+                        CultureInfo.InvariantCulture))
+                    + " fwp=" + r.DiagFallWIp.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " woth=" + r.DiagFallWOth
+                    + " fwl=" + r.DiagFallWl.ToString("G3",
+                        CultureInfo.InvariantCulture)
+                    + " fwp2=" + r.DiagFallWIp2.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " woth2=" + r.DiagFallWOth2
+                    + " krow=" + r.DiagFallKrow;
                 r.DiagMxVsw = 0.0;
                 r.DiagMxIl = double.NaN;
                 r.DiagMxMt = 0;
