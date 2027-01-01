@@ -174,6 +174,19 @@ namespace Enf.OcsFFT.Core.PowerLab
         // 2027-01-08: last completed boost-cycle diag latch
         // (mxvsw/il/mt/blk/ph) for SIMTRACE bdiag= / RUN_EVAL.
         public string RegBoostDiag { get; private set; }
+        // 2027-01-11: diode-consistency guard witness, ridden on
+        // bdiag= (dg=fires/evals dgmis= dgoff= mb= ms=). The
+        // 2027-01-11 rerun of the 6786bc6 guard was bit-identical
+        // to 01-10 and the log carried no fire witness -- it could
+        // not distinguish guard-fired-but-ineffective, guard-never-
+        // evaluated (march exit bypass), and stale binary. dg=
+        // presence itself proves the new build; mb= (_marchBadN,
+        // unconverged march commits) and ms= (_marchSingN, singular/
+        // non-finite march aborts) name the bypass exits.
+        private long _dgFires;
+        private long _dgEvals;
+        private double _dgMaxMis;
+        private double _dgMaxOff;
         public double RegVfb { get; private set; }
         /// <summary>Honest final-solve residual (Round-49) of the
         /// last Step — the KCL equation error max |A x - b|.</summary>
@@ -6411,6 +6424,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         // at the solution vd) never trigger.
         private bool DiodeConsistencyReset()
         {
+            _dgEvals++;
             bool dirty = false;
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -6446,12 +6460,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // diffusion) at the solution vd -- recovery
                 // currents legitimately carry it.
                 iLaw += (d.GStamp - gAtLin) * (vd - d.Vprev);
-                if (Math.Abs(iBranch - iLaw)
-                        > Math.Max(0.75, 0.35 * Math.Abs(iBranch))
-                    && Math.Abs(vd - d.VdLin) > 0.05)
+                double mis = Math.Abs(iBranch - iLaw);
+                double off = Math.Abs(vd - d.VdLin);
+                if (mis > _dgMaxMis) _dgMaxMis = mis;
+                if (off > _dgMaxOff) _dgMaxOff = off;
+                if (mis > Math.Max(0.75, 0.35 * Math.Abs(iBranch))
+                    && off > 0.05)
                 {
                     d.VdLin = vd;
                     dirty = true;
+                    _dgFires++;
                 }
             }
             return dirty;
@@ -11657,7 +11675,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " fil=" + (double.IsNaN(r.DiagFallIl) ? "nan"
                         : r.DiagFallIl.ToString("F2",
                             CultureInfo.InvariantCulture))
-                    + " fmt=" + r.DiagFallMt;
+                    + " fmt=" + r.DiagFallMt
+                    + " dg=" + _dgFires + "/" + _dgEvals
+                    + " dgmis=" + _dgMaxMis.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " dgoff=" + _dgMaxOff.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " mb=" + _marchBadN
+                    + " ms=" + _marchSingN;
                 r.DiagMxVsw = 0.0;
                 r.DiagMxIl = double.NaN;
                 r.DiagMxMt = 0;
