@@ -1343,6 +1343,35 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _rgTraceN;
         private int _rgFailN;
         private double _rgT0 = double.TryParse(Environment.GetEnvironmentVariable("RG_T0"), out double _rt) ? _rt : 0.0;
+        // 2027-01-20 (engine audit R6/R14 FIND(HOT)): the RG_*
+        // debug switches were re-read from the process
+        // environment on EVERY march pass (rgDbg/RG_TRACE/
+        // RG_KCL/RG_FTRACE) and EVERY opto stamp (RG_NOCOL) --
+        // a global lock + string allocation per call, pure
+        // waste at ~10^4-10^5 calls per Step. Cache them:
+        // initialised once here, refreshed once per Step by
+        // RefreshRgEnv (debug knobs are launch-time settings;
+        // a mid-run change now applies at the next Step
+        // instead of the next pass -- no physics consequence).
+        private bool _rgTraceOn
+            = Environment.GetEnvironmentVariable("RG_TRACE") == "1";
+        private bool _rgKclOn
+            = Environment.GetEnvironmentVariable("RG_KCL") == "1";
+        private bool _rgFtraceOn
+            = Environment.GetEnvironmentVariable("RG_FTRACE") == "1";
+        private bool _rgNocolOn
+            = Environment.GetEnvironmentVariable("RG_NOCOL") == "1";
+        private bool _rgRowLk
+            = Environment.GetEnvironmentVariable("RG_ROW") == "lk";
+
+        private void RefreshRgEnv()
+        {
+            _rgTraceOn = Environment.GetEnvironmentVariable("RG_TRACE") == "1";
+            _rgKclOn = Environment.GetEnvironmentVariable("RG_KCL") == "1";
+            _rgFtraceOn = Environment.GetEnvironmentVariable("RG_FTRACE") == "1";
+            _rgNocolOn = Environment.GetEnvironmentVariable("RG_NOCOL") == "1";
+            _rgRowLk = Environment.GetEnvironmentVariable("RG_ROW") == "lk";
+        }
         private int _marchBadN;
         private double _marchMaxD;
         private int _commitSkipN;
@@ -4439,6 +4468,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 substepCap = MaxSubstepsPerStep;
             if (double.IsNaN(dtSeconds) || double.IsInfinity(dtSeconds)
                 || dtSeconds <= 0.0) return;
+            RefreshRgEnv();
             int total = _rows + _branches;
             if (total == 0)
             {
@@ -5288,7 +5318,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             Array.Clear(a, 0, a.Length);
                             Array.Clear(b, 0, b.Length);
                             _lastX = x;   // StampBjt linearizes from the fresh solve
-                            bool rgDbg = Environment.GetEnvironmentVariable("RG_TRACE") == "1" && _rgTraceN < 60 && TimeSeconds >= _rgT0;
+                            bool rgDbg = _rgTraceOn && _rgTraceN < 60 && TimeSeconds >= _rgT0;
                             if (rgDbg) RgSnapPre();
                             long phStX = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                             Stamp(a, b, hStep);
@@ -5297,8 +5327,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             {
                                 RgSnapDiff(n, hStep);
                                 RgDiffMatrix(a, b, total, n, hStep);
-                                string rowEnv = Environment.GetEnvironmentVariable("RG_ROW");
-                                if (rowEnv == "lk")
+                                if (_rgRowLk)
                                 {
                                     for (int rk = 0; rk < total; rk++)
                                     {
@@ -5411,7 +5440,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 MarchDelta = 1e7;
                                 break;
                             }
-                            if (rgDbg && Environment.GetEnvironmentVariable("RG_KCL") == "1"
+                            if (rgDbg && _rgKclOn
                                 && _optos.Count > 0 && _regs.Count > 1)
                             {
                                 ElOpto oo = _optos[0];
@@ -5522,7 +5551,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 && DiodeConsistencyReset())
                                 limPending = true;
                             if (delta < 1e-5 && !_limEngaged && !limPending) break;
-                            if (Environment.GetEnvironmentVariable("RG_TRACE") == "1"
+                            if (_rgTraceOn
                                 && _rgTraceN < 60 && TimeSeconds >= _rgT0)
                             {
                                 _rgTraceN++;
@@ -5642,7 +5671,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             if (_mTopR1 >= 0 && _mTopV1 > 1e-6
                                 && _mTopDev.Length == 0)
                                 _mTopDev = BadDeviceScan(_mTopR1, -1);
-                            if (Environment.GetEnvironmentVariable("RG_FTRACE") == "1" && _rgFailN < 60)
+                            if (_rgFtraceOn && _rgFailN < 60)
                             {
                                 _rgFailN++;
                                 Console.Error.WriteLine("FAIL t=" + TimeSeconds.ToString("G7", CultureInfo.InvariantCulture)
@@ -12500,7 +12529,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             // consistent inside Newton.
             double iledNow = r.StampGled * vd - r.StampHistLed;
             double icolDes = ctr * Math.Max(iledNow, 0.0);
-            if (Environment.GetEnvironmentVariable("RG_NOCOL") == "1") icolDes = 0.0;  // EXPERIMENT
+            if (_rgNocolOn) icolDes = 0.0;  // EXPERIMENT (cached per Step, 2027-01-20)
             double gk, v0eqO;
             if (icolDes <= 1e-9)
             {
